@@ -28,6 +28,33 @@ For other platforms and compilers, see: https://github.com/snesrev/smw/blob/main
 
 When running, it runs an emulated version in the background and compares the ram state every frame. If it detects a mismatch, it saves a snapshot in saves/ and displays a counter on screen counting down from 300. Please submit these bug snapshots on discord so that they can be fixed.
 
+## Experimental online co-op
+
+Start two builds from the same source revision with matching, unmodified US Super Mario World assets. The asset file must include the ROM, as it does with the default extraction.
+
+From the game directory, open two terminals for a test on one computer. Start the host first, then join from the second terminal.
+
+```sh
+./smw --coop-host 127.0.0.1 47861
+./smw --coop-join 127.0.0.1 47861
+```
+
+On Windows, use `./smw.exe`. On two computers, use the host's IPv4 address on a trusted private network in both commands. Keep the same port in both commands.
+
+The host starts at the title screen as Mario. Select **2 Player Game** using the game menu. The other player starts as a spectator and takes over as Luigi when the game switches turns. The window title shows who is playing. Either machine can run the game locally when it owns the turn.
+
+The spectator can replay several buffered frames between display updates and can request a fresh checkpoint if it falls behind. Set `SMW_COOP_STATS=1` in the terminal before launching either copy to print simulation and display rates every five seconds.
+
+To keep a shared campaign, add `--campaign co-op.campaign` on both computers. Each machine writes its own file at that path. The names can differ. Keep the files on separate local paths if testing on one machine.
+
+Either player can open the next session with `--coop-host`. Both use their existing campaign paths, and the game restores the latest confirmed handoff available on either machine. Each player keeps their Mario or Luigi assignment when the connection host changes. Confirmed handoffs save to both computers. Gameplay since the latest save may need to be replayed.
+
+With a shared campaign, both game windows automatically try to reconnect after the connection drops. Keep both windows open and restore the connection. The game resumes at the latest saved handoff, so progress made during the interrupted turn may need to be replayed. Automatic reconnect uses the same host address and player assignments. Both players need a build with co-op protocol 5. Existing campaign files still work. To change the connection host, reopen the game with the roles swapped as described above.
+
+An earlier host-only campaign can be opened by its original owner using the same path. The other player joins with a new local campaign path and receives their own copy.
+
+Connection loss or a sync error stops the current session. Share the terminal output when reporting a test failure.
+
 ## Usage and controls
 
 The game supports snapshots. The joypad input history is also saved in the snapshot. It's thus possible to replay a playthrough in turbo mode to verify that the game behaves correctly.

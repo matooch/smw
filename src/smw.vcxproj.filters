@@ -133,6 +133,9 @@
     <ClCompile Include="..\smb1\smb1_cpu_infra.c">
       <Filter>Smb1</Filter>
     </ClCompile>
+    <ClCompile Include="coop.c">
+      <Filter>Common</Filter>
+    </ClCompile>
     <ClCompile Include="common_rtl.c">
       <Filter>Common</Filter>
     </ClCompile>
@@ -244,6 +247,9 @@
       <Filter>Common</Filter>
     </ClInclude>
     <ClInclude Include="types.h">
+      <Filter>Common</Filter>
+    </ClInclude>
+    <ClInclude Include="coop.h">
       <Filter>Common</Filter>
     </ClInclude>
     <ClInclude Include="common_rtl.h">

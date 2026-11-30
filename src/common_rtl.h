@@ -124,6 +124,23 @@ void RtlApuUpload(const uint8 *p);
 void RtlRenderAudio(int16 *audio_buffer, int samples, int channels);
 void RtlPushApuState();
 bool RtlRunFrame(uint32 inputs);
+// Co-op frames and checkpoints are used at frame boundaries on the game thread.
+typedef struct RtlCoopInput {
+  uint32 controllers;
+  uint8 apu_port2;
+} RtlCoopInput;
+
+typedef struct ByteArray ByteArray;
+
+// The active peer samples the audio port. The spectator uses the transmitted
+// sample so its audio callback timing cannot change gameplay. Returns true
+// if the game switched to the other character during this frame.
+bool RtlRunCoopFrame(RtlCoopInput *input, bool remote);
+
+// Checkpoints are currently for trusted peers using the same build and assets.
+void RtlSaveCoopCheckpoint(ByteArray *checkpoint);
+bool RtlLoadCoopCheckpoint(const uint8 *data, size_t size);
+
 void RtlReadSram();
 void RtlWriteSram();
 void RtlSaveSnapshot(const char *filename, bool saving_with_bug);

@@ -162,6 +162,7 @@
     <ClCompile Include="..\third_party\gl_core\gl_core_3_1.c" />
     <ClCompile Include="common_cpu_infra.c" />
     <ClCompile Include="common_rtl.c" />
+    <ClCompile Include="coop.c" />
     <ClCompile Include="config.c" />
     <ClCompile Include="glsl_shader.c" />
     <ClCompile Include="lm.c" />
@@ -226,6 +227,7 @@
     <ClInclude Include="..\third_party\gl_core\gl_core_3_1.h" />
     <ClInclude Include="common_cpu_infra.h" />
     <ClInclude Include="common_rtl.h" />
+    <ClInclude Include="coop.h" />
     <ClInclude Include="config.h" />
     <ClInclude Include="consts.h" />
     <ClInclude Include="funcs.h" />

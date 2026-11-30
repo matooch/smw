@@ -11,6 +11,7 @@ ifeq (${OS},Windows_NT)
     WINDRES:=windres
 #    RES:=sm.res
     SDLFLAGS:=-Wl,-Bstatic $(shell sdl2-config --static-libs)
+    COOP_LIBS:=-lws2_32
 else
     SDLFLAGS:=$(shell sdl2-config --libs) -lm
 endif
@@ -19,7 +20,7 @@ endif
 
 all: $(TARGET_EXEC) smw_assets.dat
 $(TARGET_EXEC): $(OBJS) $(RES)
-	$(CC) $^ -o $@ $(LDFLAGS) $(SDLFLAGS)
+	$(CC) $^ -o $@ $(LDFLAGS) $(SDLFLAGS) $(COOP_LIBS)
 
 %.o : %.c
 	$(CC) -c $(CFLAGS) $< -o $@

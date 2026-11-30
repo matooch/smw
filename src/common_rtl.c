@@ -4,12 +4,16 @@
 #include "util.h"
 #include "config.h"
 #include "snes/snes.h"
+#include "snes/cpu.h"
+#include "variables.h"
 
 struct StateRecorder;
 
 static void RtlSaveMusicStateToRam_Locked();
 static void RtlRestoreMusicAfterLoad_Locked(bool is_reset);
 static uint8 RtlApuReadReg(int reg);
+
+static bool g_running_coop_frame;
 
 void SmwSavePlaythroughSnapshot();
 void SmwLoadNextPlaybackSnapshot();
@@ -44,7 +48,7 @@ void saveFunc(SaveLoadInfo *sli, void *data, size_t data_size) {
 
 typedef struct LoadFuncState {
   SaveLoadInfo base;
-  uint8 *pstart, *p, *pend;
+  const uint8 *p, *pend;
 } LoadFuncState;
 
 void loadFunc(SaveLoadInfo *sli, void *data, size_t data_size) {
@@ -204,7 +208,7 @@ void StateRecorder_Load(StateRecorder *sr, FILE *f, bool replay_mode) {
     sr->replay_frame_counter = 0;
     // Load snapshot from |base_snapshot_|, or reset if empty.
     if (sr->base_snapshot.size > 8192) {
-      LoadFuncState state = { { &loadFunc }, sr->base_snapshot.data, sr->base_snapshot.data, sr->base_snapshot.data + sr->base_snapshot.size };
+      LoadFuncState state = { { &loadFunc }, sr->base_snapshot.data, sr->base_snapshot.data + sr->base_snapshot.size };
       LoadSnesState(&state.base);
       assert(state.p == state.pend);
     } else {
@@ -228,7 +232,7 @@ void StateRecorder_Load(StateRecorder *sr, FILE *f, bool replay_mode) {
       printf("Warning. Old snapshot not supported! Reading only SRAM!\n");
       memcpy(g_snes->cart->ram, arr.data + 0x213eb, g_sram_size);
     } else {
-      LoadFuncState state = { {&loadFunc }, arr.data, arr.data, arr.data + arr.size };
+      LoadFuncState state = { {&loadFunc }, arr.data, arr.data + arr.size };
       LoadSnesState(&state.base);
       assert(state.p == state.pend);
     }
@@ -396,15 +400,15 @@ void RtlStopReplay(void) {
   StateRecorder_StopReplay(&state_recorder);
 }
 
-bool RtlRunFrame(uint32 inputs) {
+static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) {
 
   if (g_did_finish_level_hook) {
-    if (game_id == kGameID_SMW && !state_recorder.replay_mode && g_config.save_playthrough) {
+    if (!coop && game_id == kGameID_SMW && !state_recorder.replay_mode && g_config.save_playthrough) {
       SmwSavePlaythroughSnapshot();
       RtlClearKeyLog();
     }
     g_did_finish_level_hook = false;
-    if (g_playback_mode)
+    if (!coop && g_playback_mode)
       SmwLoadNextPlaybackSnapshot();
   }
 
@@ -418,7 +422,16 @@ bool RtlRunFrame(uint32 inputs) {
   bool is_replay = state_recorder.replay_mode;
 
   // Either copy state or apply state
-  if (is_replay) {
+  if (coop) {
+    if (!remote) {
+      RtlApuLock();
+      coop->apu_port2 = RtlApuReadReg(2);
+      RtlApuUnlock();
+    }
+    coop->controllers = inputs;
+    g_ram[kSmwRam_APUI02] = coop->apu_port2;
+    g_ram[kSmwRam_my_flags] = inputs >> 30;
+  } else if (is_replay) {
     inputs = StateRecorder_ReadNextReplayState(&state_recorder);
   } else {
     // Loading a bug snapshot?
@@ -455,7 +468,87 @@ bool RtlRunFrame(uint32 inputs) {
   return is_replay;
 }
 
+bool RtlRunFrame(uint32 inputs) {
+  return RtlRunFrameInternal(inputs, NULL, false);
+}
+
+bool RtlRunCoopFrame(RtlCoopInput *input, bool remote) {
+  bool two_player = flag_two_player_game != 0;
+  uint8 character = player_current_character;
+  g_running_coop_frame = true;
+  RtlRunFrameInternal(input->controllers, input, remote);
+  g_running_coop_frame = false;
+  return two_player && flag_two_player_game && character != player_current_character;
+}
+
+static const uint8 kCoopCheckpointVersion[] = { 'S', 'M', 'W', 1 };
+
+typedef struct CoopCheckpointSize {
+  SaveLoadInfo base;
+  size_t size;
+} CoopCheckpointSize;
+
+static void CountCoopStateBytes(SaveLoadInfo *sli, void *data, size_t size) {
+  CoopCheckpointSize *state = (CoopCheckpointSize *)sli;
+  state->size += size;
+}
+
+static void TransferCoopState(SaveLoadInfo *sli) {
+  sli->func(sli, &snes_frame_counter, sizeof(snes_frame_counter));
+  snes_saveload(g_snes, sli);
+  ppu_saveload(g_my_ppu, sli);
+}
+
+// The shared serializer also resets fields on load. Preserve them when
+// saving or measuring a checkpoint.
+static void ReadCoopState(SaveLoadInfo *sli) {
+  bool emulation_mode = g_snes->cpu->e;
+  uint16 stack_breakpoint = g_snes->cpu->spBreakpoint;
+  uint8 running_version = g_snes->runningWhichVersion;
+  TransferCoopState(sli);
+  g_snes->cpu->e = emulation_mode;
+  g_snes->cpu->spBreakpoint = stack_breakpoint;
+  g_snes->runningWhichVersion = running_version;
+}
+
+void RtlSaveCoopCheckpoint(ByteArray *checkpoint) {
+  SaveFuncState state = { { &saveFunc }, *checkpoint };
+  state.array.size = 0;
+  ByteArray_AppendData(&state.array, kCoopCheckpointVersion, sizeof(kCoopCheckpointVersion));
+  RtlApuLock();
+  RtlSaveMusicStateToRam_Locked();
+  ReadCoopState(&state.base);
+  RtlApuUnlock();
+  *checkpoint = state.array;
+}
+
+bool RtlLoadCoopCheckpoint(const uint8 *data, size_t size) {
+  if (!data || size < sizeof(kCoopCheckpointVersion) ||
+      memcmp(data, kCoopCheckpointVersion, sizeof(kCoopCheckpointVersion)) != 0)
+    return false;
+
+  RtlApuLock();
+  CoopCheckpointSize expected = { { &CountCoopStateBytes }, sizeof(kCoopCheckpointVersion) };
+  ReadCoopState(&expected.base);
+  if (size != expected.size) {
+    RtlApuUnlock();
+    return false;
+  }
+
+  const uint8 *payload = data + sizeof(kCoopCheckpointVersion);
+  LoadFuncState state = { { &loadFunc }, payload, data + size };
+  TransferCoopState(&state.base);
+  RtlRestoreMusicAfterLoad_Locked(false);
+  RtlApuUnlock();
+
+  g_did_finish_level_hook = false;
+  StateRecorder_Init(&state_recorder);
+  return true;
+}
+
 void RtlSaveSnapshot(const char *filename, bool saving_with_bug) {
+  if (g_running_coop_frame)
+    return;
   FILE *f = fopen(filename, "wb");
   RtlApuLock();
   RtlSaveMusicStateToRam_Locked();
@@ -803,6 +896,8 @@ void RtlReadSram(void) {
 }
 
 void RtlWriteSram(void) {
+  if (g_running_coop_frame)
+    return;
   char filename[64], filename_bak[64];
   snprintf(filename, sizeof(filename), "saves/%s.srm", g_rtl_game_info->title);
   snprintf(filename_bak, sizeof(filename_bak), "saves/%s.srm.bak", g_rtl_game_info->title);

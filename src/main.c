@@ -21,6 +21,7 @@
 #include "smw_rtl.h"
 #include "common_cpu_infra.h"
 #include "config.h"
+#include "coop.h"
 #include "util.h"
 #include "smw_spc_player.h"
 
@@ -176,15 +177,18 @@ static SDL_HitTestResult HitTestCallback(SDL_Window *win, const SDL_Point *pt, v
   return SDL_HITTEST_NORMAL;
 }
 
-void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
-  g_rtl_game_info->draw_ppu_frame();
-  
+static void CopyPpuPixels(uint8 *pixel_buffer, size_t pitch) {
   uint8 *ppu_pixels = g_other_image ? g_my_pixels : g_pixels;
   for (size_t y = 0, y_end = g_snes_height; y < y_end; y++)
     memcpy((uint8 *)pixel_buffer + y * pitch, ppu_pixels + y * 256 * 4, 256 * 4);
 }
 
-static void DrawPpuFrameWithPerf(void) {
+void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
+  g_rtl_game_info->draw_ppu_frame();
+  CopyPpuPixels(pixel_buffer, pitch);
+}
+
+static void DrawPpuFrameWithPerf(bool redraw) {
   int render_scale = PpuGetCurrentRenderScale(g_ppu, g_ppu_render_flags);
   uint8 *pixel_buffer = 0;
   int pitch = 0;
@@ -192,7 +196,9 @@ static void DrawPpuFrameWithPerf(void) {
   g_renderer_funcs.BeginDraw(g_snes_width * render_scale,
                              g_snes_height * render_scale,
                              &pixel_buffer, &pitch);
-  if (g_display_perf || g_config.display_perf_title) {
+  if (!redraw) {
+    CopyPpuPixels(pixel_buffer, pitch);
+  } else if (g_display_perf || g_config.display_perf_title) {
     static float history[64], average;
     static int history_pos;
     uint64 before = SDL_GetPerformanceCounter();
@@ -206,7 +212,7 @@ static void DrawPpuFrameWithPerf(void) {
   } else {
     RtlDrawPpuFrame(pixel_buffer, pitch, g_ppu_render_flags);
   }
-  if (g_display_perf)
+  if (g_display_perf && redraw)
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_curr_fps, render_scale == 4);
 
   if (g_got_mismatch_count)
@@ -220,6 +226,8 @@ static uint8 *g_audiobuffer, *g_audiobuffer_cur, *g_audiobuffer_end;
 static int g_frames_per_block;
 static uint8 g_audio_channels;
 static SDL_AudioDeviceID g_audio_device;
+static CoopSession *g_coop;
+static bool g_coop_enabled;
 
 void RtlApuLock(void) {
   SDL_LockMutex(g_audio_mutex);
@@ -263,7 +271,7 @@ static bool SdlRenderer_Init(SDL_Window *window) {
 
   SDL_Renderer *renderer = SDL_CreateRenderer(g_window, -1,
                                               g_config.output_method == kOutputMethod_SDLSoftware ? SDL_RENDERER_SOFTWARE :
-                                              SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+                                              SDL_RENDERER_ACCELERATED | (g_coop_enabled ? 0 : SDL_RENDERER_PRESENTVSYNC));
   if (renderer == NULL) {
     printf("Failed to create renderer: %s\n", SDL_GetError());
     return false;
@@ -350,6 +358,25 @@ int main(int argc, char** argv) {
     g_debug_flag = true;
     argc -= 1, argv += 1;
   }
+  bool coop_host = argc && strcmp(argv[0], "--coop-host") == 0;
+  bool coop_join = argc && strcmp(argv[0], "--coop-join") == 0;
+  g_coop_enabled = coop_host || coop_join;
+  const char *coop_address = NULL, *coop_port = NULL, *campaign = NULL;
+  if (g_coop_enabled) {
+#ifdef __SWITCH__
+    fprintf(stderr, "Co-op is available on desktop builds.\n");
+    return 1;
+#endif
+    if (argc == 5 && strcmp(argv[3], "--campaign") == 0)
+      campaign = argv[4];
+    if ((argc != 3 && !campaign) || g_debug_flag) {
+      fprintf(stderr, "Usage: smw --coop-host BIND_IP PORT [--campaign FILE] | smw --coop-join HOST PORT [--campaign FILE]\n");
+      return 1;
+    }
+    coop_address = argv[1];
+    coop_port = argv[2];
+    argv += argc;
+  }
   ParseConfigFile(config_file);
 
   LoadAssets();
@@ -433,6 +460,9 @@ error_reading:;
   if (!g_renderer_funcs.Initialize(window))
     return 1;
 
+  if (g_coop_enabled && g_config.output_method == kOutputMethod_OpenGL)
+    SDL_GL_SetSwapInterval(0);
+
   g_audio_mutex = SDL_CreateMutex();
   if (!g_audio_mutex) Die("No mutex");
 
@@ -465,16 +495,24 @@ error_reading:;
   PpuBeginDrawing(g_snes->ppu, g_pixels, 256 * 4, 0);
   PpuBeginDrawing(g_my_ppu, g_my_pixels, 256 * 4, 0);
 
-  if (g_config.save_playthrough)
-    MkDir("playthrough");
-  MkDir("saves");
-    
-  RtlReadSram();
+  if (g_coop_enabled) {
+    g_snes->disableRender = false;
+    if (game_id != kGameID_SMW || g_lunar_magic || kRom_SIZE != 524288)
+      Die("Co-op requires the original US SMW assets with the ROM included.");
+    g_coop = CoopOpen(coop_host, coop_address, coop_port, campaign);
+    if (!g_coop)
+      Die("Could not initialize co-op.");
+  } else {
+    if (g_config.save_playthrough)
+      MkDir("playthrough");
+    MkDir("saves");
+    RtlReadSram();
+  }
 
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
 
-  if (g_config.autosave)
+  if (!g_coop && g_config.autosave)
     HandleCommand(kKeys_Load + 0, true);
 
   bool running = true;
@@ -483,6 +521,14 @@ error_reading:;
   uint32 frameCtr = 0;
   uint8 audiopaused = true;
   bool has_bug_in_title = false;
+  const char *last_coop_status = NULL;
+  uint64 coop_due = 0;
+  uint64 coop_frequency = SDL_GetPerformanceFrequency();
+  uint64 coop_step = coop_frequency / 60;
+  uint64 coop_stats_start = SDL_GetPerformanceCounter();
+  unsigned coop_steps = 0, coop_presented = 0;
+  const char *coop_stats = SDL_getenv("SMW_COOP_STATS");
+  bool report_coop_stats = coop_stats && strcmp(coop_stats, "1") == 0;
   GamepadInfo *gi;
 
   while (running) {
@@ -539,6 +585,81 @@ error_reading:;
       }
     }
 
+    if (!running)
+      break;
+
+    if (g_coop) {
+      CoopPoll(g_coop);
+      int stepped = 0;
+      // Replaying buffered inputs faster than real time keeps the watcher close.
+      // The active player uses the local clock, regardless of spectator progress.
+      for (; stepped < 8; stepped++) {
+        uint64 now = SDL_GetPerformanceCounter();
+        RtlCoopInput input;
+        CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= coop_due);
+        if (mode == kCoopFrameWait)
+          break;
+
+        if (mode == kCoopFrameRemote) {
+          coop_due = 0;
+        } else {
+          if (mode == kCoopFrameTakeover) {
+            coop_due = now;
+            g_input_state = 0;
+            g_gamepad[0].axis_buttons = g_gamepad[1].axis_buttons = 0;
+          }
+          if (coop_due == 0 || now - coop_due > 8 * coop_step)
+            coop_due = now;
+          coop_due += coop_step;
+          if (g_input_state & 0xf0)
+            g_gamepad[0].axis_buttons = 0;
+          input.controllers = 0x40000000u | ((g_input_state | g_gamepad[0].axis_buttons) & 0xfffu);
+        }
+
+        bool changed = RtlRunCoopFrame(&input, mode == kCoopFrameRemote);
+        // The PPU callback also advances game-visible IRQ state. Run it for every
+        // step and present only the latest image from this batch.
+        g_rtl_game_info->draw_ppu_frame();
+        CoopFinishFrame(g_coop, mode, &input, changed);
+      }
+      if (stepped)
+        CoopPoll(g_coop);
+      const char *status = CoopStatus(g_coop);
+      if (status != last_coop_status) {
+        char title[96];
+        snprintf(title, sizeof(title), "%s | Co-op | %s", kWindowTitle, status);
+        SDL_SetWindowTitle(g_window, title);
+        last_coop_status = status;
+      }
+      bool reconnecting = CoopIsReconnecting(g_coop);
+      if (reconnecting && !audiopaused) {
+        SDL_PauseAudioDevice(g_audio_device, 1);
+        audiopaused = true;
+      }
+      if (stepped) {
+        if (audiopaused && !reconnecting) {
+          SDL_PauseAudioDevice(g_audio_device, 0);
+          audiopaused = false;
+        }
+        DrawPpuFrameWithPerf(false);
+        coop_steps += stepped;
+        coop_presented++;
+      } else {
+        SDL_Delay(1);
+      }
+      if (report_coop_stats) {
+        uint64 now = SDL_GetPerformanceCounter();
+        if (now - coop_stats_start >= 5 * coop_frequency) {
+          double elapsed = (double)(now - coop_stats_start) / coop_frequency;
+          fprintf(stderr, "Co-op: %s | %.1f simulation fps | %.1f display fps\n",
+                  status, coop_steps / elapsed, coop_presented / elapsed);
+          coop_stats_start = now;
+          coop_steps = coop_presented = 0;
+        }
+      }
+      continue;
+    }
+
     if (g_paused != audiopaused) {
       audiopaused = g_paused;
       if (g_audio_device)
@@ -556,13 +677,13 @@ error_reading:;
     if (g_input_state & 0xf0000)
       g_gamepad[1].axis_buttons = 0;
     uint32 inputs = g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
-    uint8 is_replay = RtlRunFrame(inputs | GetActiveControllers());
+    bool is_replay = RtlRunFrame(inputs | GetActiveControllers());
 
     frameCtr++;
     g_snes->disableRender = (g_turbo ^ (is_replay & g_replay_turbo)) && (frameCtr & (g_turbo ? 0xf : 0x7f)) != 0;
 
     if (!g_snes->disableRender)
-      DrawPpuFrameWithPerf();
+      DrawPpuFrameWithPerf(true);
 
     bool want_bug_in_title = (g_got_mismatch_count != 0);
     if (want_bug_in_title != has_bug_in_title) {
@@ -597,8 +718,9 @@ error_reading:;
     }
   }
 
-  if (g_config.autosave)
+  if (!g_coop && g_config.autosave)
     HandleCommand(kKeys_Save + 0, true);
+  CoopClose(g_coop);
 
   // clean sdl
   SDL_PauseAudioDevice(g_audio_device, 1);
@@ -679,6 +801,11 @@ static void HandleCommand(uint32 j, bool pressed) {
     g_input_state = pressed ? (g_input_state | m) : (g_input_state & ~m);
     return;
   }
+
+  if (g_coop && j != kKeys_Fullscreen && j != kKeys_WindowBigger &&
+      j != kKeys_WindowSmaller && j != kKeys_DisplayPerf &&
+      j != kKeys_VolumeUp && j != kKeys_VolumeDown)
+    return;
 
   if (j == kKeys_Turbo) {
     g_turbo = pressed;
