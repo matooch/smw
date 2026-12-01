@@ -47,15 +47,23 @@ The spectator can replay several buffered frames between display updates and can
 
 To keep a shared campaign, add `--campaign co-op.campaign` on both computers. Each machine writes its own file at that path. The names can differ. Keep the files on separate local paths if testing on one machine.
 
-Either player can open the next session with `--coop-host`. Both use their existing campaign paths, and the game restores the latest confirmed handoff available on either machine. Each player keeps their Mario or Luigi assignment when the connection host changes. Confirmed handoffs save to both computers. Gameplay since the latest save may need to be replayed.
+Either player can open the next session with `--coop-host`. Both use their existing campaign paths, and the game restores the latest saved checkpoint available on either machine. Each player keeps their Mario or Luigi assignment when the connection host changes. Both computers save at turn handoffs and about every ten seconds during active level play. Gameplay since the latest save may need to be replayed.
 
-With a shared campaign, both game windows automatically try to reconnect after the connection drops. Keep both windows open and restore the connection. The game resumes at the latest saved handoff, so progress made during the interrupted turn may need to be replayed. Automatic reconnect uses the same host address and player assignments. Both players need a build with co-op protocol 5. Existing campaign files still work. To change the connection host, reopen the game with the roles swapped as described above.
+With a shared campaign, both game windows automatically try to reconnect after the connection drops. Keep both windows open and restore the connection. The game resumes at the latest shared checkpoint, so progress made during the interrupted turn may need to be replayed. Automatic reconnect uses the same host address and player assignments. Both players need a build with co-op protocol 10. Existing campaign files still work. To change the connection host, reopen the game with the roles swapped as described above.
 
 An earlier host-only campaign can be opened by its original owner using the same path. The other player joins with a new local campaign path and receives their own copy.
 
-Connection loss or a sync error stops the current session. Share the terminal output when reporting a test failure.
+Without a shared campaign, a dropped connection ends the session. A sync error stops play. Share the terminal output when reporting a test failure.
 
 ## Usage and controls
+
+Press **Esc** to open the game menu. Use Tab to switch pages, the arrow keys to navigate, and Enter to select. A controller can open the menu with Guide and switch pages with the shoulder buttons. You can also click tabs and settings.
+
+- **Display** changes scan lines, window resolution, fullscreen, and widescreen framing. The 16:9 and 21:9 views draw extra visible level tiles in stock horizontal stages. The game's background fills space beyond streamed tiles or level edges. The overworld keeps its centered map and original border, surrounded by a parchment backdrop. Stock horizontal levels load ordinary sprites ahead of the wider view under the same rules for all peers. HUD placement keeps the counters in their classic position or moves them toward the edges.
+- **Keys** changes player one's keyboard bindings. Display, speed, and binding preferences are stored in `smw-menu.cfg`.
+- **Play** selects offline game speed and saves or loads local snapshots. In co-op, it shows the saved frame and offers a manual checkpoint during your active level turn. Wait for the saved frame to advance before relying on the new save.
+- **Co-op** hosts, joins, or disconnects over TCP. Enter the host IPv4 address, port, and your local campaign path. Use different paths on each process when testing on one computer.
+- **About** shows the build version and co-op protocol.
 
 The game supports snapshots. The joypad input history is also saved in the snapshot. It's thus possible to replay a playthrough in turbo mode to verify that the game behaves correctly.
 

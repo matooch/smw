@@ -21,6 +21,21 @@ void SmwCopyToVramPitch32(uint16 vram_addr, const uint8 *src, int n);
 void SmwCopyToVramLow(uint16 vram_addr, const uint8 *src, int n);
 void SmwCopyFromVram(uint16 vram_addr, uint8 *dst, int n);
 
+enum {
+  kSmwWideSpriteMargin = 160,
+  kSmwChainedPlatform = 0x5f,
+  kSmwChainedPlatformInitXOffset = 120,
+  kSmwChainedPlatformSwingRadius = 80,
+  kSmwChainedPlatformEndReach = 32,
+  // Swing and deck extents relative to the position in the level sprite list.
+  kSmwChainedPlatformLeftReach = 2 * kSmwChainedPlatformSwingRadius +
+                                kSmwChainedPlatformEndReach - kSmwChainedPlatformInitXOffset,
+  kSmwChainedPlatformRightReach = kSmwChainedPlatformInitXOffset + kSmwChainedPlatformEndReach,
+};
+bool SmwUsesWideSpriteRange(void);
+bool SmwLevelSpriteInWideRange(uint8 sprite_id, int spawn_x);
+bool SmwSpriteInWideRange(uint8 sprite_slot);
+void SmwReleaseLevelSprite(uint8 slot);
 void SmwDrawPpuFrame(void);
 void SmwRunOneFrameOfGame(void);
 

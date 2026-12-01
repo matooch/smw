@@ -114,4 +114,5 @@ extern Config g_config;
 
 void ParseConfigFile(const char *filename);
 int FindCmdForSdlKey(SDL_Keycode code, SDL_Keymod mod);
+SDL_Keycode GetKeyboardBinding(int command);
 int FindCmdForGamepadButton(int button, uint32 modifiers);

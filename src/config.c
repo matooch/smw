@@ -132,6 +132,16 @@ int FindCmdForSdlKey(SDL_Keycode code, SDL_Keymod mod) {
   return KeyMapHash_Find(key);
 }
 
+SDL_Keycode GetKeyboardBinding(int command) {
+  for (int i = 0; i < keymap_hash_size; i++) {
+    uint16 key = keymap_hash[i].key;
+    if (keymap_hash[i].cmd == command && !(key & (kKeyMod_Alt | kKeyMod_Shift | kKeyMod_Ctrl)) &&
+        KeyMapHash_Find(key) == command)
+      return (key & (kKeyMod_ScanCode - 1)) | (key & kKeyMod_ScanCode ? SDLK_SCANCODE_MASK : 0);
+  }
+  return SDLK_UNKNOWN;
+}
+
 static void ParseKeyArray(char *value, int cmd, int size) {
   char *s;
   int i = 0;

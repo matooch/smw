@@ -22,6 +22,7 @@
 #include "common_cpu_infra.h"
 #include "config.h"
 #include "coop.h"
+#include "game_menu.h"
 #include "util.h"
 #include "smw_spc_player.h"
 
@@ -62,8 +63,9 @@ bool g_new_ppu = true;
 bool g_other_image = true;
 struct SpcPlayer *g_spc_player;
 
-static uint8_t g_pixels[256 * 4 * 240];
-static uint8_t g_my_pixels[256 * 4 * 240];
+enum { kPpuFramePitch = kPpuBufferWidth * 4 };
+static uint8_t g_pixels[kPpuFramePitch * 240];
+static uint8_t g_my_pixels[kPpuFramePitch * 240];
 
 int g_got_mismatch_count;
 
@@ -88,6 +90,10 @@ static int g_ppu_render_flags = 0;
 static int g_snes_width, g_snes_height;
 static int g_sdl_audio_mixer_volume = SDL_MIX_MAXVOLUME;
 static struct RendererFuncs g_renderer_funcs;
+static GameMenu g_menu;
+static CoopSession *g_coop;
+static bool g_coop_enabled, g_allow_stretched_original;
+static ByteArray g_offline_state;
 
 static GamepadInfo g_gamepad[2];
 
@@ -151,6 +157,8 @@ void ChangeWindowScale(int scale_step) {
 
 #define RESIZE_BORDER 20
 static SDL_HitTestResult HitTestCallback(SDL_Window *win, const SDL_Point *pt, void *data) {
+  if (g_menu.open)
+    return SDL_HITTEST_NORMAL;
   uint32 flags = SDL_GetWindowFlags(win);
   if ((flags & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0 || (flags & SDL_WINDOW_FULLSCREEN) != 0)
     return SDL_HITTEST_NORMAL;
@@ -177,10 +185,54 @@ static SDL_HitTestResult HitTestCallback(SDL_Window *win, const SDL_Point *pt, v
   return SDL_HITTEST_NORMAL;
 }
 
+static GameMenuInfo GetGameMenuInfo(void) {
+  GameMenuInfo info = {
+    .online = g_coop != NULL,
+    .can_connect = game_id == kGameID_SMW && !g_lunar_magic && kRom_SIZE == 524288 && !g_debug_flag,
+    .protocol = CoopProtocolVersion(),
+    .online_status = g_coop ? CoopStatus(g_coop) : "",
+  };
+#ifdef __SWITCH__
+  info.can_connect = false;
+#endif
+  if (g_coop)
+    CoopSavedPosition(g_coop, &info.saved_frame, &info.saved_turn);
+  return info;
+}
+
+static uint32 DimPixel(uint32 pixel, uint32 strength) {
+  return (pixel & 0xff000000) |
+         (((pixel & 0xff00ff) * strength >> 8) & 0xff00ff) |
+         (((pixel & 0x00ff00) * strength >> 8) & 0x00ff00);
+}
+
+static void UpdateNativeViewport(void) {
+  int extra = (g_snes_width - kPpuXPixels) / 2;
+  PpuSetViewport(g_snes->ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
+  PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
+}
+
 static void CopyPpuPixels(uint8 *pixel_buffer, size_t pitch) {
-  uint8 *ppu_pixels = g_other_image ? g_my_pixels : g_pixels;
-  for (size_t y = 0, y_end = g_snes_height; y < y_end; y++)
-    memcpy((uint8 *)pixel_buffer + y * pitch, ppu_pixels + y * 256 * 4, 256 * 4);
+  const uint8 *ppu_pixels = g_other_image ? g_my_pixels : g_pixels;
+  int extra = (g_snes_width - kPpuXPixels) / 2;
+  int crop = kPpuExtraLeftRight - extra;
+  int scale = g_menu.scanlines ? 2 : 1;
+  for (int y = 0; y < g_snes_height; y++) {
+    const uint8 *source = ppu_pixels + y * kPpuFramePitch + crop * 4;
+    uint32 *out = (uint32 *)(pixel_buffer + y * scale * pitch);
+    if (scale == 1) {
+      memcpy(out, source, g_snes_width * 4);
+      continue;
+    }
+    uint32 *scanline = (uint32 *)((uint8 *)out + pitch);
+    for (int x = 0; x < g_snes_width; x++) {
+      uint32 color;
+      memcpy(&color, source + x * 4, sizeof(color));
+      out[x * 2] = out[x * 2 + 1] = color;
+      uint32 shade = DimPixel(color, g_menu.scanlines == 1 ? 222 : 174);
+      scanline[x * 2] = scanline[x * 2 + 1] = shade;
+    }
+  }
 }
 
 void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
@@ -189,13 +241,15 @@ void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
 }
 
 static void DrawPpuFrameWithPerf(bool redraw) {
-  int render_scale = PpuGetCurrentRenderScale(g_ppu, g_ppu_render_flags);
+  int render_scale = g_menu.scanlines ? 2 : 1;
   uint8 *pixel_buffer = 0;
   int pitch = 0;
 
   g_renderer_funcs.BeginDraw(g_snes_width * render_scale,
                              g_snes_height * render_scale,
                              &pixel_buffer, &pitch);
+  if (!pixel_buffer)
+    return;
   if (!redraw) {
     CopyPpuPixels(pixel_buffer, pitch);
   } else if (g_display_perf || g_config.display_perf_title) {
@@ -218,6 +272,10 @@ static void DrawPpuFrameWithPerf(bool redraw) {
   if (g_got_mismatch_count)
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_got_mismatch_count, render_scale == 4);
 
+  if (g_menu.open) {
+    GameMenuInfo info = GetGameMenuInfo();
+    GameMenuDraw(&g_menu, &info, pixel_buffer, pitch, g_snes_width, render_scale);
+  }
   g_renderer_funcs.EndDraw();
 }
 
@@ -226,9 +284,6 @@ static uint8 *g_audiobuffer, *g_audiobuffer_cur, *g_audiobuffer_end;
 static int g_frames_per_block;
 static uint8 g_audio_channels;
 static SDL_AudioDeviceID g_audio_device;
-static CoopSession *g_coop;
-static bool g_coop_enabled;
-
 void RtlApuLock(void) {
   SDL_LockMutex(g_audio_mutex);
 }
@@ -290,9 +345,8 @@ static bool SdlRenderer_Init(SDL_Window *window) {
   if (g_config.linear_filtering)
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
 
-  int tex_mult = 1;
   g_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                g_snes_width * tex_mult, g_snes_height * tex_mult);
+                                kGameMenuMaxWidth * 2, g_snes_height * 2);
   if (g_texture == NULL) {
     printf("Failed to create texture: %s\n", SDL_GetError());
     return false;
@@ -341,6 +395,134 @@ void MkDir(const char *s) {
 #endif
 }
 
+static void ClearInputState(void) {
+  g_input_state = g_turbo = 0;
+  for (int i = 0; i < 2; i++) {
+    g_gamepad[i].axis_buttons = 0;
+    g_gamepad[i].modifiers = 0;
+    memset(g_gamepad[i].last_cmd, 0, sizeof(g_gamepad[i].last_cmd));
+  }
+}
+
+static void MenuMousePosition(int x, int y, int *menu_x, int *menu_y) {
+  if (!g_renderer || g_config.ignore_aspect_ratio) {
+    int width, height;
+    SDL_GetWindowSize(g_window, &width, &height);
+    if (width < 1 || height < 1)
+      return;
+    if (!g_config.ignore_aspect_ratio) {
+      int fitted_width = IntMin(width, height * g_snes_width / g_snes_height);
+      int fitted_height = IntMin(height, width * g_snes_height / g_snes_width);
+      x -= (width - fitted_width) / 2;
+      y -= (height - fitted_height) / 2;
+      width = fitted_width;
+      height = fitted_height;
+    }
+    if (width < 1 || height < 1 || x < 0 || y < 0 || x >= width || y >= height)
+      return;
+    x = x * g_snes_width / width;
+    y = y * g_snes_height / height;
+  }
+  *menu_x = x - (g_snes_width - 256) / 2;
+  *menu_y = y;
+}
+
+static void SetCoopPacing(bool enabled) {
+  if (g_config.output_method == kOutputMethod_OpenGL) {
+    SDL_GL_SetSwapInterval(enabled ? 0 : 1);
+  }
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+  else if (g_config.output_method == kOutputMethod_SDL) {
+    SDL_RenderSetVSync(g_renderer, enabled ? 0 : 1);
+  }
+#endif
+}
+
+static void LeaveMenuCoop(void) {
+  CoopClose(g_coop);
+  g_coop = NULL;
+  g_coop_enabled = false;
+  g_menu.checkpoint_waiting = false;
+  if (g_offline_state.size) {
+    if (!RtlLoadCoopCheckpoint(g_offline_state.data, g_offline_state.size))
+      RtlReset(0);
+    ByteArray_Destroy(&g_offline_state);
+  } else {
+    MkDir("saves");
+    RtlReset(0);
+    RtlReadSram();
+  }
+  SetCoopPacing(false);
+  ClearInputState();
+  SDL_SetWindowTitle(g_window, kWindowTitle);
+}
+
+static void ApplyGameMenuAction(GameMenuAction action) {
+  switch (action) {
+  case kMenuWindowChanged:
+    g_snes_width = GameMenuWidth(&g_menu);
+    UpdateNativeViewport();
+    g_config.ignore_aspect_ratio = g_allow_stretched_original && !g_menu.framing;
+    if (g_renderer)
+      SDL_RenderSetLogicalSize(g_renderer, g_config.ignore_aspect_ratio ? 0 : g_snes_width,
+                                         g_config.ignore_aspect_ratio ? 0 : g_snes_height);
+    g_current_window_scale = g_menu.scale;
+    ChangeWindowScale(0);
+    break;
+  case kMenuHudChanged:
+    UpdateNativeViewport();
+    break;
+  case kMenuFullscreen:
+    HandleCommand(kKeys_Fullscreen, true);
+    break;
+  case kMenuSave:
+  case kMenuLoad: {
+    bool save = action == kMenuSave;
+    bool ok = RtlSaveLoad(save ? kSaveLoad_Save : kSaveLoad_Load, g_menu.slot);
+    snprintf(g_menu.notice, sizeof(g_menu.notice), "%s",
+             ok ? (save ? "SNAPSHOT SAVED" : "SNAPSHOT LOADED") :
+                  (save ? "COULD NOT SAVE SNAPSHOT" : "SNAPSHOT SLOT UNAVAILABLE"));
+    break;
+  }
+  case kMenuHost:
+  case kMenuJoin:
+#ifndef __SWITCH__
+    if (strncmp(g_menu.campaign, "campaigns/", 10) == 0)
+      MkDir("campaigns");
+    RtlSaveCoopCheckpoint(&g_offline_state);
+    RtlReset(0);
+    g_coop = CoopOpen(action == kMenuHost, g_menu.address, g_menu.port, g_menu.campaign);
+    if (g_coop) {
+      g_coop_enabled = true;
+      g_snes->disableRender = false;
+      g_paused = false;
+      g_menu.row = 0;
+      SetCoopPacing(true);
+      ClearInputState();
+    } else {
+      LeaveMenuCoop();
+      strcpy(g_menu.notice, "COULD NOT OPEN CO-OP");
+    }
+#endif
+    break;
+  case kMenuDisconnect:
+    LeaveMenuCoop();
+    g_menu.row = 0;
+    strcpy(g_menu.notice, "DISCONNECTED");
+    break;
+  case kMenuCheckpoint: {
+    GameMenuInfo info = GetGameMenuInfo();
+    g_menu.checkpoint_waiting = CoopRequestCheckpoint(g_coop);
+    g_menu.checkpoint_after = info.saved_frame;
+    strcpy(g_menu.notice, g_menu.checkpoint_waiting ?
+           "CHECKPOINT REQUESTED" : "AVAILABLE DURING YOUR LEVEL TURN");
+    break;
+  }
+  case kMenuNone:
+    break;
+  }
+}
+
 #undef main
 int main(int argc, char** argv) {
 #ifdef __SWITCH__
@@ -382,7 +564,10 @@ int main(int argc, char** argv) {
   LoadAssets();
 
   g_gamepad[0].joystick_id = g_gamepad[1].joystick_id = -1;
-  g_snes_width = (g_config.extended_aspect_ratio * 2 + 256);
+  GameMenuInit(&g_menu, g_config.window_scale ? IntMin(g_config.window_scale, kMaxWindowScale) : 2);
+  g_allow_stretched_original = g_config.ignore_aspect_ratio;
+  g_config.ignore_aspect_ratio = g_allow_stretched_original && !g_menu.framing;
+  g_snes_width = GameMenuWidth(&g_menu);
   g_snes_height = 224;// (g_config.extend_y ? 240 : 224);
   g_ppu_render_flags = g_config.new_renderer * kPpuRenderFlags_NewRenderer |
     //    g_config.enhanced_mode7 * kPpuRenderFlags_4x4Mode7 |
@@ -395,7 +580,7 @@ int main(int argc, char** argv) {
     g_win_flags ^= SDL_WINDOW_FULLSCREEN;
 
   // Window scale (1=100%, 2=200%, 3=300%, etc.)
-  g_current_window_scale = (g_config.window_scale == 0) ? 2 : IntMin(g_config.window_scale, kMaxWindowScale);
+  g_current_window_scale = g_menu.scale;
 
   // audio_freq: Use common sampling rates (see user config file. values higher than 48000 are not supported.)
   if (g_config.audio_freq < 11025 || g_config.audio_freq > 48000)
@@ -456,6 +641,7 @@ error_reading:;
   }
   g_window = window;
   SDL_SetWindowHitTest(window, HitTestCallback, NULL);
+  SDL_StopTextInput();
 
   if (!g_renderer_funcs.Initialize(window))
     return 1;
@@ -492,8 +678,9 @@ error_reading:;
     g_audiobuffer = (uint8 *)calloc(g_frames_per_block * have.channels * sizeof(int16), 1);
   }
 
-  PpuBeginDrawing(g_snes->ppu, g_pixels, 256 * 4, 0);
-  PpuBeginDrawing(g_my_ppu, g_my_pixels, 256 * 4, 0);
+  PpuBeginDrawing(g_snes->ppu, g_pixels, kPpuFramePitch, 0);
+  PpuBeginDrawing(g_my_ppu, g_my_pixels, kPpuFramePitch, 0);
+  UpdateNativeViewport();
 
   if (g_coop_enabled) {
     g_snes->disableRender = false;
@@ -530,11 +717,29 @@ error_reading:;
   const char *coop_stats = SDL_getenv("SMW_COOP_STATS");
   bool report_coop_stats = coop_stats && strcmp(coop_stats, "1") == 0;
   GamepadInfo *gi;
+  uint32 last_menu_frame = 0;
 
   while (running) {
+    bool menu_dirty = false;
     SDL_Event event;
 
     while (SDL_PollEvent(&event)) {
+      GameMenuInfo info = GetGameMenuInfo();
+      GameMenuAction action;
+      bool was_open = g_menu.open;
+      int mouse_x = -1, mouse_y = -1;
+      if (was_open && event.type == SDL_MOUSEBUTTONDOWN)
+        MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
+      if (GameMenuEvent(&g_menu, &info, &event, mouse_x, mouse_y, &action)) {
+        menu_dirty |= g_menu.open || was_open;
+        if (was_open != g_menu.open)
+          ClearInputState();
+        if (action != kMenuNone) {
+          ApplyGameMenuAction(action);
+          lastTick = SDL_GetTicks();
+        }
+        continue;
+      }
       switch (event.type) {
       case SDL_CONTROLLERDEVICEADDED:
         OpenOneGamepad(event.cdevice.which);
@@ -645,6 +850,10 @@ error_reading:;
         coop_steps += stepped;
         coop_presented++;
       } else {
+        if (menu_dirty || (g_menu.open && SDL_GetTicks() - last_menu_frame >= 32)) {
+          DrawPpuFrameWithPerf(false);
+          last_menu_frame = SDL_GetTicks();
+        }
         SDL_Delay(1);
       }
       if (report_coop_stats) {
@@ -660,13 +869,16 @@ error_reading:;
       continue;
     }
 
-    if (g_paused != audiopaused) {
-      audiopaused = g_paused;
+    if ((g_paused || g_menu.open) != audiopaused) {
+      audiopaused = g_paused || g_menu.open;
       if (g_audio_device)
         SDL_PauseAudioDevice(g_audio_device, audiopaused);
     }
 
-    if (g_paused) {
+    if (g_paused || g_menu.open) {
+      if (g_menu.open || menu_dirty)
+        DrawPpuFrameWithPerf(false);
+      lastTick = SDL_GetTicks();
       SDL_Delay(16);
       continue;
     }
@@ -677,7 +889,12 @@ error_reading:;
     if (g_input_state & 0xf0000)
       g_gamepad[1].axis_buttons = 0;
     uint32 inputs = g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
-    bool is_replay = RtlRunFrame(inputs | GetActiveControllers());
+    inputs |= GetActiveControllers();
+    bool is_replay = RtlRunFrame(inputs);
+    if (g_menu.speed == 2) {
+      g_rtl_game_info->draw_ppu_frame();
+      is_replay = RtlRunFrame(inputs);
+    }
 
     frameCtr++;
     g_snes->disableRender = (g_turbo ^ (is_replay & g_replay_turbo)) && (frameCtr & (g_turbo ? 0xf : 0x7f)) != 0;
@@ -702,7 +919,7 @@ error_reading:;
 
     if (!g_snes->disableRender && !g_config.disable_frame_delay) {
       static const uint8 delays[3] = { 17, 17, 16 }; // 60 fps
-      lastTick += delays[frameCtr % 3];
+      lastTick += delays[frameCtr % 3] * (g_menu.speed == 0 ? 2 : 1);
 
       if (lastTick > curTick) {
         uint32 delta = lastTick - curTick;
@@ -721,6 +938,7 @@ error_reading:;
   if (!g_coop && g_config.autosave)
     HandleCommand(kKeys_Save + 0, true);
   CoopClose(g_coop);
+  ByteArray_Destroy(&g_offline_state);
 
   // clean sdl
   SDL_PauseAudioDevice(g_audio_device, 1);
@@ -829,6 +1047,8 @@ static void HandleCommand(uint32 j, bool pressed) {
     case kKeys_CheatLife: RtlCheat('w'); break;
     case kKeys_CheatJump: RtlCheat('q'); break;
     case kKeys_ToggleWhichFrame:
+      if (RtlUsesOnlyNativeFrames())
+        break;
       g_other_image = !g_other_image;
       printf("Image=%d\n", g_other_image);
       break;
@@ -874,13 +1094,18 @@ static void HandleCommand(uint32 j, bool pressed) {
 }
 
 static void HandleInput(int keyCode, int keyMod, bool pressed) {
-  int j = FindCmdForSdlKey(keyCode, (SDL_Keymod)keyMod);
+  int j = GameMenuKeyCommand(&g_menu, keyCode, (SDL_Keymod)keyMod);
   if (j != 0)
     HandleCommand(j, pressed);
 }
 
 static uint32 GetActiveControllers() {
   uint32 ctrl = g_config.has_keyboard_controls;
+  for (int i = 0; i < kGameMenuButtons; i++)
+    if (g_menu.bindings[i]) {
+      ctrl |= 1;
+      break;
+    }
   ctrl |= g_gamepad[0].joystick_id != -1 ? 1 : 0;
   ctrl |= g_gamepad[1].joystick_id != -1 ? 2 : 0;
   return ctrl << 30;

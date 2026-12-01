@@ -1,6 +1,7 @@
 #include "consts.h"
 #include "funcs.h"
 #include "smw_rtl.h"
+#include "snes/ppu.h"
 #include "variables.h"
 #include "assets/smw_assets.h"
 
@@ -2185,6 +2186,8 @@ LABEL_25:
             if ((j & 0x80) == 0) {
               spr_current_status[j] = 8;
               spr_spriteid[j] = kSprStatus09_Stunned_SpriteKoopasSpawn[spr_spriteid[k]];
+              if (SmwUsesWideSpriteRange())
+                spr_load_status_table_index[j] = 0xff;
               InitializeNormalSpriteRAMTables(j);
               SetSprXPos(j, GetSprXPos(k));
               SetSprYPos(j, GetSprYPos(k));
@@ -2644,6 +2647,10 @@ void GenericGFXRtDraw2Tiles16x16sStacked_019DA9(uint8 k, uint8 j, uint8 r0) {  /
   uint8 v6 = spr_xoffscreen_flag[k] | 2;
   sprites_oamtile_size_buffer[v5 + 64] = v6;
   sprites_oamtile_size_buffer[v5 + 65] = v6;
+  if (g_ppu->extraLeftRight) {
+    int16 x = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos);
+    g_ppu->wideSpriteX[v5 + 64] = g_ppu->wideSpriteX[v5 + 65] = x;
+  }
   GenericGFXRtMoveTileOffscreenVertically(k, v5);
 }
 
@@ -2742,6 +2749,8 @@ void GenericGFXRtDraw1Tile16x16_019F0F(uint8 k, uint8 r4) {  // 019f0f
   oam[64].flags = sprites_tile_priority | r4 | a;
   v1 >>= 2;
   sprites_oamtile_size_buffer[v1 + 64] = spr_xoffscreen_flag[v3] | 2;
+  if (g_ppu->extraLeftRight)
+    g_ppu->wideSpriteX[v1 + 64] = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos);
   GenericGFXRtMoveTileOffscreenVertically(v3, v1);
 }
 
@@ -3043,7 +3052,7 @@ GetDrawInfoRes GetDrawInfo_Bank01_ReturnsTwice(uint8 k) {  // 01a365
 
   uint16 tx = GetSprXPos(k) + 0x40 - mirror_current_layer1_xpos;
   spr_table15c4[k] = (tx >= 0x180);
-  if (tx >= 0x180) {
+  if (tx >= 0x180 && !SmwSpriteInWideRange(k)) {
     return (GetDrawInfoRes) { .idx = 0xff, .x = r0, .y = r1 };
   } else {
     uint8 v2 = (spr_current_status[k] != 9 && (spr_property_bits190f[k] & 0x20) != 0) ? 1 : 0;
@@ -3062,10 +3071,12 @@ void GenericGFXRtMoveTileOffscreenVertically(uint8 k, uint8 j) {  // 01a3df
   if (v2 & 1) {
     sprites_oamtile_size_buffer[j + 64] = 1;
     oam[64].xpos = 0x80;
+    g_ppu->wideSpriteX[j + 64] = INT16_MAX;
   }
   if (v2 & 2) {
     sprites_oamtile_size_buffer[j + 65] = 1;
     oam[65].xpos = 0x80;
+    g_ppu->wideSpriteX[j + 65] = INT16_MAX;
   }
 }
 
@@ -3695,7 +3706,7 @@ void SubOffscreen_Bank01_01AC33(uint8 k, uint8 r3) {  // 01ac33
       bool want_erase = g_lunar_magic ? LmHook_WantEraseSprite(k, y) : !sign8(((y + 80) >> 8) - 2);
       if (want_erase) {
         SubOffscreen_Bank01_EraseSprite(k);
-      } else if ((spr_property_bits167a[k] & 4) == 0) {
+      } else if ((spr_property_bits167a[k] & 4) == 0 && !SmwSpriteInWideRange(k)) {
         uint8 v4 = r3 | counter_global_frames & 1;
         uint16 t = PAIR16(kSubOffscreen_Bank01_SpriteOffScreen2_Hi[v4], kSubOffscreen_Bank01_SpriteOffScreen2_Lo[v4]) +
             mirror_current_layer1_xpos - GetSprXPos(k);
@@ -3712,11 +3723,8 @@ void SubOffscreen_Bank01_EraseSprite(uint8 k) {  // 01ac80
     sprites_sprite_to_respawn = spr_spriteid[k];
     timer_respawn_sprite = -1;
   }
-  if (spr_current_status[k] >= 8) {
-    uint8 v1 = spr_load_status_table_index[k];
-    if (v1 != 0xFF)
-      sprites_load_status[v1] = 0;
-  }
+  if (spr_current_status[k] >= 8)
+    SmwReleaseLevelSprite(k);
   spr_current_status[k] = 0;
 }
 
@@ -4562,6 +4570,8 @@ void FinishOAMWrite(uint8 k, uint8 j, uint8 a) {  // 01b7bb
     sprites_oamtile_size_buffer[v4 + 64] = v5;
     OamEnt *oam = get_OamEnt(oam_buf, v3);
     uint16 r4w = r2w + (int8)(oam[64].xpos - r7);
+    if (g_ppu->extraLeftRight)
+      g_ppu->wideSpriteX[v4 + 64] = (int16)(r4w - mirror_current_layer1_xpos);
     if (FinishOAMWrite_01B844(r4w))
       sprites_oamtile_size_buffer[(v3 >> 2) + 64] |= 1;
     if (Spr05F_BrownChainedPlatform_01C9BF(r0w + (int8)(oam[64].ypos - r6)))
@@ -5629,7 +5639,7 @@ LABEL_15:
 void Spr05F_BrownChainedPlatform_Init(uint8 k) {  // 01c74a
   spr_table151c[k] = 0x80;
   spr_table1528[k] = 1;
-  AddSprXYPos(k, 120, 104);
+  AddSprXYPos(k, kSmwChainedPlatformInitXOffset, 104);
 }
 
 void Spr05F_BrownChainedPlatform(uint8 k) {  // 01c773
@@ -5719,13 +5729,16 @@ void Spr05F_BrownChainedPlatform(uint8 k) {  // 01c773
   uint8 xpos = v16[65].xpos;
   PointU16 pt2;
   do {
-    sprites_oamtile_size_buffer[(v15 >> 2) + 64] = 2;
-    int8 v17 = 0;
+    unsigned oam_slot = (v15 >> 2) + 64;
+    sprites_oamtile_size_buffer[oam_slot] = 2;
     OamEnt *v18 = get_OamEnt(oam_buf, v15);
     int8 v19 = v18[64].xpos - xpos;
-    uint16 r4w = r2w + (int8)v19;
+    uint16 r4w = r2w + v19;
+    // This platform writes OAM directly, so keep each piece's full horizontal position here.
+    if (g_ppu->extraLeftRight)
+      g_ppu->wideSpriteX[oam_slot] = (int16)(r4w - mirror_current_layer1_xpos);
     if (FinishOAMWrite_01B844(r4w) & 1)
-      sprites_oamtile_size_buffer[(v15 >> 2) + 64] = 3;
+      sprites_oamtile_size_buffer[oam_slot] = 3;
     int8 v21 = v18[64].ypos - ypos;
     uint16 r9 = r0w + (int8)v21;
     if (Spr05F_BrownChainedPlatform_01C9BF(r9) & 1)
@@ -5811,10 +5824,10 @@ uint8 Spr05F_BrownChainedPlatform_01CA9C(uint8 k, PointU16 pt) {  // 01ca9c
 
 CalcTiltPlatformArgs Spr05F_BrownChainedPlatform_01CACB(uint8 k) {  // 01cacb
   CalcTiltPlatformArgs rv;
-  rv.temp14bc = 80;
+  rv.temp14bc = kSmwChainedPlatformSwingRadius;
   rv.temp14bf = 0;
   misc_rotating_object_xradius_hi = 0;
-  rv.temp14b0 = GetSprXPos(k) - 80;
+  rv.temp14b0 = GetSprXPos(k) - kSmwChainedPlatformSwingRadius;
   rv.temp14b2 = GetSprYPos(k);
   misc_m7_rotation = PAIR16(spr_table1528[k], spr_table151c[k]);
   return rv;

@@ -1,6 +1,7 @@
 #include "common_cpu_infra.h"
 #include "types.h"
 #include "common_rtl.h"
+#include "smw_rtl.h"
 #include "snes/cpu.h"
 #include "snes/snes.h"
 #include "tracing.h"
@@ -278,6 +279,10 @@ Snes *SnesInit(const uint8 *data, int data_size) {
     g_rtl_game_info->initialize();
     snes_reset(g_snes, true); // reset after loading
     PatchBugs(1, 0);
+    // Stock SMW uses the native rules for wider sprite streaming. The comparison
+    // mode still runs the original rules so its ROM and native frames can agree.
+    if (g_rtl_game_info == &kSmwGameInfo && !g_lunar_magic && !g_debug_flag && data_size == 524288)
+      g_runmode = RM_MINE;
   } else {
     g_runmode = RM_MINE;
     g_snes->cart->ramSize = 2048;
@@ -357,6 +362,10 @@ getout:
 
   if (g_got_mismatch_count)
     g_got_mismatch_count--;
+}
+
+bool RtlUsesOnlyNativeFrames(void) {
+  return g_runmode == RM_MINE;
 }
 
 void RtlRunFrameCompare() {

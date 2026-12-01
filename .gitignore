@@ -3,6 +3,8 @@
 /.vs/
 /packages/
 /saves/
+/campaigns/
+/smw-menu.cfg
 *.o
 /smw
 /build/

@@ -522,15 +522,36 @@ void RtlSaveCoopCheckpoint(ByteArray *checkpoint) {
   *checkpoint = state.array;
 }
 
+static bool CoopCheckpointHeaderMatches(const uint8 *data, size_t size) {
+  return data && size >= sizeof(kCoopCheckpointVersion) + sizeof(snes_frame_counter) &&
+         memcmp(data, kCoopCheckpointVersion, sizeof(kCoopCheckpointVersion)) == 0;
+}
+
+static bool CoopCheckpointSizeMatches(size_t size) {
+  CoopCheckpointSize expected = { { &CountCoopStateBytes }, sizeof(kCoopCheckpointVersion) };
+  ReadCoopState(&expected.base);
+  return size == expected.size;
+}
+
+bool RtlValidateCoopCheckpoint(const uint8 *data, size_t size, uint32 frame) {
+  if (!CoopCheckpointHeaderMatches(data, size))
+    return false;
+  int saved_frame;
+  memcpy(&saved_frame, data + sizeof(kCoopCheckpointVersion), sizeof(saved_frame));
+  if ((uint32)saved_frame != frame)
+    return false;
+  RtlApuLock();
+  bool valid = CoopCheckpointSizeMatches(size);
+  RtlApuUnlock();
+  return valid;
+}
+
 bool RtlLoadCoopCheckpoint(const uint8 *data, size_t size) {
-  if (!data || size < sizeof(kCoopCheckpointVersion) ||
-      memcmp(data, kCoopCheckpointVersion, sizeof(kCoopCheckpointVersion)) != 0)
+  if (!CoopCheckpointHeaderMatches(data, size))
     return false;
 
   RtlApuLock();
-  CoopCheckpointSize expected = { { &CountCoopStateBytes }, sizeof(kCoopCheckpointVersion) };
-  ReadCoopState(&expected.base);
-  if (size != expected.size) {
+  if (!CoopCheckpointSizeMatches(size)) {
     RtlApuUnlock();
     return false;
   }
@@ -538,6 +559,8 @@ bool RtlLoadCoopCheckpoint(const uint8 *data, size_t size) {
   const uint8 *payload = data + sizeof(kCoopCheckpointVersion);
   LoadFuncState state = { { &loadFunc }, payload, data + size };
   TransferCoopState(&state.base);
+  PpuResetWideSpritePositions(g_snes->ppu);
+  PpuResetWideSpritePositions(g_my_ppu);
   RtlRestoreMusicAfterLoad_Locked(false);
   RtlApuUnlock();
 
@@ -546,15 +569,18 @@ bool RtlLoadCoopCheckpoint(const uint8 *data, size_t size) {
   return true;
 }
 
-void RtlSaveSnapshot(const char *filename, bool saving_with_bug) {
+bool RtlSaveSnapshot(const char *filename, bool saving_with_bug) {
   if (g_running_coop_frame)
-    return;
+    return false;
   FILE *f = fopen(filename, "wb");
+  if (!f)
+    return false;
   RtlApuLock();
   RtlSaveMusicStateToRam_Locked();
   StateRecorder_Save(&state_recorder, f, saving_with_bug);
   RtlApuUnlock();
-  fclose(f);
+  bool ok = !ferror(f);
+  return fclose(f) == 0 && ok;
 }
 
 static void RtlLoadFromFile(FILE *f, bool replay) {
@@ -562,6 +588,8 @@ static void RtlLoadFromFile(FILE *f, bool replay) {
 
   StateRecorder_Load(&state_recorder, f, replay);
   ppu_copy(g_my_ppu, g_snes->ppu);
+  PpuResetWideSpritePositions(g_snes->ppu);
+  PpuResetWideSpritePositions(g_my_ppu);
 
   RtlApuUnlock();
 }
@@ -587,17 +615,17 @@ void SmwLoadNextPlaybackSnapshot() {
   }
 }
 
-void RtlSaveLoad(int cmd, int slot) {
+bool RtlSaveLoad(int cmd, int slot) {
   char name[128];
   if (cmd == kSaveLoad_Replay && slot == 256) {
     g_playback_mode = 1;
     SmwLoadNextPlaybackSnapshot();
-    return;
+    return true;
   }
   if (slot >= 256) {
     int i = slot - 256;
     if (cmd == kSaveLoad_Save || i >= sizeof(kBugSaves) / sizeof(kBugSaves[0]))
-      return;
+      return false;
     sprintf(name, "saves/%s.sav", kBugSaves[i]);
   } else {
     if (game_id == kGameID_SMW)
@@ -611,13 +639,13 @@ void RtlSaveLoad(int cmd, int slot) {
     FILE *f = fopen(name, "rb");
     if (f == NULL) {
       printf("Failed fopen: %s\n", name);
-      return;
+      return false;
     }
     RtlLoadFromFile(f, cmd == kSaveLoad_Replay);
     fclose(f);
-  } else {
-    RtlSaveSnapshot(name, false);
+    return true;
   }
+  return RtlSaveSnapshot(name, false);
 }
 
 

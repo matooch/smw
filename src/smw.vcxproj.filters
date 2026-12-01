@@ -136,6 +136,9 @@
     <ClCompile Include="coop.c">
       <Filter>Common</Filter>
     </ClCompile>
+    <ClCompile Include="game_menu.c">
+      <Filter>Common</Filter>
+    </ClCompile>
     <ClCompile Include="common_rtl.c">
       <Filter>Common</Filter>
     </ClCompile>
@@ -250,6 +253,9 @@
       <Filter>Common</Filter>
     </ClInclude>
     <ClInclude Include="coop.h">
+      <Filter>Common</Filter>
+    </ClInclude>
+    <ClInclude Include="game_menu.h">
       <Filter>Common</Filter>
     </ClInclude>
     <ClInclude Include="common_rtl.h">

@@ -1,0 +1,420 @@
+#include "game_menu.h"
+#include "config.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifndef SMW_BUILD_VERSION
+#define SMW_BUILD_VERSION "0.1.0-dev"
+#endif
+
+enum { kDisplay, kControls, kPlay, kOnline, kAbout, kTabCount };
+enum { kRowStart = 44, kRowHeight = 13 };
+static const char *const kTabs[] = {"Display", "Keys", "Play", "Co-op", "About"};
+static const char *const kButtons[] = {
+  "Up", "Down", "Left", "Right", "Select", "Start", "A", "B", "X", "Y", "L", "R",
+};
+static const char kSettings[] = "smw-menu.cfg";
+
+static void SaveSettings(const GameMenu *m) {
+  FILE *file = fopen(kSettings, "w");
+  if (!file)
+    return;
+  fprintf(file, "1 %d %d %d %d", m->framing, m->scale, m->scanlines, m->speed);
+  for (int i = 0; i < kGameMenuButtons; i++)
+    fprintf(file, " %d", (int)m->bindings[i]);
+  fprintf(file, " %d\n", m->hud_edges);
+  fclose(file);
+}
+
+void GameMenuInit(GameMenu *m, int default_scale) {
+  *m = (GameMenu){.edit = -1, .scale = default_scale, .speed = 1};
+  strcpy(m->address, "127.0.0.1");
+  strcpy(m->port, "47861");
+  strcpy(m->campaign, "campaigns/co-op.campaign");
+  FILE *file = fopen(kSettings, "r");
+  if (!file)
+    return;
+  int version, framing, scale, scanlines, speed;
+  if (fscanf(file, "%d%d%d%d%d", &version, &framing, &scale, &scanlines, &speed) == 5 &&
+      version == 1 && (unsigned)framing < 3 && scale >= 1 && scale <= 10 &&
+      (unsigned)scanlines < 3 && (unsigned)speed < 3) {
+    m->framing = framing;
+    m->scale = scale;
+    m->scanlines = scanlines;
+    m->speed = speed;
+    for (int i = 0, key; i < kGameMenuButtons && fscanf(file, "%d", &key) == 1; i++)
+      m->bindings[i] = key;
+    int hud_edges;
+    if (fscanf(file, "%d", &hud_edges) == 1)
+      m->hud_edges = hud_edges == 1;
+  }
+  fclose(file);
+}
+
+void GameMenuClose(GameMenu *m) {
+  m->open = false;
+  if (m->tab == kOnline && m->edit >= 0)
+    SDL_StopTextInput();
+  m->edit = -1;
+}
+
+int GameMenuWidth(const GameMenu *m) {
+  static const int widths[] = {256, 398, kGameMenuMaxWidth};
+  return widths[m->framing];
+}
+
+static SDL_Keycode Binding(const GameMenu *m, int row) {
+  return m->bindings[row] ? m->bindings[row] : GetKeyboardBinding(kKeys_Controls + row);
+}
+
+int GameMenuKeyCommand(const GameMenu *m, SDL_Keycode key, SDL_Keymod mod) {
+  int cmd = FindCmdForSdlKey(key, mod);
+  if (!(mod & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT | KMOD_GUI))) {
+    for (int i = 0; i < kGameMenuButtons; i++)
+      if (m->bindings[i] == key && key != SDLK_UNKNOWN)
+        return kKeys_Controls + i;
+  }
+  if (cmd >= kKeys_Controls && cmd <= kKeys_Controls_Last && m->bindings[cmd - kKeys_Controls])
+    return 0;
+  return cmd;
+}
+
+static int RowCount(const GameMenu *m, const GameMenuInfo *info) {
+  switch (m->tab) {
+  case kDisplay: return 5;
+  case kControls: return kGameMenuButtons;
+  case kPlay: return info->online ? 2 : 4;
+  case kOnline: return info->online ? 2 : 5;
+  default: return 0;
+  }
+}
+
+static void SetTab(GameMenu *m, int tab) {
+  m->tab = (tab + kTabCount) % kTabCount;
+  m->row = 0;
+  m->notice[0] = 0;
+}
+
+static int Cycle(int value, int step, int count) {
+  return (value + count + step) % count;
+}
+
+static GameMenuAction Select(GameMenu *m, const GameMenuInfo *info, int step, bool accept) {
+  m->notice[0] = 0;
+  if (m->tab == kDisplay) {
+    if (m->row == 4)
+      return accept ? kMenuFullscreen : kMenuNone;
+    if (m->row == 3) {
+      m->hud_edges = !m->hud_edges;
+      SaveSettings(m);
+      return kMenuHudChanged;
+    }
+    if (m->row == 0)
+      m->scanlines = Cycle(m->scanlines, step, 3);
+    else if (m->row == 1)
+      m->scale = Cycle(m->scale - 1, step, 10) + 1;
+    else
+      m->framing = Cycle(m->framing, step, 3);
+    SaveSettings(m);
+    return m->row ? kMenuWindowChanged : kMenuNone;
+  }
+  if (m->tab == kControls && accept) {
+    m->edit = m->row;
+  } else if (m->tab == kPlay) {
+    if (info->online)
+      return accept && m->row == 1 ? kMenuCheckpoint : kMenuNone;
+    if (m->row == 0) {
+      m->speed = Cycle(m->speed, step, 3);
+      SaveSettings(m);
+    } else if (m->row == 1) {
+      m->slot = Cycle(m->slot, step, 10);
+    } else if (accept) {
+      return m->row == 2 ? kMenuSave : kMenuLoad;
+    }
+  } else if (m->tab == kOnline && accept) {
+    if (info->online)
+      return m->row == 1 ? kMenuDisconnect : kMenuNone;
+    if (!info->can_connect) {
+      strcpy(m->notice, "CO-OP UNAVAILABLE FOR THIS GAME");
+    } else if (m->row < 3) {
+      m->edit = m->row;
+      SDL_StartTextInput();
+      SDL_SetTextInputRect(&(SDL_Rect){32, 60, 196, 20});
+    } else if (!m->address[0] || !m->port[0] || !m->campaign[0]) {
+      strcpy(m->notice, "ENTER ADDRESS, PORT AND SAVE PATH");
+    } else {
+      char *end;
+      long port = strtol(m->port, &end, 10);
+      if (*end || port < 1 || port > 65535)
+        strcpy(m->notice, "PORT MUST BE 1 TO 65535");
+      else
+        return m->row == 3 ? kMenuHost : kMenuJoin;
+    }
+  }
+  return kMenuNone;
+}
+
+static void EditText(GameMenu *m, const SDL_Event *event) {
+  char *field = m->edit == 0 ? m->address : m->edit == 1 ? m->port : m->campaign;
+  size_t size = m->edit == 0 ? sizeof(m->address) : m->edit == 1 ? sizeof(m->port) : sizeof(m->campaign);
+  size_t length = strlen(field);
+  if (event->type == SDL_TEXTINPUT) {
+    for (const char *text = event->text.text; *text && length + 1 < size; text++)
+      if (*text >= 32 && *text <= 126 && (m->edit != 1 || (*text >= '0' && *text <= '9')))
+        field[length++] = *text;
+    field[length] = 0;
+  } else if (event->type == SDL_KEYDOWN) {
+    SDL_Keycode key = event->key.keysym.sym;
+    if (key == SDLK_BACKSPACE && length)
+      field[length - 1] = 0;
+    if (key == SDLK_BACKSPACE && (event->key.keysym.mod & (KMOD_CTRL | KMOD_GUI)))
+      field[0] = 0;
+    if (key == SDLK_ESCAPE || key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+      SDL_StopTextInput();
+      m->edit = -1;
+    }
+  }
+}
+
+static void Rebind(GameMenu *m, SDL_Keycode key) {
+  int row = m->edit;
+  m->edit = -1;
+  if (key == SDLK_ESCAPE)
+    return;
+  int command = GameMenuKeyCommand(m, key, KMOD_NONE);
+  if (key == SDLK_UNKNOWN || (command && command != kKeys_Controls + row)) {
+    strcpy(m->notice, "KEY IS ALREADY USED");
+    return;
+  }
+  m->bindings[row] = key;
+  SaveSettings(m);
+}
+
+bool GameMenuEvent(GameMenu *m, const GameMenuInfo *info, const SDL_Event *event,
+                   int mouse_x, int mouse_y, GameMenuAction *action) {
+  *action = kMenuNone;
+  SDL_Keycode key = event->type == SDL_KEYDOWN ? event->key.keysym.sym : SDLK_UNKNOWN;
+  bool guide = event->type == SDL_CONTROLLERBUTTONDOWN && event->cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE;
+  if (event->type == SDL_KEYUP && event->key.keysym.sym == SDLK_ESCAPE)
+    return true;
+  if (!m->open) {
+    if (key != SDLK_ESCAPE && !guide)
+      return false;
+    if (!guide && event->key.repeat)
+      return true;
+    m->open = true;
+    return true;
+  }
+  int rows = RowCount(m, info);
+  if (m->row >= rows)
+    m->row = rows ? rows - 1 : 0;
+  if (m->tab == kOnline && m->edit >= 0) {
+    EditText(m, event);
+  } else if (m->tab == kControls && m->edit >= 0) {
+    if (key != SDLK_UNKNOWN)
+      Rebind(m, key);
+  } else {
+    if (event->type == SDL_KEYDOWN && event->key.repeat &&
+        (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_TAB))
+      return true;
+    if (event->type == SDL_CONTROLLERBUTTONDOWN) {
+      switch (event->cbutton.button) {
+      case SDL_CONTROLLER_BUTTON_DPAD_UP: key = SDLK_UP; break;
+      case SDL_CONTROLLER_BUTTON_DPAD_DOWN: key = SDLK_DOWN; break;
+      case SDL_CONTROLLER_BUTTON_DPAD_LEFT: key = SDLK_LEFT; break;
+      case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: key = SDLK_RIGHT; break;
+      case SDL_CONTROLLER_BUTTON_A: key = SDLK_RETURN; break;
+      case SDL_CONTROLLER_BUTTON_B: key = SDLK_ESCAPE; break;
+      case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: SetTab(m, m->tab - 1); break;
+      case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: SetTab(m, m->tab + 1); break;
+      }
+    }
+    if (guide || (key == SDLK_ESCAPE && (event->type != SDL_KEYDOWN || !event->key.repeat))) {
+      GameMenuClose(m);
+    } else if (key == SDLK_TAB) {
+      SetTab(m, m->tab + ((event->key.keysym.mod & KMOD_SHIFT) ? -1 : 1));
+    } else if (rows && (key == SDLK_UP || key == SDLK_DOWN)) {
+      m->row = Cycle(m->row, key == SDLK_UP ? -1 : 1, rows);
+      m->notice[0] = 0;
+    } else if (rows && (key == SDLK_LEFT || key == SDLK_RIGHT ||
+                        key == SDLK_RETURN || key == SDLK_KP_ENTER)) {
+      *action = Select(m, info, key == SDLK_LEFT ? -1 : 1, key == SDLK_RETURN || key == SDLK_KP_ENTER);
+    } else if (event->type == SDL_MOUSEBUTTONDOWN && event->button.button == SDL_BUTTON_LEFT &&
+               mouse_x >= 10 && mouse_x < 246) {
+      if (mouse_y >= 26 && mouse_y < 40) {
+        SetTab(m, (mouse_x - 10) / 48);
+      } else if (mouse_y >= kRowStart && mouse_y < kRowStart + rows * kRowHeight) {
+        m->row = (mouse_y - kRowStart) / kRowHeight;
+        *action = Select(m, info, 1, true);
+      }
+    }
+  }
+  return event->type == SDL_KEYDOWN || event->type == SDL_KEYUP || event->type == SDL_TEXTINPUT ||
+         event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP ||
+         event->type == SDL_MOUSEWHEEL || event->type == SDL_CONTROLLERBUTTONDOWN ||
+         event->type == SDL_CONTROLLERBUTTONUP || event->type == SDL_CONTROLLERAXISMOTION;
+}
+
+typedef struct MenuCanvas {
+  uint8 *pixels;
+  int pitch, scale, offset;
+} MenuCanvas;
+
+static void Fill(MenuCanvas *c, int x, int y, int w, int h, uint32 color) {
+  x = (x + c->offset) * c->scale;
+  y *= c->scale;
+  w *= c->scale;
+  h *= c->scale;
+  for (int row = 0; row < h; row++) {
+    uint32 *out = (uint32 *)(c->pixels + (y + row) * c->pitch) + x;
+    for (int col = 0; col < w; col++)
+      out[col] = color;
+  }
+}
+
+static const uint8 *Glyph(unsigned char ch) {
+  static const uint8 upper[][5] = {
+    {0x7e,0x09,0x09,0x09,0x7e}, {0x7f,0x49,0x49,0x49,0x36}, {0x3e,0x41,0x41,0x41,0x22},
+    {0x7f,0x41,0x41,0x22,0x1c}, {0x7f,0x49,0x49,0x49,0x41}, {0x7f,0x09,0x09,0x09,0x01},
+    {0x3e,0x41,0x49,0x49,0x7a}, {0x7f,0x08,0x08,0x08,0x7f}, {0x41,0x41,0x7f,0x41,0x41},
+    {0x20,0x40,0x41,0x3f,0x01}, {0x7f,0x08,0x14,0x22,0x41}, {0x7f,0x40,0x40,0x40,0x40},
+    {0x7f,0x02,0x0c,0x02,0x7f}, {0x7f,0x04,0x08,0x10,0x7f}, {0x3e,0x41,0x41,0x41,0x3e},
+    {0x7f,0x09,0x09,0x09,0x06}, {0x3e,0x41,0x51,0x21,0x5e}, {0x7f,0x09,0x19,0x29,0x46},
+    {0x46,0x49,0x49,0x49,0x31}, {0x01,0x01,0x7f,0x01,0x01}, {0x3f,0x40,0x40,0x40,0x3f},
+    {0x1f,0x20,0x40,0x20,0x1f}, {0x7f,0x20,0x18,0x20,0x7f}, {0x63,0x14,0x08,0x14,0x63},
+    {0x03,0x04,0x78,0x04,0x03}, {0x61,0x51,0x49,0x45,0x43},
+  };
+  static const uint8 lower[][5] = {
+    {0x20,0x54,0x54,0x54,0x78}, {0x7f,0x48,0x44,0x44,0x38}, {0x38,0x44,0x44,0x44,0x28},
+    {0x38,0x44,0x44,0x48,0x7f}, {0x38,0x54,0x54,0x54,0x18}, {0x08,0x7e,0x09,0x01,0x02},
+    {0x0c,0x52,0x52,0x52,0x3e}, {0x7f,0x08,0x04,0x04,0x78}, {0x00,0x44,0x7d,0x40,0x00},
+    {0x20,0x40,0x44,0x3d,0x00}, {0x7f,0x10,0x28,0x44,0x00}, {0x00,0x41,0x7f,0x40,0x00},
+    {0x7c,0x04,0x18,0x04,0x78}, {0x7c,0x08,0x04,0x04,0x78}, {0x38,0x44,0x44,0x44,0x38},
+    {0x7c,0x14,0x14,0x14,0x08}, {0x08,0x14,0x14,0x18,0x7c}, {0x7c,0x08,0x04,0x04,0x08},
+    {0x48,0x54,0x54,0x54,0x20}, {0x04,0x3f,0x44,0x40,0x20}, {0x3c,0x40,0x40,0x20,0x7c},
+    {0x1c,0x20,0x40,0x20,0x1c}, {0x3c,0x40,0x30,0x40,0x3c}, {0x44,0x28,0x10,0x28,0x44},
+    {0x0c,0x50,0x50,0x50,0x3c}, {0x44,0x64,0x54,0x4c,0x44},
+  };
+  static const uint8 digits[][5] = {
+    {0x3e,0x51,0x49,0x45,0x3e}, {0x00,0x42,0x7f,0x40,0x00}, {0x42,0x61,0x51,0x49,0x46},
+    {0x21,0x41,0x45,0x4b,0x31}, {0x18,0x14,0x12,0x7f,0x10}, {0x27,0x45,0x45,0x45,0x39},
+    {0x3c,0x4a,0x49,0x49,0x30}, {0x01,0x71,0x09,0x05,0x03}, {0x36,0x49,0x49,0x49,0x36},
+    {0x06,0x49,0x49,0x29,0x1e},
+  };
+  static const uint8 symbols[][5] = {
+    {0,0,0,0,0}, {0,0x60,0x60,0,0}, {0,0x36,0x36,0,0}, {8,8,8,8,8},
+    {0x20,0x10,0x08,0x04,0x02}, {0x02,0x04,0x08,0x10,0x20}, {0x40,0x40,0x40,0x40,0x40},
+    {0x02,0x01,0x51,0x09,0x06}, {0x23,0x13,0x08,0x64,0x62}, {0,8,0x14,0x22,0x41},
+    {0x41,0x22,0x14,8,0}, {0,0,0x5f,0,0}, {0,0x40,0x20,0,0},
+  };
+  static const char symbol_names[] = " .:-/\\_?%<>!,";
+  if (ch >= 'A' && ch <= 'Z') return upper[ch - 'A'];
+  if (ch >= 'a' && ch <= 'z') return lower[ch - 'a'];
+  if (ch >= '0' && ch <= '9') return digits[ch - '0'];
+  const char *p = strchr(symbol_names, ch);
+  return symbols[p ? p - symbol_names : 7];
+}
+
+static void Text(MenuCanvas *c, int x, int y, const char *text, int count, int scale, uint32 color) {
+  for (; *text && count > 0; --count, ++text, x += 6 * scale) {
+    const uint8 *glyph = Glyph((unsigned char)*text);
+    for (int col = 0; col < 5; col++)
+      for (int row = 0; row < 7; row++)
+        if (glyph[col] & (1 << row))
+          Fill(c, x + col * scale, y + row * scale, scale, scale, color);
+  }
+}
+
+static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row, char *buf, size_t size) {
+  switch (m->tab) {
+  case kDisplay:
+    switch (row) {
+    case 0: return (const char *const[]){"Off", "Soft", "Strong"}[m->scanlines];
+    case 1:
+      snprintf(buf, size, "%d x %d", GameMenuWidth(m) * m->scale, 224 * m->scale);
+      return buf;
+    case 2: return (const char *const[]){"Original", "16:9 native", "21:9 native"}[m->framing];
+    case 3: return m->hud_edges ? "Screen edges" : "Classic position";
+    }
+    break;
+  case kControls:
+    return m->edit == row ? "Press a key..." : SDL_GetKeyName(Binding(m, row));
+  case kPlay:
+    if (row == 0)
+      return info->online ? "1x" : (const char *const[]){"50%", "100%", "200%"}[m->speed];
+    if (!info->online && row == 1) {
+      snprintf(buf, size, "%d", m->slot + 1);
+      return buf;
+    }
+    break;
+  case kOnline:
+    if (info->online)
+      return row == 0 ? info->online_status : "";
+    if (row < 3)
+      return row == 0 ? m->address : row == 1 ? m->port : m->campaign;
+    break;
+  }
+  return "";
+}
+
+static const char *RowLabel(const GameMenu *m, const GameMenuInfo *info, int row) {
+  static const char *const display[] = {"Scan lines", "Resolution", "Viewport", "HUD placement", "Toggle fullscreen"};
+  static const char *const play[] = {"Game speed", "Save slot", "Save snapshot", "Load snapshot"};
+  static const char *const online[] = {"Address", "Port", "Save path", "Host game", "Join game"};
+  switch (m->tab) {
+  case kDisplay: return display[row];
+  case kControls: return kButtons[row];
+  case kPlay: return info->online && row == 1 ? "Make checkpoint" : play[row];
+  case kOnline: return info->online ? (row == 0 ? "Status" : "Disconnect") : online[row];
+  default: return "";
+  }
+}
+
+void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
+                  int pitch, int width, int pixel_scale) {
+  MenuCanvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  const uint32 panel = 0xff111c2b, tab = 0xff1f2e42, focus = 0xff334761;
+  const uint32 primary = 0xfff3ebd9, muted = 0xffa7b6ca, highlight = 0xffffcc73;
+  Fill(&c, 8, 7, 240, 210, panel);
+  Fill(&c, 8, 7, 240, 2, highlight);
+  Text(&c, 15, 13, "Game menu", 16, 1, primary);
+  Text(&c, 175, 13, "Esc back", 12, 1, muted);
+  for (int i = 0; i < kTabCount; i++) {
+    int x = 10 + i * 48;
+    Fill(&c, x, 26, 46, 14, m->tab == i ? focus : tab);
+    Text(&c, x + 2, 30, kTabs[i], 7, 1, m->tab == i ? highlight : primary);
+  }
+  for (int row = 0; row < RowCount(m, info); row++) {
+    int y = kRowStart + row * kRowHeight;
+    bool chosen = row == m->row;
+    if (chosen)
+      Fill(&c, 12, y, 232, kRowHeight - 1, focus);
+    Text(&c, 17, y + 3, RowLabel(m, info, row), 19, 1, chosen ? highlight : primary);
+    char value_buf[32];
+    const char *value = RowValue(m, info, row, value_buf, sizeof(value_buf));
+    int x = m->tab == kOnline && !info->online ? 75 : 122;
+    int max_chars = (241 - x) / 6;
+    size_t len = strlen(value);
+    if (m->tab == kOnline && !info->online && m->edit == row && len > (size_t)max_chars)
+      value += len - max_chars;
+    Text(&c, x, y + 3, value, max_chars, 1, chosen ? primary : muted);
+  }
+  if (m->tab == kAbout) {
+    char value[40];
+    Text(&c, 17, 49, "Build " SMW_BUILD_VERSION, 37, 1, primary);
+    snprintf(value, sizeof(value), "Co-op protocol %u", info->protocol);
+    Text(&c, 17, 66, value, 37, 1, muted);
+  } else if (m->tab == kPlay && info->online && info->saved_frame) {
+    char value[40];
+    snprintf(value, sizeof(value), "Saved frame %u / turn %u", info->saved_frame, info->saved_turn);
+    Text(&c, 17, 77, value, 37, 1, muted);
+  }
+  bool completed = m->tab == kPlay && m->checkpoint_waiting && info->saved_frame > m->checkpoint_after;
+  const char *hint = completed ? "Checkpoint saved to both players" : m->notice[0] ? m->notice : m->edit >= 0 ?
+      (m->tab == kOnline ? "Enter done / Ctrl-Backspace clear" : "Esc cancel") :
+      m->tab == kDisplay ? "Native view with level background" :
+      "Tab pages / Arrows / Enter select";
+  Text(&c, 15, 207, hint, 38, 1, m->notice[0] ? highlight : muted);
+}

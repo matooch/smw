@@ -42,7 +42,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 5,
+  kProtocolVersion = 10,
   kBufferSize = 1024 * 1024,
   kIoChunk = 64 * 1024,
   kHeaderSize = 5,
@@ -55,6 +55,7 @@ enum {
   kRetryMs = 1000,
   kHeartbeatMs = 1000,
   kConnectionTimeoutMs = 10000,
+  kCheckpointIntervalFrames = 10 * 60,
 };
 
 typedef enum CoopPhase {
@@ -67,6 +68,7 @@ typedef enum CoopPacket {
   kHelloPacket = 1, kFramePacket, kOfferPacket, kReadyPacket, kCommitPacket,
   kCatchupRequestPacket, kCatchupCheckpointPacket,
   kStartPacket, kStartReadyPacket, kStartGoPacket, kCampaignPacket, kHeartbeatPacket,
+  kLevelCheckpointPacket, kLevelCheckpointReadyPacket,
 } CoopPacket;
 
 typedef struct SocketBuffer {
@@ -84,6 +86,7 @@ struct CoopSession {
   bool takeover;
   bool expected_switch;
   bool catchup_requested, catchup_pending;
+  bool checkpoint_requested;
   bool has_played, reconnecting;
   uint32 frame;
   uint32 turn;
@@ -91,9 +94,11 @@ struct CoopSession {
   uint32 next_catchup_frame;
   uint32 asset_hash;
   uint32 last_received, last_sent, retry_since;
+  uint32 saved_frame, saved_turn, level_checkpoint_frame, level_checkpoint_turn;
   SocketBuffer incoming, outgoing;
   ByteArray checkpoint;
   ByteArray initial_checkpoint;
+  ByteArray level_checkpoint;
   const char *campaign;
   uint64 campaign_id;
   FILE *campaign_lock;
@@ -201,16 +206,17 @@ static uint32 CampaignHash(const uint8 *header, size_t header_size,
   return HashBytes(hash, checkpoint, size);
 }
 
-static void EncodeCampaignHeader(const CoopSession *s, uint8 *header) {
+static void EncodeCampaignHeader(const CoopSession *s, uint8 *header, uint32 frame, uint32 turn,
+                                 const uint8 *checkpoint, size_t size) {
   memcpy(header, "SMC2", 4);
   Write32(header + 4, s->asset_hash);
-  Write32(header + 8, s->turn);
-  Write32(header + 12, s->frame);
-  Write32(header + 16, (uint32)s->checkpoint.size);
+  Write32(header + 8, turn);
+  Write32(header + 12, frame);
+  Write32(header + 16, (uint32)size);
   Write32(header + 24, (uint32)s->campaign_id);
   Write32(header + 28, (uint32)(s->campaign_id >> 32));
   Write32(header + 32, s->local_player);
-  Write32(header + 20, CampaignHash(header, kCampaignHeaderSize, s->checkpoint.data, s->checkpoint.size));
+  Write32(header + 20, CampaignHash(header, kCampaignHeaderSize, checkpoint, size));
 }
 
 static bool DecodeCampaign(const CoopSession *s, const uint8 *data, size_t size,
@@ -236,7 +242,7 @@ static bool DecodeCampaign(const CoopSession *s, const uint8 *data, size_t size,
   }
   record->turn = Read32(data + 8);
   record->frame = Read32(data + 12);
-  bool valid_position = record->size ? record->turn != 0 && record->frame != 0 :
+  bool valid_position = record->size ? record->frame != 0 :
       record->turn == 0 && record->frame == 0;
   return valid_position && record->size <= kBufferSize - kHeaderSize - kCampaignHeaderSize &&
          record->size == Read32(data + 16) &&
@@ -292,7 +298,9 @@ static void ConnectionLost(CoopSession *s, const char *error) {
   s->incoming.begin = s->incoming.end = 0;
   s->outgoing.begin = s->outgoing.end = 0;
   s->catchup_pending = s->catchup_requested = false;
+  s->checkpoint_requested = false;
   s->next_catchup_frame = 0;
+  s->level_checkpoint.size = 0;
   s->reconnecting = true;
   s->retry_since = SDL_GetTicks();
   s->phase = kRetry;
@@ -306,13 +314,14 @@ static bool ReplaceCampaign(const char *temporary, const char *path) {
 #endif
 }
 
-static bool SaveCampaign(CoopSession *s) {
+static bool SaveCampaignAt(CoopSession *s, uint32 frame, uint32 turn,
+                           const uint8 *checkpoint, size_t size) {
   if (!s->campaign)
     return true;
 
   // Publish the turn owner and its checkpoint together after flushing the file.
   uint8 header[kCampaignHeaderSize];
-  EncodeCampaignHeader(s, header);
+  EncodeCampaignHeader(s, header, frame, turn, checkpoint, size);
 
   char *temporary = StrFmt("%s.tmp", s->campaign);
   if (!temporary) {
@@ -323,7 +332,7 @@ static bool SaveCampaign(CoopSession *s) {
   bool ok = false;
   if (file) {
     ok = fwrite(header, 1, sizeof(header), file) == sizeof(header) &&
-         (!s->checkpoint.size || fwrite(s->checkpoint.data, 1, s->checkpoint.size, file) == s->checkpoint.size) &&
+         (!size || fwrite(checkpoint, 1, size, file) == size) &&
          fflush(file) == 0;
     if (ok) {
 #ifdef _WIN32
@@ -342,8 +351,14 @@ static bool SaveCampaign(CoopSession *s) {
     Fail(s, "Could not save the campaign checkpoint");
     return false;
   }
-  fprintf(stderr, "Co-op: saved campaign at frame %u, turn %u\n", s->frame, s->turn);
+  s->saved_frame = frame;
+  s->saved_turn = turn;
+  fprintf(stderr, "Co-op: saved campaign at frame %u, turn %u\n", frame, turn);
   return true;
+}
+
+static bool SaveCampaign(CoopSession *s) {
+  return SaveCampaignAt(s, s->frame, s->turn, s->checkpoint.data, s->checkpoint.size);
 }
 
 static bool SocketPending(void) {
@@ -512,6 +527,7 @@ void CoopClose(CoopSession *s) {
     fclose(s->campaign_lock);
   ByteArray_Destroy(&s->checkpoint);
   ByteArray_Destroy(&s->initial_checkpoint);
+  ByteArray_Destroy(&s->level_checkpoint);
   free(s);
 #ifdef _WIN32
   WSACleanup();
@@ -642,7 +658,7 @@ static bool QueueCampaign(CoopSession *s, CoopPacket kind) {
   if (!message)
     return false;
   if (s->campaign_id) {
-    EncodeCampaignHeader(s, message);
+    EncodeCampaignHeader(s, message, s->frame, s->turn, s->checkpoint.data, s->checkpoint.size);
     if (s->checkpoint.size)
       memcpy(message + kCampaignHeaderSize, s->checkpoint.data, s->checkpoint.size);
   }
@@ -656,12 +672,12 @@ static bool AgreeOnCampaign(CoopSession *s, const CampaignRecord *peer) {
     Fail(s, "Campaign files belong to different sessions or the same player");
     return false;
   }
-  if (s->turn == peer->turn) {
-    if (s->frame == peer->frame && s->checkpoint.size == peer->size &&
+  if (s->frame == peer->frame) {
+    if (s->turn == peer->turn && s->checkpoint.size == peer->size &&
         (!peer->size || memcmp(s->checkpoint.data, peer->checkpoint, peer->size) == 0))
       return true;
-  } else if ((s->turn < peer->turn && s->frame < peer->frame) ||
-             (s->turn > peer->turn && s->frame > peer->frame)) {
+  } else if ((s->frame < peer->frame && s->turn <= peer->turn) ||
+             (s->frame > peer->frame && s->turn >= peer->turn)) {
     return true;
   }
   Fail(s, "Campaign checkpoints disagree");
@@ -716,7 +732,7 @@ static bool HandleControl(CoopSession *s, uint8 kind, const uint8 *data, size_t 
       }
       if (!AgreeOnCampaign(s, &peer))
         return false;
-      if (!s->campaign_id || peer.turn > s->turn)
+      if (!s->campaign_id || peer.frame > s->frame)
         AdoptCampaign(s, &peer, 1 - peer.player);
     } else if (!s->campaign_id) {
       s->campaign_id = NewCampaignId();
@@ -736,7 +752,7 @@ static bool HandleControl(CoopSession *s, uint8 kind, const uint8 *data, size_t 
       }
       if (!AgreeOnCampaign(s, &peer))
         return false;
-      if (peer.turn < s->turn) {
+      if (peer.frame < s->frame) {
         Fail(s, "The host offered an older campaign checkpoint");
         return false;
       }
@@ -761,9 +777,29 @@ static bool HandleControl(CoopSession *s, uint8 kind, const uint8 *data, size_t 
     return true;
   }
 
+  if (kind == kLevelCheckpointReadyPacket && size == 8 && s->level_checkpoint.size &&
+      Read32(data) == s->level_checkpoint_turn && Read32(data + 4) == s->level_checkpoint_frame) {
+    // The acknowledgement can arrive after the player has started a handoff.
+    if (s->level_checkpoint_frame > s->saved_frame &&
+        !SaveCampaignAt(s, s->level_checkpoint_frame, s->level_checkpoint_turn,
+                        s->level_checkpoint.data, s->level_checkpoint.size))
+      return false;
+    s->level_checkpoint.size = 0;
+    return true;
+  }
+
   if (size < 8 || Read32(data) != s->turn || Read32(data + 4) != s->frame) {
     Fail(s, "Unexpected message or turn number");
     return false;
+  }
+  if (s->phase == kWatching && kind == kLevelCheckpointPacket && s->campaign &&
+      s->frame > s->saved_frame && misc_game_mode == 0x14) {
+    if (!RtlValidateCoopCheckpoint(data + 8, size - 8, s->frame)) {
+      Fail(s, "Invalid mid-level checkpoint");
+      return false;
+    }
+    return SaveCampaignAt(s, s->frame, s->turn, data + 8, size - 8) &&
+           QueueTurn(s, kLevelCheckpointReadyPacket);
   }
   if (s->phase == kAwaitStartReady && kind == kStartReadyPacket && size == 8) {
     if (!QueueTurn(s, kStartGoPacket))
@@ -942,12 +978,32 @@ void CoopFinishFrame(CoopSession *s, CoopFrameMode mode, const RtlCoopInput *inp
   frame[8] = input->apu_port2;
   frame[9] = changed;
   Write32(frame + 10, hash);
-  if (!changed && !s->catchup_pending)
+  if (!changed && !s->catchup_pending) {
+    if (misc_game_mode != 0x14)
+      s->checkpoint_requested = false;
+    if (s->campaign && !s->level_checkpoint.size && flag_two_player_game &&
+        misc_game_mode == 0x14 && check_hash &&
+        (s->checkpoint_requested || s->frame - s->saved_frame >= kCheckpointIntervalFrames) &&
+        s->outgoing.end - s->outgoing.begin < kIoChunk) {
+      RtlSaveCoopCheckpoint(&s->level_checkpoint);
+      uint8 *message = Queue(s, kLevelCheckpointPacket, 8 + s->level_checkpoint.size);
+      if (message) {
+        s->checkpoint_requested = false;
+        s->level_checkpoint_frame = s->frame;
+        s->level_checkpoint_turn = s->turn;
+        Write32(message, s->turn);
+        Write32(message + 4, s->frame);
+        memcpy(message + 8, s->level_checkpoint.data, s->level_checkpoint.size);
+      }
+    }
     return;
+  }
 
   s->catchup_pending = false;
-  if (changed)
+  if (changed) {
+    s->checkpoint_requested = false;
     s->turn++;
+  }
   RtlSaveCoopCheckpoint(&s->checkpoint);
   uint8 *offer = Queue(s, changed ? kOfferPacket : kCatchupCheckpointPacket, 8 + s->checkpoint.size);
   if (offer) {
@@ -963,6 +1019,22 @@ void CoopFinishFrame(CoopSession *s, CoopFrameMode mode, const RtlCoopInput *inp
 
 bool CoopIsReconnecting(const CoopSession *s) {
   return s->reconnecting && s->phase != kFailed;
+}
+
+unsigned CoopProtocolVersion(void) {
+  return kProtocolVersion;
+}
+
+void CoopSavedPosition(const CoopSession *s, unsigned *frame, unsigned *turn) {
+  *frame = s->saved_frame;
+  *turn = s->saved_turn;
+}
+
+bool CoopRequestCheckpoint(CoopSession *s) {
+  if (!s->campaign || s->phase != kPlaying || misc_game_mode != 0x14 || !flag_two_player_game)
+    return false;
+  s->checkpoint_requested = true;
+  return true;
 }
 
 const char *CoopStatus(const CoopSession *s) {

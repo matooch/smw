@@ -114,7 +114,7 @@ enum {
   kSaveLoad_Replay = 3,
 };
 
-void RtlSaveLoad(int cmd, int slot);
+bool RtlSaveLoad(int cmd, int slot);
 void RtlCheat(char c);
 void RtlApuLock();
 void RtlApuUnlock();
@@ -139,11 +139,12 @@ bool RtlRunCoopFrame(RtlCoopInput *input, bool remote);
 
 // Checkpoints are currently for trusted peers using the same build and assets.
 void RtlSaveCoopCheckpoint(ByteArray *checkpoint);
+bool RtlValidateCoopCheckpoint(const uint8 *data, size_t size, uint32 frame);
 bool RtlLoadCoopCheckpoint(const uint8 *data, size_t size);
 
 void RtlReadSram();
 void RtlWriteSram();
-void RtlSaveSnapshot(const char *filename, bool saving_with_bug);
+bool RtlSaveSnapshot(const char *filename, bool saving_with_bug);
 
 void RtlUpdatePalette(const uint16 *src, int dst, int n);
 uint16 *RtlGetVramAddr();

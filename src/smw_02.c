@@ -1,6 +1,8 @@
+#include "common_cpu_infra.h"
 #include "consts.h"
 #include "funcs.h"
 #include "smw_rtl.h"
+#include "snes/ppu.h"
 #include "variables.h"
 
 void (*kProcessMinorExtendedSprites_MinorExtendedSpritesPtrs[12])(uint8 k) = {
@@ -2952,9 +2954,79 @@ void LoadSublevel_02A751() {  // 02a751
   }
 }
 
+enum {
+  kLevelSpriteListCapacity = 128,
+  kLevelSpriteWaitingForCamera = 2,
+  kChainedPlatformMemorySetting = 1,
+  kChainedPlatformNormalSlotCount = 6,
+};
+
+static bool SlotHasChainedPlatform(uint8 slot) {
+  return sprites_sprite_memory_setting == kChainedPlatformMemorySetting &&
+         !g_lunar_magic && slot < kChainedPlatformNormalSlotCount &&
+         spr_current_status[slot] && spr_spriteid[slot] == kSmwChainedPlatform;
+}
+
+static bool IsNormalSpriteSlotOccupied(uint8 slot) {
+  // With this layout each normal slot owns five OAM entries. An overflow platform
+  // occupies two consecutive slots' graphics space starting at an even slot.
+  return spr_current_status[slot] || ((slot & 1) && SlotHasChainedPlatform(slot - 1));
+}
+
+static uint8 FindChainedPlatformOverflowSlot(void) {
+  for (int slot = kChainedPlatformNormalSlotCount - 2; slot >= 0; slot -= 2) {
+    if (!IsNormalSpriteSlotOccupied(slot) && !IsNormalSpriteSlotOccupied(slot + 1))
+      return slot;
+  }
+  return 0xff;
+}
+
+void SmwReleaseLevelSprite(uint8 slot) {
+  uint8 entry = spr_load_status_table_index[slot];
+  if (entry == 0xff)
+    return;
+  // Only ordinary sprites use the wide loader. Preserve scripted entries' native respawn rules.
+  bool wait_for_camera = SmwUsesWideSpriteRange() && entry < kLevelSpriteListCapacity &&
+                         GetSpriteListPtr()[3 + 3 * entry] < 0xc9;
+  sprites_load_status[entry] = wait_for_camera ? kLevelSpriteWaitingForCamera : 0;
+}
+
+static void LoadWideLevelSprites(void) {
+  // Use one range for every peer, including a peer with a classic viewport.
+  // Leave generators, scroll controllers and other scripted entries to the original loader.
+  const uint8 *entry = GetSpriteListPtr() + 1;
+  int camera_x = (int16)mirror_current_layer1_xpos;
+  int world_width = misc_screens_in_lvl * 256;
+  bool slot_unavailable = false;
+  for (int i = 0; i < kLevelSpriteListCapacity && entry[0] != 0xff; i++, entry += 3) {
+    int screen = ((entry[0] & 2) << 3) | (entry[1] & 15);
+    int x = screen * 256 + (entry[1] & 0xf0);
+    int offset = x - camera_x;
+    uint8 sprite_id = entry[2];
+    if (sprite_id >= 0xc9 || x >= world_width)
+      continue;
+    if (!SmwLevelSpriteInWideRange(sprite_id, offset)) {
+      if (sprites_load_status[i] == kLevelSpriteWaitingForCamera)
+        sprites_load_status[i] = 0;
+      continue;
+    }
+    bool chained_platform = sprite_id == kSmwChainedPlatform;
+    // The native loader may have passed a platform's column while its slots were full.
+    if (sprites_load_status[i] || (!chained_platform &&
+        (slot_unavailable || (offset >= 0 && offset < kPpuXPixels))))
+      continue;
+    bool retry = LoadOneSprite(entry, i, (PointU16){.x = x, .y = 0});
+    if (retry && !chained_platform)
+      slot_unavailable = true;
+  }
+}
+
 void ParseLevelSpriteList() {  // 02a7fc
-  if ((counter_global_frames & 1) == 0)
-    ParseLevelSpriteList_Entry2();
+  if (counter_global_frames & 1)
+    return;
+  ParseLevelSpriteList_Entry2();
+  if (SmwUsesWideSpriteRange())
+    LoadWideLevelSprites();
 }
 
 void ParseLevelSpriteList_Entry2() {  // 02a802
@@ -2980,8 +3052,17 @@ void ParseLevelSpriteList_Entry2() {  // 02a802
 }
 
 bool LoadOneSprite(const uint8 *p, uint8 k, PointU16 pt) {
-  ++sprites_load_status[k];
   uint8 v8 = p[2];
+  if (v8 < 0xc9 && SmwUsesWideSpriteRange()) {
+    // A reused sprite slot can clear the load flag while the original entry is still active.
+    for (int slot = 0; slot < 12; slot++) {
+      if (spr_current_status[slot] && spr_load_status_table_index[slot] == k) {
+        sprites_load_status[k] = 1;
+        return false;
+      }
+    }
+  }
+  ++sprites_load_status[k];
   uint8 v9;
   uint8 r5 = v8;
   if (v8 >= 0xE7) {
@@ -3030,15 +3111,21 @@ bool LoadOneSprite(const uint8 *p, uint8 k, PointU16 pt) {
     r6 = -1;
   }
   uint8 r15 = v10;
-  while (spr_current_status[v10]) {
+  while (IsNormalSpriteSlotOccupied(v10)) {
     if (--v10 == r6) {
+      if (r5 == kSmwChainedPlatform && sprites_sprite_memory_setting == kChainedPlatformMemorySetting &&
+          SmwUsesWideSpriteRange()) {
+        v10 = FindChainedPlatformOverflowSlot();
+        if (v10 != 0xff)
+          break;
+      }
       if (r5 != 123) {
       LABEL_38:
         sprites_load_status[k] = 0;
         return true;
       }
       v10 = r15;
-      while ((spr_property_bits167a[v10] & 2) != 0) {
+      while ((spr_property_bits167a[v10] & 2) != 0 || SlotHasChainedPlatform(v10 & ~1)) {
         if (--v10 == r6)
           goto LABEL_38;
       }
@@ -3113,7 +3200,7 @@ uint8 FindFreeNormalSpriteSlot_HighPriority() {  // 02a9e4
 uint8 FindFreeNormalSpriteSlot_02A9E6(uint8 r14) {  // 02a9ef
   uint8 r15 = kParseLevelSpriteList_SpriteSlotStart[sprites_sprite_memory_setting];
   uint8 result = kParseLevelSpriteList_SpriteSlotMax[sprites_sprite_memory_setting] - r14;
-  while (spr_current_status[result]) {
+  while (IsNormalSpriteSlotOccupied(result)) {
     if (--result == r15)
       return -1;
   }
@@ -3236,8 +3323,8 @@ void SprXXX_LoadShooter(uint8 k, uint8 a, PointU16 pt, const uint8 *edata) {  //
 }
 
 void InitializeAllSpritesOnLevelLoad() {  // 02abf2
-  for (int8 i = 63; i >= 0; --i)
-    sprites_load_status[(uint8)i] = 0;
+  int count = RtlUsesOnlyNativeFrames() && !g_lunar_magic && !g_debug_flag ? kLevelSpriteListCapacity : 64;
+  memset(sprites_load_status, 0, count);
   uint8 r0 = -1;
   for (uint8 j = 11; (j & 0x80) == 0; --j) {
     spr_load_status_table_index[j] = -1;
@@ -5362,6 +5449,8 @@ LABEL_10:
       if ((spr_property_bits167a[k] & 4) != 0)
         return;
     }
+    if (SmwSpriteInWideRange(k))
+      return;
     uint8 r1 = r3 | counter_global_frames & 1;
     uint16 xpos = PAIR16(kSubOffscreen_Bank02_DATA_02D00F[r1], kSubOffscreen_Bank02_DATA_02D007[r1]) +
         mirror_current_layer1_xpos - GetSprXPos(k);
@@ -5374,11 +5463,8 @@ LABEL_10:
 }
 
 void SubOffscreen_Bank02_EraseSprite(uint8 k) {  // 02d07a
-  if (spr_current_status[k] >= 8) {
-    uint8 v1 = spr_load_status_table_index[k];
-    if (v1 != 0xFF)
-      sprites_load_status[v1] = 0;
-  }
+  if (spr_current_status[k] >= 8)
+    SmwReleaseLevelSprite(k);
   spr_current_status[k] = 0;
 }
 
@@ -5553,7 +5639,7 @@ GetDrawInfoRes GetDrawInfo_Bank23_ReturnsTwice(uint8 k) {  // 02d378
   spr_xoffscreen_flag[k] = (uint16)(GetSprXPos(k) - mirror_current_layer1_xpos) >= 256;
   bool carry = (uint16)(GetSprXPos(k) - mirror_current_layer1_xpos + 0x40) >= 0x180;
   spr_table15c4[k] = carry;
-  if (carry) {
+  if (carry && !SmwSpriteInWideRange(k)) {
     return (GetDrawInfoRes) { .idx = 0xff, .x = 0, .y = 0 };
   } else {
     uint8 v3 = (spr_property_bits1662[k] & 0x20) != 0;

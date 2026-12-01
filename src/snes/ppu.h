@@ -26,14 +26,15 @@ typedef struct BgLayer {
 
 enum {
   kPpuXPixels = 256,
-  kPpuExtraLeftRight = 0,
+  kPpuExtraLeftRight = 134,
+  kPpuBufferWidth = kPpuXPixels + 2 * kPpuExtraLeftRight,
 };
 
 typedef uint16_t PpuZbufType;
 
 typedef struct PpuPixelPrioBufs {
   // This holds the prio in the upper 8 bits and the color in the lower 8 bits.
-  PpuZbufType data[kPpuXPixels];
+  PpuZbufType data[kPpuBufferWidth];
 } PpuPixelPrioBufs;
 
 enum {
@@ -130,7 +131,11 @@ struct Ppu {
   // pixel buffer (xbgr)
   // times 2 for even and odd frame
 
-  uint8_t extraLeftCur, extraRightCur, extraLeftRight;
+  uint8_t renderOrigin, extraLeftRight;
+  uint8_t wideLeft[5], wideRight[5];
+  bool (*wideForegroundTile)(int screen_x, int scroll, int y, uint16 *tile);
+  bool statusBarAtEdges, drawStatusBar, overworldBackdrop, wideCandleFlames;
+  int16_t wideSpriteX[128];
   uint8_t lastMosaicModulo;
   uint8_t lastBrightnessMult;
   bool lineHasSprites;
@@ -226,6 +231,9 @@ uint8_t ppu_read(Ppu* ppu, uint8_t adr);
 void ppu_write(Ppu* ppu, uint8_t adr, uint8_t val);
 void ppu_saveload(Ppu *ppu, SaveLoadInfo *sli);
 void PpuBeginDrawing(Ppu *ppu, uint8_t *pixels, size_t pitch, uint32_t render_flags);
+
+void PpuSetViewport(Ppu *ppu, int origin, int extra, bool status_bar_at_edges);
+void PpuResetWideSpritePositions(Ppu *ppu);
 
 int PpuGetCurrentRenderScale(Ppu *ppu, uint32_t render_flags);
 
