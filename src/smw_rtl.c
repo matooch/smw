@@ -473,7 +473,7 @@ void SmwCoopBeginSprite(uint8 k) {
   for (int p = 0; !owned && p < g_simultaneous_players; ++p) {
     if (!CoopAlive(p))
       continue;
-    int dx = GetSprXPos(k) - (CoopX(p) + 8), dy = GetSprYPos(k) - (CoopY(p) + 16);
+    int dx = (int16)(GetSprXPos(k) - CoopX(p) - 8), dy = (int16)(GetSprYPos(k) - CoopY(p) - 16);
     int distance = dx * dx + dy * dy;
     if (target < 0 || distance < best)
       target = p, best = distance;
