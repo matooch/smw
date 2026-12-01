@@ -83,7 +83,7 @@ static SDL_Window *g_window;
 
 static uint8 g_paused, g_turbo, g_replay_turbo = true, g_cursor = true;
 static uint8 g_current_window_scale;
-static uint32 g_input_state;
+static uint64 g_input_state;
 static bool g_display_perf;
 static int g_curr_fps;
 static int g_ppu_render_flags = 0;
@@ -562,12 +562,17 @@ int main(int argc, char** argv) {
     argc -= 1, argv += 1;
   }
   if (argc && strcmp(argv[0], "--simultaneous-coop") == 0) {
-    if (g_debug_flag || argc != 1) {
-      fprintf(stderr, "Usage: smw [--config FILE] --simultaneous-coop\n");
+    int players = 2;
+    bool has_count = argc == 2 && argv[1][0] >= '0' && argv[1][0] <= '9';
+    if (has_count)
+      players = atoi(argv[1]);
+    if (g_debug_flag || argc != 1 + has_count || players < 2 || players > kMaxLocalPlayers) {
+      fprintf(stderr, "Usage: smw [--config FILE] --simultaneous-coop [2-4]\n");
       return 1;
     }
     g_simultaneous_coop = true;
-    argc--, argv++;
+    g_simultaneous_players = players;
+    argc -= 1 + has_count, argv += 1 + has_count;
   }
   bool coop_host = argc && strcmp(argv[0], "--coop-host") == 0;
   bool coop_join = argc && strcmp(argv[0], "--coop-join") == 0;
@@ -668,7 +673,9 @@ error_reading:;
     fprintf(stderr, "Simultaneous co-op requires the stock SMW native engine.\n");
     return 1;
   }
-  const char *window_title = g_simultaneous_coop ? "SMW | Simultaneous Co-op Prototype" : kWindowTitle;
+  char coop_title[64];
+  snprintf(coop_title, sizeof(coop_title), "SMW | Simultaneous Co-op Prototype (%dP)", g_simultaneous_players);
+  const char *window_title = g_simultaneous_coop ? coop_title : kWindowTitle;
   SDL_Window *window = SDL_CreateWindow(window_title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, window_width, window_height, g_win_flags);
   if(window == NULL) {
     printf("Failed to create window: %s\n", SDL_GetError());
@@ -853,7 +860,7 @@ error_reading:;
           coop_due += coop_step;
           if (g_input_state & 0xf0)
             g_gamepad[0].axis_buttons = 0;
-          input.controllers = 0x40000000u | ((g_input_state | g_gamepad[0].axis_buttons) & 0xfffu);
+          input.controllers = 0x40000000u | (((uint32)g_input_state | g_gamepad[0].axis_buttons) & 0xfffu);
         }
 
         bool changed = RtlRunCoopFrame(&input, mode == kCoopFrameRemote);
@@ -919,12 +926,15 @@ error_reading:;
     }
 
     // Clear gamepad inputs when joypad directional inputs to avoid wonkiness
-    if (g_input_state & 0xf0)
-      g_gamepad[0].axis_buttons = 0;
-    if (g_input_state & 0xf0000)
-      g_gamepad[1].axis_buttons = 0;
-    uint32 inputs = g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
+    uint64 packed = g_input_state;
+    for (int i = 0; i < 2; i++) {
+      if ((g_input_state >> (12 * i)) & 0xf0)
+        g_gamepad[i].axis_buttons = 0;
+      packed |= (uint64)g_gamepad[i].axis_buttons << (12 * i);
+    }
+    uint32 inputs = (uint32)(packed & 0xffffff);
     inputs |= GetActiveControllers();
+    RtlSetExtraInputs((uint32)((packed >> 24) & 0xffffff));
     bool is_replay = RtlRunFrame(inputs);
     if (g_menu.speed == 2) {
       g_rtl_game_info->draw_ppu_frame();
@@ -1044,13 +1054,20 @@ static void HandleCommand(uint32 j, bool pressed) {
     return;
 
   if (j <= kKeys_Controls_Last) {
-    uint32 m = 1 << kKbdRemap[j - kKeys_Controls];
+    uint64 m = (uint64)1 << kKbdRemap[j - kKeys_Controls];
     g_input_state = pressed ? (g_input_state | m) : (g_input_state & ~m);
     return;
   }
 
   if (j <= kKeys_ControlsP2_Last) {
-    uint32 m = 0x1000 << kKbdRemap[j - kKeys_ControlsP2];
+    uint64 m = (uint64)0x1000 << kKbdRemap[j - kKeys_ControlsP2];
+    g_input_state = pressed ? (g_input_state | m) : (g_input_state & ~m);
+    return;
+  }
+
+  if (j >= kKeys_ControlsP3 && j <= kKeys_ControlsP4_Last) {
+    int p = j <= kKeys_ControlsP3_Last ? 2 : 3;
+    uint64 m = (uint64)1 << (12 * p + kKbdRemap[j - (p == 2 ? kKeys_ControlsP3 : kKeys_ControlsP4)]);
     g_input_state = pressed ? (g_input_state | m) : (g_input_state & ~m);
     return;
   }
