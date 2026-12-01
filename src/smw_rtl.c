@@ -763,21 +763,73 @@ void SmwRunExtraPlayers(void) {
       SmwStepExtraPlayer(p);
 }
 
+// Per axis: when a player leaves or rejoins the group the focus jumps, so the jump is
+// kept as an offset (1/16 px) that fades out instead of snapping the camera.
+typedef struct CoopFocus {
+  int frame, alive, focus, offset;
+} CoopFocus;
+static CoopFocus g_coop_focus[2] = {{-1}, {-1}};
+
 uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical) {
-  if (!g_coop[1].active || !SmwLocalCoopRoom())
+  if (!g_coop[1].active || !SmwLocalCoopRoom()) {
+    g_coop_focus[vertical].frame = -1;
     return mario;
-  int sum = 0, count = 0, leader = INT_MIN;
+  }
+  int sum = 0, count = 0, leader = INT_MIN, alive = 0;
   for (int p = 0; p < g_simultaneous_players; ++p)
     if (CoopAlive(p)) {
       int v = p == 0 ? (int16)mario : vertical ? CoopY(p) : CoopX(p);
       sum += v;
       leader = IntMax(leader, v);
+      alive |= 1 << p;
       ++count;
     }
   if (!count)
     return mario;
   // Follow the leader so whoever falls behind can drop off-screen and catch up.
-  return vertical ? sum / count : IntMax(sum / count, leader - kCoopLeaderLead);
+  int focus = vertical ? sum / count : IntMax(sum / count, leader - kCoopLeaderLead);
+  CoopFocus *f = &g_coop_focus[vertical];
+  if (f->frame != snes_frame_counter) {
+    if (f->frame < 0)
+      f->offset = 0;
+    else if (alive != f->alive)
+      f->offset += (f->focus - focus) * 16;  // Keep showing where the view was.
+    f->offset -= f->offset / 16;
+    if (abs(f->offset) < 16)
+      f->offset = 0;
+    f->frame = snes_frame_counter;
+    f->alive = alive;
+    f->focus = focus;
+  }
+  return focus + f->offset / 16;
+}
+
+// A Yoshi block hatches an egg for every other player who has no Yoshi yet.
+void SmwCoopExtraYoshiEggs(uint8 j) {
+  if (!g_coop[1].active || !SmwLocalCoopRoom())
+    return;
+  int hitter = SmwPlayerCtxLoaded(), copies = 0;
+  for (int p = 0; p < g_simultaneous_players; ++p) {
+    if (p == hitter || !CoopAlive(p) || CTX8(p, player_riding_yoshi_flag) ||
+        CTX8(p, yoshi_stray_yoshi_flag) || CTX8(p, sprites_yoshi_slot_index))
+      continue;
+    int k = 11;
+    while (k >= 0 && spr_current_status[k])
+      --k;
+    if (k < 0)
+      return;
+    ++copies;
+    int side = copies & 1 ? 16 : -16;
+    spr_current_status[k] = 9;
+    spr_spriteid[k] = 0x2c;
+    SetSprXYPos(k, GetSprXPos(j) + side * ((copies + 1) / 2), GetSprYPos(j));
+    InitializeNormalSpriteRAMTables(k);
+    spr_load_status_table_index[k] = 0xff;
+    spr_yspeed[k] = -48;
+    spr_decrementing_table154c[k] = 44;
+    spr_decrementing_table1540[k] = 0;
+    spr_table151c[k] = 0x35;
+  }
 }
 
 static int SmwLocalCoopZoomTargetQ8(void) {
@@ -802,7 +854,8 @@ int SmwLocalCoopZoomQ8(void) {
     return zoom = 0;
   if (frame != snes_frame_counter) {
     frame = snes_frame_counter;
-    int target = SmwLocalCoopZoomTargetQ8(), step = (target - zoom) / 12;
+    // Zooming back in is gentler, e.g. after someone falls behind into a bubble.
+    int target = SmwLocalCoopZoomTargetQ8(), step = (target - zoom) / (target < zoom ? 20 : 12);
     zoom += step ? step : target > zoom ? 1 : target < zoom ? -1 : 0;
   }
   return zoom;

@@ -39,6 +39,7 @@ int SmwCoopNextPlayer(int prev);
 void SmwCoopBeginProjectile(void);
 // Bounce sprites act on the player that hit the block.
 void SmwCoopNoteBounce(uint8 k);
+void SmwCoopExtraYoshiEggs(uint8 j);
 void SmwCoopBeginBounce(uint8 k);
 void SmwCoopEndBounce(void);
 // An extra player's PlayerDraw goes to a tile list, drawn later over the frame.

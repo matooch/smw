@@ -1083,6 +1083,7 @@ LABEL_7:
 LABEL_46:
       v9 = 1;
     spr_table151c[j] = kSpawnBounceSprite_DATA_0288A1[v9];
+    SmwCoopExtraYoshiEggs(j);
     break;
   }
   default: spr_decrementing_table1540[j] = 62; break;
