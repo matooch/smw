@@ -6,6 +6,7 @@
 /campaigns/
 /smw-menu.cfg
 *.o
+*.d
 /smw
 /build/
 /smw.sfc

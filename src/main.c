@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <SDL.h>
@@ -214,43 +215,105 @@ static void UpdateNativeViewport(void) {
   PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
 }
 
+static uint32 LerpPixel(uint32 a, uint32 b, int w) {  // w in 0..256
+  return (((a & 0xff00ff) * (256 - w) + (b & 0xff00ff) * w) >> 8 & 0xff00ff) |
+         (((a & 0x00ff00) * (256 - w) + (b & 0x00ff00) * w) >> 8 & 0x00ff00);
+}
+
+// Sharp bilinear: source pixels stay solid blocks and only their edges blend, so a
+// fractional zoom neither drops rows and columns nor blurs the whole picture.
+static void SharpBilinearTap(double pos, double out_per_src, int lo, int hi, int *index, int *weight) {
+  double t = pos - 0.5;
+  int i = (int)floor(t);
+  double f = (t - i - 0.5) * out_per_src + 0.5;
+  *weight = f <= 0 ? 0 : f >= 1 ? 256 : (int)(f * 256);
+  if (i < lo || i + 1 > hi - 1)
+    *weight = 0;
+  *index = IntMax(lo, IntMin(i, hi - 1));
+}
+
+static const uint32 *CoopSourceRow(const uint8 *ppu_pixels, int y, int rows) {
+  y = IntMax(-rows, IntMin(y, g_snes_height + rows - 1));
+  return (const uint32 *)(y < 0 || y >= g_snes_height ? SmwLocalCoopExtraRow(y)
+                                                      : ppu_pixels + y * kPpuFramePitch);
+}
+
+static void CopyCoopPixels(const uint8 *ppu_pixels, uint8 *pixel_buffer, size_t pitch) {
+  double zoom = SmwLocalCoopZoomQ8() / 256.0, s = (g_snes_height + 2 * zoom) / g_snes_height;
+  int rows = SmwLocalCoopZoomRows(), out_w = g_snes_width * 2, ky = g_menu.scanlines ? 1 : 2;
+  double left = kPpuExtraLeftRight - (g_snes_width * s - kPpuXPixels) / 2;
+  int extra = IntMin(kPpuExtraLeftRight, (int)ceil((g_snes_width * s - kPpuXPixels) / 2) + 1);
+  int col_lo = kPpuExtraLeftRight - extra, col_hi = kPpuExtraLeftRight + kPpuXPixels + extra;
+  static int col_index[kPpuBufferWidth * 2], col_weight[kPpuBufferWidth * 2];
+  for (int x = 0; x < out_w; x++)
+    SharpBilinearTap(left + (x + 0.5) / 2 * s, 2 / s, col_lo, col_hi, &col_index[x], &col_weight[x]);
+  for (int y = 0; y < g_snes_height * ky; y++) {
+    int row, row_weight;
+    SharpBilinearTap((y + 0.5) / ky * s - zoom, ky / s, -rows, g_snes_height + rows, &row, &row_weight);
+    const uint32 *a = CoopSourceRow(ppu_pixels, row, rows), *b = CoopSourceRow(ppu_pixels, row + 1, rows);
+    uint32 *out = (uint32 *)(pixel_buffer + y * (2 / ky) * pitch);
+    for (int x = 0; x < out_w; x++) {
+      int i = col_index[x], w = col_weight[x];
+      uint32 top = w ? LerpPixel(a[i], a[i + 1], w) : a[i];
+      uint32 bottom = w ? LerpPixel(b[i], b[i + 1], w) : b[i];
+      out[x] = row_weight ? LerpPixel(top, bottom, row_weight) : top;
+    }
+    if (ky == 1) {
+      uint32 *scanline = (uint32 *)((uint8 *)out + pitch);
+      for (int x = 0; x < out_w; x++)
+        scanline[x] = DimPixel(out[x], g_menu.scanlines == 1 ? 222 : 174);
+    }
+  }
+  // The status bar is drawn at its normal size over the zoomed world.
+  const uint32 *hud = g_my_ppu->hudCapture;
+  if (!hud)
+    return;
+  int hud_left = (g_snes_width - kPpuXPixels) / 2, edge = g_menu.hud_edges ? hud_left : 0;
+  for (int y = 0; y < kPpuHudLines * 2; y++) {
+    const uint32 *src = hud + y / 2 * kPpuXPixels;
+    uint32 *out = (uint32 *)(pixel_buffer + y * pitch);
+    for (int x = 0; x < kPpuXPixels; x++) {
+      if (!src[x])
+        continue;
+      int to = hud_left + x + (x < 112 ? -edge : x >= 144 ? edge : 0);
+      uint32 color = src[x] & 0xffffff;
+      if (g_menu.scanlines && (y & 1))
+        color = DimPixel(color, g_menu.scanlines == 1 ? 222 : 174);
+      out[to * 2] = out[to * 2 + 1] = color;
+    }
+  }
+}
+
 static void CopyPpuPixels(uint8 *pixel_buffer, size_t pitch) {
   const uint8 *ppu_pixels = g_other_image ? g_my_pixels : g_pixels;
-  int rows = g_other_image ? SmwLocalCoopZoomRows() : 0;
-  int width = g_snes_width * (g_snes_height + 2 * rows) / g_snes_height;
-  int crop = kPpuExtraLeftRight - (width - kPpuXPixels) / 2;
+  if (g_simultaneous_coop && g_other_image) {
+    CopyCoopPixels(ppu_pixels, pixel_buffer, pitch);
+    return;
+  }
+  int crop = kPpuExtraLeftRight - (g_snes_width - kPpuXPixels) / 2;
   int scale = g_menu.scanlines ? 2 : 1;
   for (int y = 0; y < g_snes_height; y++) {
-    int from_y = y * (g_snes_height + 2 * rows) / g_snes_height - rows;
-    const uint8 *source = from_y < 0 || from_y >= g_snes_height
-                              ? SmwLocalCoopExtraRow(from_y)
-                              : ppu_pixels + from_y * kPpuFramePitch;
-    source += crop * 4;
+    const uint8 *source = ppu_pixels + y * kPpuFramePitch + crop * 4;
     uint32 *out = (uint32 *)(pixel_buffer + y * scale * pitch);
-    if (scale == 1 && !rows) {
+    if (scale == 1) {
       memcpy(out, source, g_snes_width * 4);
       continue;
     }
     uint32 *scanline = (uint32 *)((uint8 *)out + pitch);
     for (int x = 0; x < g_snes_width; x++) {
       uint32 color;
-      memcpy(&color, source + x * width / g_snes_width * 4, sizeof(color));
-      if (scale == 1) {
-        out[x] = color;
-      } else {
-        out[x * 2] = out[x * 2 + 1] = color;
-        uint32 shade = DimPixel(color, g_menu.scanlines == 1 ? 222 : 174);
-        scanline[x * 2] = scanline[x * 2 + 1] = shade;
-      }
+      memcpy(&color, source + x * 4, sizeof(color));
+      out[x * 2] = out[x * 2 + 1] = color;
+      uint32 shade = DimPixel(color, g_menu.scanlines == 1 ? 222 : 174);
+      scanline[x * 2] = scanline[x * 2 + 1] = shade;
     }
   }
 }
 
 void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   if (g_simultaneous_coop) {
-    int rows = SmwLocalCoopZoomRows();
-    int width = g_snes_width * (g_snes_height + 2 * rows) / g_snes_height;
-    int extra = (width + 1 - kPpuXPixels) / 2;
+    double width = g_snes_width * (g_snes_height + 2 * SmwLocalCoopZoomQ8() / 256.0) / g_snes_height;
+    int extra = IntMin(kPpuExtraLeftRight, (int)ceil((width - kPpuXPixels) / 2) + 1);
     PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
   }
   g_rtl_game_info->draw_ppu_frame();
@@ -258,7 +321,8 @@ void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
 }
 
 static void DrawPpuFrameWithPerf(bool redraw) {
-  int render_scale = g_menu.scanlines ? 2 : 1;
+  // Co-op renders at 2x so the zoomed view can be resampled cleanly.
+  int render_scale = g_menu.scanlines || (g_simultaneous_coop && g_other_image) ? 2 : 1;
   uint8 *pixel_buffer = 0;
   int pitch = 0;
 

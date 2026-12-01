@@ -638,8 +638,8 @@ uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical) {
   return vertical ? sum / count : IntMax(sum / count, leader - kCoopLeaderLead);
 }
 
-int SmwLocalCoopZoomRows(void) {
-  if (!SmwLocalCoopRoom() || player_current_state == 9 || timer_end_level || CoopAliveCount() < 2)
+static int SmwLocalCoopZoomTargetQ8(void) {
+  if (player_current_state == 9 || timer_end_level || CoopAliveCount() < 2)
     return 0;
   int min_x = INT_MAX, max_x = INT_MIN, min_y = INT_MAX, max_y = INT_MIN;
   for (int p = 0; p < g_simultaneous_players; ++p)
@@ -650,8 +650,29 @@ int SmwLocalCoopZoomRows(void) {
       max_y = IntMax(max_y, CoopY(p));
     }
   int separation = IntMax(max_x - min_x, (max_y - min_y) * 4 / 3);
-  return IntMax(0, IntMin(kLocalCoopZoomRows, (separation - 120) / 6));
+  return IntMax(0, IntMin(kLocalCoopZoomRows * 256, (separation - 120) * 256 / 6));
 }
+
+// Zoom in 1/256 rows. It eases toward the target once per game frame so the view glides.
+int SmwLocalCoopZoomQ8(void) {
+  static int zoom, frame = -1;
+  if (!SmwLocalCoopRoom())
+    return zoom = 0;
+  if (frame != snes_frame_counter) {
+    frame = snes_frame_counter;
+    int target = SmwLocalCoopZoomTargetQ8(), step = (target - zoom) / 12;
+    zoom += step ? step : target > zoom ? 1 : target < zoom ? -1 : 0;
+  }
+  return zoom;
+}
+
+// Rows rendered beyond each edge: the zoomed view plus one for filtering.
+int SmwLocalCoopZoomRows(void) {
+  int zoom = SmwLocalCoopZoomQ8();
+  return zoom ? IntMin(kLocalCoopZoomRows, (zoom + 255) / 256 + 1) : 0;
+}
+
+static uint32 g_coop_hud[kPpuHudLines][kPpuXPixels];
 
 const uint8 *SmwLocalCoopExtraRow(int y) {
   int index = y < 0 ? y + kLocalCoopZoomRows : y - kLocalCoopBaseRows + kLocalCoopZoomRows;
@@ -894,6 +915,9 @@ static void SmwConfigureWideLayers(Ppu *ppu) {
 
 void SmwDrawPpuFrame(void) {
   SmwConfigureWideLayers(g_ppu);
+  // The status bar and item box stay at their size while the world zooms.
+  g_ppu->hudCapture = SmwLocalCoopRoom() ? g_coop_hud[0] : NULL;
+  g_ppu->hudSpriteIndex = player_current_item_box ? (misc_nmito_use_flag & 0x40 ? 0 : 0xe0) / 2 : -1;
   SimpleHdma hdma_chans[3];
 
   Dma *dma = g_dma;

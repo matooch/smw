@@ -28,6 +28,7 @@ enum {
   kPpuXPixels = 256,
   kPpuExtraLeftRight = 172,
   kPpuBufferWidth = kPpuXPixels + 2 * kPpuExtraLeftRight,
+  kPpuHudLines = 38,
 };
 
 typedef uint16_t PpuZbufType;
@@ -136,6 +137,10 @@ struct Ppu {
   bool (*wideForegroundTile)(int screen_x, int scroll, int y, uint16 *tile);
   bool statusBarAtEdges, drawStatusBar, overworldBackdrop, wideCandleFlames, extendedWorldRow;
   bool fullWorldForeground;
+  // When set, the status bar and the hudSpriteIndex OAM entry are drawn here
+  // ([kPpuHudLines][kPpuXPixels], 0 = transparent) instead of into the frame.
+  uint32_t *hudCapture;
+  int hudSpriteIndex;
   int16_t wideSpriteX[128];
   uint8_t lastMosaicModulo;
   uint8_t lastBrightnessMult;

@@ -20,6 +20,7 @@ uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical);
 bool SmwCoopLevelEdges(uint16 *left, uint16 *right);
 int SmwCoopLowestCameraY(void);
 int SmwLocalCoopZoomRows(void);
+int SmwLocalCoopZoomQ8(void);
 const uint8 *SmwLocalCoopExtraRow(int y);
 
 struct CollInfo;
