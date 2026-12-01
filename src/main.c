@@ -927,7 +927,7 @@ error_reading:;
 
     // Clear gamepad inputs when joypad directional inputs to avoid wonkiness
     uint64 packed = g_input_state;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < kMaxLocalPlayers; i++) {
       if ((g_input_state >> (12 * i)) & 0xf0)
         g_gamepad[i].axis_buttons = 0;
       packed |= (uint64)g_gamepad[i].axis_buttons << (12 * i);

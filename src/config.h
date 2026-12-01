@@ -45,14 +45,8 @@ enum {
   kKeys_ToggleRenderer,
   kKeys_VolumeUp,
   kKeys_VolumeDown,
-  kKeys_ControlsP3,
-  kKeys_ControlsP3_Last = kKeys_ControlsP3 + 11,
-  kKeys_ControlsP4,
-  kKeys_ControlsP4_Last = kKeys_ControlsP4 + 11,
   kKeys_Total,
 };
-
-enum { kMaxLocalPlayers = 4 };
 
 enum {
   kOutputMethod_SDL,
