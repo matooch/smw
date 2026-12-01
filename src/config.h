@@ -2,6 +2,8 @@
 #include "types.h"
 #include <SDL_keycode.h>
 
+enum { kMaxLocalPlayers = 4 };
+
 enum {
   kKeys_Null,
   kKeys_Controls,
@@ -9,6 +11,12 @@ enum {
 
   kKeys_ControlsP2,
   kKeys_ControlsP2_Last = kKeys_ControlsP2 + 11,
+
+  kKeys_ControlsP3,
+  kKeys_ControlsP3_Last = kKeys_ControlsP3 + 11,
+
+  kKeys_ControlsP4,
+  kKeys_ControlsP4_Last = kKeys_ControlsP4 + 11,
 
   kKeys_Load,
   kKeys_Load_Last = kKeys_Load + 19,
@@ -77,7 +85,7 @@ typedef struct Config {
   const char *shader;
   const char *msu_path;
 
-  bool enable_gamepad[2];
+  bool enable_gamepad[kMaxLocalPlayers];
 
   // Which players have keyboard controls
   uint8 has_keyboard_controls;

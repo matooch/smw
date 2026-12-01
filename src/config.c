@@ -24,8 +24,10 @@ static const uint16 kDefaultKbdControls[kKeys_Total] = {
   0,
   // Controls
   _(SDLK_UP), _(SDLK_DOWN), _(SDLK_LEFT), _(SDLK_RIGHT), _(SDLK_RSHIFT), _(SDLK_RETURN), _(SDLK_x), _(SDLK_z), _(SDLK_s), _(SDLK_a), _(SDLK_c), _(SDLK_v),
-  // ControlsP2
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  // ControlsP2, ControlsP3, ControlsP4
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   // LoadState
   _(SDLK_F1), _(SDLK_F2), _(SDLK_F3), _(SDLK_F4), _(SDLK_F5), _(SDLK_F6), _(SDLK_F7), _(SDLK_F8), _(SDLK_F9), _(SDLK_F10), N, N, N, N, N, N, N, N, N, N,
   // SaveState
@@ -58,7 +60,7 @@ typedef struct KeyNameId {
 #define S(n) {#n, kKeys_##n, 1}
 static const KeyNameId kKeyNameId[] = {
   {"Null", kKeys_Null, 65535},
-  M(Controls), M(ControlsP2),
+  M(Controls), M(ControlsP2), M(ControlsP3), M(ControlsP4),
   M(Load), M(Save), M(Replay), M(LoadRef), M(ReplayRef),
   S(CheatLife), S(CheatJump), S(ToggleWhichFrame),
   S(ClearKeyLog), S(StopReplay), S(Fullscreen), S(Reset),
@@ -83,6 +85,10 @@ static bool KeyMapHash_Add(uint16 key, uint16 cmd) {
     g_config.has_keyboard_controls |= 1;
   else if (cmd == kKeys_ControlsP2)
     g_config.has_keyboard_controls |= 2;
+  else if (cmd == kKeys_ControlsP3)
+    g_config.has_keyboard_controls |= 4;
+  else if (cmd == kKeys_ControlsP4)
+    g_config.has_keyboard_controls |= 8;
 
   if ((keymap_hash_size & 0xff) == 0) {
     if (keymap_hash_size > 10000)
@@ -175,7 +181,7 @@ typedef struct GamepadMapEnt {
   uint16 cmd, next;
 } GamepadMapEnt;
 
-static uint16 joymap_first[kGamepadBtn_Count * 2];  // 2 gamepads
+static uint16 joymap_first[kGamepadBtn_Count * kMaxLocalPlayers];
 static GamepadMapEnt *joymap_ents;
 static int joymap_size;
 static uint8 has_assigned_joypad_controls;
@@ -285,9 +291,10 @@ static void RegisterDefaultKeys(void) {
     for (int i = 0; i < countof(kDefaultGamepadCmds); i++)
       GamepadMap_Add(kDefaultGamepadCmds[i], 0, kKeys_Controls + i);
   }
-  if (!(has_assigned_joypad_controls & 2)) {
-    for (int i = 0; i < countof(kDefaultGamepadCmds); i++)
-      GamepadMap_Add(kDefaultGamepadCmds[i] + kGamepadBtn_Count, 0, kKeys_ControlsP2 + i);
+  for (int p = 1; p < kMaxLocalPlayers; p++) {
+    if (!(has_assigned_joypad_controls & (1 << p)))
+      for (int i = 0; i < countof(kDefaultGamepadCmds); i++)
+        GamepadMap_Add(kDefaultGamepadCmds[i] + p * kGamepadBtn_Count, 0, kKeys_ControlsP2 + p * 12 - 12 + i);
   }
 }
 
@@ -351,12 +358,17 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
       return ParseBool(value, &g_config.enable_gamepad[0]);
     } else if (StringEqualsNoCase(key, "EnableGamepad2")) {
       return ParseBool(value, &g_config.enable_gamepad[1]);
+    } else if (StringEqualsNoCase(key, "EnableGamepad3")) {
+      return ParseBool(value, &g_config.enable_gamepad[2]);
+    } else if (StringEqualsNoCase(key, "EnableGamepad4")) {
+      return ParseBool(value, &g_config.enable_gamepad[3]);
     } else {
       for (int i = 0; i < countof(kKeyNameId); i++) {
         if (StringEqualsNoCase(key, kKeyNameId[i].name)) {
           int id = kKeyNameId[i].id;
-          has_assigned_joypad_controls |= (id == kKeys_Controls) ? 1 : (id == kKeys_ControlsP2) ? 2 : 0;
-          ParseGamepadArray(id == kKeys_ControlsP2 ? 1 : 0, value, kKeyNameId[i].id, kKeyNameId[i].size);
+          int p = (id == kKeys_ControlsP2) ? 1 : (id == kKeys_ControlsP3) ? 2 : (id == kKeys_ControlsP4) ? 3 : 0;
+          has_assigned_joypad_controls |= (id == kKeys_Controls || p) ? 1 << p : 0;
+          ParseGamepadArray(p, value, kKeyNameId[i].id, kKeyNameId[i].size);
           return true;
         }
       }

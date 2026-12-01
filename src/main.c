@@ -95,7 +95,7 @@ static CoopSession *g_coop;
 static bool g_coop_enabled, g_allow_stretched_original;
 static ByteArray g_offline_state;
 
-static GamepadInfo g_gamepad[2];
+static GamepadInfo g_gamepad[kMaxLocalPlayers];
 
 extern Snes *g_snes;
 
@@ -111,8 +111,10 @@ void Warning(const char *error) {
 }
 
 static GamepadInfo *GetGamepadInfo(SDL_JoystickID id) {
-  return (g_gamepad[0].joystick_id == id) ? &g_gamepad[0] :
-    (g_gamepad[1].joystick_id == id) ? &g_gamepad[1] : NULL;
+  for (int i = 0; i < kMaxLocalPlayers; i++)
+    if (g_gamepad[i].joystick_id == id)
+      return &g_gamepad[i];
+  return NULL;
 }
 
 void ChangeWindowScale(int scale_step) {
@@ -412,7 +414,7 @@ void MkDir(const char *s) {
 
 static void ClearInputState(void) {
   g_input_state = g_turbo = 0;
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < kMaxLocalPlayers; i++) {
     g_gamepad[i].axis_buttons = 0;
     g_gamepad[i].modifiers = 0;
     memset(g_gamepad[i].last_cmd, 0, sizeof(g_gamepad[i].last_cmd));
@@ -590,7 +592,8 @@ int main(int argc, char** argv) {
 
   LoadAssets();
 
-  g_gamepad[0].joystick_id = g_gamepad[1].joystick_id = -1;
+  for (int i = 0; i < kMaxLocalPlayers; i++)
+    g_gamepad[i].joystick_id = -1;
   GameMenuInit(&g_menu, g_config.window_scale ? IntMin(g_config.window_scale, kMaxWindowScale) : 2);
   g_allow_stretched_original = g_config.ignore_aspect_ratio;
   g_config.ignore_aspect_ratio = g_allow_stretched_original && !g_menu.framing;
@@ -1179,12 +1182,12 @@ static void OpenOneGamepad(int i) {
     if (GetGamepadInfo(joystick_id))
       return;
 
-    uint8 scan_order[3] = { SDL_GameControllerGetPlayerIndex(controller), 0, 1 };
+    uint8 scan_order[kMaxLocalPlayers + 1] = { SDL_GameControllerGetPlayerIndex(controller), 0, 1, 2, 3 };
 
     int found_idx = -1;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < kMaxLocalPlayers + 1; i++) {
       uint8 j = scan_order[i];
-      if (j < 2 && g_config.enable_gamepad[j] && (i == 0 || g_gamepad[j].joystick_id == -1)) {
+      if (j < kMaxLocalPlayers && g_config.enable_gamepad[j] && (i == 0 || g_gamepad[j].joystick_id == -1)) {
         found_idx = j;
         break;
       }
