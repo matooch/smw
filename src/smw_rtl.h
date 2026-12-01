@@ -4,31 +4,31 @@
 #include "snes/snes_regs.h"
 
 extern bool g_lunar_magic;
+enum { kSmwMaxPlayers = 4 };
 void SmwStepLocalCoop(void);
+void SmwRunExtraPlayers(void);
+void SmwUpdatePlayerOnScreenPos(void);
 bool SmwLocalMarioBubbled(void);
-bool SmwTryBubbleLocalMario(void);
+bool SmwTryBubbleCurrentPlayer(void);
 int8 SmwPlayerJumpSpeed(uint8 speed, bool spin);
 uint8 SmwNextWalkFrame(uint8 frame, uint8 power);
 uint8 SmwWalkFrameDuration(uint8 speed, uint8 speed_index);
 int SmwWalkBob(uint8 power, uint8 pose, uint8 frame);
-bool SmwLuigiCarriesShell(uint8 slot);
-void SmwLuigiHitBlock(uint8 tile, uint8 power, bool star);
-bool SmwQueueLocalBlockRewards(uint8 reward);
-bool SmwStepExtraLocalYoshi(uint8 slot);
-bool SmwIsExtraLocalYoshi(uint8 slot);
-bool SmwDrawLuigiTongueCatch(uint8 slot);
-typedef struct SmwYoshiPose {
-  int head_tile, body_tile, head_x, head_y;
-} SmwYoshiPose;
-SmwYoshiPose SmwGetYoshiPose(uint8 pose, bool facing_left);
-uint8 SmwYoshiWalkFrameDuration(uint8 speed);
 bool SmwMarioCanMountYoshi(uint8 slot);
-void SmwPrepareLocalYoshiRiders(void);
 bool SmwLocalCoopBlockAlreadyHit(void);
 uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical);
-void SmwLimitLocalMarioX(uint16 old_x);
+void SmwLimitCoopPlayerX(uint16 old_x);
 int SmwLocalCoopZoomRows(void);
 const uint8 *SmwLocalCoopExtraRow(int y);
+
+// Per-player RAM contexts (smw_players.c). Player 0 is live in RAM until another is loaded.
+void SmwPlayerCtxStore(int p);
+void SmwPlayerCtxLoad(int p);
+void SmwPlayerCtxClear(int p);
+uint8 *SmwPlayerCtxByte(int p, const void *ram_var);
+int SmwPlayerCtxLoaded(void);
+void SmwPlayerCtxSelfTest(void);
+static inline bool SmwExtraPlayerRunning(void) { return SmwPlayerCtxLoaded() != 0; }
 extern int g_dbg_ctr_mine;
 
 PointU16 *get_PointU16(PointU16 *pt, uint8 off);

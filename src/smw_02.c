@@ -986,8 +986,6 @@ void SpawnBounceSprite_02887D(uint8 r5) {  // 02887d
 
   if (!r5)
     return;
-  if (SmwQueueLocalBlockRewards(r5))
-    return;
   if (r5 < 8 && r5 >= 6) {
     if (r5 == 7 && !blocks_multi_coin_block_timer)
       blocks_multi_coin_block_timer = -1;

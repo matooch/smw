@@ -2290,8 +2290,6 @@ void GameMode14_InLevel() {  // 00a1da
         PlayerDraw();
       UpdateCurrentPlayerPositionRAM();
       GameMode14_InLevel_00C47E();
-      if (g_simultaneous_coop)
-        SmwPrepareLocalYoshiRiders();
       ProcessNormalSprites();
       GameMode14_InLevel_Bank02();
       mirror_current_layer1_ypos = v2;
@@ -3473,10 +3471,14 @@ LABEL_11:
       }
     }
     if (!SmwLocalMarioBubbled()) {
+      SmwPlayerCtxSelfTest();
       GameMode14_InLevel_HandlePlayerState();
+      SmwPlayerCtxSelfTest();
       if ((io_controller_press1 & 0x20) != 0)
         DropReservedItem();
     }
+    if (g_simultaneous_coop)
+      SmwRunExtraPlayers();
   }
   blocks_note_block_bounce_flag = 0;
 }
@@ -4020,6 +4022,8 @@ void PlayerState00_00CD95(uint8 j) {  // 00cd95
 void PlayerState00_HandleLRScrolling() {  // 00cddd
   uint8 v4;
 
+  if (SmwExtraPlayerRunning())
+    return;
   if (flag_layer1_horiz_scroll_level_setting) {
     uint8 v0 = misc_lrscroll_direction;
     flag_sprites_locked = flag_lrscroll_flag;
@@ -4991,12 +4995,31 @@ void UpdatePlayerSpritePosition() {  // 00dc2d
   player_sub_xpos = tx;
   player_xpos += ((int8)player_xspeed >> 4) + (tx >> 8);
   if (g_simultaneous_coop)
-    SmwLimitLocalMarioX(old_x);
+    SmwLimitCoopPlayerX(old_x);
 
   uint16 ty = player_sub_ypos + (uint8)(player_yspeed * 16);
   player_sub_ypos = ty;
   player_ypos += ((int8)player_yspeed >> 4) + (ty >> 8);
   player_yspeed = tmp8a;
+}
+
+void SmwUpdatePlayerOnScreenPos() {
+  uint8 v5 = player_current_pose;
+  int8 v6 = player_wall_walk_status <= 5;
+  if (player_wall_walk_status > 5) {
+    int8 v7 = player_wall_walk_status;
+    if (!player_current_power_up || player_current_pose == 19)
+      v7 = player_wall_walk_status ^ 1;
+    v6 = v7 & 1;
+  }
+  player_on_screen_pos_x = player_xpos - (!v6 + mirror_current_layer1_xpos);
+  int16 v8 = player_ypos + player_relative_yposition_during_screen_shake;
+  if (!player_current_power_up)
+    --v8;
+  uint16 v11 = v8 - (SmwWalkBob(player_current_power_up, v5, player_walking_frame) + mirror_current_layer1_ypos);
+  if (v5 == 28)
+    v11 += 2;
+  player_on_screen_pos_y = v11;
 }
 
 void PlayerDraw() {  // 00e2bd
@@ -5031,21 +5054,7 @@ LABEL_14:
 LABEL_18:
   pointer_player_palette = kPlayerGFXRt_PalettePointers[v4];
   uint8 v5 = player_current_pose;
-  int8 v6 = player_wall_walk_status <= 5;
-  if (player_wall_walk_status > 5) {
-    int8 v7 = player_wall_walk_status;
-    if (!player_current_power_up || player_current_pose == 19)
-      v7 = player_wall_walk_status ^ 1;
-    v6 = v7 & 1;
-  }
-  player_on_screen_pos_x = player_xpos - (!v6 + mirror_current_layer1_xpos);
-  int16 v8 = player_ypos + player_relative_yposition_during_screen_shake;
-  if (!player_current_power_up)
-    --v8;
-  uint16 v11 = v8 - (SmwWalkBob(player_current_power_up, v5, player_walking_frame) + mirror_current_layer1_ypos);
-  if (v5 == 28)
-    v11 += 2;
-  player_on_screen_pos_y = v11;
+  SmwUpdatePlayerOnScreenPos();
   if (!timer_player_hurt ||
       player_freeze_player_flag | (uint8)(flag_sprites_locked | timer_player_hurt & kPlayerGFXRt_DATA_00E292[timer_player_hurt >> 3])) {
     uint8 v12 = -56;
@@ -5167,7 +5176,7 @@ void HandlePlayerLevelCollision() {  // 00e92b
 
 void HandlePlayerLevelColl_00E98C() {  // 00e98c
   if (flag_side_exits) {
-    if (player_on_screen_pos_x < 0xFA) {
+    if (player_on_screen_pos_x < 0xFA || SmwExtraPlayerRunning()) {
 LABEL_3:
       HandlePlayerLevelColl_00E9FB();
       return;
@@ -5377,7 +5386,7 @@ void RunPlayerBlockCode_EB77() {  // 00eb77
   if (!v2) {
     if ((uint8)v3 == 0x9C && misc_level_tileset_setting == 1) {
 LABEL_26:
-      if (!temp8f && (io_controller_press1 & 8) != 0) {
+      if (!temp8f && (io_controller_press1 & 8) != 0 && !SmwExtraPlayerRunning()) {
         io_sound_ch3 = 15;
         IncrementSublevelsEnteredAndPrepareToLoadSublevel();
         player_current_state = 13;
@@ -5819,14 +5828,6 @@ void CheckIfBlockWasHit_Entry3(uint8 a, uint8 j) {  // 00f17f
   CheckBlockHitWithPower(a, j, player_current_power_up, timer_star_power != 0);
 }
 
-void SmwLuigiHitBlock(uint8 tile, uint8 power, bool star) {
-  // Invisible question blocks use a different section of the hit table.
-  if (tile >= 0x21 && tile < 0x25)
-    CheckBlockHitWithPower(tile - 4, 0, power, star);
-  else if (tile >= 0x11 && tile < 0x2e)
-    CheckBlockHitWithPower(tile - 0x11, 0, power, star);
-}
-
 static void CheckBlockHitWithPower(uint8 a, uint8 j, uint8 power, bool star) {
   uint8 r4, r5;
   uint8 v3;
@@ -6046,7 +6047,7 @@ uint8 RunPlayerBlockCode_00F3E9(uint8 a, uint8 j) {  // 00f3e9
 uint8 sub_F40A(uint8 k, uint8 j, uint8 a) {  // 00f40a
   player_timer_pipe_warping = a;
   int8 v3 = kRunPlayerBlockCode_PIPE_BUTTONS[k] & io_controller_hold1;
-  if (v3) {
+  if (v3 && !SmwExtraPlayerRunning()) {
     flag_sprites_locked = kRunPlayerBlockCode_PIPE_BUTTONS[k] & io_controller_hold1;
     player_facing_direction = v3 & 1;
     player_pipe_action = k;
@@ -6213,7 +6214,7 @@ void DamagePlayer_Kill() {  // 00f606
 }
 
 void DamagePlayer_PitFall() {  // 00f60a
-  if (SmwTryBubbleLocalMario())
+  if (SmwTryBubbleCurrentPlayer())
     return;
   io_music_ch1 = 9;
   misc_music_register_backup = -1;

@@ -1,5 +1,6 @@
 #include "smw_rtl.h"
 #include "variables.h"
+#include <limits.h>
 #include <time.h>
 #include "common_cpu_infra.h"
 #include "consts.h"
@@ -17,8 +18,6 @@ uint8 *ptr_lo_map16_data_bak;
 bool g_lunar_magic;
 bool g_simultaneous_coop;
 int g_simultaneous_players = 2;
-
-const uint8 *GetSlopeSteepness(void);
 
 
 void AddSprXPos(uint8 k, uint16 x) {
@@ -98,38 +97,33 @@ static uint16 SmwReadForegroundBlock(const uint16 *layout, int x, int y) {
 }
 
 enum {
-  kLocalActorScale = 16,
-  kLocalSpeedScale = 256,
+  kLocalActorScale = 16,  // The rescue bubble moves in 1/16 pixels.
   kLocalActorMaxGap = 224,
   kLocalCoopZoomRows = 16,
   kLocalCoopBaseRows = 224,
 };
 
-typedef struct LocalCoopActor {
-  int x, feet, vx, vy;
-  bool active, grounded, facing_left, bubbled, mounted;
-  uint8 power, run_meter, takeoff, invulnerable, rescue_delay;
-  uint8 walk_frame, walk_timer, star_timer;
-  uint8 yoshi_walk_frame, yoshi_walk_timer, yoshi_turn_timer, tongue_timer;
-  uint8 tongue_slot, tongue_status, swallow_timer;
-  uint8 held_shell, recent_shell, shell_grace;
-} LocalCoopActor;
+typedef struct CoopPlayer {
+  bool active, bubbled;
+  uint8 rescue_delay, prev_hold1, prev_hold2;
+  int bubble_x, bubble_feet;
+} CoopPlayer;
 
-static LocalCoopActor g_local_luigi, g_local_mario_bubble;
+// Player 0 is the native player. The others run through SmwRunExtraPlayers.
+static CoopPlayer g_coop[kSmwMaxPlayers];
+static bool g_extra_player_died;
 static uint8 g_rescue_bubble_gfx[128 * 24];
 static uint32 g_local_coop_extra_rows[2 * kLocalCoopZoomRows][kPpuBufferWidth];
 
-typedef struct LocalRewardCopy {
-  uint16 x, y;
-  uint8 id;
-  bool second_player;
-} LocalRewardCopy;
+// Palette slots 6-15 (BGR555) of players 3 and 4: Luigi's colors with the channels permuted
+// (skin and the last entry kept). Players 1 and 2 use the stock Mario and Luigi.
+static const uint16 kCoopExtraPalettes[2][10] = {
+  {0x4ff9, 0x581d, 0x100a, 0x3c1f, 0x3ce0, 0x7dc5, 0x7e6d, 0x2c18, 0x17f2, 0x03ff},
+  {0x67f3, 0x581d, 0x2804, 0x7c0f, 0x00ef, 0x15df, 0x367f, 0x600b, 0x4be5, 0x03ff},
+};
 
-static LocalRewardCopy g_local_reward_copies[16];
-static unsigned g_local_reward_count;
-// The native engine can drive one Yoshi. This slot uses the second-rider logic,
-// and swaps when the players choose different mounts.
-static uint8 g_extra_yoshi_slot;  // Sprite slot plus one, or zero when absent.
+#define CTX8(p, var) (*SmwPlayerCtxByte((p), &(var)))
+#define CTX16(p, var) (*(uint16 *)SmwPlayerCtxByte((p), &(var)))
 
 static bool SmwLocalCoopRoom(void) {
   // Start with the stock Yoshi's Island 2 main room.
@@ -148,869 +142,293 @@ bool SmwLocalCoopBlockAlreadyHit(void) {
   return false;
 }
 
-static bool SmwHasExtraLocalYoshi(void) {
-  if (!g_extra_yoshi_slot)
-    return false;
-  int k = g_extra_yoshi_slot - 1;
-  return spr_current_status[k] >= 8 && (spr_spriteid[k] == 0x2c || spr_spriteid[k] == 0x35);
+static bool CoopAlive(int p) {
+  return p == 0 ? !g_coop[0].bubbled : g_coop[p].active && !g_coop[p].bubbled;
 }
 
-static void SmwSpawnLocalRewardCopies(void) {
-  unsigned spawned = 0;
-  while (spawned < g_local_reward_count) {
-    int k = 11;
-    while (k >= 0 && spr_current_status[k])
-      --k;
-    if (k < 0)
-      break;
-    LocalRewardCopy reward = g_local_reward_copies[spawned++];
-    bool egg = reward.id == 0x2c;
-    spr_current_status[k] = egg ? 9 : 8;
-    spr_spriteid[k] = reward.id;
-    SetSprXYPos(k, reward.x, reward.y);
-    InitializeNormalSpriteRAMTables(k);
-    spr_load_status_table_index[k] = 0xff;
-    spr_yspeed[k] = -48;
-    spr_decrementing_table154c[k] = 44;
-    spr_decrementing_table1540[k] = egg ? 0 : 62;
-    if (egg) {
-      spr_table151c[k] = 0x35;
-      if (reward.second_player)
-        g_extra_yoshi_slot = k + 1;
-    } else if (reward.second_player) {
-      spr_table157c[k] = 1;
-    }
-  }
-  g_local_reward_count -= spawned;
-  memmove(g_local_reward_copies, g_local_reward_copies + spawned,
-          g_local_reward_count * sizeof(*g_local_reward_copies));
+static int CoopAliveCount(void) {
+  int n = 0;
+  for (int p = 0; p < g_simultaneous_players; ++p)
+    n += CoopAlive(p);
+  return n;
 }
 
-static bool SmwHasLocalYoshiReward(bool extra) {
-  for (int k = 0; k < 12; ++k)
-    if ((g_extra_yoshi_slot == k + 1) == extra && spr_current_status[k] >= 8 &&
-        (spr_spriteid[k] == 0x35 || (spr_spriteid[k] == 0x2c && spr_table151c[k] == 0x35)))
-      return true;
-  for (unsigned i = 0; i < g_local_reward_count; ++i)
-    if (g_local_reward_copies[i].id == 0x2c && g_local_reward_copies[i].second_player == extra)
-      return true;
-  return false;
+static int CoopX(int p) {
+  return (int16)CTX16(p, player_xpos);
 }
 
-bool SmwQueueLocalBlockRewards(uint8 reward) {
-  if (!SmwLocalCoopRoom() || (reward > 5 && reward != 12))
-    return false;
-  SmwSpawnLocalRewardCopies();
-  if (g_local_reward_count + 2 > countof(g_local_reward_copies))
-    return false;
-  const bool yoshi = reward == 12;
-  int x = blocks_xpos, y = blocks_ypos;
-  if ((uint8)misc_current_layer_being_processed) {
-    x -= misc_second_level_layer_xpos;
-    y -= misc_second_level_layer_ypos;
-  }
-  for (unsigned player = 0; player < 2; ++player) {
-    uint8 id = 0x73 + reward;
-    if (yoshi)
-      id = SmwHasLocalYoshiReward(player != 0) ? 0x78 : 0x2c;
-    int reward_x = player ? x + (x >= 16 ? -16 : 16) : x;
-    g_local_reward_copies[g_local_reward_count++] =
-        (LocalRewardCopy){.x = reward_x, .y = y, .id = id, .second_player = player != 0};
-  }
-  io_sound_ch3 = yoshi ? 3 : 2;
-  SmwSpawnLocalRewardCopies();
-  return true;
+static int CoopY(int p) {
+  return (int16)CTX16(p, player_ypos);
 }
 
-bool SmwLuigiCarriesShell(uint8 slot) {
-  return SmwLocalCoopRoom() && g_local_luigi.held_shell == slot + 1;
-}
-
-static void SmwDropLuigiShell(LocalCoopActor *actor) {
-  if (!actor->held_shell)
-    return;
-  int k = actor->held_shell - 1;
-  actor->held_shell = 0;
-  if (spr_current_status[k] == 11) {
-    spr_current_status[k] = 9;
-    spr_xspeed[k] = spr_yspeed[k] = 0;
-    spr_decrementing_table154c[k] = 16;
-  }
-}
-
-static bool SmwLocalCoopSolid(int x, int y) {
-  if (x < 0 || x >= misc_screens_in_lvl * 256)
-    return true;
-  if (y < 0 || y >= 0x1b0)
-    return false;
-  uint16 block = SmwReadForegroundBlock(GetLayerLayoutPtr(0, 0), x, y);
-  if (block >= 0x16e && block < 0x1d8) {
-    unsigned shape = GetSlopeSteepness()[block - 0x16e];
-    return (y & 15) >= (int8)kSlopeDataTables_ShapeOfSlope[shape * 16 + (x & 15)];
-  }
-  return block >= 0x100 && block < 0x16e && !(block >= 0x121 && block <= 0x124);
-}
-
-static bool SmwLocalActorBlocked(int x, int feet, int height) {
-  return SmwLocalCoopSolid(x + 3, feet - height) ||
-         SmwLocalCoopSolid(x + 12, feet - height) ||
-         SmwLocalCoopSolid(x + 3, feet - 1) ||
-         SmwLocalCoopSolid(x + 12, feet - 1);
-}
-
-static int SmwLocalActorHeight(const LocalCoopActor *actor) {
-  return (actor->power ? 26 : 16) + (actor->mounted ? 14 : 0);
-}
-
-static bool SmwPlaceLocalLuigi(void) {
-  int x = IntMax(0, IntMin(player_xpos + 20, misc_screens_in_lvl * 256 - 16));
-  int feet = (int16)player_ypos + 32;
-  LocalCoopActor *actor = &g_local_luigi;
-  int height = SmwLocalActorHeight(actor);
-  // Regroup only on a clear patch of ground adjacent to the primary player.
-  if (SmwLocalActorBlocked(x, feet, height) || !SmwLocalActorBlocked(x, feet + 1, height)) {
-    x = player_xpos;
-    if (SmwLocalActorBlocked(x, feet, height) || !SmwLocalActorBlocked(x, feet + 1, height))
-      return false;
-  }
-  SmwDropLuigiShell(actor);
-  *actor = (LocalCoopActor){.x = x * kLocalActorScale, .feet = feet * kLocalActorScale,
-                            .grounded = true, .active = true, .power = actor->power,
-                            .mounted = actor->mounted, .star_timer = actor->star_timer};
-  return true;
-}
-
-static uint16 SmwLocalBlockAt(int x, int y) {
-  if (x < 0 || x >= misc_screens_in_lvl * 256 || y < 0 || y >= 0x1b0)
-    return 0;
-  return SmwReadForegroundBlock(GetLayerLayoutPtr(0, 0), x, y);
-}
-
-static bool SmwLocalLuigiHitCeiling(const LocalCoopActor *actor, int x, int head) {
-  // Only test tiles the head is entering this tick, with center priority at seams.
-  if ((head & 15) != 15)
-    return false;
-  const int offsets[] = {8, 3, 12};
-  for (int i = 0; i < countof(offsets); ++i) {
-    int hit_x = x + offsets[i];
-    uint16 block = SmwLocalBlockAt(hit_x, head);
-    if (block < 0x111 || block >= 0x12e)
-      continue;
-    blocks_xpos = hit_x;
-    blocks_ypos = head;
-    misc_current_layer_being_processed = 0;
-    uint8 mario_speed = player_yspeed;
-    SmwLuigiHitBlock((uint8)block, actor->power, actor->star_timer != 0);
-    player_yspeed = mario_speed;
-    return true;
-  }
-  return false;
-}
-
-static void SmwLocalLuigiCollectCoins(const LocalCoopActor *actor) {
-  int x = actor->x >> 4;
-  int feet = actor->feet >> 4;
-  for (int ty = (feet - SmwLocalActorHeight(actor)) & ~15; ty < feet; ty += 16) {
-    for (int tx = (x + 3) & ~15; tx <= x + 12; tx += 16) {
-      uint16 block = SmwLocalBlockAt(tx, ty);
-      if (block >= 0x2a && block <= 0x2c) {
-        blocks_xpos = tx;
-        blocks_ypos = ty;
-        misc_current_layer_being_processed = 0;
-        RunPlayerBlockCode_00F309(block);
-      }
-    }
-  }
-}
-
-static bool SmwLocalCoopBothPlaying(void) {
-  return SmwLocalCoopRoom() && g_local_luigi.active && !g_local_luigi.bubbled &&
-         !g_local_mario_bubble.bubbled && player_current_state != 9 && !timer_end_level;
-}
-
-static int SmwLocalLimitPlayerX(int previous, int proposed, int partner, int unit) {
-  int limit = kLocalActorMaxGap * unit;
+static int SmwLocalLimitPlayerX(int previous, int proposed, int partner) {
   // Being displaced outside the limit must leave the return path open.
-  return IntMax(IntMin(previous, partner - limit), IntMin(proposed, IntMax(previous, partner + limit)));
+  return IntMax(IntMin(previous, partner - kLocalActorMaxGap),
+                IntMin(proposed, IntMax(previous, partner + kLocalActorMaxGap)));
 }
 
-void SmwLimitLocalMarioX(uint16 old_x) {
-  if (!SmwLocalCoopBothPlaying())
+void SmwLimitCoopPlayerX(uint16 old_x) {
+  if (!SmwLocalCoopRoom() || player_current_state == 9 || timer_end_level)
     return;
-  int proposed = (int16)player_xpos;
-  int x = SmwLocalLimitPlayerX((int16)old_x, proposed, g_local_luigi.x >> 4, 1);
+  int proposed = (int16)player_xpos, x = proposed;
+  for (int p = 0; p < g_simultaneous_players; ++p)
+    if (p != SmwPlayerCtxLoaded() && CoopAlive(p))
+      x = SmwLocalLimitPlayerX((int16)old_x, x, CoopX(p));
   if (x != proposed) {
     player_xpos = x;
     player_sub_xpos = player_sub_xspeed = player_xspeed = 0;
   }
 }
 
-static void SmwSweepLocalActor(LocalCoopActor *actor, bool vertical) {
-  int *position = vertical ? &actor->feet : &actor->x;
-  int *speed = vertical ? &actor->vy : &actor->vx;
-  int target = *position + (vertical ? *speed : *speed / kLocalSpeedScale);
-  bool tethered = false;
-  if (!vertical && SmwLocalCoopBothPlaying()) {
-    int limited = SmwLocalLimitPlayerX(*position, target, (int16)player_xpos * kLocalActorScale, kLocalActorScale);
-    tethered = target != limited;
-    target = limited;
-  }
-  int step = *speed < 0 ? -1 : 1;
-  int px = *position >> 4;
-  int goal = target >> 4;
-  int fixed_axis = (vertical ? actor->x : actor->feet) >> 4;
-  while (px != goal) {
-    int next = px + step;
-    int x = vertical ? fixed_axis : next;
-    int feet = vertical ? next : fixed_axis;
-    int height = SmwLocalActorHeight(actor);
-    bool hit = vertical && step < 0 && SmwLocalLuigiHitCeiling(actor, x, feet - height);
-    if (hit || SmwLocalActorBlocked(x, feet, height)) {
-      if (!vertical && actor->grounded && !SmwLocalActorBlocked(x, feet - 2, height)) {
-        fixed_axis -= 2;
-        actor->feet = fixed_axis * kLocalActorScale;
-      } else {
-        *position = px * kLocalActorScale;
-        *speed = 0;
-        return;
-      }
-    }
-    px = next;
-  }
-  *position = target;
-  if (tethered)
-    *speed = 0;
-}
-
-static void SmwReleaseLuigiTongueCatch(LocalCoopActor *actor, bool spit);
-
-static void SmwBubbleLocalLuigi(LocalCoopActor *actor) {
-  SmwDropLuigiShell(actor);
-  SmwReleaseLuigiTongueCatch(actor, false);
-  actor->mounted = false;
-  actor->star_timer = 0;
-  actor->bubbled = true;
-  actor->power = actor->run_meter = actor->takeoff = 0;
-  actor->vx = actor->vy = 0;
-  actor->rescue_delay = 20;
-  // Bring Luigi back into view after a pit fall or a hit near the edge.
-  int mario_feet = (int16)player_ypos + 32;
-  actor->feet = IntMin(actor->feet, (mario_feet + 16) * kLocalActorScale);
-  io_sound_ch1 = 0x0f;
-}
-
 static int SmwApproach(int value, int target, int speed) {
   return value + IntMax(-speed, IntMin(target - value, speed));
 }
 
-static bool SmwMoveRescueBubble(LocalCoopActor *actor, int toward_x, int toward_feet, int side) {
+static bool SmwMoveRescueBubble(CoopPlayer *cp, int toward_x, int toward_y, int side) {
   int target_x = IntMax(0, IntMin(toward_x + side * 24, misc_screens_in_lvl * 256 - 16));
-  actor->x = SmwApproach(actor->x, target_x * kLocalActorScale, 12);
-  actor->feet = SmwApproach(actor->feet, (toward_feet - 18) * kLocalActorScale, 14);
-  if (actor->rescue_delay) {
-    --actor->rescue_delay;
+  cp->bubble_x = SmwApproach(cp->bubble_x, target_x * kLocalActorScale, 12);
+  cp->bubble_feet = SmwApproach(cp->bubble_feet, (toward_y + 32 - 18) * kLocalActorScale, 14);
+  if (cp->rescue_delay) {
+    --cp->rescue_delay;
     return false;
   }
   return true;
 }
 
-static bool SmwRescueBubbleContact(const LocalCoopActor *actor, CollInfo *clip) {
-  SetHiLo(&clip->r10, &clip->r4, (actor->x >> 4) - 6);
-  SetHiLo(&clip->r11, &clip->r5, (actor->feet >> 4) - 32);
-  clip->r6 = clip->r7 = 28;
-  return StandardSpriteToSpriteCollisionChecks_CheckContact(clip);
-}
-
 bool SmwLocalMarioBubbled(void) {
-  return g_local_mario_bubble.bubbled && SmwLocalCoopRoom();
+  return g_coop[0].bubbled && SmwLocalCoopRoom();
 }
 
 static void SmwParkBubbledMario(void) {
-  // Keep the native player out of sprite hitboxes while Luigi plays the room.
-  player_xpos = player_current_xpos = g_local_luigi.x >> 4;
+  // Keep the native player out of sprite hitboxes while the others play the room.
+  int x = (int16)player_xpos;
+  for (int p = 1; p < g_simultaneous_players; ++p)
+    if (CoopAlive(p)) {
+      x = CoopX(p);
+      break;
+    }
+  player_xpos = player_current_xpos = x;
   player_ypos = player_current_ypos = -512;
   player_on_screen_pos_y = 0x200;
   player_relative_position_needed_to_scroll_screen = 128;
 }
 
-static void SmwSetMarioRescuePosition(int x, int feet) {
-  player_xpos = player_current_xpos = x;
-  player_ypos = player_current_ypos = feet - 32;
-  player_sub_xpos = player_sub_ypos = player_sub_xspeed = 0;
-  player_xspeed = 0;
+static void SmwPlaceRescuedPlayer(int p, int x, int feet) {
+  CTX16(p, player_xpos) = CTX16(p, player_current_xpos) = x;
+  CTX16(p, player_ypos) = CTX16(p, player_current_ypos) = feet - 32;
+  CTX8(p, player_sub_xpos) = CTX8(p, player_sub_ypos) = CTX8(p, player_sub_xspeed) = 0;
+  CTX8(p, player_xspeed) = 0;
 }
 
-bool SmwTryBubbleLocalMario(void) {
+static void SmwBubblePlayer(int p) {
+  CoopPlayer *cp = &g_coop[p];
+  int other = 0;
+  while (other == p || !CoopAlive(other))
+    ++other;
+  // Bring the player back into view after a pit fall or a hit near the edge.
+  int x = IntMax(0, IntMin(CoopX(p), misc_screens_in_lvl * 256 - 16));
+  int feet = IntMin(CoopY(p) + 32, CoopY(other) + 32 + 16);
+  *cp = (CoopPlayer){.active = cp->active, .bubbled = true, .rescue_delay = 20,
+                     .bubble_x = x * kLocalActorScale, .bubble_feet = feet * kLocalActorScale};
+  if (p == 0) {
+    if (player_riding_yoshi_flag && sprites_yoshi_slot_index) {
+      uint8 slot = sprites_yoshi_slot_index - 1;
+      spr_table00c2[slot] = 0;
+      spr_xspeed[slot] = 0;
+    }
+    if (player_carrying_something_flag1 | player_carrying_something_flag2) {
+      for (int k = 0; k < 12; ++k)
+        if (spr_current_status[k] == 11)
+          spr_current_status[k] = 9;
+    }
+    yoshi_carry_over_levels_flag = 0;
+  }
+  CTX8(p, player_carrying_something_flag1) = CTX8(p, player_carrying_something_flag2) = 0;
+  CTX8(p, player_riding_yoshi_flag) = CTX8(p, player_relative_yposition_during_screen_shake) = 0;
+  CTX8(p, player_current_state) = 0;
+  CTX8(p, player_current_power_up) = CTX8(p, player_spin_jump_flag) = CTX8(p, player_cape_flying_phase) = 0;
+  CTX8(p, player_climbing_flag) = CTX8(p, player_ducking_flag) = CTX8(p, player_sliding_on_ground) = 0;
+  CTX8(p, timer_inflate_from_pballoon) = CTX8(p, timer_player_has_pballoon) = 0;
+  CTX8(p, player_xspeed) = CTX8(p, player_yspeed) = 0;
+  if (p == 0)
+    SmwParkBubbledMario();
+  io_sound_ch1 = 0x0f;
+}
+
+bool SmwTryBubbleCurrentPlayer(void) {
   if (!SmwLocalCoopRoom() || player_current_state == 9 || timer_end_level)
     return false;
-  if (!(counter_timer_hundreds | counter_timer_tens | counter_timer_ones) || g_local_luigi.bubbled) {
-    if (g_local_mario_bubble.bubbled) {
-      SmwSetMarioRescuePosition(g_local_luigi.x >> 4, g_local_luigi.feet >> 4);
-      g_local_mario_bubble.bubbled = false;
+  if (SmwExtraPlayerRunning()) {
+    g_extra_player_died = true;  // SmwRunExtraPlayers decides once the step is over.
+    return true;
+  }
+  bool others = false;
+  for (int p = 1; p < g_simultaneous_players; ++p)
+    others |= CoopAlive(p);
+  if (!(counter_timer_hundreds | counter_timer_tens | counter_timer_ones) || !others) {
+    if (g_coop[0].bubbled) {
+      SmwPlaceRescuedPlayer(0, g_coop[0].bubble_x >> 4, g_coop[0].bubble_feet >> 4);
+      g_coop[0].bubbled = false;
     }
     return false;
   }
-  if (!g_local_luigi.active)
-    return false;
-  if (g_local_mario_bubble.bubbled)
-    return true;
-
-  int x = IntMax(0, IntMin((int16)player_xpos, misc_screens_in_lvl * 256 - 16));
-  int luigi_feet = g_local_luigi.feet >> 4;
-  int feet = IntMin((int16)player_ypos + 32, luigi_feet + 16);
-  g_local_mario_bubble = (LocalCoopActor){
-      .x = x * kLocalActorScale, .feet = feet * kLocalActorScale,
-      .bubbled = true, .facing_left = !player_facing_direction, .rescue_delay = 20};
-  if (player_riding_yoshi_flag && sprites_yoshi_slot_index) {
-    uint8 slot = sprites_yoshi_slot_index - 1;
-    spr_table00c2[slot] = 0;
-    spr_xspeed[slot] = 0;
-  }
-  if (player_carrying_something_flag1 | player_carrying_something_flag2) {
-    for (int k = 0; k < 12; ++k)
-      if (spr_current_status[k] == 11 && !SmwLuigiCarriesShell(k))
-        spr_current_status[k] = 9;
-    player_carrying_something_flag1 = player_carrying_something_flag2 = 0;
-  }
-  player_riding_yoshi_flag = player_relative_yposition_during_screen_shake = 0;
-  yoshi_carry_over_levels_flag = 0;
-  player_current_power_up = player_spin_jump_flag = player_cape_flying_phase = 0;
-  player_climbing_flag = player_ducking_flag = player_sliding_on_ground = 0;
-  timer_inflate_from_pballoon = timer_player_has_pballoon = 0;
-  player_xspeed = player_yspeed = 0;
-  SmwParkBubbledMario();
-  io_sound_ch1 = 0x0f;
+  if (!g_coop[0].bubbled)
+    SmwBubblePlayer(0);
   return true;
 }
 
-static void SmwStepMarioRescueBubble(const LocalCoopActor *luigi) {
-  LocalCoopActor *bubble = &g_local_mario_bubble;
-  int x = luigi->x >> 4;
-  int feet = luigi->feet >> 4;
-  if (!SmwMoveRescueBubble(bubble, x, feet, luigi->facing_left ? -1 : 1) || luigi->grounded ||
-      SmwLocalActorBlocked(x, feet, 16))
+static void SmwStepRescueBubble(int p) {
+  CoopPlayer *cp = &g_coop[p];
+  int rescuer = -1, best = 0;
+  for (int q = 0; q < g_simultaneous_players; ++q) {
+    int distance = abs(CoopX(q) - (cp->bubble_x >> 4));
+    if (q != p && CoopAlive(q) && (rescuer < 0 || distance < best)) {
+      rescuer = q;
+      best = distance;
+    }
+  }
+  if (rescuer < 0)
     return;
-  CollInfo clip = {0};
-  SetHiLo(&clip.r8, &clip.r0, x + 2);
-  SetHiLo(&clip.r9, &clip.r1, feet - (luigi->power ? 26 : 12));
-  clip.r2 = 12;
-  clip.r3 = luigi->power ? 26 : 12;
-  if (!SmwRescueBubbleContact(bubble, &clip))
+  int x = CoopX(rescuer), y = CoopY(rescuer);
+  if (!SmwMoveRescueBubble(cp, x, y, CTX8(rescuer, player_facing_direction) ? 1 : -1) ||
+      !CTX8(rescuer, player_in_air_flag))
     return;
-  bubble->bubbled = false;
-  SmwSetMarioRescuePosition(x, feet);
-  player_yspeed = -48;
-  player_in_air_flag = 11;
-  player_current_pose = 11;
-  player_facing_direction = !luigi->facing_left;
-  timer_player_hurt = 72;
+  // The rescuer's box against the 28x28 bubble.
+  int height = CTX8(rescuer, player_current_power_up) ? 26 : 12;
+  int bubble_left = (cp->bubble_x >> 4) - 6, bubble_top = (cp->bubble_feet >> 4) - 32;
+  if (x + 2 >= bubble_left + 28 || x + 14 <= bubble_left ||
+      y + 32 - height >= bubble_top + 28 || y + 32 <= bubble_top)
+    return;
+  cp->bubbled = false;
+  SmwPlaceRescuedPlayer(p, x, y + 32);
+  CTX8(p, player_yspeed) = -48;
+  CTX8(p, player_in_air_flag) = 11;
+  CTX8(p, player_current_pose) = 11;
+  CTX8(p, player_facing_direction) = CTX8(rescuer, player_facing_direction);
+  CTX8(p, timer_player_hurt) = 72;
   io_sound_ch1 = 0x19;
 }
 
-static void SmwStepRescueBubble(LocalCoopActor *actor) {
-  int mario_feet = (int16)player_ypos + 32;
-  if (!SmwMoveRescueBubble(actor, (int16)player_xpos, mario_feet, player_facing_direction ? 1 : -1))
-    return;
-  CollInfo clip = {0};
-  StandardSpriteToSpriteCollisionChecks_GetMarioClipping(&clip);
-  if (player_in_air_flag && SmwRescueBubbleContact(actor, &clip) &&
-      !SmwLocalActorBlocked(player_xpos, mario_feet, SmwLocalActorHeight(actor))) {
-    actor->bubbled = false;
-    actor->x = player_xpos * kLocalActorScale;
-    actor->feet = mario_feet * kLocalActorScale;
-    actor->vy = -48;
-    actor->grounded = false;
-    actor->invulnerable = 72;
-    io_sound_ch1 = 0x19;
-  }
-}
-
-static void SmwLuigiKickShell(LocalCoopActor *actor, uint8 k, bool left, int extra_speed) {
-  SpawnContactEffectFromSide(k);
-  spr_table1626[k] = 0;
-  spr_table00c2[k] = spr_decrementing_table1540[k];
-  spr_current_status[k] = 10;
-  spr_xspeed[k] = (left ? -1 : 1) * (46 + extra_speed);
-  spr_yspeed[k] = 0;
-  spr_decrementing_table154c[k] = 16;
-  actor->recent_shell = k + 1;
-  actor->shell_grace = 16;
-}
-
-static void SmwPositionLuigiShell(const LocalCoopActor *actor, uint8 k) {
-  SetSprXPos(k, (actor->x >> 4) + (actor->facing_left ? -11 : 11));
-  SetSprYPos(k, (actor->feet >> 4) - (actor->power ? 19 : 17));
-  spr_xspeed[k] = spr_yspeed[k] = 0;
-}
-
-static void SmwUpdateLuigiShell(LocalCoopActor *actor, bool run) {
-  if (!actor->held_shell)
-    return;
-  uint8 k = actor->held_shell - 1;
-  if (spr_current_status[k] != 11) {
-    actor->held_shell = 0;
-    return;
-  }
-  SmwPositionLuigiShell(actor, k);
-  if (!run) {
-    actor->held_shell = 0;
-    int speed = (actor->facing_left ? -actor->vx : actor->vx) / kLocalSpeedScale;
-    SmwLuigiKickShell(actor, k, actor->facing_left, IntMax(0, speed) / 2);
-  }
-}
-
-static void SmwLuigiStompBounce(LocalCoopActor *actor, uint8 k, int top) {
-  actor->feet = top * kLocalActorScale;
-  actor->grounded = false;
-  actor->vy = io_controller_hold1_copyp2 & 0x80 ? -88 : -48;
-  io_sound_ch1 = 2;
-  GivePoints(k, 1);
-  SpawnContactEffectFromAbove(k);
-}
-
-static bool SmwLocalYoshiAdult(uint8 k) {
-  return spr_current_status[k] == 8 && spr_spriteid[k] == 0x35;
-}
-
-void SmwPrepareLocalYoshiRiders(void) {
-  if (!SmwLocalCoopRoom() || !g_extra_yoshi_slot || g_local_luigi.mounted ||
-      SmwLocalMarioBubbled() || player_current_state || flag_sprites_locked)
-    return;
-  uint8 k = g_extra_yoshi_slot - 1;
-  if (!SmwLocalYoshiAdult(k) || !SmwMarioCanMountYoshi(k))
-    return;
-  // Mario is landing on the free Yoshi driven by the co-op code. Move the
-  // other Yoshi to that code and let the normal sprite pass perform the mount.
-  g_extra_yoshi_slot = 0;
-  for (int other = 0; other < 12; ++other) {
-    bool egg = spr_current_status[other] >= 8 && spr_spriteid[other] == 0x2c &&
-               spr_table151c[other] == 0x35;
-    if (other != k && (SmwLocalYoshiAdult(other) || egg)) {
-      g_extra_yoshi_slot = other + 1;
-      break;
-    }
-  }
-  spr_table00c2[k] = 0;
-}
-
-static bool SmwYoshiCanWalk(int x, int feet, int direction) {
-  int front = x + 8 + direction * 11;
-  return !SmwLocalCoopSolid(front, feet - 7) && SmwLocalCoopSolid(front, feet + 5);
-}
-
-bool SmwIsExtraLocalYoshi(uint8 k) {
-  return SmwLocalCoopRoom() && g_extra_yoshi_slot == k + 1 && SmwLocalYoshiAdult(k);
-}
-
-bool SmwStepExtraLocalYoshi(uint8 k) {
-  if (!SmwIsExtraLocalYoshi(k))
-    return false;
-  const LocalCoopActor *actor = &g_local_luigi;
-  if (actor->mounted) {
-    SetSprXYPos(k, actor->x >> 4, (actor->feet >> 4) - 32);
-    spr_table157c[k] = actor->facing_left;
-  } else if (!flag_sprites_locked) {
-    if (CheckNormalSpriteLevelColl_Floor(k)) {
-      int x = (int16)GetSprXPos(k);
-      int feet = (int16)GetSprYPos(k) + 32;
-      int direction = spr_table157c[k] ? -1 : 1;
-      if (!SmwYoshiCanWalk(x, feet, direction) && SmwYoshiCanWalk(x, feet, -direction))
-        direction = -direction;
-      int speed = spr_decrementing_table163e[k] ? 24 : 12;
-      spr_xspeed[k] = SmwYoshiCanWalk(x, feet, direction) ? direction * speed : 0;
-      spr_yspeed[k] = 16;
-    }
-    HandleNormalSpriteGravity(k);
-    SetFacingDirectionBasedOnSpeed(k);
-    if (spr_xspeed[k])
-      ++spr_table1570[k];
-    if ((int16)GetSprYPos(k) >= 0x1b0)
-      SubOffscreen_Bank01_EraseSprite(k);
-  }
-  return true;
-}
-
-static void SmwLocalLuigiTryMount(LocalCoopActor *actor, int old_feet, bool falling) {
-  if (!falling || actor->mounted || actor->held_shell || actor->grounded)
-    return;
-  for (int k = 0; k < 12; ++k) {
-    if (!SmwLocalYoshiAdult(k) || (player_riding_yoshi_flag && spr_table00c2[k] == 1))
-      continue;
-    int x = (int16)GetSprXPos(k);
-    int saddle = (int16)GetSprYPos(k) + 18;
-    int feet = saddle + 14;
-    if (old_feet > saddle + 5 || (actor->feet >> 4) < saddle - 2 ||
-        abs((actor->x >> 4) - x) > 13 ||
-        SmwLocalActorBlocked(x, feet, SmwLocalActorHeight(actor) + 14))
-      continue;
-    g_extra_yoshi_slot = k + 1;
-    spr_table00c2[k] = 0;
-    actor->mounted = true;
-    actor->tongue_timer = 0;
-    actor->x = x * kLocalActorScale;
-    actor->feet = feet * kLocalActorScale;
-    actor->vy = 0;
-    actor->grounded = false;
-    io_sound_ch2 = 0x1f;
-    return;
-  }
-}
-
-static int SmwLocalYoshiTongueLength(uint8 ticks) {
-  return IntMin(32, 4 * IntMin(24 - ticks, ticks));
-}
-
-static int SmwLocalYoshiMouthX(const LocalCoopActor *actor) {
-  return (actor->x >> 4) + (actor->facing_left ? -8 : 24);
-}
-
-static void SmwReleaseLuigiTongueCatch(LocalCoopActor *actor, bool spit) {
-  if (!actor->tongue_slot)
-    return;
-  uint8 k = actor->tongue_slot - 1;
-  actor->tongue_slot = actor->swallow_timer = 0;
-  if (spr_current_status[k] != 7)
-    return;
-  spr_current_status[k] = actor->tongue_status;
-  if (!spit)
-    return;
-  SetSprXYPos(k, SmwLocalYoshiMouthX(actor) + (actor->facing_left ? -14 : 4),
-              (actor->feet >> 4) - 16);
-  SmwLuigiKickShell(actor, k, actor->facing_left, 0);
-}
-
-bool SmwDrawLuigiTongueCatch(uint8 k) {
-  const LocalCoopActor *actor = &g_local_luigi;
-  if (!SmwLocalCoopRoom() || actor->tongue_slot != k + 1 || spr_current_status[k] != 7)
-    return false;
-  if (actor->tongue_timer)
-    ProcessStunnedNormalSprite(k);
-  return true;
-}
-
-static bool SmwLocalYoshiEatBerry(int x, int y) {
-  uint16 tile = SmwLocalBlockAt(x, y);
-  if (tile < 0x45 || tile > 0x47)
-    return false;
-  blocks_xpos = x & ~15;
-  blocks_ypos = y & ~15;
-  blocks_map16_to_generate = 4;
-  misc_current_layer_being_processed = 0;
-  GenerateTile();
-  GiveCoins_OneCoin();
-  io_sound_ch2 = 6;
-  return true;
-}
-
-static void SmwStepLocalYoshiTongue(LocalCoopActor *actor) {
-  if (!actor->mounted) {
-    SmwReleaseLuigiTongueCatch(actor, false);
-    actor->tongue_timer = 0;
-    return;
-  }
-  bool button = (io_controller_press1_copyp2 | io_controller_press2_copyp2) & 0x40;
-  int mouth = SmwLocalYoshiMouthX(actor);
-  int y = (actor->feet >> 4) - 18;
-  if (actor->swallow_timer) {
-    if (button) {
-      SmwReleaseLuigiTongueCatch(actor, true);
-    } else if (!--actor->swallow_timer) {
-      uint8 k = actor->tongue_slot - 1;
-      actor->tongue_slot = 0;
-      if (spr_current_status[k] == 7) {
-        spr_current_status[k] = 0;
-        GiveCoins_OneCoin();
-      }
-    }
-    return;
-  }
-  if (!actor->tongue_timer && button) {
-    actor->tongue_timer = 24;
-    io_sound_ch3 = 0x21;
-  }
-  if (!actor->tongue_timer) {
-    SmwLocalYoshiEatBerry(mouth, y);
-    return;
-  }
-
-  int length = SmwLocalYoshiTongueLength(--actor->tongue_timer);
-  int tip = mouth + (actor->facing_left ? -length : length);
-  if (actor->tongue_slot) {
-    int k = actor->tongue_slot - 1;
-    if (spr_current_status[k] != 7) {
-      actor->tongue_slot = 0;
-    } else if (actor->tongue_timer) {
-      SetSprXYPos(k, tip - 8, y - 6);
-    } else if (spr_spriteid[k] >= 4 && spr_spriteid[k] <= 7 && actor->tongue_status != 8) {
-      actor->swallow_timer = 180;
-    } else {
-      spr_current_status[k] = 0;
-      actor->tongue_slot = 0;
-      GiveCoins_OneCoin();
-      io_sound_ch2 = 6;
-    }
-    return;
-  }
-
-  if (SmwLocalYoshiEatBerry(tip, y)) {
-    actor->tongue_timer = (length + 3) / 4;
-    return;
-  }
-  CollInfo clip = {0};
-  SetHiLo(&clip.r8, &clip.r0, IntMin(mouth, tip) - 3);
-  SetHiLo(&clip.r9, &clip.r1, y - 5);
-  clip.r2 = length + 6;
-  clip.r3 = 20;  // A ground-height shell can sit below Yoshi's mouth.
-  for (int k = 0; k < 12; ++k) {
-    if (spr_current_status[k] < 8 || spr_current_status[k] > 10 ||
-        spr_spriteid[k] > 0x12 || spr_spriteid[k] == 0x0e || (spr_property_bits1686[k] & 1))
-      continue;
-    StandardSpriteToSpriteCollisionChecks_GetSpriteClippingA(k, &clip);
-    if (StandardSpriteToSpriteCollisionChecks_CheckContact(&clip)) {
-      actor->tongue_slot = k + 1;
-      actor->tongue_status = spr_current_status[k];
-      spr_current_status[k] = 7;
-      spr_xspeed[k] = spr_yspeed[k] = 0;
-      actor->tongue_timer = IntMax(1, (length + 3) / 4);
-      io_sound_ch2 = 6;
-      return;
-    }
-  }
-}
-
-static void SmwLocalLuigiSpriteContacts(LocalCoopActor *actor, int old_feet, bool falling, bool run) {
-  int feet = actor->feet >> 4;
-  CollInfo clip = {0};
-  SetHiLo(&clip.r8, &clip.r0, (actor->x >> 4) + 2);
-  SetHiLo(&clip.r9, &clip.r1, feet - (actor->power ? 26 : 12));
-  clip.r2 = 12;
-  clip.r3 = actor->power ? 26 : 12;
-  for (int k = 0; k < 12; ++k) {
-    int id = spr_spriteid[k];
-    int status = spr_current_status[k];
-    bool walking_enemy = id <= 0x12 && status == 8;
-    bool shell = id >= 4 && id <= 7 && (status == 9 || status == 10);
-    bool hazard = walking_enemy || (shell && status == 10) ||
-                  (id >= 0x91 && id <= 0x98 && status == 8);
-    bool item = id >= 0x74 && id <= 0x78 && status == 8 && !spr_decrementing_table154c[k];
-    if ((!hazard && !item && !shell) ||
-        (shell && actor->shell_grace && actor->recent_shell == k + 1))
-      continue;
-    StandardSpriteToSpriteCollisionChecks_GetSpriteClippingA(k, &clip);
-    if (!StandardSpriteToSpriteCollisionChecks_CheckContact(&clip))
-      continue;
-    if (item) {
-      uint8 power = id == 0x75 ? 3 : id == 0x77 ? 2 : id == 0x74 ? 1 : 0;
-      if (power && !actor->power && SmwLocalActorBlocked(actor->x >> 4, feet, 26 + (actor->mounted ? 14 : 0)))
-        continue;
-      if (power > 1 || !actor->power)
-        actor->power = power;
-      if (id == 0x76)
-        actor->star_timer = 255;
-      spr_current_status[k] = 0;
-      io_sound_ch1 = 0x0a;
-      GivePoints(k, id == 0x78 ? 8 : 4);
-      continue;
-    }
-    int enemy_top = (int16)PAIR16(clip.r11, clip.r5);
-    bool stomp = falling && old_feet <= enemy_top + 4 && !(spr_property_bits167a[k] & 2);
-    if (shell && status == 9) {
-      if (!actor->mounted && !actor->held_shell && run) {
-        actor->held_shell = k + 1;
-        spr_current_status[k] = 11;
-        SmwPositionLuigiShell(actor, k);
-      } else {
-        SmwLuigiKickShell(actor, k, (actor->x >> 4) >= GetSprXPos(k), 0);
-        if (stomp)
-          SmwLuigiStompBounce(actor, k, enemy_top);
-      }
-      return;
-    }
-    if (shell && stomp && !spr_table187b[k]) {
-      CheckPlayerToNormalSpriteColl_01AA0B(k);
-      spr_xspeed[k] = spr_yspeed[k] = 0;
-      actor->recent_shell = k + 1;
-      actor->shell_grace = 10;
-      SmwLuigiStompBounce(actor, k, enemy_top);
-      return;
-    }
-    if (walking_enemy && stomp) {
-      if (spr_property_bits1686[k] & 0x40) {
-        spr_spriteid[k] = kGenericSpriteToSpawnTable[id];
-        uint8 palette = spr_table15f6[k] & 0xE;
-        InitializeNormalSpriteRAMTables_YXPPCCCTAndPropertyTables(k);
-        spr_table15f6[k] = palette | (spr_table15f6[k] & 0xF1);
-      } else {
-        CheckPlayerToNormalSpriteColl_SetStunnedTimer(k);
-      }
-      spr_yspeed[k] = 0;
-      SmwLuigiStompBounce(actor, k, enemy_top);
-      return;
-    }
-    if (actor->star_timer) {
-      if (!(spr_property_bits167a[k] & 2)) {
-        spr_current_status[k] = 2;
-        spr_yspeed[k] = -48;
-        GivePoints(k, 1);
-        SpawnContactEffectFromSide(k);
-      }
-      continue;
-    }
-    if (actor->invulnerable)
-      continue;
-    if (actor->mounted) {
-      if (SmwHasExtraLocalYoshi()) {
-        int mount = g_extra_yoshi_slot - 1;
-        spr_decrementing_table163e[mount] = 40;
-        spr_xspeed[mount] = actor->facing_left ? -24 : 24;
-      }
-      actor->mounted = false;
-      SmwReleaseLuigiTongueCatch(actor, false);
-      actor->invulnerable = 72;
-      actor->vy = -64;
-      actor->grounded = false;
-      io_sound_ch1 = 4;
-    } else if (!actor->power) {
-      SmwBubbleLocalLuigi(actor);
-    } else {
-      SmwDropLuigiShell(actor);
-      actor->power = actor->takeoff = 0;
-      actor->invulnerable = 72;
-      io_sound_ch1 = 4;
-    }
-    return;
+static void SmwActivateExtraPlayers(void) {
+  static const int kStartOffsets[kSmwMaxPlayers] = {0, 20, -20, 40};
+  DecompressTo(kGraphicsPtrs(2).ptr, g_rescue_bubble_gfx);
+  memset(g_coop, 0, sizeof(g_coop));
+  for (int p = 1; p < g_simultaneous_players; ++p) {
+    SmwPlayerCtxClear(p);
+    int x = IntMax(0, IntMin((int16)player_xpos + kStartOffsets[p], misc_screens_in_lvl * 256 - 16));
+    CTX16(p, player_xpos) = CTX16(p, player_current_xpos) = x;
+    CTX16(p, player_ypos) = CTX16(p, player_current_ypos) = player_ypos;
+    CTX8(p, player_facing_direction) = player_facing_direction;
+    CTX8(p, player_in_air_flag) = 1;
+    g_coop[p].active = true;
   }
 }
 
 void SmwStepLocalCoop(void) {
   if (!SmwLocalCoopRoom() || player_current_state || timer_end_level || flag_sprites_locked)
     return;
-  LocalCoopActor *actor = &g_local_luigi;
-  if (!actor->active) {
-    if (!SmwPlaceLocalLuigi())
-      return;
-    DecompressTo(kGraphicsPtrs(2).ptr, g_rescue_bubble_gfx);
+  if (!g_coop[1].active)
+    SmwActivateExtraPlayers();
+  for (int p = 0; p < g_simultaneous_players; ++p)
+    if (g_coop[p].bubbled)
+      SmwStepRescueBubble(p);
+  if (g_coop[0].bubbled)
+    SmwParkBubbledMario();
+}
+
+static uint8 SmwReverseBits(uint8 v) {
+  uint8 r = 0;
+  for (int i = 0; i < 8; ++i, v >>= 1)
+    r = r << 1 | (v & 1);
+  return r;
+}
+
+static void SmwStepExtraPlayer(int p) {
+  CoopPlayer *cp = &g_coop[p];
+  SmwPlayerCtxLoad(p);
+
+  // Same derivation as PollJoypadInputs. Start, Select and L/R belong to the first player.
+  uint16 pad = RtlLocalPlayerInput(p);
+  uint8 hold1 = SmwReverseBits(pad) & 0xCF, hold2 = SmwReverseBits(pad >> 8) & 0xC0;
+  uint8 press1 = hold1 & ~cp->prev_hold1, press2 = hold2 & ~cp->prev_hold2;
+  cp->prev_hold1 = hold1;
+  cp->prev_hold2 = hold2;
+  io_controller_hold1 = hold1 | hold2;
+  io_controller_hold2 = hold2;
+  io_controller_press1 = press1 | (press2 & 0x40);
+  io_controller_press2 = press2;
+  if (player_current_state) {
+    io_controller_hold1 &= ~4;
+    io_controller_press1 &= ~0x40;
+    io_controller_press2 &= ~0x40;
   }
 
-  SmwSpawnLocalRewardCopies();
-  if (actor->bubbled) {
-    SmwStepRescueBubble(actor);
+  uint8 mode = misc_game_mode, sublevels = counter_sublevels_entered, exit_action = misc_exit_level_action;
+  uint8 end_timer = timer_end_level, music = io_music_ch1, music_backup = misc_music_register_backup;
+  if (!flag_sprites_locked)
+    for (uint8 *timer = &player_anim_timer; timer <= &timer_active_cape_spin; ++timer)
+      if (*timer)
+        --*timer;
+  player_hide_player_tile_flags = 0;
+  UpdateCurrentPlayerPositionRAM();
+  SmwUpdatePlayerOnScreenPos();
+  GameMode14_InLevel_HandlePlayerState();
+  // Pipes, doors and exits are blocked where they start. This catches whatever else got through.
+  misc_game_mode = mode;
+  counter_sublevels_entered = sublevels;
+  misc_exit_level_action = exit_action;
+  timer_end_level = end_timer;
+  io_music_ch1 = music;
+  misc_music_register_backup = music_backup;
+  if (player_current_state >= 5)
+    player_current_state = 0;
+
+  SmwPlayerCtxStore(p);
+  SmwPlayerCtxLoad(0);
+  if (!g_extra_player_died)
     return;
+  g_extra_player_died = false;
+  if (!(counter_timer_hundreds | counter_timer_tens | counter_timer_ones) || CoopAliveCount() == 1) {
+    cp->bubbled = true;
+    DamagePlayer_Kill();  // Everyone is down. Finish through the normal death sequence.
+  } else {
+    SmwBubblePlayer(p);
   }
-  if (actor->invulnerable)
-    --actor->invulnerable;
-  if (actor->shell_grace)
-    --actor->shell_grace;
-  if (actor->walk_timer)
-    --actor->walk_timer;
+}
 
-  if (actor->star_timer)
-    --actor->star_timer;
-  if (actor->mounted && (!SmwHasExtraLocalYoshi() ||
-      (io_controller_press1_copyp2 & 8) || (io_controller_press2_copyp2 & 0x80))) {
-    actor->mounted = false;
-    actor->vy = -96;
-    actor->grounded = false;
-  }
-
-  uint8 hold = io_controller_hold1_copyp2;
-  bool run = (hold | io_controller_hold2_copyp2) & 0x40;
-  bool jump = hold & 0x80;
-  int dir = (hold & 1) - ((hold >> 1) & 1);
-  int speed = abs(actor->vx) / kLocalSpeedScale;
-  int meter_step = run && actor->grounded && dir && speed >= 35 ? 2 : -1;
-  actor->run_meter = IntMax(0, IntMin(actor->run_meter + meter_step, 0x70));
-  int cap = run ? (actor->run_meter == 0x70 || actor->takeoff ? 48 : 36) : 20;
-  if (dir) {
-    int accel = dir * actor->vx < 0 ? 640 : 384;
-    actor->vx = SmwApproach(actor->vx, dir * cap * kLocalSpeedScale, accel);
-    bool left = dir < 0;
-    if (!actor->tongue_timer && left != actor->facing_left) {
-      if (actor->mounted)
-        actor->yoshi_turn_timer = 8;
-      actor->facing_left = left;
-    }
-  } else if (actor->grounded) {
-    actor->vx = SmwApproach(actor->vx, 0, 256);
-  }
-  if (actor->grounded) {
-    bool spin = (io_controller_press2_copyp2 & 0x80) != 0;
-    actor->takeoff = 0;
-    if ((io_controller_press1_copyp2 & 0x80) || spin) {
-      actor->vy = SmwPlayerJumpSpeed(speed, spin);
-      if (actor->power == 2 && actor->run_meter == 0x70 && !spin)
-        actor->takeoff = 40;
-      io_sound_ch2 = spin ? 3 : 1;
-    }
-  }
-  if (!run)
-    actor->takeoff = 0;
-  if (!actor->grounded) {
-    int limit = actor->takeoff ? -22 : actor->power == 2 && jump ? 16 : 64;
-    actor->vy = IntMin(actor->vy + (jump ? 3 : 6), limit);
-  }
-  if (actor->takeoff)
-    --actor->takeoff;
-
-  int old_feet = actor->feet >> 4;
-  bool falling = actor->vy >= 0;
-  SmwSweepLocalActor(actor, false);
-  SmwSweepLocalActor(actor, true);
-  actor->grounded = actor->vy >= 0 &&
-                    SmwLocalActorBlocked(actor->x >> 4, (actor->feet >> 4) + 1, SmwLocalActorHeight(actor));
-  speed = abs(actor->vx) / kLocalSpeedScale;
-  if (actor->grounded) {
-    if (!speed) {
-      actor->walk_frame = 0;
-    } else if (!actor->walk_timer) {
-      actor->walk_frame = SmwNextWalkFrame(actor->walk_frame, actor->power);
-      actor->walk_timer = SmwWalkFrameDuration(speed, 0);
-    }
-  }
-  SmwLocalLuigiTryMount(actor, old_feet, falling);
-  if (actor->mounted) {
-    if (actor->yoshi_turn_timer)
-      --actor->yoshi_turn_timer;
-    if (!speed)
-      actor->yoshi_walk_frame = actor->yoshi_walk_timer = 0;
-    else if (!actor->yoshi_walk_timer) {
-      actor->yoshi_walk_frame = (actor->yoshi_walk_frame + 1) % 3;
-      actor->yoshi_walk_timer = SmwYoshiWalkFrameDuration(speed);
-    } else {
-      --actor->yoshi_walk_timer;
-    }
-  }
-  SmwStepLocalYoshiTongue(actor);
-  SmwLocalLuigiCollectCoins(actor);
-  SmwUpdateLuigiShell(actor, run);
-  SmwLocalLuigiSpriteContacts(actor, old_feet, falling, run);
-  if (!actor->bubbled && (actor->feet >> 4) >= 0x1c0)
-    SmwBubbleLocalLuigi(actor);
-  if (g_local_mario_bubble.bubbled) {
-    if (actor->bubbled) {
-      DamagePlayer_Kill();  // Both are down. Finish through the normal death sequence.
-    } else {
-      SmwParkBubbledMario();
-      SmwStepMarioRescueBubble(actor);
-    }
-  }
+void SmwRunExtraPlayers(void) {
+  if (!SmwLocalCoopRoom() || !g_coop[1].active || player_current_state == 9 || timer_end_level)
+    return;
+  SmwPlayerCtxStore(0);
+  for (int p = 1; p < g_simultaneous_players; ++p)
+    if (CoopAlive(p))
+      SmwStepExtraPlayer(p);
 }
 
 uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical) {
-  if (!g_local_luigi.active || g_local_luigi.bubbled || !SmwLocalCoopRoom())
+  if (!g_coop[1].active || !SmwLocalCoopRoom())
     return mario;
-  int luigi = vertical ? (g_local_luigi.feet >> 4) - 32 : g_local_luigi.x >> 4;
-  if (g_local_mario_bubble.bubbled)
-    return luigi;
-  return ((int16)mario + luigi) / 2;
+  int sum = 0, count = 0;
+  for (int p = 0; p < g_simultaneous_players; ++p)
+    if (CoopAlive(p)) {
+      sum += p == 0 ? (int16)mario : vertical ? CoopY(p) : CoopX(p);
+      ++count;
+    }
+  return count ? sum / count : mario;
 }
 
 int SmwLocalCoopZoomRows(void) {
-  if (!SmwLocalCoopBothPlaying())
+  if (!SmwLocalCoopRoom() || player_current_state == 9 || timer_end_level || CoopAliveCount() < 2)
     return 0;
-  int horizontal = abs((int16)player_xpos - (g_local_luigi.x >> 4));
-  int vertical = abs((int16)player_ypos - ((g_local_luigi.feet >> 4) - 32));
-  int separation = IntMax(horizontal, vertical * 4 / 3);
+  int min_x = INT_MAX, max_x = INT_MIN, min_y = INT_MAX, max_y = INT_MIN;
+  for (int p = 0; p < g_simultaneous_players; ++p)
+    if (CoopAlive(p)) {
+      min_x = IntMin(min_x, CoopX(p));
+      max_x = IntMax(max_x, CoopX(p));
+      min_y = IntMin(min_y, CoopY(p));
+      max_y = IntMax(max_y, CoopY(p));
+    }
+  int separation = IntMax(max_x - min_x, (max_y - min_y) * 4 / 3);
   return IntMax(0, IntMin(kLocalCoopZoomRows, (separation - 120) / 6));
 }
 
@@ -1065,106 +483,73 @@ static void SmwDrawLocalPlayerTileLine(Ppu *ppu, uint32 *line, int left,
   }
 }
 
-static void SmwDrawExtraLocalYoshiLine(Ppu *ppu, int y, uint32 *line) {
-  if (!ppu->renderBuffer || PPU_forcedBlank(ppu))
-    return;
-  int k = g_extra_yoshi_slot - 1;
-  int row = y - ((int16)GetSprYPos(k) - mirror_current_layer1_ypos);
-  if (row < 0 || row >= 34)
-    return;
-  const LocalCoopActor *luigi = &g_local_luigi;
-  int left = (int16)GetSprXPos(k) - mirror_current_layer1_xpos;
-  bool facing_left = spr_table157c[k] != 0;
-  // The vanilla loader expands GFX33 to 4bpp before the native Yoshi draws.
-  const uint8 *graphics = g_ram + 0x8500;
-  const uint16 *palette = ppu->cgram + 0x80 + ((spr_table15f6[k] & 0xe) << 3);
-  bool moving = luigi->mounted ? luigi->vx != 0 : spr_xspeed[k] != 0;
-  unsigned pose = 0;
-  if (luigi->mounted) {
-    if (luigi->tongue_timer)
-      pose = 7;
-    else if (luigi->yoshi_turn_timer)
-      pose = 3;
-    else if (!luigi->grounded)
-      pose = luigi->vy < 0 ? 5 : 2;
-    else if (moving)
-      pose = luigi->yoshi_walk_frame;
-  } else if (moving) {
-    pose = (spr_table1570[k] >> 2) % 3;
-  }
-  if (luigi->mounted && luigi->tongue_timer && row >= 12 && row <= 18) {
-    int length = SmwLocalYoshiTongueLength(luigi->tongue_timer);
-    int mouth = left + (facing_left ? -8 : 24);
-    for (int i = 0; i < length; ++i) {
-      int x = mouth + (facing_left ? -i : i);
-      int radius = i >= length - 4 ? 3 : 1;
-      if (abs(row - 15) > radius ||
-          x < -ppu->extraLeftRight || x >= kPpuXPixels + ppu->extraLeftRight ||
-          ppu->bgBuffers[0].data[x + kPpuExtraLeftRight] >= 0xa000)
+typedef struct CoopSprite {
+  int left, top;
+  unsigned head_gfx, body_gfx;
+  bool bubble, facing_left;
+  const uint16 *palette;
+} CoopSprite;
+
+static int SmwPrepareCoopSprites(CoopSprite *out) {
+  int count = 0;
+  for (int p = 0; p < g_simultaneous_players; ++p) {
+    // The native player draws itself.
+    if (p == 0 ? !g_coop[0].bubbled : !g_coop[p].active)
+      continue;
+    const CoopPlayer *cp = &g_coop[p];
+    CoopSprite *s = &out[count];
+    unsigned pose = 66;  // Small player's P-Balloon pose.
+    uint8 power = 0;
+    if (cp->bubbled) {
+      s->left = (cp->bubble_x >> 4) - mirror_current_layer1_xpos;
+      s->top = (cp->bubble_feet >> 4) - 32 - mirror_current_layer1_ypos;
+      s->facing_left = false;
+    } else {
+      power = CTX8(p, player_current_power_up);
+      pose = CTX8(p, player_current_pose);
+      uint8 hurt = CTX8(p, timer_player_hurt);
+      // As in PlayerDraw: blink while hurt unless the game is frozen.
+      if (CTX8(p, player_hide_player_tile_flags) == 0xFF ||
+          (hurt && !player_freeze_player_flag && !flag_sprites_locked && !(hurt & (1 << (hurt >> 5)))))
         continue;
-      line[x] = ppu->brightnessMult[31] << 16 | ppu->brightnessMult[10] << 8 | ppu->brightnessMult[14];
+      s->left = CoopX(p) - mirror_current_layer1_xpos;
+      s->top = CoopY(p) - (power ? 0 : 1) - mirror_current_layer1_ypos -
+               SmwWalkBob(power, pose, CTX8(p, player_walking_frame)) + (pose == 28 ? 2 : 0);
+      s->facing_left = !CTX8(p, player_facing_direction);
+      // PlayerGFXRt offsets the pose by the power-up unless it is a special pose.
+      static const uint8 kPowerupPoseOffset[4] = {0, 0x46, 0x83, 0x46};
+      if (pose < 0x3D)
+        pose += kPowerupPoseOffset[power];
     }
+    s->bubble = cp->bubbled;
+    s->head_gfx = kPlayerGFXRt_HeadTilePointerIndex[pose];
+    s->body_gfx = kPlayerGFXRt_BodyTilePointerIndex[pose];
+    s->palette = p >= 2 ? kCoopExtraPalettes[p - 2] : kPlayerPalettes + (p == 0 ? 0 : power == 3 ? 30 : 10);
+    ++count;
   }
-  SmwYoshiPose graphics_pose = SmwGetYoshiPose(pose, facing_left);
-  if (row >= 16 && row < 32) {
-    const uint8 *tiles = graphics + graphics_pose.body_tile * 32 +
-                         ((row & 8) ? 512 : 0) + (row & 7) * 2;
-    SmwDrawLocalPlayerTileLine(ppu, line, left, tiles, facing_left, NULL, palette);
-  }
-  int head_row = row - graphics_pose.head_y;
-  if (head_row >= 0 && head_row < 16) {
-    const uint8 *tiles = graphics + graphics_pose.head_tile * 32 +
-                         ((head_row & 8) ? 512 : 0) + (head_row & 7) * 2;
-    SmwDrawLocalPlayerTileLine(ppu, line, left + graphics_pose.head_x, tiles, facing_left, NULL, palette);
-  }
+  return count;
 }
 
-static void SmwDrawLocalActorLine(Ppu *ppu, int y, uint32 *line, const LocalCoopActor *actor,
-                                  const uint16 *palette) {
+static void SmwDrawCoopActorsLine(Ppu *ppu, int y, uint8 *dest, const CoopSprite *sprites, int count) {
   if (!ppu->renderBuffer || PPU_forcedBlank(ppu))
     return;
-  // The head and body are each a 16x16 sprite, with the feet at the bottom.
-  int row = y - ((actor->feet >> 4) - 32 - mirror_current_layer1_ypos);
-  int left = (actor->x >> 4) - mirror_current_layer1_xpos;
-  if (actor->bubbled) {
-    SmwDrawLocalRescueBubble(ppu, line, left - 8, row + 2);
-    row += 6;
-  }
-  if (actor->invulnerable && (counter_global_frames & 2))
-    return;
-
-  int pose = 66;  // Small player's P-Balloon pose.
-  if (!actor->bubbled) {
-    if (actor->mounted) {
-      pose = actor->yoshi_turn_timer && !actor->tongue_timer ? 0x21 : 0x20;
-      row += 14 + (actor->yoshi_walk_frame == 1 && actor->grounded);
-    } else if (!actor->grounded) {
-      pose = actor->held_shell ? 9 : 11;
-    } else {
-      pose = actor->walk_frame;
-      if (actor->held_shell)
-        pose += 7;
-      else if (abs(actor->vx) >= 47 * kLocalSpeedScale)
-        pose += 4;
-      row += SmwWalkBob(actor->power, pose, actor->walk_frame);
+  uint32 *line = (uint32 *)dest + ppu->renderOrigin;
+  for (int i = 0; i < count; ++i) {
+    const CoopSprite *s = &sprites[i];
+    // The head and body are each a 16x16 sprite, with the feet at the bottom.
+    int row = y - s->top;
+    if (s->bubble) {
+      SmwDrawLocalRescueBubble(ppu, line, s->left - 8, row + 2);
+      row += 6;
     }
-    pose += actor->power == 2 ? 0x83 : actor->power ? 0x46 : 0;
+    if (row < 0 || row >= 32)
+      continue;
+    unsigned gfx = row < 16 ? s->head_gfx : s->body_gfx;
+    unsigned offset = ((gfx & 0xf7) << 6) + ((gfx & 8) ? 0x4000 : 0);
+    // GFX32 stores 16 tiles per row. Each 4bpp tile occupies 32 bytes.
+    const uint8 *tiles = kGfx32 + offset + ((row & 8) ? 16 * 32 : 0) + (row & 7) * 2;
+    SmwDrawLocalPlayerTileLine(ppu, line, s->left, tiles, s->facing_left, s->palette, ppu->cgram + 0x80);
   }
-  if (row < 0 || row >= 32)
-    return;
-  unsigned gfx = row < 16 ? kPlayerGFXRt_HeadTilePointerIndex[pose]
-                          : kPlayerGFXRt_BodyTilePointerIndex[pose];
-  unsigned offset = ((gfx & 0xf7) << 6) + ((gfx & 8) ? 0x4000 : 0);
-  // GFX32 stores 16 tiles per row. Each 4bpp tile occupies 32 bytes.
-  const uint8 *tiles = kGfx32 + offset + ((row & 8) ? 16 * 32 : 0) + (row & 7) * 2;
-  if (actor->power == 2 && row >= 16) {
-    // Use the stock cape behind Luigi. An open cape marks a charged takeoff.
-    unsigned cape = actor->takeoff ? 0x88 : 0x0a;
-    const uint8 *cape_tiles = kGfx32 + cape * 32 + ((row & 8) ? 16 * 32 : 0) + (row & 7) * 2;
-    SmwDrawLocalPlayerTileLine(ppu, line, left + (actor->facing_left ? 8 : -8),
-                               cape_tiles, actor->facing_left, palette, ppu->cgram + 0x80);
-  }
-  SmwDrawLocalPlayerTileLine(ppu, line, left, tiles, actor->facing_left, palette, ppu->cgram + 0x80);
 }
 
 static bool SmwContinuesAtLevelEdge(const uint16 *layout, int x, int y, int inward, uint16 block) {
@@ -1285,15 +670,6 @@ static void SmwConfigureWideLayers(Ppu *ppu) {
   }
 }
 
-static void SmwDrawCoopActorsLine(Ppu *ppu, int y, uint8 *dest, bool draw_yoshi, bool draw_mario) {
-  uint32 *line = (uint32 *)dest + ppu->renderOrigin;
-  if (draw_yoshi)
-    SmwDrawExtraLocalYoshiLine(ppu, y, line);
-  const uint16 *palette = kPlayerPalettes + (g_local_luigi.power == 3 ? 30 : 10);
-  SmwDrawLocalActorLine(ppu, y, line, &g_local_luigi, palette);
-  if (draw_mario)
-    SmwDrawLocalActorLine(ppu, y, line, &g_local_mario_bubble, kPlayerPalettes);
-}
 
 void SmwDrawPpuFrame(void) {
   SmwConfigureWideLayers(g_ppu);
@@ -1311,10 +687,8 @@ void SmwDrawPpuFrame(void) {
   bool wide_level = g_ppu->extraLeftRight && g_ppu->drawStatusBar && !g_lunar_magic;
   bool wide_tide = wide_level && flag_layer3_tide_level;
   bool wide_smasher = wide_level && misc_level_tileset_setting == 1 && misc_level_layer3_settings == 2;
-  bool coop_room = SmwLocalCoopRoom();
-  bool draw_luigi = coop_room && g_local_luigi.active;
-  bool draw_extra_yoshi = coop_room && SmwHasExtraLocalYoshi() && spr_spriteid[g_extra_yoshi_slot - 1] == 0x35;
-  bool draw_mario_bubble = coop_room && g_local_mario_bubble.bubbled;
+  CoopSprite coop_sprites[kSmwMaxPlayers];
+  int coop_count = SmwLocalCoopRoom() ? SmwPrepareCoopSprites(coop_sprites) : 0;
   for (int i = 0; i <= 224; i++) {
     if (wide_tide) {
       // The HUD uses Layer 3 with scroll zero. The level IRQ switches to the tide,
@@ -1331,9 +705,9 @@ void SmwDrawPpuFrame(void) {
       g_ppu->wideRight[2] = IntMin(extra, IntMax(-scroll, 0));
     }
     ppu_runLine(g_ppu, i);
-    if (i && draw_luigi && g_ppu->renderBuffer)
+    if (i && coop_count && g_ppu->renderBuffer)
       SmwDrawCoopActorsLine(g_ppu, i - 1, g_ppu->renderBuffer + (i - 1) * g_ppu->renderPitch,
-                            draw_extra_yoshi, draw_mario_bubble);
+                            coop_sprites, coop_count);
     SimpleHdma_DoLine(&hdma_chans[0]);
     SimpleHdma_DoLine(&hdma_chans[1]);
     SimpleHdma_DoLine(&hdma_chans[2]);
@@ -1352,11 +726,11 @@ void SmwDrawPpuFrame(void) {
       uint8 *top = (uint8 *)g_local_coop_extra_rows[top_y + kLocalCoopZoomRows];
       uint8 *bottom = (uint8 *)g_local_coop_extra_rows[row + kLocalCoopZoomRows];
       ppu_drawWorldRow(g_ppu, top_y, top);
-      if (draw_luigi)
-        SmwDrawCoopActorsLine(g_ppu, top_y, top, draw_extra_yoshi, draw_mario_bubble);
+      if (coop_count)
+        SmwDrawCoopActorsLine(g_ppu, top_y, top, coop_sprites, coop_count);
       ppu_drawWorldRow(g_ppu, bottom_y, bottom);
-      if (draw_luigi)
-        SmwDrawCoopActorsLine(g_ppu, bottom_y, bottom, draw_extra_yoshi, draw_mario_bubble);
+      if (coop_count)
+        SmwDrawCoopActorsLine(g_ppu, bottom_y, bottom, coop_sprites, coop_count);
     }
   }
 }
@@ -1366,14 +740,8 @@ void SmwRunOneFrameOfGame(void) {
     PpuResetWideSpritePositions(g_ppu);
   if (*(uint16 *)reset_sprites_y_function_in_ram == 0)
     SmwVectorReset();
-  if (!SmwLocalCoopRoom()) {
-    SmwDropLuigiShell(&g_local_luigi);
-    SmwReleaseLuigiTongueCatch(&g_local_luigi, false);
-    g_local_luigi = (LocalCoopActor){0};
-    g_local_mario_bubble = (LocalCoopActor){0};
-    g_local_reward_count = 0;
-    g_extra_yoshi_slot = 0;
-  }
+  if (g_simultaneous_coop && !SmwLocalCoopRoom())
+    memset(g_coop, 0, sizeof(g_coop));
   SmwRunOneFrameOfGame_Internal();
   SmwVectorNMI();
 }
