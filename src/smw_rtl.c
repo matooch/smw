@@ -1240,8 +1240,10 @@ static void SmwConfigureWideLayers(Ppu *ppu) {
   ppu->drawStatusBar = in_level;
   ppu->overworldBackdrop = !g_lunar_magic && misc_game_mode >= 0x0d && misc_game_mode <= 0x0f;
   ppu->wideForegroundTile = NULL;
+  ppu->fullWorldForeground = false;
   ppu->wideCandleFlames = false;
-  if (!ppu->extraLeftRight || !in_level)
+  bool coop_room = SmwLocalCoopRoom();
+  if ((!ppu->extraLeftRight && !coop_room) || !in_level)
     return;
 
   // Cluster flames are four periodic sprites anchored to the background artwork.
@@ -1256,8 +1258,10 @@ static void SmwConfigureWideLayers(Ppu *ppu) {
     int camera_x = (int16)mirror_current_layer1_xpos;
     int left = IntMin(ppu->extraLeftRight, IntMax(camera_x, 0));
     int right = IntMin(ppu->extraLeftRight, IntMax(world_width - camera_x - kPpuXPixels, 0));
-    // The rolling VRAM tilemap can wrap into unrelated columns at ultrawide edges.
+    // The camera can outrun the rolling VRAM tilemap during co-op. Sample
+    // the same world data across the entire view, including the zoom margins.
     ppu->wideForegroundTile = SmwWideForegroundTile;
+    ppu->fullWorldForeground = coop_room;
     ppu->wideLeft[0] = ppu->wideRight[0] = ppu->extraLeftRight;
     ppu->wideLeft[4] = left;
     ppu->wideRight[4] = right;

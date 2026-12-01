@@ -135,6 +135,7 @@ struct Ppu {
   uint8_t wideLeft[5], wideRight[5];
   bool (*wideForegroundTile)(int screen_x, int scroll, int y, uint16 *tile);
   bool statusBarAtEdges, drawStatusBar, overworldBackdrop, wideCandleFlames, extendedWorldRow;
+  bool fullWorldForeground;
   int16_t wideSpriteX[128];
   uint8_t lastMosaicModulo;
   uint8_t lastBrightnessMult;

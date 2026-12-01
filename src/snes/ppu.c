@@ -144,7 +144,7 @@ void ppu_runLine(Ppu* ppu, int line) {
       }
     }
 
-    if (g_new_ppu || ppu->extraLeftRight) {
+    if (g_new_ppu || ppu->extraLeftRight || ppu->fullWorldForeground) {
       PpuDrawWholeLine(ppu, line, ppu->renderBuffer + (line - 1) * ppu->renderPitch);
     } else {
       PpuDrawWholeLineOldPpu(ppu, line);
@@ -713,7 +713,7 @@ static void PpuDrawWideForeground(Ppu *ppu, int y, bool sub, bool mosaic) {
   for (int i = 0; i < win.nr; i++) {
     if (win.bits & (1 << i))
       continue;
-    if (ppu->extendedWorldRow) {
+    if (ppu->extendedWorldRow || ppu->fullWorldForeground) {
       PpuDrawWideForegroundSpan(ppu, sub, y, win.edges[i], win.edges[i + 1], mosaic);
     } else {
       PpuDrawWideForegroundSpan(ppu, sub, y, win.edges[i], IntMin(win.edges[i + 1], 0), mosaic);
@@ -744,13 +744,13 @@ static void PpuDrawBackgrounds(Ppu *ppu, int y, bool sub) {
 
     bool mosaic_size = !ppu->extendedWorldRow && PPU_mosaicSize(ppu) > 1;
     bool foreground_mosaic = mosaic_size && PPU_mosaicEnabled(ppu, 0);
-    if (!ppu->extendedWorldRow) {
+    if (!ppu->extendedWorldRow && !ppu->fullWorldForeground) {
       if (foreground_mosaic)
         PpuDrawBackground_4bpp_mosaic(ppu, y, sub, 0, 0xc000, 0x8000);
       else
         PpuDrawBackground_4bpp(ppu, y, sub, 0, 0xc000, 0x8000);
     }
-    if (ppu->extraLeftRight && ppu->wideForegroundTile && IS_SCREEN_ENABLED(ppu, sub, 0))
+    if (ppu->wideForegroundTile && IS_SCREEN_ENABLED(ppu, sub, 0))
       PpuDrawWideForeground(ppu, y, sub, foreground_mosaic);
 
     if (mosaic_size && PPU_mosaicEnabled(ppu, 1))
