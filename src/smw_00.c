@@ -4435,6 +4435,8 @@ void PlayerStateXX_EnterPipe_00D26A() {  // 00d26a
 }
 
 void IncrementSublevelsEnteredAndPrepareToLoadSublevel() {  // 00d273
+  if (SmwCoopExtraEntered())
+    return;
   ++counter_sublevels_entered;
   misc_game_mode = 15;
 }
@@ -5400,7 +5402,7 @@ void RunPlayerBlockCode_EB77() {  // 00eb77
   if (!v2) {
     if ((uint8)v3 == 0x9C && misc_level_tileset_setting == 1) {
 LABEL_26:
-      if (!temp8f && (io_controller_press1 & 8) != 0 && !SmwExtraPlayerRunning()) {
+      if (!temp8f && (io_controller_press1 & 8) != 0) {
         io_sound_ch3 = 15;
         IncrementSublevelsEnteredAndPrepareToLoadSublevel();
         player_current_state = 13;
@@ -6061,7 +6063,7 @@ uint8 RunPlayerBlockCode_00F3E9(uint8 a, uint8 j) {  // 00f3e9
 uint8 sub_F40A(uint8 k, uint8 j, uint8 a) {  // 00f40a
   player_timer_pipe_warping = a;
   int8 v3 = kRunPlayerBlockCode_PIPE_BUTTONS[k] & io_controller_hold1;
-  if (v3 && !SmwExtraPlayerRunning()) {
+  if (v3) {
     flag_sprites_locked = kRunPlayerBlockCode_PIPE_BUTTONS[k] & io_controller_hold1;
     player_facing_direction = v3 & 1;
     player_pipe_action = k;
@@ -6195,10 +6197,12 @@ void PlayerState00_CheckPlayerPitFall() {  // 00f595
     player_ypos = top - 128;
   if (lowest < 0 ? (int8)(HIBYTE(player_on_screen_pos_y) - 1) >= 0
                  : (int16)(player_on_screen_pos_y + mirror_current_layer1_ypos - lowest) >= 256) {
-    if (in_yoshi_wings_bonus_area)
-      PlayerState00_00C95B();
-    else
+    if (in_yoshi_wings_bonus_area) {
+      if (!SmwCoopExtraLeavesBonus())
+        PlayerState00_00C95B();
+    } else {
       DamagePlayer_PitFall();
+    }
   }
 }
 

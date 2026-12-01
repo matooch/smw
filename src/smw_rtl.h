@@ -16,6 +16,9 @@ uint8 SmwWalkFrameDuration(uint8 speed, uint8 speed_index);
 int SmwWalkBob(uint8 power, uint8 pose, uint8 frame);
 bool SmwMarioCanMountYoshi(uint8 slot);
 bool SmwLocalCoopBlockAlreadyHit(void);
+// A pipe, door or bonus exit used by an extra player takes the whole group along.
+bool SmwCoopExtraEntered(void);
+bool SmwCoopExtraLeavesBonus(void);
 uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical);
 bool SmwCoopLevelEdges(uint16 *left, uint16 *right);
 int SmwCoopLowestCameraY(void);

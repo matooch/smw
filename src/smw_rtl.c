@@ -132,8 +132,10 @@ typedef struct CoopPlayer {
 // Player 0 is the native player. The others run through SmwRunExtraPlayers.
 static CoopPlayer g_coop[kSmwMaxPlayers];
 static bool g_extra_player_died;
-// The timer has run at some point (a zero timer then means time is up, not that the level has none).
-static bool g_timer_seen;
+// An extra player entered a pipe or door (enter) or left the bonus area (exit): settled once its step or sprite is over.
+static int g_pending_enter = -1, g_pending_exit = -1;
+// The level end is under way, and the timer has run at some point (a zero timer then means time is up).
+static bool g_level_ending, g_timer_seen;
 // Sprite slot -> carrying player + 1 (0 = nobody). Kept natively, outside g_ram.
 static uint8 g_spr_owner[12];
 // Set while a normal sprite runs with its target player loaded; g_no_retarget stops nested searches.
@@ -206,6 +208,20 @@ static int CoopAliveCount(void) {
   for (int p = 0; p < g_simultaneous_players; ++p)
     n += CoopAlive(p);
   return n;
+}
+
+bool SmwCoopExtraEntered(void) {
+  if (!SmwExtraPlayerRunning())
+    return false;
+  g_pending_enter = SmwPlayerCtxLoaded();
+  return true;
+}
+
+bool SmwCoopExtraLeavesBonus(void) {
+  if (!SmwExtraPlayerRunning())
+    return false;
+  g_pending_exit = SmwPlayerCtxLoaded();
+  return true;
 }
 
 static int CoopX(int p) {
@@ -387,6 +403,8 @@ static void SmwStepRescueBubble(int p) {
   }
 }
 
+static void CoopMoveFirstTo(int p);
+
 // Called when the first player first stands in a room: everyone is placed at the entrance, keeping their power-up
 // and the Yoshi they carried in (and anyone who was in a bubble is back).
 static void SmwActivateExtraPlayers(void) {
@@ -424,7 +442,8 @@ static void SmwCoopLeaveRoom(void) {
       CTX8(p, yoshi_current_yoshi_color) = g_coop[p].yoshi_color;
     }
   memset(g_coop, 0, sizeof(g_coop));
-  g_timer_seen = g_extra_player_died = false;
+  g_pending_enter = g_pending_exit = -1;
+  g_level_ending = g_timer_seen = g_extra_player_died = false;
 }
 
 void SmwStepLocalCoop(void) {
@@ -432,6 +451,8 @@ void SmwStepLocalCoop(void) {
     return;
   if (counter_timer_hundreds | counter_timer_tens | counter_timer_ones)
     g_timer_seen = true;
+  if (!timer_end_level)
+    g_level_ending = false;
   if (player_current_state || timer_end_level || flag_sprites_locked)
     return;
   if (!g_coop[1].active)
@@ -484,11 +505,37 @@ static void CoopSyncOwners(int p) {
   }
 }
 
-// Puts the first player back after extra player p ran, then settles its death if it had one.
+// The first player's position picks the exit of a pipe or door and carries the level end, so it moves to whoever
+// triggered them (and is back from a bubble).
+static void CoopMoveFirstTo(int p) {
+  player_xpos = player_current_xpos = CoopX(p);
+  player_ypos = player_current_ypos = CoopY(p);
+  player_sub_xpos = player_sub_ypos = player_sub_xspeed = player_xspeed = 0;
+  player_facing_direction = CTX8(p, player_facing_direction);
+  g_coop[0].bubbled = false;
+}
+
+// Puts the first player back after extra player p ran, then settles what it did: a pipe, door or bonus exit takes
+// the group along, a goal reached ends the level for all, and a death bubbles the player.
 static void SmwEndExtraPlayer(int p) {
   CoopSyncOwners(p);
   SmwPlayerCtxStore(p);
   SmwPlayerCtxLoad(0);
+  if (g_pending_enter >= 0 || g_pending_exit >= 0) {
+    bool enter = g_pending_enter >= 0;
+    CoopMoveFirstTo(enter ? g_pending_enter : g_pending_exit);
+    g_pending_enter = g_pending_exit = -1;
+    if (enter)
+      IncrementSublevelsEnteredAndPrepareToLoadSublevel();
+    else
+      PlayerState00_LevelFinished(0xB, 1);
+    return;
+  }
+  if (p > 0 && timer_end_level && !g_level_ending) {
+    g_level_ending = true;
+    if (player_current_state != 9)
+      CoopMoveFirstTo(p);
+  }
   if (!g_extra_player_died)
     return;
   g_extra_player_died = false;
@@ -532,14 +579,14 @@ static void SmwStepExtraPlayer(int p) {
   SmwUpdatePlayerOnScreenPos();
   GameMode14_InLevel_HandlePlayerState();
   PlayerDraw();  // Collects the tiles, and moves this player's Yoshi along.
-  // Pipes, doors and exits are blocked where they start. This catches whatever else got through.
+  // Pipes and doors are caught where they start. This catches whatever else got through.
   misc_game_mode = mode;
   counter_sublevels_entered = sublevels;
   misc_exit_level_action = exit_action;
   timer_end_level = end_timer;
   io_music_ch1 = music;
   misc_music_register_backup = music_backup;
-  if (player_current_state >= 5)
+  if (player_current_state == 7 || player_current_state >= 9)
     player_current_state = 0;
   SmwEndExtraPlayer(p);
 }
@@ -652,11 +699,8 @@ void SmwCoopEndSprite(void) {
     SmwEndExtraPlayer(p);
   } else {
     CoopSyncOwners(0);
-  }
-  // A goal reached by an extra while the first player is down.
-  if (timer_end_level && g_coop[0].bubbled) {
-    SmwPlaceRescuedPlayer(0, g_coop[0].bubble_x >> 4, g_coop[0].bubble_feet >> 4);
-    g_coop[0].bubbled = false;
+    if (timer_end_level)
+      g_level_ending = true;
   }
 }
 
@@ -819,13 +863,24 @@ void SmwCoopDrawExtraPlayer(void (*draw)(void)) {
   memcpy(g_ram + kDynamic, saved_dynamic, sizeof(saved_dynamic));
 }
 
+// A player held still (the level is ending or the first player died) is only drawn, so it follows the camera.
+static void SmwDrawFrozenExtraPlayer(int p) {
+  SmwPlayerCtxLoad(p);
+  UpdateCurrentPlayerPositionRAM();
+  SmwUpdatePlayerOnScreenPos();
+  PlayerDraw();
+  SmwPlayerCtxStore(p);
+  SmwPlayerCtxLoad(0);
+}
+
 void SmwRunExtraPlayers(void) {
-  if (!SmwLocalCoopRoom() || !g_coop[1].active || player_current_state == 9 || timer_end_level)
+  if (!SmwLocalCoopRoom() || !g_coop[1].active)
     return;
+  bool frozen = player_current_state == 9 || timer_end_level || timer_end_level_via_keyhole;
   SmwPlayerCtxStore(0);
-  for (int p = 1; p < g_simultaneous_players; ++p)
+  for (int p = 1; p < g_simultaneous_players && misc_game_mode == 0x14; ++p)
     if (CoopAlive(p))
-      SmwStepExtraPlayer(p);
+      frozen ? SmwDrawFrozenExtraPlayer(p) : SmwStepExtraPlayer(p);
 }
 
 // Per axis: when a player leaves or rejoins the group the focus jumps, so the jump is
@@ -1018,6 +1073,9 @@ static const uint8 *SmwCoopTileGfx(const CoopPlayer *cp, const CoopTile *t) {
 
 static int SmwPrepareCoopSprites(CoopSprite *out) {
   int count = 0;
+  // The level-end and keyhole iris would not clip these.
+  if (timer_end_level_via_keyhole || timer_hdmawindow_scaling_factor)
+    return 0;
   for (int p = 0; p < g_simultaneous_players; ++p) {
     // The native player draws itself.
     if (p == 0 ? !g_coop[0].bubbled : !g_coop[p].active)
