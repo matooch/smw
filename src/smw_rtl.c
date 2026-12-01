@@ -112,6 +112,12 @@ typedef struct CoopPlayer {
 // Player 0 is the native player. The others run through SmwRunExtraPlayers.
 static CoopPlayer g_coop[kSmwMaxPlayers];
 static bool g_extra_player_died;
+// Sprite slot -> carrying player + 1 (0 = nobody). Kept natively, outside g_ram.
+static uint8 g_spr_owner[12];
+// Set while a normal sprite runs with its target player loaded; g_no_retarget stops nested searches.
+static bool g_in_sprite, g_no_retarget, g_pinned_to_player0;
+static CollInfo *g_clip_ci;
+static uint8 g_clip_copy[6];
 static uint8 g_rescue_bubble_gfx[128 * 24];
 static uint32 g_local_coop_extra_rows[2 * kLocalCoopZoomRows][kPpuBufferWidth];
 
@@ -236,13 +242,13 @@ static void SmwBubblePlayer(int p) {
       spr_table00c2[slot] = 0;
       spr_xspeed[slot] = 0;
     }
-    if (player_carrying_something_flag1 | player_carrying_something_flag2) {
-      for (int k = 0; k < 12; ++k)
-        if (spr_current_status[k] == 11)
-          spr_current_status[k] = 9;
-    }
     yoshi_carry_over_levels_flag = 0;
   }
+  for (int k = 0; k < 12; ++k)
+    if (g_spr_owner[k] == p + 1 && spr_current_status[k] == 11) {
+      spr_current_status[k] = 9;
+      g_spr_owner[k] = 0;
+    }
   CTX8(p, player_carrying_something_flag1) = CTX8(p, player_carrying_something_flag2) = 0;
   CTX8(p, player_riding_yoshi_flag) = CTX8(p, player_relative_yposition_during_screen_shake) = 0;
   CTX8(p, player_current_state) = 0;
@@ -256,12 +262,16 @@ static void SmwBubblePlayer(int p) {
 }
 
 bool SmwTryBubbleCurrentPlayer(void) {
-  if (!SmwLocalCoopRoom() || player_current_state == 9 || timer_end_level)
+  if (!SmwLocalCoopRoom())
     return false;
   if (SmwExtraPlayerRunning()) {
-    g_extra_player_died = true;  // SmwRunExtraPlayers decides once the step is over.
+    // An extra never starts the death sequence. Once the level is ending or the first player is dead, the hit is ignored.
+    if (!timer_end_level && CTX8(0, player_current_state) != 9)
+      g_extra_player_died = true;  // Decided once the step or sprite is over.
     return true;
   }
+  if (player_current_state == 9 || timer_end_level)
+    return false;
   bool others = false;
   for (int p = 1; p < g_simultaneous_players; ++p)
     others |= CoopAlive(p);
@@ -313,6 +323,7 @@ static void SmwActivateExtraPlayers(void) {
   static const int kStartOffsets[kSmwMaxPlayers] = {0, 20, -20, 40};
   DecompressTo(kGraphicsPtrs(2).ptr, g_rescue_bubble_gfx);
   memset(g_coop, 0, sizeof(g_coop));
+  memset(g_spr_owner, 0, sizeof(g_spr_owner));
   for (int p = 1; p < g_simultaneous_players; ++p) {
     SmwPlayerCtxClear(p);
     int x = IntMax(0, IntMin((int16)player_xpos + kStartOffsets[p], misc_screens_in_lvl * 256 - 16));
@@ -341,6 +352,31 @@ static uint8 SmwReverseBits(uint8 v) {
   for (int i = 0; i < 8; ++i, v >>= 1)
     r = r << 1 | (v & 1);
   return r;
+}
+
+static void CoopSyncOwners(int p) {
+  for (int k = 0; k < 12; ++k) {
+    if (spr_current_status[k] != 11)
+      g_spr_owner[k] = 0;
+    else if (!g_spr_owner[k])
+      g_spr_owner[k] = p + 1;
+  }
+}
+
+// Puts the first player back after extra player p ran, then settles its death if it had one.
+static void SmwEndExtraPlayer(int p) {
+  CoopSyncOwners(p);
+  SmwPlayerCtxStore(p);
+  SmwPlayerCtxLoad(0);
+  if (!g_extra_player_died)
+    return;
+  g_extra_player_died = false;
+  if (!(counter_timer_hundreds | counter_timer_tens | counter_timer_ones) || CoopAliveCount() == 1) {
+    g_coop[p].bubbled = true;
+    DamagePlayer_Kill();  // Everyone is down. Finish through the normal death sequence.
+  } else {
+    SmwBubblePlayer(p);
+  }
 }
 
 static void SmwStepExtraPlayer(int p) {
@@ -382,18 +418,167 @@ static void SmwStepExtraPlayer(int p) {
   misc_music_register_backup = music_backup;
   if (player_current_state >= 5)
     player_current_state = 0;
+  SmwEndExtraPlayer(p);
+}
 
-  SmwPlayerCtxStore(p);
-  SmwPlayerCtxLoad(0);
-  if (!g_extra_player_died)
-    return;
-  g_extra_player_died = false;
-  if (!(counter_timer_hundreds | counter_timer_tens | counter_timer_ones) || CoopAliveCount() == 1) {
-    cp->bubbled = true;
-    DamagePlayer_Kill();  // Everyone is down. Finish through the normal death sequence.
-  } else {
-    SmwBubblePlayer(p);
+// Normal sprites act on the loaded player. In the co-op room each sprite runs with its target
+// player loaded (the carrier, else the nearest), and contact checks may switch to another
+// player that touches it. The first player is put back after every sprite.
+static bool CoopSpritesActive(void) {
+  return g_simultaneous_coop && g_coop[1].active && SmwLocalCoopRoom() && SmwPlayerCtxLoaded() == 0;
+}
+
+static void CoopSwapTo(int p) {
+  int loaded = SmwPlayerCtxLoaded();
+  if (p != loaded) {
+    SmwPlayerCtxStore(loaded);
+    SmwPlayerCtxLoad(p);
   }
+}
+
+static bool CoopCanTouch(int p) {
+  return CoopAlive(p) && CTX8(p, player_current_state) == 0;
+}
+
+void SmwCoopBeginNormalSprites(void) {
+  if (!CoopSpritesActive())
+    return;
+  for (int p = 1; p < g_simultaneous_players; ++p) {
+    if (!CoopAlive(p))
+      continue;
+    CoopSwapTo(p);
+    player_carrying_something_flag1 = player_carrying_something_flag2;
+    player_carrying_something_flag2 = 0;
+    misc_player_on_solid_sprite = 0;
+    flag_player_in_lakitus_cloud = 0;
+    UpdateCurrentPlayerPositionRAM();
+    SmwUpdatePlayerOnScreenPos();
+  }
+  CoopSwapTo(0);
+}
+
+void SmwCoopBeginSprite(uint8 k) {
+  if (!CoopSpritesActive())
+    return;
+  g_in_sprite = true;
+  CoopSyncOwners(0);
+  // Yoshi stays with the first player.
+  g_pinned_to_player0 = spr_current_status[k] && spr_spriteid[k] == 0x35;
+  if (g_pinned_to_player0)
+    return;
+  int target = -1, best = 0;
+  bool owned = spr_current_status[k] == 11 && g_spr_owner[k];
+  if (owned)
+    target = g_spr_owner[k] - 1;
+  for (int p = 0; !owned && p < g_simultaneous_players; ++p) {
+    if (!CoopAlive(p))
+      continue;
+    int dx = GetSprXPos(k) - (CoopX(p) + 8), dy = GetSprYPos(k) - (CoopY(p) + 16);
+    int distance = dx * dx + dy * dy;
+    if (target < 0 || distance < best)
+      target = p, best = distance;
+  }
+  g_pinned_to_player0 = spr_current_status[k] == 11;
+  CoopSwapTo(IntMax(target, 0));
+}
+
+void SmwCoopEndSprite(void) {
+  if (!g_in_sprite)
+    return;
+  g_in_sprite = false;
+  int p = SmwPlayerCtxLoaded();
+  if (p) {
+    SmwEndExtraPlayer(p);
+  } else {
+    CoopSyncOwners(0);
+  }
+  // A goal reached by an extra while the first player is down.
+  if (timer_end_level && g_coop[0].bubbled) {
+    SmwPlaceRescuedPlayer(0, g_coop[0].bubble_x >> 4, g_coop[0].bubble_feet >> 4);
+    g_coop[0].bubbled = false;
+  }
+}
+
+static bool CoopTouchesSprite(uint8 k) {
+  CollInfo ci;
+  if (player_current_state ||
+      (uint8)(player_current_xpos - GetSprXPos(k) + 80) >= 0xA0 ||
+      (uint8)(player_current_ypos - GetSprYPos(k) + 96) >= 0xC0)
+    return false;
+  if (!(misc_nmito_use_flag & 0x40) && (spr_table1632[k] ^ player_current_layer_priority))
+    return false;
+  StandardSpriteToSpriteCollisionChecks_GetMarioClipping(&ci);
+  StandardSpriteToSpriteCollisionChecks_GetSpriteClippingA(k, &ci);
+  return StandardSpriteToSpriteCollisionChecks_CheckContact(&ci);
+}
+
+// Called where the sprite code starts a contact check with the loaded player.
+void SmwCoopRetargetForSprite(uint8 k) {
+  if (!g_in_sprite || g_no_retarget || g_pinned_to_player0)
+    return;
+  g_no_retarget = true;
+  int home = SmwPlayerCtxLoaded();
+  if (!CoopTouchesSprite(k)) {
+    for (int p = 0; p < g_simultaneous_players; ++p) {
+      if (p == home || !CoopCanTouch(p))
+        continue;
+      CoopSwapTo(p);
+      if (CoopTouchesSprite(k))
+        break;
+      CoopSwapTo(home);
+    }
+  }
+  g_no_retarget = false;
+}
+
+void SmwCoopNoteMarioClip(CollInfo *ci) {
+  g_clip_ci = ci;
+  g_clip_copy[0] = ci->r0, g_clip_copy[1] = ci->r1, g_clip_copy[2] = ci->r2;
+  g_clip_copy[3] = ci->r3, g_clip_copy[4] = ci->r8, g_clip_copy[5] = ci->r9;
+}
+
+// A sprite's own contact test against the loaded player found nothing: try the other players.
+bool SmwCoopRetryMarioContact(CollInfo *ci) {
+  if (!g_in_sprite || g_no_retarget || g_pinned_to_player0 || ci != g_clip_ci ||
+      g_clip_copy[0] != ci->r0 || g_clip_copy[1] != ci->r1 || g_clip_copy[2] != ci->r2 ||
+      g_clip_copy[3] != ci->r3 || g_clip_copy[4] != ci->r8 || g_clip_copy[5] != ci->r9)
+    return false;
+  g_no_retarget = true;
+  int home = SmwPlayerCtxLoaded();
+  bool found = false;
+  for (int p = 0; p < g_simultaneous_players && !found; ++p) {
+    if (p == home || !CoopCanTouch(p))
+      continue;
+    CoopSwapTo(p);
+    StandardSpriteToSpriteCollisionChecks_GetMarioClipping(ci);
+    found = StandardSpriteToSpriteCollisionChecks_CheckContact(ci);
+    if (!found)
+      CoopSwapTo(home);
+  }
+  if (!found)
+    StandardSpriteToSpriteCollisionChecks_GetMarioClipping(ci);
+  g_no_retarget = false;
+  return found;
+}
+
+// Loop helper for solid sprites: for (q = SmwCoopNextSolidPlayer(-1); q >= 0; q = SmwCoopNextSolidPlayer(q))
+// runs the sprite's solid-contact code once more with each other live player loaded, then restores the original.
+int SmwCoopNextSolidPlayer(int prev) {
+  static int home;
+  if (prev < 0) {
+    if (!g_in_sprite || g_no_retarget)
+      return -1;
+    home = SmwPlayerCtxLoaded();
+    g_no_retarget = true;
+  }
+  for (int p = prev + 1; p < g_simultaneous_players; ++p)
+    if (p != home && CoopCanTouch(p)) {
+      CoopSwapTo(p);
+      return p;
+    }
+  CoopSwapTo(home);
+  g_no_retarget = false;
+  return -1;
 }
 
 void SmwRunExtraPlayers(void) {

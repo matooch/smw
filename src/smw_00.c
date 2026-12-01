@@ -5024,6 +5024,8 @@ void SmwUpdatePlayerOnScreenPos() {
 
 void PlayerDraw() {  // 00e2bd
   int8 v4;
+  if (SmwExtraPlayerRunning())
+    return;  // The others are drawn from their contexts.
   if (player_hide_player_tile_flags != 0xFF)
     PlayerGFXRt_01EA70();
   if (timer_player_palette_cycle)
@@ -6197,7 +6199,8 @@ void DamagePlayer_Hurt() {  // 00f5b7
         DamagePlayer_00F622();
       } else {
         io_sound_ch1 = 4;
-        DropReservedItem();
+        if (!SmwExtraPlayerRunning())
+          DropReservedItem();
         player_current_state = 1;
         player_current_power_up = 0;
         DamagePlayer_SetHurtAnimationTimer(0x2F);

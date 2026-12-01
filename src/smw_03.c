@@ -3408,6 +3408,7 @@ void StandardSpriteToSpriteCollisionChecks_GetMarioClipping(CollInfo *ci) {  // 
     v0 += 2;
   ci->r3 = kStandardSpriteToSpriteCollisionChecks_MarioClippingHeight[v0];
   SetHiLo(&ci->r9, &ci->r1, player_ypos + kStandardSpriteToSpriteCollisionChecks_MarioClipDispY[v0]);
+  SmwCoopNoteMarioClip(ci);
 }
 
 void StandardSpriteToSpriteCollisionChecks_GetSpriteClippingA(uint8 k, CollInfo *ci) {  // 03b69f
@@ -3427,7 +3428,12 @@ void StandardSpriteToSpriteCollisionChecks_GetSpriteClippingB(uint8 k, CollInfo 
 }
 
 
-uint8 StandardSpriteToSpriteCollisionChecks_CheckContact(CollInfo *ci) {  // 03b72b
+static uint8 StandardSpriteToSpriteCollisionChecks_CheckContact_Boxes(CollInfo *ci);
+uint8 StandardSpriteToSpriteCollisionChecks_CheckContact(CollInfo *ci) {
+  return StandardSpriteToSpriteCollisionChecks_CheckContact_Boxes(ci) || SmwCoopRetryMarioContact(ci);
+}
+
+static uint8 StandardSpriteToSpriteCollisionChecks_CheckContact_Boxes(CollInfo *ci) {  // 03b72b
   for (uint8 i = 1; (i & 0x80) == 0; --i) {
     uint8 r0 = *(&ci->r0 + i);
     uint8 v4 = r0 - *(&ci->r4 + i);

@@ -21,6 +21,16 @@ void SmwLimitCoopPlayerX(uint16 old_x);
 int SmwLocalCoopZoomRows(void);
 const uint8 *SmwLocalCoopExtraRow(int y);
 
+struct CollInfo;
+// Normal sprites and the players beyond the first (smw_rtl.c). All are no-ops outside the co-op room.
+void SmwCoopBeginNormalSprites(void);
+void SmwCoopBeginSprite(uint8 k);
+void SmwCoopEndSprite(void);
+void SmwCoopRetargetForSprite(uint8 k);
+void SmwCoopNoteMarioClip(struct CollInfo *ci);
+bool SmwCoopRetryMarioContact(struct CollInfo *ci);
+int SmwCoopNextSolidPlayer(int prev);
+
 // Per-player RAM contexts (smw_players.c). Player 0 is live in RAM until another is loaded.
 void SmwPlayerCtxStore(int p);
 void SmwPlayerCtxLoad(int p);
