@@ -37,6 +37,7 @@ void SimpleHdma_DoLine(SimpleHdma *c);
 void RtlHdmaSetup(uint8 which, uint8 transfer_unit, uint8 reg, uint32 addr, uint8 indirect_bank);
 
 extern uint8 g_ram[0x20000];
+extern bool g_simultaneous_coop;
 extern uint8 *g_sram;
 extern int g_sram_size;
 extern const uint8 *g_rom;

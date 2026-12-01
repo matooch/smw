@@ -822,6 +822,8 @@ void ProcessNormalSprites_GetNormalSpriteOAMIndexAndDecrementTimers(uint8 k) {  
 }
 
 void ProcessNormalSprites_HandleSprite(uint8 k) {  // 018127
+  if (g_simultaneous_coop && SmwDrawLuigiTongueCatch(k))
+    return;
   uint8 v1 = spr_current_status[k];
   if (v1) {
     if (v1 == 8)
@@ -2755,6 +2757,10 @@ void GenericGFXRtDraw1Tile16x16_019F0F(uint8 k, uint8 r4) {  // 019f0f
 }
 
 void SprStatus0B_Carried(uint8 k) {  // 019f71
+  if (SmwLuigiCarriesShell(k)) {
+    ProcessStunnedNormalSprite(k);
+    return;
+  }
   SprStatus0B_Carried_019F9B(k);
   if (player_turning_around_flag || yoshi_in_pipe || timer_display_player_face_screen_pose)
     spr_oamindex[k] = 0;
@@ -7746,6 +7752,17 @@ void PlayerGFXRt_01EA70() {  // 01ea70
   }
 }
 
+uint8 SmwYoshiWalkFrameDuration(uint8 speed) {
+  return kSpr035_Yoshi_DATA_01EDF5[IntMin(speed >> 4, 4)] + 1;
+}
+
+SmwYoshiPose SmwGetYoshiPose(uint8 pose, bool facing_left) {
+  int i = pose + (facing_left ? 13 : 0);
+  return (SmwYoshiPose){kSpr035_Yoshi_YoshiHeadTiles[pose], kSpr035_Yoshi_YoshiBodyTiles[pose],
+                       (int8)kSpr035_Yoshi_YoshiHeadXDisp[i],
+                       kSpr035_Yoshi_YoshiPositionY[pose] + kSpr035_Yoshi_YoshiHeadYDisp[pose]};
+}
+
 void PlayerGFXRt_01EA8F(uint8 k) {  // 01ea8f
   uint8 v1, v2;
 
@@ -7826,7 +7843,19 @@ LABEL_43:
   sprites_tile_priority = v8;
 }
 
+bool SmwMarioCanMountYoshi(uint8 k) {
+  CollInfo ci;
+  SetHiLo(&ci.r10, &ci.r4, GetSprXPos(k) + 4);
+  SetHiLo(&ci.r11, &ci.r5, GetSprYPos(k) + 19);
+  ci.r6 = ci.r7 = 8;
+  StandardSpriteToSpriteCollisionChecks_GetMarioClipping(&ci);
+  return StandardSpriteToSpriteCollisionChecks_CheckContact(&ci) && player_in_air_flag &&
+         !(player_riding_yoshi_flag | player_carrying_something_flag1) && (player_yspeed & 0x80) == 0;
+}
+
 void Spr035_Yoshi(uint8 k) {  // 01ebca
+  if (SmwStepExtraLocalYoshi(k))
+    return;
   player_freeze_player_flag = 0;
   flag_display_yoshis_wings = yoshi_yoshi_has_wings;
   yoshi_yoshi_has_wings = 0;
@@ -7890,14 +7919,7 @@ LABEL_27:
       SetFacingDirectionBasedOnSpeed(k);
       if (CheckNormalSpriteLevelColl_Wall(k))
         ChangeNormalSpriteDirection_FlipXSpeedAndDirection(k);
-      CollInfo ci;
-      SetHiLo(&ci.r10, &ci.r4, GetSprXPos(k) + 4);
-      SetHiLo(&ci.r11, &ci.r5, GetSprYPos(k) + 19);
-      ci.r7 = 8;
-      ci.r6 = 8;
-      StandardSpriteToSpriteCollisionChecks_GetMarioClipping(&ci);
-      if (StandardSpriteToSpriteCollisionChecks_CheckContact(&ci) && player_in_air_flag &&
-          !(player_riding_yoshi_flag | player_carrying_something_flag1) && (player_yspeed & 0x80) == 0) {
+      if (SmwMarioCanMountYoshi(k)) {
         Spr035_Yoshi_01EDCE(k, 1);
         player_xspeed = 0;
         player_yspeed = 0;
@@ -8397,6 +8419,8 @@ void Spr035_Yoshi_01F4B2(uint8 k, uint8 r13) {  // 01f4b2
 }
 
 void Spr035_Yoshi_TryEatSprite(uint8 k, uint8 j, CollInfo *ci) {  // 01f58e
+  if (SmwIsExtraLocalYoshi(j))
+    return;
   StandardSpriteToSpriteCollisionChecks_GetSpriteClippingA(j, ci);
   if (StandardSpriteToSpriteCollisionChecks_CheckContact(ci)) {
     if (spr_property_bits1686[j] & 1) {
@@ -8438,6 +8462,8 @@ void Spr035_Yoshi_01F622(uint8 k) {  // 01f622
 }
 
 void Spr035_Yoshi_01F668(uint8 k, uint8 j) {  // 01f668
+  if (SmwIsExtraLocalYoshi(j))
+    return;
   CollInfo ci;
   uint8 v6;
   uint8 ka = k;

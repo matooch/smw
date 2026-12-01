@@ -570,7 +570,7 @@ bool RtlLoadCoopCheckpoint(const uint8 *data, size_t size) {
 }
 
 bool RtlSaveSnapshot(const char *filename, bool saving_with_bug) {
-  if (g_running_coop_frame)
+  if (g_running_coop_frame || g_simultaneous_coop)
     return false;
   FILE *f = fopen(filename, "wb");
   if (!f)
@@ -616,6 +616,8 @@ void SmwLoadNextPlaybackSnapshot() {
 }
 
 bool RtlSaveLoad(int cmd, int slot) {
+  if (g_simultaneous_coop)
+    return false;
   char name[128];
   if (cmd == kSaveLoad_Replay && slot == 256) {
     g_playback_mode = 1;
@@ -912,7 +914,8 @@ void RtlCheat(char c) {
 
 void RtlReadSram(void) {
   char filename[64];
-  snprintf(filename, sizeof(filename), "saves/%s.srm", g_rtl_game_info->title);
+  snprintf(filename, sizeof(filename), "saves/%s%s.srm", g_rtl_game_info->title,
+           g_simultaneous_coop ? "-simultaneous" : "");
   FILE *f = fopen(filename, "rb");
   if (f) {
     if (fread(g_sram, 1, g_sram_size, f) != g_sram_size)
@@ -927,8 +930,9 @@ void RtlWriteSram(void) {
   if (g_running_coop_frame)
     return;
   char filename[64], filename_bak[64];
-  snprintf(filename, sizeof(filename), "saves/%s.srm", g_rtl_game_info->title);
-  snprintf(filename_bak, sizeof(filename_bak), "saves/%s.srm.bak", g_rtl_game_info->title);
+  snprintf(filename, sizeof(filename), "saves/%s%s.srm", g_rtl_game_info->title,
+           g_simultaneous_coop ? "-simultaneous" : "");
+  snprintf(filename_bak, sizeof(filename_bak), "%s.bak", filename);
   rename(filename, filename_bak);
   FILE *f = fopen(filename, "wb");
   if (f) {

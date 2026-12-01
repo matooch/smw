@@ -214,28 +214,43 @@ static void UpdateNativeViewport(void) {
 
 static void CopyPpuPixels(uint8 *pixel_buffer, size_t pitch) {
   const uint8 *ppu_pixels = g_other_image ? g_my_pixels : g_pixels;
-  int extra = (g_snes_width - kPpuXPixels) / 2;
-  int crop = kPpuExtraLeftRight - extra;
+  int rows = g_other_image ? SmwLocalCoopZoomRows() : 0;
+  int width = g_snes_width * (g_snes_height + 2 * rows) / g_snes_height;
+  int crop = kPpuExtraLeftRight - (width - kPpuXPixels) / 2;
   int scale = g_menu.scanlines ? 2 : 1;
   for (int y = 0; y < g_snes_height; y++) {
-    const uint8 *source = ppu_pixels + y * kPpuFramePitch + crop * 4;
+    int from_y = y * (g_snes_height + 2 * rows) / g_snes_height - rows;
+    const uint8 *source = from_y < 0 || from_y >= g_snes_height
+                              ? SmwLocalCoopExtraRow(from_y)
+                              : ppu_pixels + from_y * kPpuFramePitch;
+    source += crop * 4;
     uint32 *out = (uint32 *)(pixel_buffer + y * scale * pitch);
-    if (scale == 1) {
+    if (scale == 1 && !rows) {
       memcpy(out, source, g_snes_width * 4);
       continue;
     }
     uint32 *scanline = (uint32 *)((uint8 *)out + pitch);
     for (int x = 0; x < g_snes_width; x++) {
       uint32 color;
-      memcpy(&color, source + x * 4, sizeof(color));
-      out[x * 2] = out[x * 2 + 1] = color;
-      uint32 shade = DimPixel(color, g_menu.scanlines == 1 ? 222 : 174);
-      scanline[x * 2] = scanline[x * 2 + 1] = shade;
+      memcpy(&color, source + x * width / g_snes_width * 4, sizeof(color));
+      if (scale == 1) {
+        out[x] = color;
+      } else {
+        out[x * 2] = out[x * 2 + 1] = color;
+        uint32 shade = DimPixel(color, g_menu.scanlines == 1 ? 222 : 174);
+        scanline[x * 2] = scanline[x * 2 + 1] = shade;
+      }
     }
   }
 }
 
 void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
+  if (g_simultaneous_coop) {
+    int rows = SmwLocalCoopZoomRows();
+    int width = g_snes_width * (g_snes_height + 2 * rows) / g_snes_height;
+    int extra = (width + 1 - kPpuXPixels) / 2;
+    PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
+  }
   g_rtl_game_info->draw_ppu_frame();
   CopyPpuPixels(pixel_buffer, pitch);
 }
@@ -486,6 +501,10 @@ static void ApplyGameMenuAction(GameMenuAction action) {
   }
   case kMenuHost:
   case kMenuJoin:
+    if (g_simultaneous_coop) {
+      snprintf(g_menu.notice, sizeof(g_menu.notice), "SIMULTANEOUS PROTOTYPE IS LOCAL");
+      break;
+    }
 #ifndef __SWITCH__
     if (strncmp(g_menu.campaign, "campaigns/", 10) == 0)
       MkDir("campaigns");
@@ -539,6 +558,14 @@ int main(int argc, char** argv) {
   if (argc >= 1 && strcmp(argv[0], "--debug") == 0) {
     g_debug_flag = true;
     argc -= 1, argv += 1;
+  }
+  if (argc && strcmp(argv[0], "--simultaneous-coop") == 0) {
+    if (g_debug_flag || argc != 1) {
+      fprintf(stderr, "Usage: smw [--config FILE] --simultaneous-coop\n");
+      return 1;
+    }
+    g_simultaneous_coop = true;
+    argc--, argv++;
   }
   bool coop_host = argc && strcmp(argv[0], "--coop-host") == 0;
   bool coop_join = argc && strcmp(argv[0], "--coop-join") == 0;
@@ -634,7 +661,12 @@ error_reading:;
     return 1;
   }
 
-  SDL_Window *window = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, window_width, window_height, g_win_flags);
+  if (g_simultaneous_coop && (game_id != kGameID_SMW || g_lunar_magic || !RtlUsesOnlyNativeFrames())) {
+    fprintf(stderr, "Simultaneous co-op requires the stock SMW native engine.\n");
+    return 1;
+  }
+  const char *window_title = g_simultaneous_coop ? "SMW | Simultaneous Co-op Prototype" : kWindowTitle;
+  SDL_Window *window = SDL_CreateWindow(window_title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, window_width, window_height, g_win_flags);
   if(window == NULL) {
     printf("Failed to create window: %s\n", SDL_GetError());
     return 1;
@@ -1094,6 +1126,30 @@ static void HandleCommand(uint32 j, bool pressed) {
 }
 
 static void HandleInput(int keyCode, int keyMod, bool pressed) {
+  if (g_simultaneous_coop) {
+    switch (keyCode) {
+      case SDLK_LEFT:
+        HandleCommand(kKeys_ControlsP2 + 2, pressed);
+        return;
+      case SDLK_RIGHT:
+        HandleCommand(kKeys_ControlsP2 + 3, pressed);
+        return;
+      case SDLK_UP:
+        HandleCommand(kKeys_ControlsP2, pressed);
+        return;
+      case SDLK_SLASH:
+        HandleCommand(kKeys_ControlsP2 + 9, pressed);
+        return;
+      case SDLK_LCTRL:
+      case SDLK_RCTRL: {
+        int other = keyCode == SDLK_LCTRL ? KMOD_RCTRL : KMOD_LCTRL;
+        HandleCommand(kKeys_ControlsP2 + 7, pressed || (keyMod & other));
+        return;
+      }
+    }
+    // Control acts as Luigi's jump button while Mario uses the keyboard.
+    keyMod &= ~KMOD_CTRL;
+  }
   int j = GameMenuKeyCommand(&g_menu, keyCode, (SDL_Keymod)keyMod);
   if (j != 0)
     HandleCommand(j, pressed);

@@ -1933,7 +1933,7 @@ void GameMode0A_PlayerSelect() {  // 009dfa
     CheckWhichControllersArePluggedIn();
     if ((t = HandleMenuCursor_Main_ReturnsTwice(4)) == 0xff)
       return;
-    flag_two_player_game = t;
+    flag_two_player_game = g_simultaneous_coop ? 0 : t;
     LoadSaveBufferData();
     LoadOverworldLayer2AndEventsTilemaps();
     GameMode0A_PlayerSelect_Entry2();
@@ -2265,6 +2265,8 @@ void GameMode14_InLevel() {  // 00a1da
     } else {
       if ((misc_nmito_use_flag & 0x80) == 0) {
         ResetSpritesFunc(0);
+        if (g_simultaneous_coop)
+          SmwStepLocalCoop();
         HandleStandardLevelCameraScroll();
         HandleScrollSpriteAndLayer3Scrolling();
         CheckIfLevelTilemapsNeedScrollUpdate();
@@ -2284,9 +2286,12 @@ void GameMode14_InLevel() {  // 00a1da
         mirror_current_layer1_ypos += shaking_layer1_disp_y;
       }
       UpdateStatusBarCounters();
-      PlayerDraw();
+      if (!SmwLocalMarioBubbled())
+        PlayerDraw();
       UpdateCurrentPlayerPositionRAM();
       GameMode14_InLevel_00C47E();
+      if (g_simultaneous_coop)
+        SmwPrepareLocalYoshiRiders();
       ProcessNormalSprites();
       GameMode14_InLevel_Bank02();
       mirror_current_layer1_ypos = v2;
@@ -3467,9 +3472,11 @@ LABEL_11:
         } while (--v4);
       }
     }
-    GameMode14_InLevel_HandlePlayerState();
-    if ((io_controller_press1 & 0x20) != 0)
-      DropReservedItem();
+    if (!SmwLocalMarioBubbled()) {
+      GameMode14_InLevel_HandlePlayerState();
+      if ((io_controller_press1 & 0x20) != 0)
+        DropReservedItem();
+    }
   }
   blocks_note_block_bounce_flag = 0;
 }
@@ -4185,6 +4192,18 @@ void SetPlayerPose_Entry2() {  // 00cfbc
     SetPlayerPose_Entry3(player_xspeed);
 }
 
+uint8 SmwNextWalkFrame(uint8 frame, uint8 power) {
+  return frame ? frame - 1 : kSetPlayerPose_WalkingPoseCount[power];
+}
+
+uint8 SmwWalkFrameDuration(uint8 speed, uint8 speed_index) {
+  return kSetPlayerPose_AnimationSpeedTable[speed_index | (speed >> 3)];
+}
+
+int SmwWalkBob(uint8 power, uint8 pose, uint8 frame) {
+  return pose < 10 && frame > (power ? 1 : 0);
+}
+
 void SetPlayerPose_Entry3(uint8 a) {  // 00cfc3
   uint8 v2, v3;
   if (!a) {
@@ -4203,11 +4222,8 @@ LABEL_11:
   }
   v3 = player_walking_frame;
   if (!player_anim_timer) {
-    uint8 v4 = player_walking_frame - 1;
-    if ((int8)v4 < 0)
-      v4 = kSetPlayerPose_WalkingPoseCount[player_current_power_up];
-    v2 = v4;
-    player_anim_timer = kSetPlayerPose_AnimationSpeedTable[player_anim_speed_index | (a >> 3)];
+    v2 = SmwNextWalkFrame(player_walking_frame, player_current_power_up);
+    player_anim_timer = SmwWalkFrameDuration(a, player_anim_speed_index);
     goto LABEL_11;
   }
 LABEL_12:
@@ -4446,6 +4462,10 @@ LABEL_6:
   UpdatePlayerSpritePosition();
 }
 
+int8 SmwPlayerJumpSpeed(uint8 speed, bool spin) {
+  return (int8)kHandlePlayerPhysics_JumpHeightTable[((IntMin(speed, 63) >> 2) & 0xE) + spin];
+}
+
 void HandlePlayerPhysics() {  // 00d5f2
   uint8 v4;
   uint8 r1 = 0;
@@ -4468,7 +4488,7 @@ void HandlePlayerPhysics() {  // 00d5f2
       uint8 v0 = player_xspeed;
       if ((player_xspeed & 0x80) != 0)
         v0 = -player_xspeed;
-      uint8 v1 = (v0 >> 2) & 0xFE;
+      bool spin = false;
       if ((io_controller_press2 & 0x80) == 0 || player_carrying_something_flag2) {
         io_sound_ch2 = 1;
       } else {
@@ -4477,9 +4497,9 @@ void HandlePlayerPhysics() {  // 00d5f2
         player_spinjump_fireball_timer = kHandlePlayerPhysics_DATA_00D5F0[player_facing_direction];
         if (player_riding_yoshi_flag)
           goto LABEL_25;
-        ++v1;
+        spin = true;
       }
-      player_yspeed = kHandlePlayerPhysics_JumpHeightTable[v1];
+      player_yspeed = SmwPlayerJumpSpeed(v0, spin);
       uint8 v2 = 11;
       if (player_pmeter >= 0x70) {
         if (!timer_wait_before_cape_flight_begins)
@@ -4966,9 +4986,12 @@ void UpdatePlayerSpritePosition() {  // 00dc2d
     uint8 v0 = player_xspeed;
     player_yspeed = (player_wall_walk_status & 1) ? -v0 : v0;
   }
+  uint16 old_x = player_xpos;
   uint16 tx = player_sub_xpos + (uint8)(player_xspeed * 16);
   player_sub_xpos = tx;
   player_xpos += ((int8)player_xspeed >> 4) + (tx >> 8);
+  if (g_simultaneous_coop)
+    SmwLimitLocalMarioX(old_x);
 
   uint16 ty = player_sub_ypos + (uint8)(player_yspeed * 16);
   player_sub_ypos = ty;
@@ -5017,15 +5040,9 @@ LABEL_18:
   }
   player_on_screen_pos_x = player_xpos - (!v6 + mirror_current_layer1_xpos);
   int16 v8 = player_ypos + player_relative_yposition_during_screen_shake;
-  uint8 v9 = 1;
-  if (player_current_power_up < 1) {
+  if (!player_current_power_up)
     --v8;
-    v9 = 0;
-  }
-  bool v10 = v5 >= 0xA;
-  if (v5 < 0xA)
-    v10 = v9 >= player_walking_frame;
-  uint16 v11 = v8 - (!v10 + mirror_current_layer1_ypos);
+  uint16 v11 = v8 - (SmwWalkBob(player_current_power_up, v5, player_walking_frame) + mirror_current_layer1_ypos);
   if (v5 == 28)
     v11 += 2;
   player_on_screen_pos_y = v11;
@@ -5796,11 +5813,27 @@ void CheckIfBlockWasHit(uint8 a, uint8 j) {  // 00f160
   }
 }
 
+static void CheckBlockHitWithPower(uint8 a, uint8 j, uint8 power, bool star);
+
 void CheckIfBlockWasHit_Entry3(uint8 a, uint8 j) {  // 00f17f
+  CheckBlockHitWithPower(a, j, player_current_power_up, timer_star_power != 0);
+}
+
+void SmwLuigiHitBlock(uint8 tile, uint8 power, bool star) {
+  // Invisible question blocks use a different section of the hit table.
+  if (tile >= 0x21 && tile < 0x25)
+    CheckBlockHitWithPower(tile - 4, 0, power, star);
+  else if (tile >= 0x11 && tile < 0x2e)
+    CheckBlockHitWithPower(tile - 0x11, 0, power, star);
+}
+
+static void CheckBlockHitWithPower(uint8 a, uint8 j, uint8 power, bool star) {
   uint8 r4, r5;
   uint8 v3;
   int8 v5;
 
+  if (SmwLocalCoopBlockAlreadyHit())
+    return;
   if ((kCheckIfBlockWasHit_DATA_00F0A4[a] & kCheckIfBlockWasHit_DATA_00F0EC[j]) == 0)
     return;
   uint8 r6 = j;
@@ -5817,11 +5850,11 @@ LABEL_9:
     v3 = (uint8)v2 >> 1;
     if (v5) {
       if (v3 != 3) {
-        if (!player_current_power_up)
+        if (!power)
           v3 = 1;
         goto LABEL_15;
       }
-      if (!timer_star_power)
+      if (!star)
         goto LABEL_14;
     }
     goto LABEL_15;
@@ -6180,6 +6213,8 @@ void DamagePlayer_Kill() {  // 00f606
 }
 
 void DamagePlayer_PitFall() {  // 00f60a
+  if (SmwTryBubbleLocalMario())
+    return;
   io_music_ch1 = 9;
   misc_music_register_backup = -1;
   player_current_state = 9;
@@ -6242,7 +6277,7 @@ void HandleStandardLevelCameraScroll() {  // 00f6db
     HandleStandardLevelCameraScroll_00F7F4((camera_last_screen_vert - 1) << 8);
     if (flag_layer1_horiz_scroll_level_setting) {
       uint8 v7 = 0;
-      uint16 r0w = player_xpos - mirror_current_layer1_xpos;
+      uint16 r0w = SmwLocalCoopCameraFocus(player_xpos, false) - mirror_current_layer1_xpos;
       if ((int16)(r0w - player_relative_position_needed_to_scroll_screen) >= 0)
         v7 = 2;
       uint16 r2w = r0w - camera_pos_for_scroll[v7 >> 1];
@@ -6259,13 +6294,13 @@ void HandleStandardLevelCameraScroll() {  // 00f6db
   } else {
     HandleStandardLevelCameraScroll_00F7F4(g_lunar_magic ? LmHook_HandleStandardLevelCameraScrollD() : 0xc0);
     if (flag_layer1_horiz_scroll_level_setting) {
-      uint16 r0w = player_xpos - mirror_current_layer1_xpos;
+      uint16 r0w = SmwLocalCoopCameraFocus(player_xpos, false) - mirror_current_layer1_xpos;
       uint8 v1 = ((int16)(r0w - player_relative_position_needed_to_scroll_screen) < 0) ? 0 : 2;
       camera_layer1_scrolling_direction = v1;
       camera_layer2_scrolling_direction = v1;
       int16 v2 = r0w - camera_pos_for_scroll[v1 >> 1];
       if (v2) {
-        uint16 r2w = player_xpos - mirror_current_layer1_xpos - camera_pos_for_scroll[v1 >> 1];
+        uint16 r2w = SmwLocalCoopCameraFocus(player_xpos, false) - mirror_current_layer1_xpos - camera_pos_for_scroll[v1 >> 1];
         if (((kHandleStandardLevelCameraScroll_DATA_00F6A3[v1 >> 1] ^ v2) & 0x8000) != 0) {
           r2w = HandleStandardLevelCameraScroll_00F8AB(r2w);
           uint16 v3 = mirror_current_layer1_xpos + r2w;
@@ -6315,13 +6350,14 @@ void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
   if (flag_layer1_vert_scroll_level_setting) {
     uint16 r4w = a;
     uint8 v1 = 0;
-    uint16 r0w = player_ypos - mirror_current_layer1_ypos;
-    if (!sign16(player_ypos - mirror_current_layer1_ypos - 112))
+    uint16 focus_y = SmwLocalCoopCameraFocus(player_ypos, true);
+    uint16 r0w = focus_y - mirror_current_layer1_ypos;
+    if (!sign16(focus_y - mirror_current_layer1_ypos - 112))
       v1 = 2;
     camera_layer1_scrolling_direction = v1;
     camera_layer2_scrolling_direction = v1;
     int v2 = v1 >> 1;
-    uint16 r2w = player_ypos - mirror_current_layer1_ypos - kHandleStandardLevelCameraScroll_DATA_00F69F[v2];
+    uint16 r2w = focus_y - mirror_current_layer1_ypos - kHandleStandardLevelCameraScroll_DATA_00F69F[v2];
     if (((kHandleStandardLevelCameraScroll_DATA_00F6A3[v2] ^ r2w) & 0x8000) == 0) {
       v1 = 2;
       r2w = 0;

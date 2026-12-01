@@ -26,7 +26,7 @@ typedef struct BgLayer {
 
 enum {
   kPpuXPixels = 256,
-  kPpuExtraLeftRight = 134,
+  kPpuExtraLeftRight = 172,
   kPpuBufferWidth = kPpuXPixels + 2 * kPpuExtraLeftRight,
 };
 
@@ -134,7 +134,7 @@ struct Ppu {
   uint8_t renderOrigin, extraLeftRight;
   uint8_t wideLeft[5], wideRight[5];
   bool (*wideForegroundTile)(int screen_x, int scroll, int y, uint16 *tile);
-  bool statusBarAtEdges, drawStatusBar, overworldBackdrop, wideCandleFlames;
+  bool statusBarAtEdges, drawStatusBar, overworldBackdrop, wideCandleFlames, extendedWorldRow;
   int16_t wideSpriteX[128];
   uint8_t lastMosaicModulo;
   uint8_t lastBrightnessMult;
@@ -227,6 +227,7 @@ void ppu_reset(Ppu* ppu);
 bool ppu_checkOverscan(Ppu* ppu);
 void ppu_handleVblank(Ppu* ppu);
 void ppu_runLine(Ppu* ppu, int line);
+void ppu_drawWorldRow(Ppu *ppu, int row, uint8 *dest);
 uint8_t ppu_read(Ppu* ppu, uint8_t adr);
 void ppu_write(Ppu* ppu, uint8_t adr, uint8_t val);
 void ppu_saveload(Ppu *ppu, SaveLoadInfo *sli);
