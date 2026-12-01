@@ -400,6 +400,24 @@ void RtlStopReplay(void) {
   StateRecorder_StopReplay(&state_recorder);
 }
 
+static uint32 g_extra_inputs, g_frame_inputs;
+
+static uint32 RtlCleanDpad(uint32 v) {
+  if ((v & 0x30) == 0x30) v ^= 0x30;
+  if ((v & 0xc0) == 0xc0) v ^= 0xc0;
+  return v;
+}
+
+void RtlSetExtraInputs(uint32 p3_p4) {
+  g_extra_inputs = RtlCleanDpad(p3_p4 & 0xfff) | RtlCleanDpad((p3_p4 >> 12) & 0xfff) << 12;
+}
+
+uint16 RtlLocalPlayerInput(int player) {
+  assert(player >= 0 && player < 4);
+  uint32 v = player < 2 ? g_frame_inputs >> (12 * player) : g_extra_inputs >> (12 * (player - 2));
+  return v & 0xfff;
+}
+
 static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) {
 
   if (g_did_finish_level_hook) {
@@ -457,6 +475,9 @@ static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) 
       }
     }
   }
+  g_frame_inputs = inputs;
+  if (coop || is_replay)
+    g_extra_inputs = 0;
   g_snes->input1_currentState = inputs & 0xfff;
   g_snes->input2_currentState = (inputs >> 12) & 0xfff;
 

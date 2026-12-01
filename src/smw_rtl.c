@@ -16,6 +16,7 @@ uint8 *ptr_lo_map16_data_bak;
 
 bool g_lunar_magic;
 bool g_simultaneous_coop;
+int g_simultaneous_players = 2;
 
 const uint8 *GetSlopeSteepness(void);
 
