@@ -106,12 +106,25 @@ enum {
   kLocalCoopBaseRows = 224,
 };
 
+// One tile of an extra player's PlayerDraw, which includes its Yoshi. order is its OAM entry (lower is in front).
+typedef struct CoopTile {
+  int16 x, y;
+  uint8 order, chr, flags;
+  bool large;
+} CoopTile;
+
+enum { kCoopMaxTiles = 24 };
+
 typedef struct CoopPlayer {
   bool active, bubbled;
   uint8 rescue_delay, prev_hold1, prev_hold2;
   int bubble_x, bubble_feet;
   bool had_yoshi;
   uint8 yoshi_color;
+  int tile_count;
+  CoopTile tiles[kCoopMaxTiles];
+  // This frame's dynamic tiles (player head, body and cape, Yoshi head and body, a small extra) as RAM addresses.
+  uint16 gfx_ptr[5], gfx_tile7;
 } CoopPlayer;
 
 // Player 0 is the native player. The others run through SmwRunExtraPlayers.
@@ -120,7 +133,13 @@ static bool g_extra_player_died;
 // Sprite slot -> carrying player + 1 (0 = nobody). Kept natively, outside g_ram.
 static uint8 g_spr_owner[12];
 // Set while a normal sprite runs with its target player loaded; g_no_retarget stops nested searches.
-static bool g_in_sprite, g_no_retarget, g_pinned_to_player0;
+// g_bound: the sprite stays with its player (carried, ridden Yoshi, cloud rider) and never retargets.
+static bool g_in_sprite, g_no_retarget, g_bound;
+static int g_cur_sprite = -1;
+// Bounce sprite slot -> the player that hit the block.
+static uint8 g_bounce_owner[4];
+static bool g_bounce_swapped;
+static CoopPlayer *g_capture;
 static CollInfo *g_clip_ci;
 static uint8 g_clip_copy[6];
 static uint8 g_rescue_bubble_gfx[128 * 24];
@@ -243,20 +262,20 @@ static void SmwBubblePlayer(int p, bool keep) {
   int feet = IntMin(CoopY(p) + 32, CoopY(other) + 32 + 16);
   *cp = (CoopPlayer){.active = cp->active, .bubbled = true, .rescue_delay = 20,
                      .bubble_x = x * kLocalActorScale, .bubble_feet = feet * kLocalActorScale};
-  if (keep && CTX8(p, player_riding_yoshi_flag) && sprites_yoshi_slot_index) {
+  // The slot is claimed each frame (stray flag = last frame's claim), so either may be the current one.
+  uint8 yoshi = CTX8(p, sprites_yoshi_slot_index) ? CTX8(p, sprites_yoshi_slot_index) : CTX8(p, yoshi_stray_yoshi_flag);
+  if (keep && CTX8(p, player_riding_yoshi_flag) && yoshi) {
     // Yoshi waits with the rider and comes back with them.
-    uint8 slot = sprites_yoshi_slot_index - 1;
     cp->had_yoshi = true;
-    cp->yoshi_color = spr_table15f6[slot];
-    spr_current_status[slot] = 0;
-    sprites_yoshi_slot_index = 0;
-  } else if (p == 0 && player_riding_yoshi_flag && sprites_yoshi_slot_index) {
-    uint8 slot = sprites_yoshi_slot_index - 1;
-    spr_table00c2[slot] = 0;
-    spr_xspeed[slot] = 0;
+    cp->yoshi_color = spr_table15f6[yoshi - 1];
+    spr_current_status[yoshi - 1] = 0;
+  } else if (CTX8(p, player_riding_yoshi_flag) && yoshi) {
+    spr_table00c2[yoshi - 1] = 0;
+    spr_xspeed[yoshi - 1] = 0;
   }
-  if (p == 0)
-    yoshi_carry_over_levels_flag = 0;
+  // A bubbled player is not drawn, so a stale claim must not draw whatever lives in that slot.
+  CTX8(p, sprites_yoshi_slot_index) = CTX8(p, yoshi_stray_yoshi_flag) = 0;
+  CTX8(p, yoshi_carry_over_levels_flag) = 0;
   for (int k = 0; k < 12; ++k)
     if (g_spr_owner[k] == p + 1 && spr_current_status[k] == 11) {
       spr_current_status[k] = 9;
@@ -270,6 +289,7 @@ static void SmwBubblePlayer(int p, bool keep) {
   CTX8(p, player_spin_jump_flag) = CTX8(p, player_cape_flying_phase) = 0;
   CTX8(p, player_climbing_flag) = CTX8(p, player_ducking_flag) = CTX8(p, player_sliding_on_ground) = 0;
   CTX8(p, timer_inflate_from_pballoon) = CTX8(p, timer_player_has_pballoon) = 0;
+  CTX8(p, flag_cape_to_sprite_interaction) = 0;
   CTX8(p, player_xspeed) = CTX8(p, player_yspeed) = 0;
   if (p == 0)
     SmwParkBubbledMario();
@@ -385,11 +405,17 @@ static uint8 SmwReverseBits(uint8 v) {
   return r;
 }
 
+// Sprites that stay with the player who started riding or bouncing on them (cloud, springboard).
+static bool CoopSticky(uint8 k) {
+  return spr_current_status[k] == 8 && ((spr_spriteid[k] == 0x87 && spr_table00c2[k]) ||
+                                        (spr_spriteid[k] == 0x2F && spr_decrementing_table1540[k]));
+}
+
 static void CoopSyncOwners(int p) {
   for (int k = 0; k < 12; ++k) {
-    if (spr_current_status[k] != 11)
+    if (spr_current_status[k] != 11 && !CoopSticky(k))
       g_spr_owner[k] = 0;
-    else if (!g_spr_owner[k])
+    else if (!g_spr_owner[k] && spr_current_status[k] == 11)
       g_spr_owner[k] = p + 1;
   }
 }
@@ -440,6 +466,7 @@ static void SmwStepExtraPlayer(int p) {
   UpdateCurrentPlayerPositionRAM();
   SmwUpdatePlayerOnScreenPos();
   GameMode14_InLevel_HandlePlayerState();
+  PlayerDraw();  // Collects the tiles, and moves this player's Yoshi along.
   // Pipes, doors and exits are blocked where they start. This catches whatever else got through.
   misc_game_mode = mode;
   counter_sublevels_entered = sublevels;
@@ -482,35 +509,69 @@ void SmwCoopBeginNormalSprites(void) {
     player_carrying_something_flag2 = 0;
     misc_player_on_solid_sprite = 0;
     flag_player_in_lakitus_cloud = 0;
+    yoshi_stray_yoshi_flag = sprites_yoshi_slot_index;
+    sprites_yoshi_slot_index = 0;
     UpdateCurrentPlayerPositionRAM();
     SmwUpdatePlayerOnScreenPos();
   }
   CoopSwapTo(0);
 }
 
-void SmwCoopBeginSprite(uint8 k) {
+// The end of ProcessNormalSprites for the others: a player whose Yoshi did not run gets off.
+void SmwCoopEndNormalSprites(void) {
   if (!CoopSpritesActive())
     return;
-  g_in_sprite = true;
-  CoopSyncOwners(0);
-  // Yoshi stays with the first player.
-  g_pinned_to_player0 = spr_current_status[k] && spr_spriteid[k] == 0x35;
-  if (g_pinned_to_player0)
+  for (int p = 1; p < g_simultaneous_players; ++p)
+    if (CoopAlive(p) && !CTX8(p, sprites_yoshi_slot_index))
+      CTX8(p, player_riding_yoshi_flag) = CTX8(p, player_relative_yposition_during_screen_shake) = 0;
+}
+
+// A Yoshi mounted by a player other than the one it ran with: that player owns it from now on.
+void SmwCoopYoshiMounted(uint8 k) {
+  if (!g_in_sprite)
     return;
+  for (int p = 0; p < g_simultaneous_players; ++p)
+    if (CTX8(p, sprites_yoshi_slot_index) == k + 1)
+      CTX8(p, sprites_yoshi_slot_index) = 0;
+  sprites_yoshi_slot_index = k + 1;
+}
+
+// Returns false for a sprite that has no player to run with.
+bool SmwCoopBeginSprite(uint8 k) {
+  if (!CoopSpritesActive())
+    return true;
+  CoopSyncOwners(0);
+  bool yoshi = spr_current_status[k] == 8 && spr_spriteid[k] == 0x35;
   int target = -1, best = 0;
-  bool owned = spr_current_status[k] == 11 && g_spr_owner[k];
-  if (owned)
+  bool bound = (spr_current_status[k] == 11 || CoopSticky(k)) && g_spr_owner[k] && CoopAlive(g_spr_owner[k] - 1);
+  if (bound)
     target = g_spr_owner[k] - 1;
-  for (int p = 0; !owned && p < g_simultaneous_players; ++p) {
-    if (!CoopAlive(p))
+  if (!bound && yoshi && spr_table00c2[k] == 1) {
+    // A ridden Yoshi runs with its rider, who claimed its slot.
+    for (int p = 0; p < g_simultaneous_players; ++p)
+      if (CoopAlive(p) && CTX8(p, player_riding_yoshi_flag) &&
+          (CTX8(p, sprites_yoshi_slot_index) == k + 1 || CTX8(p, yoshi_stray_yoshi_flag) == k + 1))
+        target = p, bound = true;
+  }
+  int nearest = -1;
+  for (int p = 0; target < 0 && p < g_simultaneous_players; ++p) {
+    // A loose Yoshi needs a player without a Yoshi, as it claims the player's slot for drawing.
+    if (!CoopAlive(p) || (yoshi && (CTX8(p, player_riding_yoshi_flag) || CTX8(p, sprites_yoshi_slot_index))))
       continue;
     int dx = (int16)(GetSprXPos(k) - CoopX(p) - 8), dy = (int16)(GetSprYPos(k) - CoopY(p) - 16);
     int distance = dx * dx + dy * dy;
-    if (target < 0 || distance < best)
-      target = p, best = distance;
+    if (nearest < 0 || distance < best)
+      nearest = p, best = distance;
   }
-  g_pinned_to_player0 = spr_current_status[k] == 11;
+  if (target < 0)
+    target = nearest;
+  if (yoshi && target < 0)
+    return false;  // Everyone has a Yoshi already.
+  g_in_sprite = true;
+  g_cur_sprite = k;
+  g_bound = bound || spr_current_status[k] == 11;
   CoopSwapTo(IntMax(target, 0));
+  return true;
 }
 
 void SmwCoopEndSprite(void) {
@@ -518,6 +579,10 @@ void SmwCoopEndSprite(void) {
     return;
   g_in_sprite = false;
   int p = SmwPlayerCtxLoaded();
+  if (g_cur_sprite >= 0 && CoopSticky(g_cur_sprite) &&
+      (!g_spr_owner[g_cur_sprite] || !CoopAlive(g_spr_owner[g_cur_sprite] - 1)))
+    g_spr_owner[g_cur_sprite] = p + 1;
+  g_cur_sprite = -1;
   if (p) {
     SmwEndExtraPlayer(p);
   } else {
@@ -545,7 +610,7 @@ static bool CoopTouchesSprite(uint8 k) {
 
 // Called where the sprite code starts a contact check with the loaded player.
 void SmwCoopRetargetForSprite(uint8 k) {
-  if (!g_in_sprite || g_no_retarget || g_pinned_to_player0)
+  if (!g_in_sprite || g_no_retarget || g_bound)
     return;
   g_no_retarget = true;
   int home = SmwPlayerCtxLoaded();
@@ -570,7 +635,7 @@ void SmwCoopNoteMarioClip(CollInfo *ci) {
 
 // A sprite's own contact test against the loaded player found nothing: try the other players.
 bool SmwCoopRetryMarioContact(CollInfo *ci) {
-  if (!g_in_sprite || g_no_retarget || g_pinned_to_player0 || ci != g_clip_ci ||
+  if (!g_in_sprite || g_no_retarget || g_bound || ci != g_clip_ci ||
       g_clip_copy[0] != ci->r0 || g_clip_copy[1] != ci->r1 || g_clip_copy[2] != ci->r2 ||
       g_clip_copy[3] != ci->r3 || g_clip_copy[4] != ci->r8 || g_clip_copy[5] != ci->r9)
     return false;
@@ -592,15 +657,15 @@ bool SmwCoopRetryMarioContact(CollInfo *ci) {
   return found;
 }
 
-// Loop helper for solid sprites: for (q = SmwCoopNextSolidPlayer(-1); q >= 0; q = SmwCoopNextSolidPlayer(q))
-// runs the sprite's solid-contact code once more with each other live player loaded, then restores the original.
-int SmwCoopNextSolidPlayer(int prev) {
+static int CoopNextPlayer(int prev) {
   static int home;
   if (prev < 0) {
-    if (!g_in_sprite || g_no_retarget)
+    if (g_no_retarget)
       return -1;
     home = SmwPlayerCtxLoaded();
     g_no_retarget = true;
+  } else if (SmwPlayerCtxLoaded() == prev && g_extra_player_died) {
+    SmwEndExtraPlayer(prev);  // Hurt by the sprite: settled before the next player is tried.
   }
   for (int p = prev + 1; p < g_simultaneous_players; ++p)
     if (p != home && CoopCanTouch(p)) {
@@ -610,6 +675,83 @@ int SmwCoopNextSolidPlayer(int prev) {
   CoopSwapTo(home);
   g_no_retarget = false;
   return -1;
+}
+
+// Loop helper for solid sprites: for (q = SmwCoopNextSolidPlayer(-1); q >= 0; q = SmwCoopNextSolidPlayer(q))
+// runs the sprite's solid-contact code once more with each other live player loaded, then restores the original.
+int SmwCoopNextSolidPlayer(int prev) {
+  return prev < 0 && !g_in_sprite ? -1 : CoopNextPlayer(prev);
+}
+
+// The same loop outside of a sprite (the cape), with the first player loaded.
+int SmwCoopNextPlayer(int prev) {
+  return prev < 0 && !CoopSpritesActive() ? -1 : CoopNextPlayer(prev);
+}
+
+void SmwCoopBeginProjectile(void) {
+  if (!CoopSpritesActive())
+    return;
+  g_in_sprite = true;
+  g_bound = false;
+  g_cur_sprite = -1;
+}
+
+void SmwCoopNoteBounce(uint8 k) {
+  g_bounce_owner[k] = SmwPlayerCtxLoaded();
+}
+
+void SmwCoopBeginBounce(uint8 k) {
+  if (CoopSpritesActive() && g_bounce_owner[k] && CoopAlive(g_bounce_owner[k])) {
+    CoopSwapTo(g_bounce_owner[k]);
+    g_bounce_swapped = true;
+  }
+}
+
+void SmwCoopEndBounce(void) {
+  if (g_bounce_swapped)
+    CoopSwapTo(0);
+  g_bounce_swapped = false;
+}
+
+bool SmwCoopCapturingPlayerTiles(void) {
+  return g_capture != NULL;
+}
+
+void SmwCoopCaptureTile(uint8 oam_index, uint8 chr, bool large, int x, int y) {
+  if (g_capture->tile_count < kCoopMaxTiles)
+    g_capture->tiles[g_capture->tile_count++] =
+        (CoopTile){x, y, 64 + (oam_index >> 2), chr, get_OamEnt(oam_buf, oam_index)[64].flags, large};
+}
+
+// Runs the loaded extra player's PlayerDraw so that its tiles, and those of the Yoshi it draws, are
+// collected instead of drawn, then puts back the OAM and tile state that the first player relies on.
+void SmwCoopDrawExtraPlayer(void (*draw)(void)) {
+  enum { kOam = 0x200, kOamSizes = 0x420, kEntries = 128, kUnwritten = 0xA5, kDynamic = 0xD82, kDynamicSize = 0x19 };
+  CoopPlayer *cp = &g_coop[SmwPlayerCtxLoaded()];
+  uint8 saved_oam[kOamSizes + kEntries - kOam], saved_dynamic[kDynamicSize];
+  memcpy(saved_oam, g_ram + kOam, sizeof(saved_oam));
+  memcpy(saved_dynamic, g_ram + kDynamic, sizeof(saved_dynamic));
+  memset(g_ram + kOam, kUnwritten, kEntries * 4);
+  cp->tile_count = 0;
+  g_capture = cp;
+  draw();
+  g_capture = NULL;
+  // An unset pointer uploads the start of GFX32.
+  for (int i = 0; i < 5; ++i) {
+    uint16 t = *(uint16 *)&graphics_dynamic_sprite_pointers_top_lo[2 * i];
+    cp->gfx_ptr[i] = t ? t : 0x2000;
+  }
+  cp->gfx_tile7 = graphics_dynamic_sprite_tile7 ? graphics_dynamic_sprite_tile7 : 0x2000;
+  // The Yoshi's sprites went to the OAM: take every entry that was written.
+  for (int e = 0; e < kEntries; ++e) {
+    const uint8 *o = g_ram + kOam + e * 4;
+    uint8 size = g_ram[kOamSizes + e];
+    if ((o[0] == kUnwritten && o[1] == kUnwritten && o[2] == kUnwritten) || o[1] >= 0xF0 || cp->tile_count == kCoopMaxTiles)
+      continue;
+    cp->tiles[cp->tile_count++] = (CoopTile){o[0] - ((size & 1) << 8), o[1], e, o[2], o[3], (size & 2) != 0};
+  }
+  memcpy(g_ram + kOam, saved_oam, sizeof(saved_oam));
+  memcpy(g_ram + kDynamic, saved_dynamic, sizeof(saved_dynamic));
 }
 
 void SmwRunExtraPlayers(void) {
@@ -703,15 +845,16 @@ static void SmwDrawLocalRescueBubble(Ppu *ppu, uint32 *line, int left, int row) 
   }
 }
 
-static void SmwDrawLocalPlayerTileLine(Ppu *ppu, uint32 *line, int left,
-                                       const uint8 *tiles, bool facing_left, const uint16 *palette,
+// One scanline of an 8 or 16 pixel wide tile row. flip mirrors it, palette replaces colors 6-15.
+static void SmwDrawLocalPlayerTileLine(Ppu *ppu, uint32 *line, int left, int width,
+                                       const uint8 *tiles, bool flip, const uint16 *palette,
                                        const uint16 *obj_palette) {
-  for (int col = 0; col < 16; col++) {
+  for (int col = 0; col < width; col++) {
     int x = left + col;
     if (x < -ppu->extraLeftRight || x >= kPpuXPixels + ppu->extraLeftRight ||
         ppu->bgBuffers[0].data[x + kPpuExtraLeftRight] >= 0xa000)
       continue;
-    int graphic_x = facing_left ? col : 15 - col;
+    int graphic_x = flip ? width - 1 - col : col;
     const uint8 *planes = tiles + (graphic_x >> 3) * 32;
     int shift = 7 - (graphic_x & 7);
     unsigned ink = ((planes[0] >> shift) & 1) | (((planes[1] >> shift) & 1) << 1) |
@@ -725,12 +868,35 @@ static void SmwDrawLocalPlayerTileLine(Ppu *ppu, uint32 *line, int left,
   }
 }
 
-typedef struct CoopSprite {
+typedef struct CoopPiece {
   int left, top;
-  unsigned head_gfx, body_gfx;
-  bool bubble, facing_left;
+  const uint8 *gfx;  // Tile data: a 16x16 piece is two tile rows 16 tiles apart, as in GFX32 and in VRAM.
+  bool large, flip;
+  uint8 palette;
+} CoopPiece;
+
+typedef struct CoopSprite {
+  int bubble_left, bubble_top;
+  bool bubble;
   const uint16 *palette;
+  int count;
+  CoopPiece pieces[kCoopMaxTiles];
 } CoopSprite;
+
+static const uint8 *SmwCoopTileGfx(const CoopPlayer *cp, const CoopTile *t) {
+  unsigned ram;
+  if (t->large && t->chr <= 8 && !(t->chr & 1))
+    ram = cp->gfx_ptr[t->chr >> 1];
+  else if (t->chr == 0x7f)
+    ram = cp->gfx_tile7;
+  else {
+    // Everything else is a fixed tile in the sprite pages of VRAM.
+    unsigned base = t->flags & 1 ? PPU_objTileAdr2(g_ppu) : PPU_objTileAdr1(g_ppu);
+    return (const uint8 *)(g_ppu->vram + ((base + (t->chr >> 4) * 0x100 + (t->chr & 15) * 16) & 0x7fff));
+  }
+  // The dynamic tiles are uploaded from RAM; a 16x16 one is followed by its second row 0x200 bytes on.
+  return ram + 0x240 <= 0x20000 ? g_ram + ram : NULL;
+}
 
 static int SmwPrepareCoopSprites(CoopSprite *out) {
   int count = 0;
@@ -740,33 +906,39 @@ static int SmwPrepareCoopSprites(CoopSprite *out) {
       continue;
     const CoopPlayer *cp = &g_coop[p];
     CoopSprite *s = &out[count];
-    unsigned pose = 66;  // Small player's P-Balloon pose.
-    uint8 power = 0;
-    if (cp->bubbled) {
-      s->left = (cp->bubble_x >> 4) - mirror_current_layer1_xpos;
-      s->top = (cp->bubble_feet >> 4) - 32 - mirror_current_layer1_ypos;
-      s->facing_left = false;
-    } else {
-      power = CTX8(p, player_current_power_up);
-      pose = CTX8(p, player_current_pose);
-      uint8 hurt = CTX8(p, timer_player_hurt);
-      // As in PlayerDraw: blink while hurt unless the game is frozen.
-      if (CTX8(p, player_hide_player_tile_flags) == 0xFF ||
-          (hurt && !player_freeze_player_flag && !flag_sprites_locked && !(hurt & (1 << (hurt >> 5)))))
-        continue;
-      s->left = CoopX(p) - mirror_current_layer1_xpos;
-      s->top = CoopY(p) - (power ? 0 : 1) - mirror_current_layer1_ypos -
-               SmwWalkBob(power, pose, CTX8(p, player_walking_frame)) + (pose == 28 ? 2 : 0);
-      s->facing_left = !CTX8(p, player_facing_direction);
-      // PlayerGFXRt offsets the pose by the power-up unless it is a special pose.
-      static const uint8 kPowerupPoseOffset[4] = {0, 0x46, 0x83, 0x46};
-      if (pose < 0x3D)
-        pose += kPowerupPoseOffset[power];
-    }
+    uint8 power = cp->bubbled ? 0 : CTX8(p, player_current_power_up);
     s->bubble = cp->bubbled;
-    s->head_gfx = kPlayerGFXRt_HeadTilePointerIndex[pose];
-    s->body_gfx = kPlayerGFXRt_BodyTilePointerIndex[pose];
+    s->count = 0;
     s->palette = p >= 2 ? kCoopExtraPalettes[p - 2] : kPlayerPalettes + (p == 0 ? 0 : power == 3 ? 30 : 10);
+    if (cp->bubbled) {
+      // Small player's P-Balloon pose inside the bubble.
+      unsigned gfx[2] = {kPlayerGFXRt_HeadTilePointerIndex[66], kPlayerGFXRt_BodyTilePointerIndex[66]};
+      int left = (cp->bubble_x >> 4) - mirror_current_layer1_xpos;
+      int top = (cp->bubble_feet >> 4) - 32 - mirror_current_layer1_ypos;
+      s->bubble_left = left - 8;
+      s->bubble_top = top - 2;
+      for (int i = 0; i < 2; ++i) {
+        unsigned offset = ((gfx[i] & 0xf7) << 6) + ((gfx[i] & 8) ? 0x4000 : 0);
+        s->pieces[i] = (CoopPiece){left, top - 6 + 16 * i, kGfx32 + offset, true, true, 0};
+      }
+      s->count = 2;
+    } else {
+      // Back to front: a lower OAM index is drawn on top.
+      CoopTile tiles[kCoopMaxTiles];
+      memcpy(tiles, cp->tiles, sizeof(tiles));
+      for (int i = 1; i < cp->tile_count; ++i)
+        for (int j = i; j > 0 && tiles[j].order > tiles[j - 1].order; --j) {
+          CoopTile t = tiles[j];
+          tiles[j] = tiles[j - 1];
+          tiles[j - 1] = t;
+        }
+      for (int i = 0; i < cp->tile_count; ++i) {
+        const uint8 *gfx = SmwCoopTileGfx(cp, &tiles[i]);
+        if (gfx)
+          s->pieces[s->count++] = (CoopPiece){tiles[i].x, tiles[i].y, gfx,
+                                              tiles[i].large, (tiles[i].flags & 0x40) != 0, (tiles[i].flags >> 1) & 7};
+      }
+    }
     ++count;
   }
   return count;
@@ -778,19 +950,19 @@ static void SmwDrawCoopActorsLine(Ppu *ppu, int y, uint8 *dest, const CoopSprite
   uint32 *line = (uint32 *)dest + ppu->renderOrigin;
   for (int i = 0; i < count; ++i) {
     const CoopSprite *s = &sprites[i];
-    // The head and body are each a 16x16 sprite, with the feet at the bottom.
-    int row = y - s->top;
-    if (s->bubble) {
-      SmwDrawLocalRescueBubble(ppu, line, s->left - 8, row + 2);
-      row += 6;
+    if (s->bubble)
+      SmwDrawLocalRescueBubble(ppu, line, s->bubble_left, y - s->bubble_top);
+    for (int j = 0; j < s->count; ++j) {
+      const CoopPiece *pc = &s->pieces[j];
+      int size = pc->large ? 16 : 8, row = y - pc->top;
+      if (row < 0 || row >= size)
+        continue;
+      // GFX32 stores 16 tiles per row. Each 4bpp tile occupies 32 bytes.
+      const uint8 *tiles = pc->gfx + ((row & 8) ? 16 * 32 : 0) + (row & 7) * 2;
+      // The player's own palette row (0) is replaced, any other comes from the PPU.
+      SmwDrawLocalPlayerTileLine(ppu, line, pc->left, size, tiles, pc->flip, pc->palette ? NULL : s->palette,
+                                 ppu->cgram + 0x80 + pc->palette * 16);
     }
-    if (row < 0 || row >= 32)
-      continue;
-    unsigned gfx = row < 16 ? s->head_gfx : s->body_gfx;
-    unsigned offset = ((gfx & 0xf7) << 6) + ((gfx & 8) ? 0x4000 : 0);
-    // GFX32 stores 16 tiles per row. Each 4bpp tile occupies 32 bytes.
-    const uint8 *tiles = kGfx32 + offset + ((row & 8) ? 16 * 32 : 0) + (row & 7) * 2;
-    SmwDrawLocalPlayerTileLine(ppu, line, s->left, tiles, s->facing_left, s->palette, ppu->cgram + 0x80);
   }
 }
 

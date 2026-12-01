@@ -5019,10 +5019,16 @@ void SmwUpdatePlayerOnScreenPos() {
   player_on_screen_pos_y = v11;
 }
 
+static void PlayerDraw_Tiles(void);
 void PlayerDraw() {  // 00e2bd
-  int8 v4;
   if (SmwExtraPlayerRunning())
-    return;  // The others are drawn from their contexts.
+    SmwCoopDrawExtraPlayer(PlayerDraw_Tiles);  // The others are drawn from their tile lists.
+  else
+    PlayerDraw_Tiles();
+}
+
+static void PlayerDraw_Tiles(void) {
+  int8 v4;
   if (player_hide_player_tile_flags != 0xFF)
     PlayerGFXRt_01EA70();
   if (timer_player_palette_cycle)
@@ -5121,6 +5127,13 @@ uint8 PlayerGFXRt_00E45D(uint8 j, uint8 r4, uint8 r5, uint8 r6) {  // 00e45d
 
   bool v1 = player_hide_player_tile_flags & 1;
   player_hide_player_tile_flags >>= 1;
+  if (SmwCoopCapturingPlayerTiles()) {
+    int8 chr = kPlayerGFXRt_Tiles[r6];
+    if (!v1 && chr >= 0)
+      SmwCoopCaptureTile(j, chr, r4 != 0, (int16)(kPlayerGFXRt_XDisp[r5 >> 1] + player_on_screen_pos_x),
+                         (int16)(kPlayerGFXRt_YDisp[r5 >> 1] + player_on_screen_pos_y));
+    return j + 4;
+  }
   if (!v1) {
     int8 v2 = kPlayerGFXRt_Tiles[r6];
     if (v2 >= 0) {

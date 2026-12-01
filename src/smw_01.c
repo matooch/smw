@@ -784,8 +784,8 @@ void ProcessNormalSprites() {  // 01808c
   for (int8 i = 11; i >= 0; --i) {
     spr_current_slotid = i;
     ProcessNormalSprites_GetNormalSpriteOAMIndexAndDecrementTimers(i);
-    SmwCoopBeginSprite(i);
-    ProcessNormalSprites_HandleSprite(i);
+    if (SmwCoopBeginSprite(i))
+      ProcessNormalSprites_HandleSprite(i);
     SmwCoopEndSprite();
   }
   if (flag_run_cluster_sprites)
@@ -794,6 +794,7 @@ void ProcessNormalSprites() {  // 01808c
     player_riding_yoshi_flag = 0;
     player_relative_yposition_during_screen_shake = 0;
   }
+  SmwCoopEndNormalSprites();
 }
 
 uint8 CheckIfNormalSpriteOffScreen(uint8 k) {  // 0180cb
@@ -7866,7 +7867,7 @@ bool SmwMarioCanMountYoshi(uint8 k) {
   SetHiLo(&ci.r11, &ci.r5, GetSprYPos(k) + 19);
   ci.r6 = ci.r7 = 8;
   StandardSpriteToSpriteCollisionChecks_GetMarioClipping(&ci);
-  return !SmwExtraPlayerRunning() && StandardSpriteToSpriteCollisionChecks_CheckContact(&ci) && player_in_air_flag &&
+  return StandardSpriteToSpriteCollisionChecks_CheckContact(&ci) && player_in_air_flag &&
          !(player_riding_yoshi_flag | player_carrying_something_flag1) && (player_yspeed & 0x80) == 0;
 }
 
@@ -7935,6 +7936,7 @@ LABEL_27:
       if (CheckNormalSpriteLevelColl_Wall(k))
         ChangeNormalSpriteDirection_FlipXSpeedAndDirection(k);
       if (SmwMarioCanMountYoshi(k)) {
+        SmwCoopYoshiMounted(k);
         Spr035_Yoshi_01EDCE(k, 1);
         player_xspeed = 0;
         player_yspeed = 0;

@@ -6,7 +6,7 @@
 // Each player owns a copy of the RAM bytes below. The first player's copy is
 // the live RAM; another player is run by swapping its copy in and back out.
 // Shared state (lives, coins, score, item box, overworld, level and camera
-// variables, sprites, Yoshi) is deliberately left out. Owned bytes:
+// variables, sprites) is deliberately left out. Each player's own Yoshi state is owned. Bytes:
 //   0x15-0x19      controller bytes, power-up
 //   0x71-0x81      state, flags, speeds, on-screen position
 //   0x88-0x97      pipe state, collision temporaries, position
@@ -19,17 +19,21 @@
 //   0x148F-0x1490  carrying, star timer
 //   0x1492         victory pose timer
 //   0x1496-0x14A6  the player timers ticked by the level loop (hurt, pose displays, ...)
+//   0xDC1,0x13C7   Yoshi carried to the next level, its color
+//   0x1410,0x141E  Yoshi's wings
 //   0x185C,0x1878,0x187A,0x188B,0x1891  object interaction, net door, riding, P-balloon
+//   0x18AC-0x18B3,0x18D6,0x18DA,0x18DC,0x18DE-0x18DF,0x18E2,0x18E7,0x191C  swallow, tongue, egg, Yoshi's slot
 //   0x18BD-0x18BE,0x18C2,0x18D2-0x18D3   stun, climb on air, Lakitu cloud, star kills
 typedef struct CtxRange {
   uint16 addr, size;
 } CtxRange;
 
 static const CtxRange kCtxRanges[] = {
-  {0x15, 5}, {0x71, 17}, {0x88, 16}, {0xD1, 4},
-  {0x13DA, 23}, {0x13F3, 1}, {0x13F9, 2}, {0x13FF, 1},
-  {0x1407, 7}, {0x1419, 1}, {0x1470, 2}, {0x148F, 2}, {0x1492, 1}, {0x1496, 17},
+  {0x15, 5}, {0x71, 17}, {0x88, 16}, {0xD1, 4}, {0xDC1, 1},
+  {0x13C7, 1}, {0x13DA, 23}, {0x13F3, 1}, {0x13F9, 2}, {0x13FF, 1},
+  {0x1407, 7}, {0x1410, 1}, {0x1419, 1}, {0x141E, 1}, {0x1470, 2}, {0x148F, 2}, {0x1492, 1}, {0x1496, 17},
   {0x185C, 1}, {0x1878, 1}, {0x187A, 1}, {0x188B, 1}, {0x1891, 1},
+  {0x18AC, 8}, {0x18D6, 1}, {0x18DA, 1}, {0x18DC, 1}, {0x18DE, 2}, {0x18E2, 1}, {0x18E7, 1}, {0x191C, 1},
   {0x18BD, 2}, {0x18C2, 1}, {0x18D2, 2},
 };
 

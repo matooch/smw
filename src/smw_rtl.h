@@ -26,12 +26,25 @@ const uint8 *SmwLocalCoopExtraRow(int y);
 struct CollInfo;
 // Normal sprites and the players beyond the first (smw_rtl.c). All are no-ops outside the co-op room.
 void SmwCoopBeginNormalSprites(void);
-void SmwCoopBeginSprite(uint8 k);
+bool SmwCoopBeginSprite(uint8 k);
 void SmwCoopEndSprite(void);
+void SmwCoopEndNormalSprites(void);
+void SmwCoopYoshiMounted(uint8 k);
 void SmwCoopRetargetForSprite(uint8 k);
 void SmwCoopNoteMarioClip(struct CollInfo *ci);
 bool SmwCoopRetryMarioContact(struct CollInfo *ci);
 int SmwCoopNextSolidPlayer(int prev);
+int SmwCoopNextPlayer(int prev);
+// Extended, minor extended and cluster sprites: contact checks reach every live player (End is SmwCoopEndSprite).
+void SmwCoopBeginProjectile(void);
+// Bounce sprites act on the player that hit the block.
+void SmwCoopNoteBounce(uint8 k);
+void SmwCoopBeginBounce(uint8 k);
+void SmwCoopEndBounce(void);
+// An extra player's PlayerDraw goes to a tile list, drawn later over the frame.
+void SmwCoopDrawExtraPlayer(void (*draw)(void));
+bool SmwCoopCapturingPlayerTiles(void);
+void SmwCoopCaptureTile(uint8 oam_index, uint8 chr, bool large, int x, int y);
 
 // Per-player RAM contexts (smw_players.c). Player 0 is live in RAM until another is loaded.
 void SmwPlayerCtxStore(int p);

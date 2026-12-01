@@ -974,6 +974,7 @@ void SpawnBounceSprite(uint8 r4, uint8 r5, uint8 r6, uint8 r7) {  // 028752
     bounce_spr_properties[v3] = r8 | r6;
     bounce_spr_map16_tile_to_spawn[v3] = r7;
     bounce_spr_timer[v3] = 8;
+    SmwCoopNoteBounce(v3);
     if (bounce_spr_spriteid[v3] == 7)
       bounce_spr07_spinning_turn_block_despawn_timer[v3] = -1;
     InitializeBlockPunchAttack();
@@ -1177,7 +1178,9 @@ void ProcessMinorExtendedSprites() {  // 028b67
     uint8 v1 = mextspr_spriteid[i];
     if (v1) {
       sprites_currently_processed_misc_sprite = i;
+      SmwCoopBeginProjectile();
       ProcessMinorExtendedSprites_028B94(i, v1);
+      SmwCoopEndSprite();
     }
   }
 }
@@ -1471,7 +1474,9 @@ void ProcessBounceAndSmokeSprites() {  // 02902d
     --blocks_multi_coin_block_timer;
   for (int8 i = 3; i >= 0; --i) {
     sprites_currently_processed_misc_sprite = i;
+    SmwCoopBeginBounce(i);
     ProcessBounceAndSmokeSprites_BounceSprites(i);
+    SmwCoopEndBounce();
     CheckPlayerAttackToNormalSpriteCollision(i);
     ProcessBounceAndSmokeSprites_SmokeSprites(i);
   }
@@ -1772,7 +1777,14 @@ void RunPlayerBlockCode_TriggerCapeDiveGroundPound() {  // 0294c1
   }
 }
 
+static void HandleCapeInteraction_Player(void);
 void HandleCapeInteraction() {  // 0294f5
+  HandleCapeInteraction_Player();
+  for (int p = SmwCoopNextPlayer(-1); p >= 0; p = SmwCoopNextPlayer(p))
+    HandleCapeInteraction_Player();
+}
+
+static void HandleCapeInteraction_Player(void) {
   if (flag_cape_to_sprite_interaction) {
     //r14 = flag_cape_to_sprite_interaction;
     if (counter_global_frames & 1) {
@@ -2157,7 +2169,9 @@ void ProcessSpinningCoinSprites_029ADA(uint8 k) {  // 029ada
 void ProcessExtendedSprites() {  // 029b0a
   for (int8 i = 9; i >= 0; --i) {
     spr_current_slotid = i;
+    SmwCoopBeginProjectile();
     ProcessExtendedSprites_029B16(i);
+    SmwCoopEndSprite();
   }
 }
 
@@ -5388,7 +5402,14 @@ void SprXXX_WallSpringboard_Draw(uint8 k) {  // 02cee0
   Spr070_Pokey_Bank02SpriteEntry(k, 0, 4);
 }
 
+static void SprXXX_WallSpringboard_HandlePlayerCollision_Player(uint8 k, uint8 j, uint8 r2);
 void SprXXX_WallSpringboard_HandlePlayerCollision(uint8 k, uint8 j, uint8 r2) {  // 02cf52
+  SprXXX_WallSpringboard_HandlePlayerCollision_Player(k, j, r2);
+  for (int p = SmwCoopNextSolidPlayer(-1); p >= 0; p = SmwCoopNextSolidPlayer(p))
+    SprXXX_WallSpringboard_HandlePlayerCollision_Player(k, j, r2);
+}
+
+static void SprXXX_WallSpringboard_HandlePlayerCollision_Player(uint8 k, uint8 j, uint8 r2) {
   if (!player_current_state &&
       !(spr_yoffscreen_flag[k] | (uint8)(spr_xoffscreen_flag[k] | HIBYTE(player_on_screen_pos_x) | HIBYTE(player_on_screen_pos_y)))) {
     uint8 r10 = player_on_screen_pos_x + 2;
@@ -7240,6 +7261,7 @@ void Spr061_SkullRaft_Init(uint8 k) {  // 02ed8a
   } while ((--r0 & 0x80) == 0);
 }
 
+static void Spr061_SkullRaft_Player(uint8 k);
 void Spr061_SkullRaft(uint8 k) {  // 02edd8
   if (!spr_table00c2[k] || (SubOffscreen_Bank02_Entry1(k), spr_current_status[k])) {
     GenericGFXRtDraw1Tile16x16(k);
@@ -7260,23 +7282,29 @@ void Spr061_SkullRaft(uint8 k) {  // 02edd8
       HandleNormalSpriteGravity(k);
       if ((spr_table1588[k] & 4) != 0)
         spr_yspeed[k] = 16;
-      if (CheckPlayerToNormalSpriteCollision(k) && (player_yspeed & 0x80) == 0) {
-        sprites_floating_skull_speed = 12;
-        OamEnt *v5 = get_OamEnt(oam_buf, spr_oamindex[k]);
-        ++v5[64].ypos;
-        misc_player_on_solid_sprite = 1;
-        player_in_air_flag = 0;
-        uint8 r1 = player_riding_yoshi_flag ? 44 : 28;
-        player_ypos = GetSprYPos(k) - r1;
-        if ((player_blocked_flags & 1) == 0)
-          player_xpos += (int8)sprites_position_disp;
-      }
+      Spr061_SkullRaft_Player(k);
+      for (int p = SmwCoopNextSolidPlayer(-1); p >= 0; p = SmwCoopNextSolidPlayer(p))
+        Spr061_SkullRaft_Player(k);
     }
   } else {
     for (uint8 j = 9; (j & 0x80) == 0; --j) {
       if (spr_spriteid[j] == 97)
         spr_current_status[j] = 0;
     }
+  }
+}
+
+static void Spr061_SkullRaft_Player(uint8 k) {
+  if (CheckPlayerToNormalSpriteCollision(k) && (player_yspeed & 0x80) == 0) {
+    sprites_floating_skull_speed = 12;
+    OamEnt *v5 = get_OamEnt(oam_buf, spr_oamindex[k]);
+    ++v5[64].ypos;
+    misc_player_on_solid_sprite = 1;
+    player_in_air_flag = 0;
+    uint8 r1 = player_riding_yoshi_flag ? 44 : 28;
+    player_ypos = GetSprYPos(k) - r1;
+    if ((player_blocked_flags & 1) == 0)
+      player_xpos += (int8)sprites_position_disp;
   }
 }
 
@@ -7808,8 +7836,11 @@ void ProcessClusterSprites() {  // 02f810
   for (uint8 i = 19; (i & 0x80) == 0; --i) {
     spr_current_slotid = i;
     uint8 v2 = cluster_spr_spriteid[i];
-    if (v2)
+    if (v2) {
+      SmwCoopBeginProjectile();
       ProcessClusterSprites_02F821(i, v2);
+      SmwCoopEndSprite();
+    }
   }
 }
 
