@@ -4990,12 +4990,9 @@ void UpdatePlayerSpritePosition() {  // 00dc2d
     uint8 v0 = player_xspeed;
     player_yspeed = (player_wall_walk_status & 1) ? -v0 : v0;
   }
-  uint16 old_x = player_xpos;
   uint16 tx = player_sub_xpos + (uint8)(player_xspeed * 16);
   player_sub_xpos = tx;
   player_xpos += ((int8)player_xspeed >> 4) + (tx >> 8);
-  if (g_simultaneous_coop)
-    SmwLimitCoopPlayerX(old_x);
 
   uint16 ty = player_sub_ypos + (uint8)(player_yspeed * 16);
   player_sub_ypos = ty;
@@ -5177,20 +5174,22 @@ void HandlePlayerLevelCollision() {  // 00e92b
 }
 
 void HandlePlayerLevelColl_00E98C() {  // 00e98c
+  uint16 left = misc_layer1_pos[0].x, right = left;
+  bool coop_edges = SmwCoopLevelEdges(&left, &right);
   if (flag_side_exits) {
-    if (player_on_screen_pos_x < 0xFA || SmwExtraPlayerRunning()) {
+    if ((coop_edges ? (uint16)(player_xpos - right) : player_on_screen_pos_x) < 0xFA || SmwExtraPlayerRunning()) {
 LABEL_3:
       HandlePlayerLevelColl_00E9FB();
       return;
     }
     DisplayMessage_ExitToOverworldNoEvent();
-  } else if ((uint8)player_on_screen_pos_x < 0xF0) {
+  } else if ((uint8)player_on_screen_pos_x < 0xF0 || coop_edges) {
     if ((player_blocked_flags & 3) != 0)
       goto LABEL_3;
-    if ((int16)(misc_layer1_pos[0].x + 232 - player_xpos) > 0)
-      HandlePlayerLevelColl_00E9C8(1, (int16)(player_xpos - 8 - misc_layer1_pos[0].x) < 0);
+    if ((int16)(right + 232 - player_xpos) > 0)
+      HandlePlayerLevelColl_00E9C8(1, (int16)(player_xpos - 8 - left) < 0);
     else
-      HandlePlayerLevelColl_00E9C8(0, (int16)(misc_layer1_pos[0].x + 232 - player_xpos) < 0);
+      HandlePlayerLevelColl_00E9C8(0, (int16)(right + 232 - player_xpos) < 0);
   } else {
     HandlePlayerLevelColl_00EA08();
   }
@@ -6176,9 +6175,13 @@ uint8 ModifyMap16IDForSpecialBlocks(uint8 a) {  // 00f545
 }
 
 void PlayerState00_CheckPlayerPitFall() {  // 00f595
-  if (!sign16(mirror_current_layer1_ypos - 128 - player_ypos))
-    player_ypos = mirror_current_layer1_ypos - 128;
-  if ((int8)(HIBYTE(player_on_screen_pos_y) - 1) >= 0) {
+  // Co-op players are measured against the level, not the shared camera.
+  int lowest = SmwCoopLowestCameraY();
+  uint16 top = lowest < 0 ? mirror_current_layer1_ypos : 0;
+  if (!sign16(top - 128 - player_ypos))
+    player_ypos = top - 128;
+  if (lowest < 0 ? (int8)(HIBYTE(player_on_screen_pos_y) - 1) >= 0
+                 : (int16)(player_on_screen_pos_y + mirror_current_layer1_ypos - lowest) >= 256) {
     if (in_yoshi_wings_bonus_area)
       PlayerState00_00C95B();
     else

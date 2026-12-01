@@ -17,7 +17,8 @@ int SmwWalkBob(uint8 power, uint8 pose, uint8 frame);
 bool SmwMarioCanMountYoshi(uint8 slot);
 bool SmwLocalCoopBlockAlreadyHit(void);
 uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical);
-void SmwLimitCoopPlayerX(uint16 old_x);
+bool SmwCoopLevelEdges(uint16 *left, uint16 *right);
+int SmwCoopLowestCameraY(void);
 int SmwLocalCoopZoomRows(void);
 const uint8 *SmwLocalCoopExtraRow(int y);
 

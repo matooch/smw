@@ -98,7 +98,10 @@ static uint16 SmwReadForegroundBlock(const uint16 *layout, int x, int y) {
 
 enum {
   kLocalActorScale = 16,  // The rescue bubble moves in 1/16 pixels.
-  kLocalActorMaxGap = 224,
+  // A player this far behind the leader floats back in a bubble.
+  kCoopStragglerGap = 384,
+  // The camera keeps the leader at most this far right of its focus.
+  kCoopLeaderLead = 96,
   kLocalCoopZoomRows = 16,
   kLocalCoopBaseRows = 224,
 };
@@ -107,6 +110,8 @@ typedef struct CoopPlayer {
   bool active, bubbled;
   uint8 rescue_delay, prev_hold1, prev_hold2;
   int bubble_x, bubble_feet;
+  bool had_yoshi;
+  uint8 yoshi_color;
 } CoopPlayer;
 
 // Player 0 is the native player. The others run through SmwRunExtraPlayers.
@@ -167,23 +172,20 @@ static int CoopY(int p) {
   return (int16)CTX16(p, player_ypos);
 }
 
-static int SmwLocalLimitPlayerX(int previous, int proposed, int partner) {
-  // Being displaced outside the limit must leave the return path open.
-  return IntMax(IntMin(previous, partner - kLocalActorMaxGap),
-                IntMin(proposed, IntMax(previous, partner + kLocalActorMaxGap)));
+// Co-op players may leave the screen, so only the level's edges hold them.
+bool SmwCoopLevelEdges(uint16 *left, uint16 *right) {
+  if (!SmwLocalCoopRoom())
+    return false;
+  *left = 0;
+  *right = misc_screens_in_lvl * 256 - 256;
+  return true;
 }
 
-void SmwLimitCoopPlayerX(uint16 old_x) {
-  if (!SmwLocalCoopRoom() || player_current_state == 9 || timer_end_level)
-    return;
-  int proposed = (int16)player_xpos, x = proposed;
-  for (int p = 0; p < g_simultaneous_players; ++p)
-    if (p != SmwPlayerCtxLoaded() && CoopAlive(p))
-      x = SmwLocalLimitPlayerX((int16)old_x, x, CoopX(p));
-  if (x != proposed) {
-    player_xpos = x;
-    player_sub_xpos = player_sub_xspeed = player_xspeed = 0;
-  }
+// The lowest camera position, so falls are judged against the level, or -1 outside co-op.
+int SmwCoopLowestCameraY(void) {
+  if (!SmwLocalCoopRoom())
+    return -1;
+  return misc_level_layout_flags & 1 ? (camera_last_screen_vert - 1) << 8 : 0xc0;
 }
 
 static int SmwApproach(int value, int target, int speed) {
@@ -226,24 +228,35 @@ static void SmwPlaceRescuedPlayer(int p, int x, int feet) {
   CTX8(p, player_xspeed) = 0;
 }
 
-static void SmwBubblePlayer(int p) {
+static void CoopSwapTo(int p);
+
+// keep: the player only fell behind, so they hold on to their power-up and Yoshi.
+static void SmwBubblePlayer(int p, bool keep) {
   CoopPlayer *cp = &g_coop[p];
   int other = 0;
   while (other == p || !CoopAlive(other))
     ++other;
   // Bring the player back into view after a pit fall or a hit near the edge.
   int x = IntMax(0, IntMin(CoopX(p), misc_screens_in_lvl * 256 - 16));
+  if (keep)
+    x = IntMax(x, mirror_current_layer1_xpos + 16);  // Start at the screen edge so they rejoin quickly.
   int feet = IntMin(CoopY(p) + 32, CoopY(other) + 32 + 16);
   *cp = (CoopPlayer){.active = cp->active, .bubbled = true, .rescue_delay = 20,
                      .bubble_x = x * kLocalActorScale, .bubble_feet = feet * kLocalActorScale};
-  if (p == 0) {
-    if (player_riding_yoshi_flag && sprites_yoshi_slot_index) {
-      uint8 slot = sprites_yoshi_slot_index - 1;
-      spr_table00c2[slot] = 0;
-      spr_xspeed[slot] = 0;
-    }
-    yoshi_carry_over_levels_flag = 0;
+  if (keep && CTX8(p, player_riding_yoshi_flag) && sprites_yoshi_slot_index) {
+    // Yoshi waits with the rider and comes back with them.
+    uint8 slot = sprites_yoshi_slot_index - 1;
+    cp->had_yoshi = true;
+    cp->yoshi_color = spr_table15f6[slot];
+    spr_current_status[slot] = 0;
+    sprites_yoshi_slot_index = 0;
+  } else if (p == 0 && player_riding_yoshi_flag && sprites_yoshi_slot_index) {
+    uint8 slot = sprites_yoshi_slot_index - 1;
+    spr_table00c2[slot] = 0;
+    spr_xspeed[slot] = 0;
   }
+  if (p == 0)
+    yoshi_carry_over_levels_flag = 0;
   for (int k = 0; k < 12; ++k)
     if (g_spr_owner[k] == p + 1 && spr_current_status[k] == 11) {
       spr_current_status[k] = 9;
@@ -252,7 +265,9 @@ static void SmwBubblePlayer(int p) {
   CTX8(p, player_carrying_something_flag1) = CTX8(p, player_carrying_something_flag2) = 0;
   CTX8(p, player_riding_yoshi_flag) = CTX8(p, player_relative_yposition_during_screen_shake) = 0;
   CTX8(p, player_current_state) = 0;
-  CTX8(p, player_current_power_up) = CTX8(p, player_spin_jump_flag) = CTX8(p, player_cape_flying_phase) = 0;
+  if (!keep)
+    CTX8(p, player_current_power_up) = 0;
+  CTX8(p, player_spin_jump_flag) = CTX8(p, player_cape_flying_phase) = 0;
   CTX8(p, player_climbing_flag) = CTX8(p, player_ducking_flag) = CTX8(p, player_sliding_on_ground) = 0;
   CTX8(p, timer_inflate_from_pballoon) = CTX8(p, timer_player_has_pballoon) = 0;
   CTX8(p, player_xspeed) = CTX8(p, player_yspeed) = 0;
@@ -283,7 +298,7 @@ bool SmwTryBubbleCurrentPlayer(void) {
     return false;
   }
   if (!g_coop[0].bubbled)
-    SmwBubblePlayer(0);
+    SmwBubblePlayer(0, false);
   return true;
 }
 
@@ -317,6 +332,14 @@ static void SmwStepRescueBubble(int p) {
   CTX8(p, player_facing_direction) = CTX8(rescuer, player_facing_direction);
   CTX8(p, timer_player_hurt) = 72;
   io_sound_ch1 = 0x19;
+  if (cp->had_yoshi) {
+    cp->had_yoshi = false;
+    int home = SmwPlayerCtxLoaded();
+    CoopSwapTo(p);
+    yoshi_current_yoshi_color = cp->yoshi_color;
+    SpawnMountedYoshiOnLevelLoad();
+    CoopSwapTo(home);
+  }
 }
 
 static void SmwActivateExtraPlayers(void) {
@@ -343,6 +366,14 @@ void SmwStepLocalCoop(void) {
   for (int p = 0; p < g_simultaneous_players; ++p)
     if (g_coop[p].bubbled)
       SmwStepRescueBubble(p);
+  int leader = INT_MIN;
+  for (int p = 0; p < g_simultaneous_players; ++p)
+    if (CoopAlive(p))
+      leader = IntMax(leader, CoopX(p));
+  for (int p = 0; p < g_simultaneous_players; ++p)
+    if (CoopAlive(p) && CoopAliveCount() > 1 && !CTX8(p, player_current_state) &&
+        leader - CoopX(p) > kCoopStragglerGap)
+      SmwBubblePlayer(p, true);
   if (g_coop[0].bubbled)
     SmwParkBubbledMario();
 }
@@ -375,7 +406,7 @@ static void SmwEndExtraPlayer(int p) {
     g_coop[p].bubbled = true;
     DamagePlayer_Kill();  // Everyone is down. Finish through the normal death sequence.
   } else {
-    SmwBubblePlayer(p);
+    SmwBubblePlayer(p, false);
   }
 }
 
@@ -593,13 +624,18 @@ void SmwRunExtraPlayers(void) {
 uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical) {
   if (!g_coop[1].active || !SmwLocalCoopRoom())
     return mario;
-  int sum = 0, count = 0;
+  int sum = 0, count = 0, leader = INT_MIN;
   for (int p = 0; p < g_simultaneous_players; ++p)
     if (CoopAlive(p)) {
-      sum += p == 0 ? (int16)mario : vertical ? CoopY(p) : CoopX(p);
+      int v = p == 0 ? (int16)mario : vertical ? CoopY(p) : CoopX(p);
+      sum += v;
+      leader = IntMax(leader, v);
       ++count;
     }
-  return count ? sum / count : mario;
+  if (!count)
+    return mario;
+  // Follow the leader so whoever falls behind can drop off-screen and catch up.
+  return vertical ? sum / count : IntMax(sum / count, leader - kCoopLeaderLead);
 }
 
 int SmwLocalCoopZoomRows(void) {
