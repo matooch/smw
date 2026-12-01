@@ -19,6 +19,10 @@ bool SmwLocalCoopBlockAlreadyHit(void);
 // A pipe, door or bonus exit used by an extra player takes the whole group along.
 bool SmwCoopExtraEntered(void);
 bool SmwCoopExtraLeavesBonus(void);
+// Each player has two fireballs: -1 outside co-op (use the native slots), -2 when this player has none left.
+int SmwCoopFireballSlot(void);
+// The Yoshi "thanks" message appears once per game, however many Yoshis hatch.
+bool SmwCoopYoshiThanks(void);
 uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical);
 bool SmwCoopLevelEdges(uint16 *left, uint16 *right);
 int SmwCoopLowestCameraY(void);

@@ -7903,7 +7903,8 @@ void Spr035_Yoshi(uint8 k) {  // 01ebca
         uint8 tt = misc_intro_level_flag | flag_yoshi_saved | (ow_players_map[player_current_character] - 1);
         if (!tt) {
           ++flag_yoshi_saved;
-          misc_display_message = 3;
+          if (SmwCoopYoshiThanks())
+            misc_display_message = 3;
         }
       }
       spr_table1602[k] = kSpr035_Yoshi_GrowingAniSequence[(uint8)(v1 - 1) >> 3];

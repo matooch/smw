@@ -136,6 +136,9 @@ static bool g_extra_player_died;
 static int g_pending_enter = -1, g_pending_exit = -1;
 // The level end is under way, and the timer has run at some point (a zero timer then means time is up).
 static bool g_level_ending, g_timer_seen;
+// Fireball slot -> player + 1.
+static uint8 g_fire_owner[10];
+static bool g_yoshi_thanked;
 // Sprite slot -> carrying player + 1 (0 = nobody). Kept natively, outside g_ram.
 static uint8 g_spr_owner[12];
 // Set while a normal sprite runs with its target player loaded; g_no_retarget stops nested searches.
@@ -222,6 +225,27 @@ bool SmwCoopExtraLeavesBonus(void) {
     return false;
   g_pending_exit = SmwPlayerCtxLoaded();
   return true;
+}
+
+int SmwCoopFireballSlot(void) {
+  if (!g_coop[1].active || !SmwLocalCoopRoom())
+    return -1;
+  int owner = SmwPlayerCtxLoaded() + 1, mine = 0, slot = -1;
+  for (int k = 9; k >= 0; --k) {
+    mine += ext_spr_spriteid[k] == 5 && g_fire_owner[k] == owner;
+    if (slot < 0 && !ext_spr_spriteid[k])
+      slot = k;
+  }
+  if (mine >= 2 || slot < 0)
+    return -2;
+  g_fire_owner[slot] = owner;
+  return slot;
+}
+
+bool SmwCoopYoshiThanks(void) {
+  bool first = !g_yoshi_thanked;
+  g_yoshi_thanked |= g_simultaneous_coop;
+  return first;
 }
 
 static int CoopX(int p) {
@@ -412,6 +436,7 @@ static void SmwActivateExtraPlayers(void) {
   DecompressTo(kGraphicsPtrs(2).ptr, g_rescue_bubble_gfx);
   memset(g_coop, 0, sizeof(g_coop));
   memset(g_spr_owner, 0, sizeof(g_spr_owner));
+  memset(g_fire_owner, 0, sizeof(g_fire_owner));
   for (int p = 1; p < g_simultaneous_players; ++p) {
     uint8 power = CTX8(p, player_current_power_up), carry = CTX8(p, yoshi_carry_over_levels_flag);
     uint8 color = CTX8(p, yoshi_current_yoshi_color);
@@ -1334,9 +1359,11 @@ void SmwRunOneFrameOfGame(void) {
   if (g_simultaneous_coop) {
     if (!SmwLocalCoopRoom())
       SmwCoopLeaveRoom();
-    if (misc_game_mode < 0x0B)  // A new game starts everyone small again.
+    if (misc_game_mode < 0x0B) {  // A new game starts everyone small again.
+      g_yoshi_thanked = false;
       for (int p = 1; p < g_simultaneous_players; ++p)
         SmwPlayerCtxClear(p);
+    }
   }
   SmwRunOneFrameOfGame_Internal();
   SmwVectorNMI();

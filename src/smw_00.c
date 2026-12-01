@@ -6773,9 +6773,16 @@ void SpawnPlayerTurnAroundSmoke_00FE72(uint8 j) {  // 00fe72
 
 void SpawnPlayerFireball() {  // 00fea8
   uint8 v0 = 9;
-  while (ext_spr_spriteid[v0]) {
-    if (--v0 == 7)
-      return;
+  int coop_slot = SmwCoopFireballSlot();
+  if (coop_slot == -2)
+    return;
+  if (coop_slot >= 0) {
+    v0 = coop_slot;
+  } else {
+    while (ext_spr_spriteid[v0]) {
+      if (--v0 == 7)
+        return;
+    }
   }
   io_sound_ch3 = 6;
   timer_display_player_shoot_fireball_pose = 10;
