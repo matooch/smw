@@ -1387,6 +1387,74 @@ static void SmwConfigureWideLayers(Ppu *ppu) {
 }
 
 
+// The status strip: each player's name, lives and reserve item, drawn at the HUD's size under the status bar.
+// 3x5 glyphs, one octal digit per row.
+#define GLYPH(a, b, c, d, e) ((a) << 12 | (b) << 9 | (c) << 6 | (d) << 3 | (e))
+static const struct { char ch; uint16 rows; } kHudFont[] = {
+  {'0', GLYPH(7, 5, 5, 5, 7)}, {'1', GLYPH(2, 6, 2, 2, 7)}, {'2', GLYPH(7, 1, 7, 4, 7)}, {'3', GLYPH(7, 1, 7, 1, 7)},
+  {'4', GLYPH(5, 5, 7, 1, 1)}, {'5', GLYPH(7, 4, 7, 1, 7)}, {'6', GLYPH(7, 4, 7, 5, 7)}, {'7', GLYPH(7, 1, 2, 2, 2)},
+  {'8', GLYPH(7, 5, 7, 5, 7)}, {'9', GLYPH(7, 5, 7, 1, 7)}, {'x', GLYPH(0, 5, 2, 5, 0)}, {'M', GLYPH(5, 7, 7, 5, 5)},
+  {'A', GLYPH(2, 5, 7, 5, 5)}, {'R', GLYPH(6, 5, 6, 5, 5)}, {'I', GLYPH(7, 2, 2, 2, 7)}, {'O', GLYPH(2, 5, 5, 5, 2)},
+  {'L', GLYPH(4, 4, 4, 4, 7)}, {'U', GLYPH(5, 5, 5, 5, 7)}, {'G', GLYPH(7, 4, 5, 5, 7)}, {'P', GLYPH(7, 5, 7, 4, 4)},
+};
+
+enum { kHudStripTop = 35, kHudCellWidth = 64, kHudCellHeight = 19 };
+
+static void SmwHudRect(int x, int y, int w, int h, uint32 color) {
+  for (int j = IntMax(y, 0); j < IntMin(y + h, kPpuHudLines); ++j)
+    for (int i = IntMax(x, 0); i < IntMin(x + w, kPpuXPixels); ++i)
+      g_coop_hud[j][i] = color;
+}
+
+static void SmwHudText(int x, int y, const char *s, uint32 color) {
+  for (; *s; ++s, x += 4)
+    for (size_t g = 0; g < countof(kHudFont); ++g)
+      if (kHudFont[g].ch == *s)
+        for (int bit = 0; bit < 15; ++bit)
+          if (kHudFont[g].rows >> (14 - bit) & 1)
+            SmwHudRect(x + bit % 3, y + bit / 3, 1, 1, color);
+}
+
+// The item box sprite, 16x16, as the native status bar draws it.
+static void SmwHudItem(int x, int y, int item) {
+  static const uint8 kTile[4] = {0x24, 0x26, 0x48, 0x0e}, kPalette[4] = {4, 5, 0, 2}, kStar[4] = {0, 1, 2, 1};
+  if (item < 1 || item > 4)
+    return;
+  const Ppu *ppu = g_ppu;
+  int palette = item == 3 ? kStar[(counter_global_frames >> 1) & 3] : kPalette[item - 1], chr = kTile[item - 1];
+  const uint8 *gfx = (const uint8 *)(ppu->vram + ((PPU_objTileAdr1(ppu) + (chr >> 4) * 0x100 + (chr & 15) * 16) & 0x7fff));
+  for (int py = 0; py < 16; ++py)
+    for (int px = 0; px < 16; ++px) {
+      const uint8 *planes = gfx + (py >> 3) * 16 * 32 + (px >> 3) * 32 + (py & 7) * 2;
+      int shift = 7 - (px & 7);
+      unsigned ink = ((planes[0] >> shift) & 1) | (((planes[1] >> shift) & 1) << 1) |
+                     (((planes[16] >> shift) & 1) << 2) | (((planes[17] >> shift) & 1) << 3);
+      if (ink) {
+        uint16 c = ppu->cgram[0x80 + palette * 16 + ink];
+        SmwHudRect(x + px, y + py, 1, 1, 0xff000000 | ppu->brightnessMult[c & 31] << 16 |
+                   ppu->brightnessMult[(c >> 5) & 31] << 8 | ppu->brightnessMult[(c >> 10) & 31]);
+      }
+    }
+}
+
+static void SmwDrawCoopStrip(void) {
+  static const char *const kNames[kSmwMaxPlayers] = {"MARIO", "LUIGI", "P3", "P4"};
+  static const uint32 kColors[kSmwMaxPlayers] = {0xffe83828, 0xff30c038, 0xff2973ff, 0xffff7329};
+  int n = g_simultaneous_players, left = (kPpuXPixels - n * kHudCellWidth) / 2;
+  for (int p = 0; p < n; ++p) {
+    int x = left + p * kHudCellWidth, y = kHudStripTop;
+    SmwHudRect(x + 1, y, kHudCellWidth - 2, kHudCellHeight, 0xff202040);
+    SmwHudRect(x + 1, y, kHudCellWidth - 2, 1, kColors[p]);
+    SmwHudText(x + 4, y + 4, kNames[p], kColors[p]);
+    int lives = IntMax(0, IntMin((int8)CTX8(p, player_current_life_count) + 1, 99));
+    char text[8];
+    snprintf(text, sizeof(text), "x%02d", lives);
+    SmwHudText(x + 4, y + 11, text, 0xffffffff);
+    SmwHudRect(x + 43, y + 1, 18, 18, 0xff000000);
+    SmwHudItem(x + 44, y + 2, CTX8(p, player_current_item_box));
+  }
+}
+
 void SmwDrawPpuFrame(void) {
   SmwConfigureWideLayers(g_ppu);
   // The status bar and item box stay at their size while the world zooms.
@@ -1436,6 +1504,8 @@ void SmwDrawPpuFrame(void) {
       trigger = g_snes->vIrqEnabled ? g_snes->vTimer + 1 : -1;
     }
   }
+  if (g_ppu->hudCapture && g_coop[1].active)
+    SmwDrawCoopStrip();
   int extra_rows = SmwLocalCoopZoomRows();
   if (extra_rows && g_ppu->wideForegroundTile) {
     // The extra scanlines sample the level tile map outside the native view.

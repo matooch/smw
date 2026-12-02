@@ -28,7 +28,7 @@ enum {
   kPpuXPixels = 256,
   kPpuExtraLeftRight = 172,
   kPpuBufferWidth = kPpuXPixels + 2 * kPpuExtraLeftRight,
-  kPpuHudLines = 38,
+  kPpuHudLines = 56,
 };
 
 typedef uint16_t PpuZbufType;
