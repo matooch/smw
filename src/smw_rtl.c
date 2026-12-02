@@ -121,6 +121,7 @@ typedef struct CoopPlayer {
   bool active, bubbled;
   uint8 rescue_delay, prev_hold1, prev_hold2;
   int bubble_x, bubble_feet;
+  int bubble_vx, bubble_vy, anchor_feet;  // Velocity in 1/256 px per frame; the rescuer's last footing.
   bool had_yoshi;
   uint8 yoshi_color;
   int tile_count;
@@ -272,14 +273,28 @@ int SmwCoopLowestCameraY(void) {
   return misc_level_layout_flags & 1 ? (camera_last_screen_vert - 1) << 8 : 0xc0;
 }
 
-static int SmwApproach(int value, int target, int speed) {
-  return value + IntMax(-speed, IntMin(target - value, speed));
+// One axis of a floaty spring: pos in 1/16 px, vel in 1/256 px per frame.
+static void SmwFloatBubbleAxis(int *pos, int *vel, int target) {
+  *vel += (target * kLocalActorScale - *pos) / 4;
+  *vel -= *vel / 8;
+  *vel = IntMax(-48 * 16, IntMin(*vel, 48 * 16));  // 3 px per frame.
+  *pos += *vel / 16;
 }
 
-static bool SmwMoveRescueBubble(CoopPlayer *cp, int toward_x, int toward_y, int side) {
-  int target_x = IntMax(0, IntMin(toward_x + side * 24, CoopLevelWidth() - 16));
-  cp->bubble_x = SmwApproach(cp->bubble_x, target_x * kLocalActorScale, 12);
-  cp->bubble_feet = SmwApproach(cp->bubble_feet, (toward_y + 32 - 18) * kLocalActorScale, 14);
+// The bubble drifts after its rescuer and bobs, without copying every jump: it keeps to the height of the
+// rescuer's last footing, a short jump above it, and stays in view.
+static bool SmwMoveRescueBubble(CoopPlayer *cp, int rescuer) {
+  int feet = CoopY(rescuer) + 32;
+  if (!CTX8(rescuer, player_in_air_flag) || !cp->anchor_feet)
+    cp->anchor_feet = feet;
+  int side = CTX8(rescuer, player_facing_direction) ? 1 : -1;
+  int bob = abs((int)(snes_frame_counter & 127) - 64) / 8 - 4;
+  int cam_x = (int16)mirror_current_layer1_xpos, cam_y = (int16)mirror_current_layer1_ypos;
+  int target_x = IntMax(cam_x + 8, IntMin(CoopX(rescuer) + side * 28, cam_x + 232));
+  target_x = IntMax(0, IntMin(target_x, CoopLevelWidth() - 16));
+  int target_feet = IntMax(cam_y + 56, IntMin(cp->anchor_feet - 40 + bob, cam_y + 216));
+  SmwFloatBubbleAxis(&cp->bubble_x, &cp->bubble_vx, target_x);
+  SmwFloatBubbleAxis(&cp->bubble_feet, &cp->bubble_vy, target_feet);
   if (cp->rescue_delay) {
     --cp->rescue_delay;
     return false;
@@ -387,6 +402,17 @@ bool SmwTryBubbleCurrentPlayer(void) {
   return true;
 }
 
+// Seats the loaded player on a new Yoshi and claims its slot, so the Yoshi runs with its rider from the start.
+static void CoopSpawnMountedYoshi(void) {
+  bool was_yoshi[12];
+  for (int k = 0; k < 12; ++k)
+    was_yoshi[k] = spr_current_status[k] && spr_spriteid[k] == 0x35;
+  SpawnMountedYoshiOnLevelLoad();
+  for (int k = 0; k < 12; ++k)
+    if (!was_yoshi[k] && spr_current_status[k] && spr_spriteid[k] == 0x35)
+      sprites_yoshi_slot_index = yoshi_stray_yoshi_flag = k + 1;
+}
+
 static void SmwStepRescueBubble(int p) {
   CoopPlayer *cp = &g_coop[p];
   int rescuer = -1, best = 0;
@@ -400,7 +426,7 @@ static void SmwStepRescueBubble(int p) {
   if (rescuer < 0)
     return;
   int x = CoopX(rescuer), y = CoopY(rescuer);
-  if (!SmwMoveRescueBubble(cp, x, y, CTX8(rescuer, player_facing_direction) ? 1 : -1) ||
+  if (!SmwMoveRescueBubble(cp, rescuer) ||
       !CTX8(rescuer, player_in_air_flag))
     return;
   // The rescuer's box against the 28x28 bubble.
@@ -422,7 +448,7 @@ static void SmwStepRescueBubble(int p) {
     int home = SmwPlayerCtxLoaded();
     CoopSwapTo(p);
     yoshi_current_yoshi_color = cp->yoshi_color;
-    SpawnMountedYoshiOnLevelLoad();
+    CoopSpawnMountedYoshi();
     CoopSwapTo(home);
   }
 }
@@ -451,7 +477,7 @@ static void SmwActivateExtraPlayers(void) {
     g_coop[p].active = true;
     if (carry) {
       CoopSwapTo(p);
-      SpawnMountedYoshiOnLevelLoad();
+      CoopSpawnMountedYoshi();
       CoopSwapTo(0);
     }
   }
@@ -485,6 +511,14 @@ void SmwStepLocalCoop(void) {
   for (int p = 0; p < g_simultaneous_players; ++p)
     if (g_coop[p].bubbled)
       SmwStepRescueBubble(p);
+  // Up + A: a player takes a bubble by choice, keeping their power-up and Yoshi.
+  static uint16 prev_pad[kSmwMaxPlayers];
+  for (int p = 0; p < g_simultaneous_players; ++p) {
+    uint16 pad = RtlLocalPlayerInput(p), pressed = pad & ~prev_pad[p];
+    prev_pad[p] = pad;
+    if ((pad & 0x10) && (pressed & 0x100) && CoopAlive(p) && CoopAliveCount() > 1 && !CTX8(p, player_current_state))
+      SmwBubblePlayer(p, true);
+  }
   int leader = INT_MIN;
   for (int p = 0; p < g_simultaneous_players; ++p)
     if (CoopAlive(p))
