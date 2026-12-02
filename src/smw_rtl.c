@@ -1685,6 +1685,7 @@ static void SmwDrawCoopHud(void) {
 
 void SmwDrawPpuFrame(void) {
   SmwConfigureWideLayers(g_ppu);
+  SmwAlternatingOverworldPalettes();
   // The status bar and item box stay at their size while the world zooms.
   // From the level's fade-in to its fade-out, so the classic status bar never shows first.
   bool coop_hud = g_simultaneous_coop && g_ppu->drawStatusBar && !SmwCoopBossRoom();

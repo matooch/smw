@@ -485,6 +485,22 @@ const uint8 *SmwAlternatingNameTiles(void) {
   }
 }
 
+// On the overworld the game draws each slot's player with its own sprite palette, row 10 or 11, colors 3-5: the cap
+// and shirt (dark, light) and the overalls. Each row gets the colors of the player in that slot: Mario's and Luigi's as
+// the game loads them, and Toad and Toadette as a blue and a pink Mario. The skin colors stay: Luigi's row also paints
+// the backdrop behind the border's player icon with color 7.
+void SmwAlternatingOverworldPalettes(void) {
+  static const uint16 kToad[3] = {BGR(0, 6, 22), BGR(5, 15, 31), BGR(28, 28, 28)};
+  static const uint16 kToadette[3] = {BGR(24, 5, 14), BGR(31, 14, 24), BGR(28, 28, 28)};
+  if (!g_alt_players || misc_game_mode < 0x0d || misc_game_mode > 0x0f)
+    return;
+  for (int slot = 0; slot < 2; ++slot) {
+    int c = g_alt_slot[slot];
+    const uint16 *colors = c == 2 ? kToad : c == 3 ? kToadette : palettes_palette_mirror + (10 + c) * 16 + 3;
+    memcpy(g_ppu->cgram + (10 + slot) * 16 + 3, colors, 3 * sizeof(uint16));
+  }
+}
+
 // The turn notice on the overworld after a switch, in the font of the overworld's Layer 3.
 void SmwAlternatingDraw(void) {
   if (!g_alt_players || !g_alt_notice_timer || !SetupLine(0))
