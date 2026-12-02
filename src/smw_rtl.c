@@ -118,7 +118,7 @@ typedef struct CoopTile {
 enum { kCoopMaxTiles = 24 };
 
 typedef struct CoopPlayer {
-  bool active, bubbled, prev_select;
+  bool active, bubbled;
   uint8 rescue_delay, prev_hold1, prev_hold2;
   int bubble_x, bubble_feet;
   int bubble_vx, bubble_vy, anchor_feet;  // Velocity in 1/256 px per frame; the rescuer's last footing.
@@ -141,7 +141,8 @@ static bool g_level_ending, g_timer_seen;
 static uint8 g_fire_owner[10];
 static bool g_yoshi_thanked;
 // The extra players' lives were set for this game.
-static bool g_lives_set;
+// A defeat past the last life: the pool shows 0 until a 1-up refills it.
+static bool g_pool_empty;
 // Sprite slot -> carrying player + 1 (0 = nobody). Kept natively, outside g_ram.
 static uint8 g_spr_owner[12];
 // Set while a normal sprite runs with its target player loaded; g_no_retarget stops nested searches.
@@ -216,51 +217,104 @@ static int CoopAliveCount(void) {
   return n;
 }
 
-// Lives are kept as the game does: the life count is one less than shown, and -1 is none left. The first player stops
-// at 0, as a -1 would end the game, which only the native death does.
-static void CoopLoseLife(int p) {
-  int8 lives = CTX8(p, player_current_life_count);
-  if (lives > (p ? -1 : 0))
-    CTX8(p, player_current_life_count) = lives - 1;
-}
-
-// A 1-up goes to the player who collected it: the score sprite's maker, or whoever took the last coin.
-static int g_score_owner[6], g_coin_owner, g_oneup_owner;
-
-void SmwCoopNoteScore(uint8 slot) {
-  g_score_owner[slot] = SmwPlayerCtxLoaded();
-}
-
-void SmwCoopOneUpFromScore(uint8 slot) {
-  g_oneup_owner = g_score_owner[slot];
-}
-
-void SmwCoopOneUpFromCoins(void) {
-  g_oneup_owner = g_coin_owner;
-}
-
-void SmwCoopNoteCoin(void) {
-  g_coin_owner = SmwPlayerCtxLoaded();
+// A defeat charges the team's shared lives once. The life count is one less than shown, and only the native death
+// sequence takes it below 0 (a game over), so a defeat past the last life marks the pool empty instead.
+static void CoopChargeLife(void) {
+  if ((int8)player_current_life_count > 0)
+    --player_current_life_count;
+  else
+    g_pool_empty = true;
 }
 
 void SmwCoopGiveOneUp(void) {
-  int p = g_oneup_owner;
-  if (p > 0 && g_coop[p].active && SmwLocalCoopRoom()) {
-    if (CTX8(p, player_current_life_count) < 98)
-      ++CTX8(p, player_current_life_count);
-  } else {
+  if (g_pool_empty)
+    g_pool_empty = false;
+  else
     ++player_current_life_count;
-  }
-  if (!misc_1up_handler)
-    g_oneup_owner = 0;
 }
 
-// An extra player's reserve item drops from the top of the screen above them.
-uint16 SmwCoopItemDropX(uint16 x) {
-  if (!SmwExtraPlayerRunning())
-    return x;
+// The team's reserve: four slots and one selection. Select is one gesture at a time, started by the lowest-numbered
+// player who presses it: a tap moves to the next occupied slot, a hold drops the selected item above the holder.
+enum { kReserveSlots = 4, kReserveHoldFrames = 24 };
+static uint8 g_reserve[kReserveSlots];
+static int g_reserve_sel = -1, g_select_owner = -1, g_select_hold;
+static bool g_select_done;
+static uint8 g_select_prev;  // Bit p: player p held Select last frame.
+
+static int CoopNextReserve(int from) {
+  for (int i = 1; i <= kReserveSlots; ++i)
+    if (g_reserve[(from + i) % kReserveSlots])
+      return (from + i) % kReserveSlots;
+  return -1;
+}
+
+bool SmwCoopStoreReserve(uint8 item) {
+  if (!g_simultaneous_coop || !SmwLocalCoopRoom())
+    return false;
+  for (int s = 0; s < kReserveSlots; ++s)
+    if (!g_reserve[s]) {
+      g_reserve[s] = item;
+      if (g_reserve_sel < 0)
+        g_reserve_sel = s;
+      return true;
+    }
+  return true;  // Full: the stored items stay.
+}
+
+static int CoopX(int p);
+
+// The native drop, from the top of the screen above player p. With no free sprite slot nothing drops.
+static bool CoopDropReserve(int p, uint8 item) {
+  int k = 11;
+  while (k >= 0 && spr_current_status[k])
+    --k;
+  if (k < 0)
+    return false;
   int cam = (int16)mirror_current_layer1_xpos;
-  return IntMax(cam + 8, IntMin((int16)CTX16(SmwPlayerCtxLoaded(), player_xpos), cam + 232));
+  io_sound_ch3 = 12;
+  spr_current_status[k] = 8;
+  spr_spriteid[k] = item + 115;
+  InitializeNormalSpriteRAMTables(k);
+  SetSprXPos(k, IntMax(cam + 8, IntMin(CoopX(p), cam + 232)));
+  SetSprYPos(k, mirror_current_layer1_ypos + 32);
+  ++spr_table1534[k];
+  return true;
+}
+
+static void CoopStepReserveSelect(void) {
+  uint8 held = 0;
+  for (int p = 0; p < g_simultaneous_players; ++p)
+    held |= (RtlLocalPlayerInput(p) & 4 ? 1 : 0) << p;
+  uint8 pressed = held & ~g_select_prev;
+  g_select_prev = held;
+  if (g_select_owner >= 0) {
+    int p = g_select_owner;
+    if (!CoopAlive(p) || g_reserve_sel < 0) {
+      g_select_owner = -1;
+    } else if (held >> p & 1) {
+      if (!g_select_done && ++g_select_hold >= kReserveHoldFrames) {
+        g_select_done = true;  // Releasing now must not also cycle.
+        if (CoopDropReserve(p, g_reserve[g_reserve_sel])) {
+          g_reserve[g_reserve_sel] = 0;
+          g_reserve_sel = CoopNextReserve(g_reserve_sel);
+        }
+      }
+    } else {
+      if (!g_select_done)
+        g_reserve_sel = CoopNextReserve(g_reserve_sel);
+      g_select_owner = -1;
+    }
+    return;
+  }
+  if (g_reserve_sel < 0)
+    return;  // Empty: Select does nothing.
+  for (int p = 0; p < g_simultaneous_players; ++p)
+    if ((pressed >> p & 1) && CoopAlive(p)) {
+      g_select_owner = p;
+      g_select_hold = 0;
+      g_select_done = false;
+      return;
+    }
 }
 
 bool SmwCoopExtraEntered(void) {
@@ -415,7 +469,7 @@ static void SmwBubblePlayer(int p, bool keep) {
   CTX8(p, player_current_state) = 0;
   if (!keep) {
     CTX8(p, player_current_power_up) = 0;
-    CoopLoseLife(p);
+    CoopChargeLife();
   }
   CTX8(p, player_spin_jump_flag) = CTX8(p, player_cape_flying_phase) = 0;
   CTX8(p, player_climbing_flag) = CTX8(p, player_ducking_flag) = CTX8(p, player_sliding_on_ground) = 0;
@@ -514,22 +568,11 @@ static void SmwActivateExtraPlayers(void) {
   memset(g_coop, 0, sizeof(g_coop));
   memset(g_spr_owner, 0, sizeof(g_spr_owner));
   memset(g_fire_owner, 0, sizeof(g_fire_owner));
-  // A new game gives everyone the first player's lives and an empty item box.
-  if (!g_lives_set) {
-    g_lives_set = true;
-    for (int p = 1; p < g_simultaneous_players; ++p) {
-      CTX8(p, player_current_life_count) = player_current_life_count;
-      CTX8(p, player_current_item_box) = 0;
-    }
-  }
   for (int p = 1; p < g_simultaneous_players; ++p) {
     uint8 power = CTX8(p, player_current_power_up), carry = CTX8(p, yoshi_carry_over_levels_flag);
     uint8 color = CTX8(p, yoshi_current_yoshi_color);
-    uint8 lives = CTX8(p, player_current_life_count), item = CTX8(p, player_current_item_box);
     SmwPlayerCtxClear(p);
     CTX8(p, player_current_power_up) = power;
-    CTX8(p, player_current_life_count) = lives;
-    CTX8(p, player_current_item_box) = item;
     CTX8(p, yoshi_current_yoshi_color) = color;
     int x = IntMax(0, IntMin((int16)player_xpos + kStartOffsets[p], CoopLevelWidth() - 16));
     CTX16(p, player_xpos) = CTX16(p, player_current_xpos) = x;
@@ -570,6 +613,7 @@ void SmwStepLocalCoop(void) {
     return;
   if (!g_coop[1].active)
     SmwActivateExtraPlayers();
+  CoopStepReserveSelect();
   for (int p = 0; p < g_simultaneous_players; ++p)
     if (g_coop[p].bubbled)
       SmwStepRescueBubble(p);
@@ -662,9 +706,8 @@ static void SmwEndExtraPlayer(int p) {
   g_extra_player_died = false;
   if (CoopTimeUp() || CoopAliveCount() == 1) {
     CTX8(p, player_current_power_up) = 0;
-    CoopLoseLife(p);
     g_coop[p].bubbled = true;
-    DamagePlayer_Kill();  // Everyone is down. Finish through the normal death sequence.
+    DamagePlayer_Kill();  // Everyone is down. The normal death sequence charges the life.
   } else {
     SmwBubblePlayer(p, false);
   }
@@ -677,8 +720,6 @@ static void SmwStepExtraPlayer(int p) {
   // Same derivation as PollJoypadInputs. Start, Select and L/R belong to the first player.
   uint16 pad = RtlLocalPlayerInput(p);
   uint8 hold1 = SmwReverseBits(pad) & 0xCF, hold2 = SmwReverseBits(pad >> 8) & 0xC0;
-  bool select = (SmwReverseBits(pad) & 0x20) != 0, drop = select && !cp->prev_select;
-  cp->prev_select = select;
   uint8 press1 = hold1 & ~cp->prev_hold1, press2 = hold2 & ~cp->prev_hold2;
   cp->prev_hold1 = hold1;
   cp->prev_hold2 = hold2;
@@ -702,8 +743,6 @@ static void SmwStepExtraPlayer(int p) {
   UpdateCurrentPlayerPositionRAM();
   SmwUpdatePlayerOnScreenPos();
   GameMode14_InLevel_HandlePlayerState();
-  if (drop)
-    DropReservedItem();  // Select, as for the first player.
   PlayerDraw();  // Collects the tiles, and moves this player's Yoshi along.
   // Pipes and doors are caught where they start. This catches whatever else got through.
   misc_game_mode = mode;
@@ -1387,71 +1426,157 @@ static void SmwConfigureWideLayers(Ppu *ppu) {
 }
 
 
-// The status strip: each player's name, lives and reserve item, drawn at the HUD's size under the status bar.
-// 3x5 glyphs, one octal digit per row.
-#define GLYPH(a, b, c, d, e) ((a) << 12 | (b) << 9 | (c) << 6 | (d) << 3 | (e))
-static const struct { char ch; uint16 rows; } kHudFont[] = {
-  {'0', GLYPH(7, 5, 5, 5, 7)}, {'1', GLYPH(2, 6, 2, 2, 7)}, {'2', GLYPH(7, 1, 7, 4, 7)}, {'3', GLYPH(7, 1, 7, 1, 7)},
-  {'4', GLYPH(5, 5, 7, 1, 1)}, {'5', GLYPH(7, 4, 7, 1, 7)}, {'6', GLYPH(7, 4, 7, 5, 7)}, {'7', GLYPH(7, 1, 2, 2, 2)},
-  {'8', GLYPH(7, 5, 7, 5, 7)}, {'9', GLYPH(7, 5, 7, 1, 7)}, {'x', GLYPH(0, 5, 2, 5, 0)}, {'M', GLYPH(5, 7, 7, 5, 5)},
-  {'A', GLYPH(2, 5, 7, 5, 5)}, {'R', GLYPH(6, 5, 6, 5, 5)}, {'I', GLYPH(7, 2, 2, 2, 7)}, {'O', GLYPH(2, 5, 5, 5, 2)},
-  {'L', GLYPH(4, 4, 4, 4, 7)}, {'U', GLYPH(5, 5, 5, 5, 7)}, {'G', GLYPH(7, 4, 5, 5, 7)}, {'P', GLYPH(7, 5, 7, 4, 4)},
+// The shared co-op HUD, composed over the captured classic status bar: the player heads and the team's lives on the
+// left, the four reserve slots in the centre, and the native timer, coins and score on the right with the bonus stars
+// above the timer. Lettering, digits and symbols are the status bar's own Layer 3 tiles; heads and items are the
+// game's sprites in their palettes.
+extern const uint8 kUpdateStatusBarCounters_BonusStarCounterNumberTiles[20];
+
+enum {
+  kHudHeadX = 6, kHudHeadPitch = 10, kHudHeadY = 15,
+  kHudHeadTile = 12,  // GFX32's big standing head, turned to face the lives count.
+  kHudSlotX = 79, kHudSlotPitch = 19, kHudSlotY = 13, kHudSlotSize = 18,
+  // The native timer, coins and score start at 152 and move right to make room for the slots.
+  kHudNativeRightX = 152, kHudRightShift = 6,
+  kHudStarX = kHudNativeRightX + kHudRightShift, kHudRow1Y = 6,
 };
 
-enum { kHudStripTop = 35, kHudCellWidth = 64, kHudCellHeight = 19 };
-
-static void SmwHudRect(int x, int y, int w, int h, uint32 color) {
-  for (int j = IntMax(y, 0); j < IntMin(y + h, kPpuHudLines); ++j)
-    for (int i = IntMax(x, 0); i < IntMin(x + w, kPpuXPixels); ++i)
-      g_coop_hud[j][i] = color;
+static uint32 HudRgb(int r, int g, int b, int alpha) {
+  const Ppu *ppu = g_ppu;
+  return (uint32)alpha << 24 | ppu->brightnessMult[r] << 16 | ppu->brightnessMult[g] << 8 | ppu->brightnessMult[b];
 }
 
-static void SmwHudText(int x, int y, const char *s, uint32 color) {
-  for (; *s; ++s, x += 4)
-    for (size_t g = 0; g < countof(kHudFont); ++g)
-      if (kHudFont[g].ch == *s)
-        for (int bit = 0; bit < 15; ++bit)
-          if (kHudFont[g].rows >> (14 - bit) & 1)
-            SmwHudRect(x + bit % 3, y + bit / 3, 1, 1, color);
+static uint32 HudBgr(uint16 c) {
+  return HudRgb(c & 31, (c >> 5) & 31, (c >> 10) & 31, 0xff);
 }
 
-// The item box sprite, 16x16, as the native status bar draws it.
-static void SmwHudItem(int x, int y, int item) {
+static void HudPixel(int x, int y, uint32 color) {
+  if (x >= 0 && x < kPpuXPixels && y >= 0 && y < kPpuHudLines)
+    g_coop_hud[y][x] = color;
+}
+
+static void HudRect(int x, int y, int w, int h, uint32 color) {
+  for (int j = y; j < y + h; ++j)
+    for (int i = x; i < x + w; ++i)
+      HudPixel(i, j, color);
+}
+
+static uint16 HudTilemap(int col, int row) {
+  return g_ppu->vram[(0x5000 + row * 32 + col) & 0x7fff];
+}
+
+// One 8x8 status-bar tile: `attr` is a tilemap entry whose palette and flips are used.
+static void HudTile(int x, int y, int tile, uint16 attr) {
+  const Ppu *ppu = g_ppu;
+  const uint16 *rows = ppu->vram + ((PPU_bgTileAdr(ppu, 2) + tile * 8) & 0x7fff);
+  int palette = (attr >> 10 & 7) * 4;
+  for (int py = 0; py < 8; ++py) {
+    uint16 bits = rows[attr & 0x8000 ? 7 - py : py];
+    for (int px = 0; px < 8; ++px) {
+      int shift = attr & 0x4000 ? px : 7 - px;
+      int ink = (bits >> shift & 1) | (bits >> (shift + 8) & 1) << 1;
+      if (ink)
+        HudPixel(x + px, y + py, HudBgr(ppu->cgram[palette + ink]));
+    }
+  }
+}
+
+// A 16x16 sprite graphic in the 4bpp layout of GFX32 and VRAM: the second tile row is 16 tiles on.
+static void HudSprite16(int x, int y, const uint8 *gfx, const uint16 *palette, int palette_base, bool flip, bool dim) {
+  for (int py = 0; py < 16; ++py)
+    for (int px = 0; px < 16; ++px) {
+      int gx = flip ? 15 - px : px;
+      const uint8 *planes = gfx + (py >> 3) * 16 * 32 + (gx >> 3) * 32 + (py & 7) * 2;
+      int shift = 7 - (gx & 7);
+      unsigned ink = ((planes[0] >> shift) & 1) | (((planes[1] >> shift) & 1) << 1) |
+                     (((planes[16] >> shift) & 1) << 2) | (((planes[17] >> shift) & 1) << 3);
+      if (!ink)
+        continue;
+      uint16 c = palette && ink >= 6 ? palette[ink - 6] : g_ppu->cgram[palette_base + ink];
+      if (dim)  // A bubbled player's head is shaded.
+        c = (c >> 1) & 0x3def;
+      HudPixel(x + px, y + py, HudBgr(c));
+    }
+}
+
+static void HudHead(int x, int y, int p) {
+  uint8 power = CTX8(p, player_current_power_up);
+  const uint16 *palette = p == 0 ? GetPlayerPalette() : p == 1 ? kPlayerPalettes + (power == 3 ? 30 : 10)
+                                                              : kCoopExtraPalettes[p - 2];
+  unsigned t = kHudHeadTile;
+  const uint8 *gfx = kGfx32 + ((t & 0xf7) << 6) + ((t & 8) ? 0x4000 : 0);
+  HudSprite16(x, y, gfx, palette, 0x80, true, !CoopAlive(p));
+}
+
+// The item box sprite as the native status bar draws it, with its palette and the star's flashing.
+static void HudItem(int x, int y, int item) {
   static const uint8 kTile[4] = {0x24, 0x26, 0x48, 0x0e}, kPalette[4] = {4, 5, 0, 2}, kStar[4] = {0, 1, 2, 1};
   if (item < 1 || item > 4)
     return;
   const Ppu *ppu = g_ppu;
   int palette = item == 3 ? kStar[(counter_global_frames >> 1) & 3] : kPalette[item - 1], chr = kTile[item - 1];
   const uint8 *gfx = (const uint8 *)(ppu->vram + ((PPU_objTileAdr1(ppu) + (chr >> 4) * 0x100 + (chr & 15) * 16) & 0x7fff));
-  for (int py = 0; py < 16; ++py)
-    for (int px = 0; px < 16; ++px) {
-      const uint8 *planes = gfx + (py >> 3) * 16 * 32 + (px >> 3) * 32 + (py & 7) * 2;
-      int shift = 7 - (px & 7);
-      unsigned ink = ((planes[0] >> shift) & 1) | (((planes[1] >> shift) & 1) << 1) |
-                     (((planes[16] >> shift) & 1) << 2) | (((planes[17] >> shift) & 1) << 3);
-      if (ink) {
-        uint16 c = ppu->cgram[0x80 + palette * 16 + ink];
-        SmwHudRect(x + px, y + py, 1, 1, 0xff000000 | ppu->brightnessMult[c & 31] << 16 |
-                   ppu->brightnessMult[(c >> 5) & 31] << 8 | ppu->brightnessMult[(c >> 10) & 31]);
-      }
-    }
+  HudSprite16(x, y, gfx, NULL, 0x80 + palette * 16, false, false);
 }
 
-static void SmwDrawCoopStrip(void) {
-  static const char *const kNames[kSmwMaxPlayers] = {"MARIO", "LUIGI", "P3", "P4"};
-  static const uint32 kColors[kSmwMaxPlayers] = {0xffe83828, 0xff30c038, 0xff2973ff, 0xffff7329};
-  int n = g_simultaneous_players, left = (kPpuXPixels - n * kHudCellWidth) / 2;
-  for (int p = 0; p < n; ++p) {
-    int x = left + p * kHudCellWidth, y = kHudStripTop;
-    SmwHudRect(x + 1, y, kHudCellWidth - 2, kHudCellHeight, 0xff202040);
-    SmwHudRect(x + 1, y, kHudCellWidth - 2, 1, kColors[p]);
-    SmwHudText(x + 4, y + 4, kNames[p], kColors[p]);
-    int lives = IntMax(0, IntMin((int8)CTX8(p, player_current_life_count) + 1, 99));
-    char text[8];
-    snprintf(text, sizeof(text), "x%02d", lives);
-    SmwHudText(x + 4, y + 11, text, 0xffffffff);
-    SmwHudRect(x + 43, y + 1, 18, 18, 0xff000000);
-    SmwHudItem(x + 44, y + 2, CTX8(p, player_current_item_box));
+static void HudBigDigit(int x, int y, int digit, uint16 attr) {
+  HudTile(x, y, kUpdateStatusBarCounters_BonusStarCounterNumberTiles[2 * digit], attr);
+  HudTile(x, y + 8, kUpdateStatusBarCounters_BonusStarCounterNumberTiles[2 * digit + 1], attr);
+}
+
+static void HudSlot(int x, int y, int item, bool selected) {
+  uint32 edge = selected ? HudRgb(31, 26, 4, 0xff) : HudRgb(11, 21, 31, 0xff);
+  HudRect(x + 1, y + 1, kHudSlotSize - 2, kHudSlotSize - 2, HudRgb(2, 3, 6, 0xa0));
+  HudRect(x + 1, y, kHudSlotSize - 2, 1, edge);
+  HudRect(x + 1, y + kHudSlotSize - 1, kHudSlotSize - 2, 1, edge);
+  HudRect(x, y + 1, 1, kHudSlotSize - 2, edge);
+  HudRect(x + kHudSlotSize - 1, y + 1, 1, kHudSlotSize - 2, edge);
+  HudItem(x + 1, y + 1, item);
+}
+
+static void SmwDrawCoopHud(void) {
+  static uint32 native[kPpuHudLines][kPpuXPixels];
+  memcpy(native, g_coop_hud, sizeof(native));
+  memset(g_coop_hud, 0, sizeof(g_coop_hud));
+  // The native timer, coins and score.
+  for (int y = 0; y < kPpuHudLines; ++y)
+    memcpy(&g_coop_hud[y][kHudNativeRightX + kHudRightShift], &native[y][kHudNativeRightX],
+           (kPpuXPixels - kHudNativeRightX - kHudRightShift) * 4);
+  // The dragon coins move from beside the name to the row above the heads.
+  for (int y = 0; y < 8; ++y)
+    memcpy(&g_coop_hud[kHudRow1Y + y][kHudHeadX], &native[15 + y][64], 32 * 4);
+
+  // Heads in player order, player 1 in front, then one lives count for the team.
+  int n = g_simultaneous_players;
+  for (int p = n - 1; p >= 0; --p)
+    HudHead(kHudHeadX + p * kHudHeadPitch, kHudHeadY, p);
+  int x = kHudHeadX + (n - 1) * kHudHeadPitch + 17;
+  int lives = g_pool_empty ? 0 : IntMax(0, IntMin((int8)player_current_life_count + 1, 99));
+  HudTile(x, 23, 0x26, HudTilemap(10, 3));  // The x beside the bonus star.
+  uint16 big = HudTilemap(12, 2);
+  HudBigDigit(x + 8, kHudHeadY, lives / 10, big);
+  HudBigDigit(x + 16, kHudHeadY, lives % 10, big);
+
+  // Bonus stars above the timer.
+  int stars = IntMin(*(&player_mario_bonus_stars + player_current_character), 99);
+  uint16 digit = HudTilemap(19, 3);
+  HudTile(kHudStarX, kHudRow1Y, HudTilemap(9, 3) & 0x3ff, HudTilemap(9, 3));
+  if (stars >= 10)
+    HudTile(kHudStarX + 8, kHudRow1Y, stars / 10, digit);
+  HudTile(kHudStarX + (stars >= 10 ? 16 : 8), kHudRow1Y, stars % 10, digit);
+
+  // The reserve: frames always, the selection in gold with a chevron above, the hold meter below.
+  for (int s = 0; s < kReserveSlots; ++s)
+    HudSlot(kHudSlotX + s * kHudSlotPitch, kHudSlotY, g_reserve[s], s == g_reserve_sel);
+  if (g_reserve_sel >= 0) {
+    int sx = kHudSlotX + g_reserve_sel * kHudSlotPitch, gold = HudRgb(31, 26, 4, 0xff);
+    for (int i = 0; i < 3; ++i)
+      HudRect(sx + 6 + i, kHudSlotY - 5 + i, 6 - 2 * i, 1, gold);
+    if (g_select_owner >= 0 && !g_select_done) {
+      int fill = (kHudSlotSize - 2) * g_select_hold / kReserveHoldFrames;
+      HudRect(sx + 1, kHudSlotY + kHudSlotSize + 1, kHudSlotSize - 2, 3, HudRgb(2, 3, 6, 0xff));
+      HudRect(sx + 1, kHudSlotY + kHudSlotSize + 2, fill, 1, gold);
+    }
   }
 }
 
@@ -1504,8 +1629,8 @@ void SmwDrawPpuFrame(void) {
       trigger = g_snes->vIrqEnabled ? g_snes->vTimer + 1 : -1;
     }
   }
-  if (g_ppu->hudCapture && g_coop[1].active)
-    SmwDrawCoopStrip();
+  if (g_ppu->hudCapture)
+    SmwDrawCoopHud();
   int extra_rows = SmwLocalCoopZoomRows();
   if (extra_rows && g_ppu->wideForegroundTile) {
     // The extra scanlines sample the level tile map outside the native view.
@@ -1532,8 +1657,12 @@ void SmwRunOneFrameOfGame(void) {
   if (g_simultaneous_coop) {
     if (!SmwLocalCoopRoom())
       SmwCoopLeaveRoom();
+    if (player_current_state == 9)
+      g_pool_empty = false;  // The death sequence charges the last life itself.
     if (misc_game_mode < 0x0B) {  // A new game starts everyone small again.
-      g_yoshi_thanked = g_lives_set = false;
+      g_yoshi_thanked = g_pool_empty = false;
+      memset(g_reserve, 0, sizeof(g_reserve));
+      g_reserve_sel = g_select_owner = -1;
       for (int p = 1; p < g_simultaneous_players; ++p)
         SmwPlayerCtxClear(p);
     }

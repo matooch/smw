@@ -5493,7 +5493,8 @@ void SprXXX_PowerUps_01C4F0(uint8 k) {  // 01c4f0
 void SprXXX_PowerUps_01C538(uint8 k, uint8 a) {  // 01c538
   uint8 v2 = player_current_power_up | (4 * (a - 116));
   if (kSprXXX_PowerUps_ItemBoxSprite[v2]) {
-    player_current_item_box = kSprXXX_PowerUps_ItemBoxSprite[v2];
+    if (!SmwCoopStoreReserve(kSprXXX_PowerUps_ItemBoxSprite[v2]))
+      player_current_item_box = kSprXXX_PowerUps_ItemBoxSprite[v2];
     io_sound_ch3 = 11;
   }
   kSprXXX_PowerUps_HandlePowerUpPtrs[kSprXXX_PowerUps_GivePowerPtrIndex[v2]](k);

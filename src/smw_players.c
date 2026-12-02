@@ -8,7 +8,6 @@
 // Shared state (lives, coins, score, item box, overworld, level and camera
 // variables, sprites) is deliberately left out. Each player's own Yoshi state is owned. Bytes:
 //   0x15-0x19      controller bytes, power-up
-//   0xDBE,0xDC2    life count, reserve item
 //   0x71-0x81      state, flags, speeds, on-screen position
 //   0x88-0x97      pipe state, collision temporaries, position
 //   0xD1-0xD4      previous-frame position
@@ -30,7 +29,7 @@ typedef struct CtxRange {
 } CtxRange;
 
 static const CtxRange kCtxRanges[] = {
-  {0x15, 5}, {0xDBE, 1}, {0xDC2, 1}, {0x71, 17}, {0x88, 16}, {0xD1, 4}, {0xDC1, 1},
+  {0x15, 5}, {0x71, 17}, {0x88, 16}, {0xD1, 4}, {0xDC1, 1},
   {0x13C7, 1}, {0x13DA, 23}, {0x13F3, 1}, {0x13F9, 2}, {0x13FF, 1},
   {0x1407, 7}, {0x1410, 1}, {0x1419, 1}, {0x141E, 1}, {0x1470, 2}, {0x148F, 2}, {0x1492, 1}, {0x1496, 17},
   {0x185C, 1}, {0x1878, 1}, {0x187A, 1}, {0x188B, 1}, {0x1891, 1},

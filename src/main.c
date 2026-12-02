@@ -275,11 +275,16 @@ static void CopyCoopPixels(const uint8 *ppu_pixels, uint8 *pixel_buffer, size_t 
     for (int x = 0; x < kPpuXPixels; x++) {
       if (!src[x])
         continue;
-      int to = hud_left + x + (x < 112 ? -edge : x >= 144 ? edge : 0);
-      uint32 color = src[x] & 0xffffff;
+      int to = hud_left + x + (x < kCoopHudLeftEnd ? -edge : x >= kCoopHudRightStart ? edge : 0);
+      uint32 color = src[x] & 0xffffff, alpha = src[x] >> 24;
       if (g_menu.scanlines && (y & 1))
         color = DimPixel(color, g_menu.scanlines == 1 ? 222 : 174);
-      out[to * 2] = out[to * 2 + 1] = color;
+      if (alpha == 0xff) {
+        out[to * 2] = out[to * 2 + 1] = color;
+      } else {  // Translucent: the slot backgrounds.
+        out[to * 2] = LerpPixel(out[to * 2], color, alpha);
+        out[to * 2 + 1] = LerpPixel(out[to * 2 + 1], color, alpha);
+      }
     }
   }
 }

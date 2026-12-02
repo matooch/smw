@@ -43,3 +43,10 @@ The approved image uses the same gameplay scene for both examples. It establishe
 - Exercise defeat and rescue for Mario and a teammate, a voluntary bubble, a full-team defeat, and a 1-Up. Confirm the shared display tracks each change once.
 - Exercise empty, sparse, and full reserves, quick tap versus hold, release after a drop, two players pressing Select together, and a failed item spawn. Confirm the dropped item is associated with its requester and the HUD matches inventory afterward.
 - Smoke-test the classic HUD and Select behavior outside simultaneous co-op.
+
+## Implementation notes
+
+- **Layout (classic width):** heads at x 6 with a 10 px step, then the `x` and two big digits; four 18 px slots from x 79; the native timer, coins and score moved 6 px right, with the bonus stars on the row above the timer. The dragon coins move to the row above the heads. In widescreen with HUD edges on, the heads and lives anchor left, the slots stay centred and the counters anchor right.
+- **Shared lives:** the pool is the native life count. A defeat while a teammate survives charges it once. A defeat at the last life marks the pool empty (shown as `x00`) instead of going below zero, and the next 1-Up only refills it. A full-team defeat runs the native death sequence, which charges the life: a course retry while lives remain, the native game over at the last life or when empty.
+- **Shared reserve:** a power-up the game would store goes to the first empty slot; with all four full, the stored items stay. A hold of 24 frames drops the item from the top of the screen above the holder. The drop uses a free sprite slot only (the native drop overwrites one), so with none free the item stays in its slot. When players press Select together, the lowest player number takes the gesture; the others must press again once it ends. Bubbled players cannot start a gesture.
+- **Persistence:** lives and the reserve carry through rooms, retries and levels, and reset when a new game starts. Neither is written to the save file, as in the original game.

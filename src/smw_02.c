@@ -524,7 +524,7 @@ void DropReservedItem() {  // 028008
     spr_current_status[k] = 8;
     spr_spriteid[k] = v0 + 115;
     InitializeNormalSpriteRAMTables(k);
-    SetSprXPos(k, SmwCoopItemDropX(mirror_current_layer1_xpos + 120));
+    SetSprXPos(k, mirror_current_layer1_xpos + 120);
     SetSprYPos(k, mirror_current_layer1_ypos + 32);
     ++spr_table1534[k];
   }
@@ -3410,7 +3410,6 @@ void GivePoints(uint8 k, uint8 a) {  // 02ace5
 void GivePoints_02ACEF(uint8 k, uint8 a) {  // 02acef
   uint8 v2 = CheckAvailableScoreSpriteSlot();
   score_spr_spriteid[v2] = a;
-  SmwCoopNoteScore(v2);
   uint16 ypos = GetSprYPos(k) - 8;
   SetHiLo(&score_spr_ypos_hi[v2], &score_spr_ypos_lo[v2], ypos);
   if ((uint8)(ypos - mirror_current_layer1_ypos) >= 0xF0)
@@ -3460,7 +3459,6 @@ void ProcessScoreSprites_Sub(uint8 k) {  // 02adc9
     if (v2 >= 0xD) {
       if (v2 < 0x11) {
         misc_1up_handler += kProcessScoreSprites_StuffToGive[v2 - 13];
-        SmwCoopOneUpFromScore(k);
         timer_give1up = 0;
 LABEL_10:
 LABEL_11:
