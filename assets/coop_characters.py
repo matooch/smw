@@ -6,7 +6,7 @@
 # The game draws a player from 16x16 tiles of GFX32 chosen per pose. Every pose in coop_characters_poses.txt (dumped
 # from the game: each pose's head and body tiles and where they sit) is drawn as Mario, matched to the Mario frame on
 # the sheet, and the Toad or Toadette frame in the same place on the sheet supplies that pose's tiles. Only those tiles
-# and their palettes are written; the game puts them over its own GFX32 at startup.
+# and their palettes (colors 6-15, normal and fire) are written; the game puts them over its own GFX32 at startup.
 #
 #   python assets/coop_characters.py <sheet.png> [smw_assets.dat] [coop_characters.dat]
 import json, struct, sys, os
@@ -154,10 +154,13 @@ def fire_colors(char):
             votes[px[x, y]][px[x, y + d]] += 1
   return {c: v.most_common(1)[0][0] for c, v in votes.items()}
 
+# The fixed player colors 1-5 of the game's sprite palette 8.
+FIXED_COLORS = [(248, 248, 248), (0, 0, 0), (136, 88, 24), (216, 160, 56), (248, 216, 112)]
+
 def bgr555(c):
   return (c[0] >> 3) | (c[1] >> 3) << 5 | (c[2] >> 3) << 10
 
-out = bytearray(b'SMWCOOPC' + struct.pack('<II', 1, 2))
+out = bytearray(b'SMWCOOPC' + struct.pack('<II', 2, 2))
 for char in ('toad', 'toadette'):
   # Each pixel is its normal color and its color in the fire frame, so that parts sharing a normal color but not a fire
   # one (white cap and white trousers) get inks of their own.
@@ -179,14 +182,21 @@ for char in ('toad', 'toadette'):
           f = px[sx, sy + fd] if has_fire else None
           pixels[ram, x, y] = (c, fire.get(c, c) if f is None or f in BG else f)
           colors[pixels[ram, x, y]] += 1
-  palette = [c for c, _ in colors.most_common(15)]
+  # The game's player palette: colors 1-5 are fixed (white, black, brown, tan, yellow) and 6-15 are the player's own,
+  # swapped for fire. Pixels that stay one of the fixed colors in both palettes use them; the ten most common other
+  # color pairs take 6-15, and the rest go to the closest.
+  fixed = [(c, c) for c in FIXED_COLORS]
+  def near(a, b):
+    return sum((p - q) ** 2 for p, q in zip(a, b))
+  own = [c for c, _ in colors.most_common() if not (c[0] == c[1] and min(near(c[0], f) for f in FIXED_COLORS) < 300)][:10]
+  palette = fixed + own
   def ink(c):
     if c is None:
       return 0
-    return 1 + min(range(len(palette)), key=lambda i: sum((p - q) ** 2 for p, q in zip(palette[i][0] + palette[i][1], c[0] + c[1])))
-  for pal in ([c[0] for c in palette], [c[1] for c in palette]):
-    words = [0] + [bgr555(c) for c in pal]
-    out += struct.pack('<16H', *(words + [0] * (16 - len(words))))
+    return 1 + min(range(len(palette)), key=lambda i: near(palette[i][0] + palette[i][1], c[0] + c[1]))
+  for pal in ([c[0] for c in own], [c[1] for c in own]):
+    words = [bgr555(c) for c in pal]
+    out += struct.pack('<10H', *(words + [0] * (10 - len(words))))
   rams = sorted({k[0] for k in pixels})
   out += struct.pack('<I', len(rams))
   for ram in rams:

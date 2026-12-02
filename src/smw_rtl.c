@@ -1230,11 +1230,12 @@ typedef struct CoopSprite {
   CoopPiece pieces[kCoopMaxTiles];
 } CoopSprite;
 
-// Toad and Toadette for players 3 and 4, from coop_characters.dat (built by assets/coop_characters.py): their tiles
-// over a copy of GFX32, and a full palette for the normal and fire power-ups. Without the file the two are recolored.
+// Toad and Toadette, from coop_characters.dat (built by assets/coop_characters.py): their tiles over a copy of GFX32,
+// and their player palette (colors 6-15) for the normal and fire power-ups, as the game keeps Mario's and Luigi's.
+// Without the file players 3 and 4 are recolored and alternating play stays with Mario and Luigi.
 typedef struct CoopCharacter {
   uint8 *gfx;
-  uint16 palette[2][16];
+  uint16 palette[2][10];
   uint8 own[0x8000 / 32];  // By 8x8 tile of the copy: drawn by the sheet (the cape and the rest stay the game's).
 } CoopCharacter;
 static CoopCharacter g_coop_characters[2];
@@ -1248,15 +1249,15 @@ void SmwLoadCoopCharacters(void) {
   if (!data)
     return;
   size_t pos = 16;
-  if (length < pos || memcmp(data, "SMWCOOPC", 8) || *(uint32 *)(data + 8) != 1 || *(uint32 *)(data + 12) != 2)
+  if (length < pos || memcmp(data, "SMWCOOPC", 8) || *(uint32 *)(data + 8) != 2 || *(uint32 *)(data + 12) != 2)
     goto bad;
   for (int c = 0; c < 2; ++c) {
     CoopCharacter *ch = &g_coop_characters[c];
-    if (pos + 68 > length)
+    if (pos + 44 > length)
       goto bad;
-    memcpy(ch->palette, data + pos, 64);
-    uint32 tiles = *(uint32 *)(data + pos + 64);
-    pos += 68;
+    memcpy(ch->palette, data + pos, 40);
+    uint32 tiles = *(uint32 *)(data + pos + 40);
+    pos += 44;
     ch->gfx = malloc(kGfx32_SIZE);
     memcpy(ch->gfx, kGfx32, kGfx32_SIZE);
     for (uint32 i = 0; i < tiles; ++i, pos += 130) {
@@ -1284,13 +1285,28 @@ static const CoopCharacter *CoopCharacterOf(int p) {
   return p >= 2 && g_coop_characters[p - 2].gfx ? &g_coop_characters[p - 2] : NULL;
 }
 
+bool SmwHasCharacter(int character) {
+  return character < 2 || CoopCharacterOf(character);
+}
+
+// Character 0-3 (Mario, Luigi, Toad, Toadette): player graphics in GFX32's layout, and colors 6-15 of its palette.
+const uint8 *SmwCharacterGfx(int character) {
+  const CoopCharacter *ch = CoopCharacterOf(character);
+  return ch ? ch->gfx : kGfx32;
+}
+
+const uint16 *SmwCharacterPalette(int character, bool fire) {
+  const CoopCharacter *ch = CoopCharacterOf(character);
+  return ch ? ch->palette[fire] : kPlayerPalettes + (character & 1) * 10 + (fire ? 20 : 0);
+}
+
 // The player graphics GFX32 for player p: their character's tiles, or the game's own.
 static const uint8 *CoopGfx32(int p) {
   const CoopCharacter *ch = CoopCharacterOf(p);
   return ch ? ch->gfx : kGfx32;
 }
 
-// Whether a piece's graphics are the character's own tiles, which use its full palette.
+// Whether a piece's graphics are the character's own tiles, which use its palette.
 static bool CoopCharacterTile(int p, const uint8 *gfx) {
   const CoopCharacter *ch = CoopCharacterOf(p);
   return ch && gfx >= ch->gfx && gfx < ch->gfx + kGfx32_SIZE && ch->own[(gfx - ch->gfx) >> 5];
@@ -1385,10 +1401,10 @@ static void SmwDrawCoopActorsLine(Ppu *ppu, int y, uint8 *dest, const CoopSprite
         continue;
       // GFX32 stores 16 tiles per row. Each 4bpp tile occupies 32 bytes.
       const uint8 *tiles = pc->gfx + ((row & 8) ? 16 * 32 : 0) + (row & 7) * 2;
-      // A character's own tiles use its full palette. Otherwise the player's palette row (0) is replaced, and
-      // any other comes from the PPU.
+      // A character's own tiles use its palette. Otherwise the player's palette row (0) is replaced, and any
+      // other comes from the PPU.
       if (pc->character)
-        SmwDrawLocalPlayerTileLine(ppu, line, pc->left, size, tiles, pc->flip, NULL, s->character_palette);
+        SmwDrawLocalPlayerTileLine(ppu, line, pc->left, size, tiles, pc->flip, s->character_palette, ppu->cgram + 0x80);
       else
         SmwDrawLocalPlayerTileLine(ppu, line, pc->left, size, tiles, pc->flip, pc->palette ? NULL : s->palette,
                                    ppu->cgram + 0x80 + pc->palette * 16);
@@ -1567,7 +1583,7 @@ static void HudTile(int x, int y, int tile, uint16 attr) {
 }
 
 // A 16x16 sprite graphic in the 4bpp layout of GFX32 and VRAM: the second tile row is 16 tiles on.
-// palette replaces colors 6-15 (or, with palette_base -1, all of them); the rest come from CGRAM at palette_base.
+// palette replaces colors 6-15; the rest come from CGRAM at palette_base.
 static void HudSprite16(int x, int y, const uint8 *gfx, const uint16 *palette, int palette_base, bool flip, bool dim) {
   for (int py = 0; py < 16; ++py)
     for (int px = 0; px < 16; ++px) {
@@ -1578,7 +1594,7 @@ static void HudSprite16(int x, int y, const uint8 *gfx, const uint16 *palette, i
                      (((planes[16] >> shift) & 1) << 2) | (((planes[17] >> shift) & 1) << 3);
       if (!ink)
         continue;
-      uint16 c = palette_base < 0 ? palette[ink] : palette && ink >= 6 ? palette[ink - 6] : g_ppu->cgram[palette_base + ink];
+      uint16 c = palette && ink >= 6 ? palette[ink - 6] : g_ppu->cgram[palette_base + ink];
       if (dim)  // A bubbled player's head is shaded.
         c = (c >> 1) & 0x3def;
       HudPixel(x + px, y + py, HudBgr(c));
@@ -1592,7 +1608,7 @@ static void HudHead(int x, int y, int p) {
   unsigned t = kHudHeadTile;
   const uint8 *gfx = CoopGfx32(p) + ((t & 0xf7) << 6) + ((t & 8) ? 0x4000 : 0);
   const uint16 *full = CoopCharacterPalette(p, power);
-  HudSprite16(x, y, gfx, full ? full : palette, full ? -1 : 0x80, true, g_coop[p].bubbled);
+  HudSprite16(x, y, gfx, full ? full : palette, 0x80, true, g_coop[p].bubbled);
 }
 
 // The item box sprite as the native status bar draws it, with its palette and the star's flashing.
@@ -1717,6 +1733,8 @@ void SmwDrawPpuFrame(void) {
   }
   if (g_ppu->hudCapture)
     SmwDrawCoopHud();
+  SmwPlayerSetupDraw();
+  SmwAlternatingDraw();
   int extra_rows = SmwLocalCoopZoomRows();
   if (extra_rows && g_ppu->wideForegroundTile) {
     // The extra scanlines sample the level tile map outside the native view.

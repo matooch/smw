@@ -100,6 +100,9 @@
     <ClCompile Include="smw_players.c">
       <Filter>Smw</Filter>
     </ClCompile>
+    <ClCompile Include="smw_player_setup.c">
+      <Filter>Smw</Filter>
+    </ClCompile>
     <ClCompile Include="smw_rtl.c">
       <Filter>Smw</Filter>
     </ClCompile>

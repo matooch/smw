@@ -641,6 +641,7 @@ int main(int argc, char** argv) {
     }
     g_simultaneous_coop = true;
     g_simultaneous_players = players;
+    SmwPlayerSetupDefaults(players, true);
     argc -= 1 + has_count, argv += 1 + has_count;
   }
   bool coop_host = argc && strcmp(argv[0], "--coop-host") == 0;
@@ -834,6 +835,16 @@ error_reading:;
   while (running) {
     bool menu_dirty = false;
     SDL_Event event;
+
+    // The player setup runs the stock two-player select during an online session, and its Online choice opens the
+    // co-op menu to host or join.
+    g_player_setup_online_session = g_coop_enabled;
+    if (g_player_setup_open_online) {
+      g_player_setup_open_online = false;
+      GameMenuOpenOnline(&g_menu);
+      ClearInputState();
+      menu_dirty = true;
+    }
 
     while (SDL_PollEvent(&event)) {
       GameMenuInfo info = GetGameMenuInfo();
@@ -1217,7 +1228,12 @@ static void HandleCommand(uint32 j, bool pressed) {
 
 static void HandleInput(int keyCode, int keyMod, bool pressed) {
   if (g_simultaneous_coop) {
-    switch (keyCode) {
+    // Control is Luigi's jump while Mario uses the keyboard, so it does not modify other keys. The arrows, slash and
+    // Control drive Luigi unless the key map gives them to someone.
+    int ctrl = keyMod & KMOD_CTRL;
+    keyMod &= ~KMOD_CTRL;
+    if (!GameMenuKeyCommand(&g_menu, keyCode, (SDL_Keymod)keyMod)) {
+      switch (keyCode) {
       case SDLK_LEFT:
         HandleCommand(kKeys_ControlsP2 + 2, pressed);
         return;
@@ -1233,12 +1249,11 @@ static void HandleInput(int keyCode, int keyMod, bool pressed) {
       case SDLK_LCTRL:
       case SDLK_RCTRL: {
         int other = keyCode == SDLK_LCTRL ? KMOD_RCTRL : KMOD_LCTRL;
-        HandleCommand(kKeys_ControlsP2 + 7, pressed || (keyMod & other));
+        HandleCommand(kKeys_ControlsP2 + 7, pressed || (ctrl & other));
         return;
       }
+      }
     }
-    // Control acts as Luigi's jump button while Mario uses the keyboard.
-    keyMod &= ~KMOD_CTRL;
   }
   int j = GameMenuKeyCommand(&g_menu, keyCode, (SDL_Keymod)keyMod);
   if (j != 0)

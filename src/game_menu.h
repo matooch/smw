@@ -28,6 +28,7 @@ typedef struct GameMenuInfo {
 
 void GameMenuInit(GameMenu *menu, int default_scale);
 void GameMenuClose(GameMenu *menu);
+void GameMenuOpenOnline(GameMenu *menu);
 int GameMenuWidth(const GameMenu *menu);
 int GameMenuKeyCommand(const GameMenu *menu, SDL_Keycode key, SDL_Keymod mod);
 bool GameMenuEvent(GameMenu *menu, const GameMenuInfo *info, const SDL_Event *event,

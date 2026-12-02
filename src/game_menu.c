@@ -53,6 +53,14 @@ void GameMenuInit(GameMenu *m, int default_scale) {
   fclose(file);
 }
 
+// The player setup's Online choice: the co-op tab with Host and Join.
+void GameMenuOpenOnline(GameMenu *m) {
+  m->open = true;
+  m->tab = kOnline;
+  m->row = 0;
+  m->edit = -1;
+}
+
 void GameMenuClose(GameMenu *m) {
   m->open = false;
   if (m->tab == kOnline && m->edit >= 0)

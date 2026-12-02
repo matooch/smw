@@ -588,6 +588,8 @@ void PollJoypadInputs() {  // 008650
   uint8 v0 = io_controllers_plugged_in;
   if ((io_controllers_plugged_in & 0x80) != 0)
     v0 = player_current_character;
+  if (SmwAlternatingReadController())
+    return;
   io_controller_hold1 = *(&io_controller_hold1_copyp1 + v0) | *(&io_controller_hold2_copyp1 + v0) & 0xC0;
   io_controller_hold2 = *(&io_controller_hold2_copyp1 + v0);
   io_controller_press1 = *(&io_controller_press1_copyp1 + v0) | *(&io_controller_press2_copyp1 + v0) & 0x40;
@@ -809,9 +811,11 @@ void UpdateStatusBarCounters() {  // 008e1a
     misc_status_bar_tilemap[ii++ + 37] = kUpdateStatusBarCounters_BonusStarCounterNumberTiles[v12 + 1];
   } while (ii != 2);
   UpdateStatusBarCounters_DrawItemBoxItem();
-  if (player_current_character) {
+  const uint8 *name = SmwAlternatingActive() ? SmwAlternatingNameTiles() :
+                      player_current_character ? kUpdateStatusBarCounters_DATA_008DF5 : NULL;
+  if (name) {
     for (uint8 jj = 4; (jj & 0x80) == 0; --jj)
-      misc_status_bar_tilemap[jj] = kUpdateStatusBarCounters_DATA_008DF5[jj];
+      misc_status_bar_tilemap[jj] = name[jj];
   }
   uint8 v14 = counter_yoshi_coins_to_display;
   if (counter_yoshi_coins_to_display >= 5)
@@ -911,10 +915,14 @@ void DrawLoadingLetters() {  // 0091b1
   }
   uint16 r0w = v1;
   uint8 v2 = 112;
+  int character = SmwPlayerCharacter();
   do {
     r0w = DrawLoadingLetters_Draw(v0++, v2, r0w);
-    if (v0 == 8 && player_current_character)
+    if (v0 == 8 && character) {
+      if (character >= 2)
+        break;  // The big letters have no Toad or Toadette.
       v0 = 14;
+    }
     v2 -= 8;
   } while (v2);
   CompressOamEntExt();
@@ -1926,7 +1934,18 @@ PairU16 BufferFileSelectText_009DB5(uint8 k) {  // 009db5
 
 void GameMode0A_PlayerSelect() {  // 009dfa
   uint8 t;
-  if (((io_controller_press2 | io_controller_press1) & 0x40) != 0) {
+  int setup = SmwPlayerSetupStep();
+  if (setup == kPlayerSetupBack) {
+    --misc_game_mode;
+    Gamemode_9_A_Common();
+  } else if (setup != kPlayerSetupNative) {
+    if (setup == kPlayerSetupWaiting)
+      return;
+    flag_two_player_game = setup;
+    LoadSaveBufferData();
+    LoadOverworldLayer2AndEventsTilemaps();
+    GameMode0A_PlayerSelect_Entry2();
+  } else if (((io_controller_press2 | io_controller_press1) & 0x40) != 0) {
     --misc_game_mode;
     Gamemode_9_A_Common();
   } else {
@@ -1963,6 +1982,7 @@ void GameMode0A_PlayerSelect_Entry2() {  // 009e17
   player_luigi_score_hi = 0;
   misc_exit_level_action = 0;
   player_current_character = 0;
+  SmwAlternatingNewGame();
   GameMode0A_PlayerSelect_009E62();
 }
 
@@ -2304,7 +2324,7 @@ void UpdateCurrentPlayerPositionRAM() {  // 00a2f3
 }
 
 const uint16 *GetPlayerPalette() {
-  return kPlayerPalettes + ((pointer_player_palette - 0xb2c8) >> 1);
+  return SmwAlternatingPalette(kPlayerPalettes + ((pointer_player_palette - 0xb2c8) >> 1));
 }
 
 void UploadPlayerGFX() {  // 00a300
@@ -3018,6 +3038,7 @@ void GraphicsDecompressionRoutines_DecompressGFX32And33() {  // 00b888
   if (HAS_LM_FEATURE(kLmFeature_4bppgfx)) {
     memcpy(g_ram + 0x7d00, kGfx33, kGfx33_SIZE);
     memcpy(g_ram + 0x2000, kGfx32, kGfx32_SIZE);
+    SmwAlternatingGfxReloaded();
   } else {
     memcpy(g_ram + 0x2000, kGfx33, kGfx33_SIZE);
     uint8 *t8d = g_ram + 0xacfe;
@@ -3040,6 +3061,7 @@ void GraphicsDecompressionRoutines_DecompressGFX32And33() {  // 00b888
         goto LABEL_2;
     }
     memcpy(g_ram + 0x2000, kGfx32, kGfx32_SIZE);
+    SmwAlternatingGfxReloaded();
   }
 }
 

@@ -2169,9 +2169,11 @@ void ShowCourseClearText() {  // 05cc66
   } while (v2 >= 0);
   HIBYTE(v4) = HIBYTE(stripe_image_upload);
   uint16 v5 = stripe_image_upload;
-  if (player_current_character) {
+  const uint8 *name = SmwAlternatingActive() ? SmwAlternatingNameTiles() :
+                      player_current_character ? kCourseClearText_Luigi : NULL;
+  if (name) {
     for (uint16 i = 0; i != 5; ++i) {
-      stripe_image_upload_data[v5 + 4] = kCourseClearText_Luigi[i];
+      stripe_image_upload_data[v5 + 4] = name[i];
       v5 += 2;
     }
   }

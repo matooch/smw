@@ -1405,7 +1405,9 @@ void OwProcess05_CheckPlayerSwitch() {  // 049d9a
 }
 
 void OwProcess07_SwitchingPlayers() {  // 049dd1
+  SmwAlternatingBeforeSwitch();
   player_current_character ^= 1;
+  SmwAlternatingApplyGfx();
   player_current_coin_count = players_coins[player_current_character];
   player_current_life_count = players_lives[player_current_character];
   player_current_power_up = players_power_up[player_current_character];

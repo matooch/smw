@@ -1,0 +1,499 @@
+// Player setup after file select (docs/simultaneous-coop/player-setup): how many players, then for a party the
+// connection and the play style (layout A). It is drawn over the stock player-select screen with the title's own
+// Layer 3 font and the players' sprites. Also the alternating game for three or four local players.
+#include "smw_rtl.h"
+#include "variables.h"
+#include "funcs.h"
+#include "common_rtl.h"
+#include "snes/snes.h"
+#include "assets/smw_assets.h"
+#include <stddef.h>
+#include <string.h>
+
+enum { kSetupCount, kSetupParty };
+enum { kRowConnection, kRowStyle, kRowContinue };
+
+typedef struct PlayerSetup {
+  int screen, count_row, row;
+  bool online, simultaneous;
+} PlayerSetup;
+static PlayerSetup g_setup;
+
+bool g_player_setup_online_session;  // An online session runs the stock two-player select.
+bool g_player_setup_open_online;     // Asks the frontend to open its Host/Join menu.
+
+void SmwPlayerSetupDefaults(int players, bool simultaneous) {
+  g_setup.count_row = players - 1;
+  g_setup.simultaneous = simultaneous;
+}
+
+static int SetupPlayers(void) {
+  return g_setup.count_row + 1;
+}
+
+// Why the chosen party cannot start, or NULL when it can.
+static const char *SetupUnavailable(void) {
+  int n = SetupPlayers();
+  if (g_setup.online && g_setup.simultaneous)
+    return "ONLINE IS ALTERNATING ONLY";
+  if (g_setup.online && n > 2)
+    return "ONLINE IS FOR 2 PLAYERS";
+  if (!g_setup.simultaneous && n > 2 && !SmwHasCharacter(n - 1))
+    return "NEEDS COOP CHARACTERS FILE";
+  return NULL;
+}
+
+// Runs the player select. Returns kPlayerSetupWaiting, kPlayerSetupBack, kPlayerSetupNative (the stock menu), or the
+// stock result: 0 for one player (also simultaneous play), 1 for the alternating game.
+int SmwPlayerSetupStep(void) {
+  if (g_player_setup_online_session)
+    return kPlayerSetupNative;
+  uint8 press = io_controller_press1, back = (io_controller_press1 | io_controller_press2) & 0x40;
+  bool confirm = (press & 0x90) || (io_controller_press2 & 0x80);
+  int vertical = (press & 0x08 ? -1 : 0) + (press & 0x24 ? 1 : 0), horizontal = (press & 0x02 ? -1 : 0) + (press & 0x01 ? 1 : 0);
+  ++counter_blinking_cursor_frame;
+  if (g_setup.screen == kSetupCount) {
+    if (back)
+      return kPlayerSetupBack;
+    if (vertical) {
+      g_setup.count_row = (g_setup.count_row + vertical + 4) & 3;
+      io_sound_ch3 = 6;
+      counter_blinking_cursor_frame = 0;
+    }
+    if (!confirm)
+      return kPlayerSetupWaiting;
+    io_sound_ch3 = 1;
+    if (g_setup.count_row == 0) {
+      g_simultaneous_coop = false;
+      SmwAlternatingSetPlayers(0);
+      return 0;
+    }
+    g_setup.screen = kSetupParty;
+    g_setup.row = kRowContinue;
+    return kPlayerSetupWaiting;
+  }
+  if (back) {
+    g_setup.screen = kSetupCount;
+    io_sound_ch3 = 6;
+    return kPlayerSetupWaiting;
+  }
+  if (vertical) {
+    g_setup.row = (g_setup.row + vertical + 3) % 3;
+    io_sound_ch3 = 6;
+    counter_blinking_cursor_frame = 0;
+  }
+  if (horizontal && g_setup.row != kRowContinue) {
+    if (g_setup.row == kRowConnection)
+      g_setup.online = !g_setup.online;
+    else
+      g_setup.simultaneous = !g_setup.simultaneous;
+    io_sound_ch3 = 6;
+  }
+  if (!confirm || g_setup.row != kRowContinue)
+    return kPlayerSetupWaiting;
+  if (SetupUnavailable()) {
+    io_sound_ch1 = 0x2a;  // The stock "wrong" sound.
+    return kPlayerSetupWaiting;
+  }
+  io_sound_ch3 = 1;
+  if (g_setup.online) {
+    g_player_setup_open_online = true;  // Host or Join; the session restarts at the title.
+    return kPlayerSetupWaiting;
+  }
+  g_simultaneous_coop = g_setup.simultaneous;
+  if (g_setup.simultaneous) {
+    g_simultaneous_players = SetupPlayers();
+    SmwAlternatingSetPlayers(0);
+    return 0;
+  }
+  SmwAlternatingSetPlayers(SetupPlayers());
+  return 1;
+}
+
+// ---- Drawing ----
+
+// The game's fixed player colors 1-5 (sprite palette 8), which the title screen does not load.
+static const uint16 kPlayerFixedColors[6] = {0, 0x7fff, 0x0000, 0x0d71, 0x1e9b, 0x3b7f};
+
+static uint32 *SetupLine(int y) {
+  Ppu *ppu = g_ppu;
+  if (!ppu->renderBuffer || y < 0 || y >= 224)
+    return NULL;
+  return (uint32 *)(ppu->renderBuffer + y * ppu->renderPitch) + ppu->renderOrigin;
+}
+
+static uint32 SetupRgb(uint16 c) {
+  const uint8 *b = g_ppu->brightnessMult;
+  return b[c & 31] << 16 | b[(c >> 5) & 31] << 8 | b[(c >> 10) & 31];
+}
+
+static void SetupPixel(int x, int y, uint16 color) {
+  uint32 *line = SetupLine(y);
+  if (line && x >= 0 && x < 256)
+    line[x] = SetupRgb(color);
+}
+
+static void SetupRect(int x, int y, int w, int h, uint16 color) {
+  for (int j = y; j < y + h; ++j)
+    for (int i = x; i < x + w; ++i)
+      SetupPixel(i, j, color);
+}
+
+#define BGR(r, g, b) ((r) | (g) << 5 | (b) << 10)
+
+// One Layer 3 font tile (fill is color 3, outline color 1), as the stock menus draw their text.
+static void SetupGlyph(int x, int y, int tile, bool flip, uint16 fill) {
+  const uint16 *rows = g_ppu->vram + ((PPU_bgTileAdr(g_ppu, 2) + tile * 8) & 0x7fff);
+  for (int py = 0; py < 8; ++py)
+    for (int px = 0; px < 8; ++px) {
+      int shift = flip ? px : 7 - px;
+      int ink = (rows[py] >> shift & 1) | (rows[py] >> (shift + 8) & 1) << 1;
+      if (ink)
+        SetupPixel(x + px, y + py, ink == 3 ? fill : ink == 2 ? BGR(16, 16, 16) : 0);
+    }
+}
+
+// The stock menu cursor: tile 0x2e in palette 7, as the file and player selects draw it.
+static void SetupCursor(int x, int y) {
+  const uint16 *rows = g_ppu->vram + ((PPU_bgTileAdr(g_ppu, 2) + 0x2e * 8) & 0x7fff);
+  for (int py = 0; py < 8; ++py)
+    for (int px = 0; px < 8; ++px) {
+      int ink = (rows[py] >> (7 - px) & 1) | (rows[py] >> (15 - px) & 1) << 1;
+      if (ink)
+        SetupPixel(x + px, y + py, g_ppu->cgram[7 * 4 + ink]);
+    }
+}
+
+// A small outlined triangle pointing left (dir -1) or right, for a value that Left and Right change.
+static void SetupArrow(int x, int y, int dir, uint16 fill) {
+  for (int i = 0; i < 4; ++i) {
+    int col = dir > 0 ? x + i : x + 3 - i;
+    SetupRect(col, y + i - 1, 1, 9 - 2 * i, 0);
+    if (i < 3)
+      SetupRect(col, y + i, 1, 7 - 2 * i, fill);
+  }
+}
+
+// Digits, capitals, '.' and '-'.
+void SmwDrawMenuText(int x, int y, const char *s, uint16 fill) {
+  for (; *s; ++s, x += 8) {
+    char c = *s;
+    if (c >= '0' && c <= '9')
+      SetupGlyph(x, y, c - '0', false, fill);
+    else if (c >= 'A' && c <= 'Z')
+      SetupGlyph(x, y, 0x0a + c - 'A', false, fill);
+    else if (c == '.')
+      SetupGlyph(x, y, 0x24, false, fill);
+    else if (c == '-')
+      SetupGlyph(x, y, 0x27, false, fill);
+  }
+}
+
+// A 16x16 piece of a character's player graphics: the second tile row is 16 tiles on, as in GFX32.
+static void SetupSprite16(int x, int y, const uint8 *gfx, const uint16 *palette) {
+  for (int py = 0; py < 16; ++py)
+    for (int px = 0; px < 16; ++px) {
+      int gx = 15 - px;  // Turned to face right.
+      const uint8 *planes = gfx + (py >> 3) * 16 * 32 + (gx >> 3) * 32 + (py & 7) * 2;
+      int shift = 7 - (gx & 7);
+      unsigned ink = ((planes[0] >> shift) & 1) | (((planes[1] >> shift) & 1) << 1) |
+                     (((planes[16] >> shift) & 1) << 2) | (((planes[17] >> shift) & 1) << 3);
+      if (ink)
+        SetupPixel(x + px, y + py, ink >= 6 ? palette[ink - 6] : kPlayerFixedColors[ink]);
+    }
+}
+
+static const uint8 *SetupTile(int character, unsigned t) {
+  return SmwCharacterGfx(character) + ((t & 0xf7) << 6) + ((t & 8) ? 0x4000 : 0);
+}
+
+// A big player standing, feet at y.
+static void SetupPlayer(int x, int y, int character) {
+  const uint16 *palette = SmwCharacterPalette(character, false);
+  SetupSprite16(x, y - 32, SetupTile(character, kPlayerGFXRt_HeadTilePointerIndex[0x46]), palette);
+  SetupSprite16(x, y - 16, SetupTile(character, kPlayerGFXRt_BodyTilePointerIndex[0x46]), palette);
+}
+
+static void SetupHead(int x, int y, int character) {
+  SetupSprite16(x, y, SetupTile(character, 112), SmwCharacterPalette(character, false));
+}
+
+enum { kPanelX = 20, kPanelY = 114, kPanelW = 216, kPanelH = 60 };
+static const uint16 kPanelFill = BGR(5, 8, 4), kPanelEdge = BGR(20, 19, 12), kRowFill = BGR(10, 14, 6);
+static const uint16 kWhite = BGR(31, 31, 31), kDim = BGR(13, 14, 11), kGold = BGR(31, 26, 8);
+
+static void SetupPanel(void) {
+  SetupRect(kPanelX, kPanelY, kPanelW, kPanelH, kPanelFill);
+  SetupRect(kPanelX, kPanelY, kPanelW, 1, kPanelEdge);
+  SetupRect(kPanelX, kPanelY + kPanelH - 1, kPanelW, 1, kPanelEdge);
+  SetupRect(kPanelX, kPanelY, 1, kPanelH, kPanelEdge);
+  SetupRect(kPanelX + kPanelW - 1, kPanelY, 1, kPanelH, kPanelEdge);
+}
+
+static bool SetupCursorVisible(void) {
+  return ((counter_blinking_cursor_frame ^ 0x1f) & 0x18) != 0;
+}
+
+void SmwPlayerSetupDraw(void) {
+  if (misc_game_mode != 0x0a || g_player_setup_online_session || !SetupLine(0))
+    return;
+  SetupPanel();
+  if (g_setup.screen == kSetupCount) {
+    static const char *const kRows[4] = {"1 PLAYER", "2 PLAYERS", "3 PLAYERS", "4 PLAYERS"};
+    for (int i = 0; i < 4; ++i) {
+      int y = kPanelY + 6 + i * 12;
+      if (i == g_setup.count_row) {
+        SetupRect(kPanelX + 6, y - 2, 120, 12, kRowFill);
+        if (SetupCursorVisible())
+          SetupCursor(kPanelX + 10, y);
+      }
+      SmwDrawMenuText(kPanelX + 26, y, kRows[i], kWhite);
+    }
+    SetupRect(kPanelX + 132, kPanelY + 6, 1, kPanelH - 12, kPanelEdge);
+    for (int c = 0; c <= g_setup.count_row; ++c)
+      SetupPlayer(kPanelX + 140 + c * 18, kPanelY + 48, c);
+    return;
+  }
+  int n = SetupPlayers();
+  char title[16] = "2 PLAYER SETUP";
+  title[0] = '0' + n;
+  SmwDrawMenuText(kPanelX + 8, kPanelY + 5, title, kWhite);
+  for (int c = n - 1; c >= 0; --c)
+    SetupHead(kPanelX + kPanelW - 8 - 16 - (n - 1 - c) * 12, kPanelY + 1, c);
+  const char *reason = SetupUnavailable();
+  static const char *const kLabels[2] = {"CONNECTION", "PLAY STYLE"};
+  for (int r = 0; r < 2; ++r) {
+    int y = kPanelY + 19 + r * 12;
+    bool focus = g_setup.row == r;
+    if (focus)
+      SetupRect(kPanelX + 4, y - 2, kPanelW - 8, 12, kRowFill);
+    SmwDrawMenuText(kPanelX + 8, y, kLabels[r], kWhite);
+    const char *value = r == kRowConnection ? (g_setup.online ? "ONLINE" : "LOCAL")
+                                            : (g_setup.simultaneous ? "SIMULTANEOUS" : "ALTERNATING");
+    int vx = kPanelX + 104 + (13 - (int)strlen(value)) * 4;
+    SmwDrawMenuText(vx, y, value, reason ? kDim : kWhite);
+    if (focus && SetupCursorVisible()) {
+      SetupArrow(kPanelX + 98, y, -1, kGold);
+      SetupArrow(kPanelX + 98 + 14 * 8, y, 1, kGold);
+    }
+  }
+  int y = kPanelY + 45;
+  if (g_setup.row == kRowContinue)
+    SetupRect(kPanelX + 4, y - 2, kPanelW - 8, 12, kRowFill);
+  const char *label = reason ? reason : "CONTINUE";
+  int x = kPanelX + (kPanelW - (int)strlen(label) * 8) / 2;
+  SmwDrawMenuText(x, y, label, reason ? kDim : kWhite);
+  if (g_setup.row == kRowContinue && SetupCursorVisible() && !reason)
+    SetupCursor(x - 12, y);
+}
+
+// ---- Alternating play for three or four players ----
+// The stock game keeps two players in two slots and switches between them on the overworld. With more players the
+// slots hold the one playing and the one up next: at each switch the one who just played is stored, and the player
+// after the next who still has lives is put in the slot that frees up. Players with no lives left are skipped; when
+// nobody else is left the other slot is out of lives and the stock game lets the last player continue.
+
+typedef struct AltPlayer {
+  uint8 lives, coins, power, yoshi, item, bonus_stars, score[3], ow_map;
+  uint16 ow_animation;
+  PointU16 ow_pos, ow_grid, ow_going_to;
+  bool fresh;  // Has not played yet: starts where the stock game puts a new player.
+} AltPlayer;
+
+static int g_alt_players;      // 3 or 4, or 0 for the stock game.
+static int g_alt_slot[2];      // Who is in each of the stock game's slots.
+static bool g_alt_started;
+static AltPlayer g_alt[4];
+static int g_alt_notice_timer;
+static int g_alt_gfx_loaded;   // The character whose graphics are in RAM at 0x2000.
+static uint8 g_alt_prev_hold1[4], g_alt_prev_hold2[4];
+
+void SmwAlternatingSetPlayers(int players) {
+  g_alt_players = players >= 3 ? players : 0;
+  g_alt_started = false;
+}
+
+bool SmwAlternatingActive(void) {
+  return g_alt_players != 0;
+}
+
+int SmwPlayerCharacter(void) {
+  return g_alt_players ? g_alt_slot[player_current_character & 1] : player_current_character;
+}
+
+static void AltStore(int slot, AltPlayer *a) {
+  a->lives = players_lives[slot];
+  a->coins = players_coins[slot];
+  a->power = players_power_up[slot];
+  a->yoshi = players_has_yoshi[slot];
+  a->item = players_item_box[slot];
+  a->bonus_stars = (&player_mario_bonus_stars)[slot];
+  memcpy(a->score, &player_mario_score_lo + 3 * slot, 3);
+  a->ow_map = ow_players_map[slot];
+  a->ow_animation = ow_players_animation[slot];
+  a->ow_pos = ow_players_pos[slot];
+  a->ow_grid = ow_players_grid_aligned_pos[slot];
+  a->ow_going_to = players_overworld_xpos_is_going_to[slot];
+}
+
+static void AltLoad(int slot, const AltPlayer *a) {
+  players_lives[slot] = a->lives;
+  players_coins[slot] = a->coins;
+  players_power_up[slot] = a->power;
+  players_has_yoshi[slot] = a->yoshi;
+  players_item_box[slot] = a->item;
+  (&player_mario_bonus_stars)[slot] = a->bonus_stars;
+  memcpy(&player_mario_score_lo + 3 * slot, a->score, 3);
+  ow_players_map[slot] = a->ow_map;
+  ow_players_animation[slot] = a->ow_animation;
+  ow_players_pos[slot] = a->ow_pos;
+  ow_players_grid_aligned_pos[slot] = a->ow_grid;
+  players_overworld_xpos_is_going_to[slot] = a->ow_going_to;
+}
+
+static void AltResetProgress(AltPlayer *a) {
+  // As the stock game starts a player: four extra lives and nothing else.
+  a->lives = 4;
+  a->coins = a->power = a->yoshi = a->item = a->bonus_stars = 0;
+  memset(a->score, 0, sizeof(a->score));
+}
+
+// Who plays after player m among those with lives, other than the one in the other slot; -1 when nobody.
+static int AltNextAfter(int m, int skip) {
+  for (int i = 1; i <= g_alt_players; ++i) {
+    int k = (m + i) % g_alt_players;
+    if (k != skip && (int8)g_alt[k].lives >= 0)
+      return k;
+  }
+  return -1;
+}
+
+// Called where the stock game starts or continues a game (both slots reset).
+void SmwAlternatingNewGame(void) {
+  if (!g_alt_players)
+    return;
+  if (!g_alt_started) {
+    g_alt_started = true;
+    for (int m = 0; m < g_alt_players; ++m)
+      g_alt[m].fresh = m >= 2;
+    g_alt_slot[0] = 0;
+    g_alt_slot[1] = 1;
+  }
+  for (int m = 0; m < g_alt_players; ++m)
+    AltResetProgress(&g_alt[m]);
+  SmwAlternatingApplyGfx();
+}
+
+// Called where the stock game switches to the player in the other slot, before it does.
+void SmwAlternatingBeforeSwitch(void) {
+  if (!g_alt_players)
+    return;
+  int slot = player_current_character & 1, other = slot ^ 1;
+  int played = g_alt_slot[slot], next = g_alt_slot[other];
+  AltStore(slot, &g_alt[played]);
+  g_alt[next].fresh = false;
+  int after = AltNextAfter(next, next);
+  if (after < 0) {
+    // Nobody else has lives: the slot keeps the one who played, who is out of lives too, so the next player continues
+    // alone.
+    after = played;
+  } else if (g_alt[after].fresh) {
+    // A first turn starts with the others' world state, where the player up next stands (not moved since loading).
+    AltPlayer fresh = g_alt[after];
+    AltStore(other, &g_alt[after]);
+    g_alt[after].fresh = false;
+    memcpy(&g_alt[after], &fresh, offsetof(AltPlayer, ow_map));
+  }
+  AltLoad(slot, &g_alt[after]);
+  g_alt_slot[slot] = after;
+  g_alt_notice_timer = 150;
+}
+
+// After the switch the new player's graphics go in place of the last one's.
+void SmwAlternatingApplyGfx(void) {
+  int c = g_alt_players ? SmwPlayerCharacter() : 0;
+  int want = c >= 2 && SmwHasCharacter(c) ? c : 0;
+  if (want == g_alt_gfx_loaded)
+    return;
+  memcpy(g_ram + 0x2000, SmwCharacterGfx(want), kGfx32_SIZE);
+  g_alt_gfx_loaded = want;
+}
+
+// The stock game copied GFX32 to RAM again.
+void SmwAlternatingGfxReloaded(void) {
+  g_alt_gfx_loaded = 0;
+  SmwAlternatingApplyGfx();
+}
+
+const uint16 *SmwAlternatingPalette(const uint16 *stock) {
+  // The stock palettes are Mario, Luigi, fire Mario and fire Luigi, ten colors each.
+  if (!g_alt_players)
+    return stock;
+  return SmwCharacterPalette(SmwPlayerCharacter(), stock - kPlayerPalettes >= 20);
+}
+
+// Controls follow the player, not the slot: as in the stock game one pad is shared, and with two pads Mario and Luigi
+// have their own. Toad and Toadette also have their own (player 3 and 4 keys or pads).
+bool SmwAlternatingReadController(void) {
+  if (!g_alt_players || misc_game_mode < 0x0b)
+    return false;
+  int c = SmwPlayerCharacter();
+  int port = (io_controllers_plugged_in & 0x80) && c < 2 ? c : 0;
+  uint8 hold1 = (&io_controller_hold1_copyp1)[port], hold2 = (&io_controller_hold2_copyp1)[port];
+  uint8 press1 = (&io_controller_press1_copyp1)[port], press2 = (&io_controller_press2_copyp1)[port];
+  if (c >= 2) {
+    uint16 pad = RtlLocalPlayerInput(c);
+    uint8 own1 = 0, own2 = 0;
+    for (int i = 0; i < 8; ++i)
+      own1 |= ((pad >> i) & 1) << (7 - i);  // B Y Select Start Up Down Left Right.
+    for (int i = 0; i < 4; ++i)
+      own2 |= ((pad >> (8 + i)) & 1) << (7 - i);  // A X L R.
+    hold1 |= own1;
+    hold2 |= own2;
+    press1 |= own1 & ~g_alt_prev_hold1[c];
+    press2 |= own2 & ~g_alt_prev_hold2[c];
+    g_alt_prev_hold1[c] = own1;
+    g_alt_prev_hold2[c] = own2;
+  }
+  io_controller_hold1 = hold1 | (hold2 & 0xc0);
+  io_controller_hold2 = hold2;
+  io_controller_press1 = press1 | (press2 & 0x40);
+  io_controller_press2 = press2;
+  return true;
+}
+
+// The player's name where the stock game writes MARIO or LUIGI: the tiles for Luigi, or the font's letters for Toad
+// and Toadette in the five spaces there are. NULL for Mario.
+const uint8 *SmwAlternatingNameTiles(void) {
+  static const uint8 kLuigi[5] = {0x40, 0x41, 0x42, 0x43, 0x44};
+  static const uint8 kToad[5] = {0x1d, 0x18, 0x0a, 0x0d, 0xfc}, kToadette[5] = {0x1d, 0x18, 0x0a, 0x0d, 0x0e};
+  switch (SmwPlayerCharacter()) {
+  case 1: return kLuigi;
+  case 2: return kToad;
+  case 3: return kToadette;
+  default: return NULL;
+  }
+}
+
+// The turn notice on the overworld after a switch, in the font of the overworld's Layer 3.
+void SmwAlternatingDraw(void) {
+  if (!g_alt_players || !g_alt_notice_timer || !SetupLine(0))
+    return;
+  if (misc_game_mode != 0x0e) {
+    g_alt_notice_timer = 0;
+    return;
+  }
+  --g_alt_notice_timer;
+  static const char *const kNames[4] = {"MARIO", "LUIGI", "TOAD", "TOADETTE"};
+  const char *name = kNames[SmwPlayerCharacter() & 3];
+  int len = (int)strlen(name) + 7;  // NAME'S TURN
+  int x = (256 - len * 8) / 2, y = 100;
+  SetupRect(x - 6, y - 5, len * 8 + 12, 18, kPanelFill);
+  SetupRect(x - 6, y - 5, len * 8 + 12, 1, kPanelEdge);
+  SetupRect(x - 6, y + 12, len * 8 + 12, 1, kPanelEdge);
+  SmwDrawMenuText(x, y, name, kWhite);
+  x += (int)strlen(name) * 8;
+  SetupRect(x + 1, y, 2, 3, 0);  // The apostrophe, which the font lacks.
+  SetupRect(x + 2, y + 1, 1, 1, kWhite);
+  SmwDrawMenuText(x + 4, y, "S TURN", kWhite);
+}

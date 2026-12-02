@@ -27,6 +27,30 @@ bool SmwCoopYoshiThanks(void);
 void SmwCoopGiveOneUp(void);
 // Loads Toad and Toadette for players 3 and 4 when coop_characters.dat is present. After the assets.
 void SmwLoadCoopCharacters(void);
+// Character 0-3 (Mario, Luigi, Toad, Toadette): whether it can be played, its player graphics and palette colors 6-15.
+bool SmwHasCharacter(int character);
+const uint8 *SmwCharacterGfx(int character);
+const uint16 *SmwCharacterPalette(int character, bool fire);
+
+// Player setup after file select (smw_player_setup.c). The step returns one of these or the stock result (0 or 1).
+enum { kPlayerSetupWaiting = 0xff, kPlayerSetupBack = 0xfe, kPlayerSetupNative = 0xfd };
+int SmwPlayerSetupStep(void);
+void SmwPlayerSetupDraw(void);
+void SmwPlayerSetupDefaults(int players, bool simultaneous);
+extern bool g_player_setup_online_session, g_player_setup_open_online;
+void SmwDrawMenuText(int x, int y, const char *s, uint16 fill);
+// Alternating play for three or four local players, on top of the stock two-player game.
+void SmwAlternatingSetPlayers(int players);
+bool SmwAlternatingActive(void);
+int SmwPlayerCharacter(void);
+void SmwAlternatingNewGame(void);
+void SmwAlternatingBeforeSwitch(void);
+void SmwAlternatingApplyGfx(void);
+void SmwAlternatingGfxReloaded(void);
+const uint16 *SmwAlternatingPalette(const uint16 *stock);
+bool SmwAlternatingReadController(void);
+const uint8 *SmwAlternatingNameTiles(void);
+void SmwAlternatingDraw(void);
 // Stores a power-up the game would put in the item box; false outside simultaneous co-op.
 bool SmwCoopStoreReserve(uint8 item);
 // The co-op HUD's groups, for spreading them to the edges of a wide screen: left of the first, right from the second.

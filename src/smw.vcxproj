@@ -181,6 +181,7 @@
     <ClCompile Include="smw_0d.c" />
     <ClCompile Include="smw_cpu_infra.c" />
     <ClCompile Include="smw_players.c" />
+    <ClCompile Include="smw_player_setup.c" />
     <ClCompile Include="smw_rtl.c" />
     <ClCompile Include="snes\apu.c">
       <Optimization Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Disabled</Optimization>
