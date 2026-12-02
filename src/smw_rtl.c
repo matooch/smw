@@ -118,7 +118,7 @@ typedef struct CoopTile {
 enum { kCoopMaxTiles = 24 };
 
 typedef struct CoopPlayer {
-  bool active, bubbled;
+  bool active, bubbled, prev_select;
   uint8 rescue_delay, prev_hold1, prev_hold2;
   int bubble_x, bubble_feet;
   int bubble_vx, bubble_vy, anchor_feet;  // Velocity in 1/256 px per frame; the rescuer's last footing.
@@ -140,6 +140,8 @@ static bool g_level_ending, g_timer_seen;
 // Fireball slot -> player + 1.
 static uint8 g_fire_owner[10];
 static bool g_yoshi_thanked;
+// The extra players' lives were set for this game.
+static bool g_lives_set;
 // Sprite slot -> carrying player + 1 (0 = nobody). Kept natively, outside g_ram.
 static uint8 g_spr_owner[12];
 // Set while a normal sprite runs with its target player loaded; g_no_retarget stops nested searches.
@@ -212,6 +214,53 @@ static int CoopAliveCount(void) {
   for (int p = 0; p < g_simultaneous_players; ++p)
     n += CoopAlive(p);
   return n;
+}
+
+// Lives are kept as the game does: the life count is one less than shown, and -1 is none left. The first player stops
+// at 0, as a -1 would end the game, which only the native death does.
+static void CoopLoseLife(int p) {
+  int8 lives = CTX8(p, player_current_life_count);
+  if (lives > (p ? -1 : 0))
+    CTX8(p, player_current_life_count) = lives - 1;
+}
+
+// A 1-up goes to the player who collected it: the score sprite's maker, or whoever took the last coin.
+static int g_score_owner[6], g_coin_owner, g_oneup_owner;
+
+void SmwCoopNoteScore(uint8 slot) {
+  g_score_owner[slot] = SmwPlayerCtxLoaded();
+}
+
+void SmwCoopOneUpFromScore(uint8 slot) {
+  g_oneup_owner = g_score_owner[slot];
+}
+
+void SmwCoopOneUpFromCoins(void) {
+  g_oneup_owner = g_coin_owner;
+}
+
+void SmwCoopNoteCoin(void) {
+  g_coin_owner = SmwPlayerCtxLoaded();
+}
+
+void SmwCoopGiveOneUp(void) {
+  int p = g_oneup_owner;
+  if (p > 0 && g_coop[p].active && SmwLocalCoopRoom()) {
+    if (CTX8(p, player_current_life_count) < 98)
+      ++CTX8(p, player_current_life_count);
+  } else {
+    ++player_current_life_count;
+  }
+  if (!misc_1up_handler)
+    g_oneup_owner = 0;
+}
+
+// An extra player's reserve item drops from the top of the screen above them.
+uint16 SmwCoopItemDropX(uint16 x) {
+  if (!SmwExtraPlayerRunning())
+    return x;
+  int cam = (int16)mirror_current_layer1_xpos;
+  return IntMax(cam + 8, IntMin((int16)CTX16(SmwPlayerCtxLoaded(), player_xpos), cam + 232));
 }
 
 bool SmwCoopExtraEntered(void) {
@@ -364,8 +413,10 @@ static void SmwBubblePlayer(int p, bool keep) {
   CTX8(p, player_carrying_something_flag1) = CTX8(p, player_carrying_something_flag2) = 0;
   CTX8(p, player_riding_yoshi_flag) = CTX8(p, player_relative_yposition_during_screen_shake) = 0;
   CTX8(p, player_current_state) = 0;
-  if (!keep)
+  if (!keep) {
     CTX8(p, player_current_power_up) = 0;
+    CoopLoseLife(p);
+  }
   CTX8(p, player_spin_jump_flag) = CTX8(p, player_cape_flying_phase) = 0;
   CTX8(p, player_climbing_flag) = CTX8(p, player_ducking_flag) = CTX8(p, player_sliding_on_ground) = 0;
   CTX8(p, timer_inflate_from_pballoon) = CTX8(p, timer_player_has_pballoon) = 0;
@@ -463,11 +514,22 @@ static void SmwActivateExtraPlayers(void) {
   memset(g_coop, 0, sizeof(g_coop));
   memset(g_spr_owner, 0, sizeof(g_spr_owner));
   memset(g_fire_owner, 0, sizeof(g_fire_owner));
+  // A new game gives everyone the first player's lives and an empty item box.
+  if (!g_lives_set) {
+    g_lives_set = true;
+    for (int p = 1; p < g_simultaneous_players; ++p) {
+      CTX8(p, player_current_life_count) = player_current_life_count;
+      CTX8(p, player_current_item_box) = 0;
+    }
+  }
   for (int p = 1; p < g_simultaneous_players; ++p) {
     uint8 power = CTX8(p, player_current_power_up), carry = CTX8(p, yoshi_carry_over_levels_flag);
     uint8 color = CTX8(p, yoshi_current_yoshi_color);
+    uint8 lives = CTX8(p, player_current_life_count), item = CTX8(p, player_current_item_box);
     SmwPlayerCtxClear(p);
     CTX8(p, player_current_power_up) = power;
+    CTX8(p, player_current_life_count) = lives;
+    CTX8(p, player_current_item_box) = item;
     CTX8(p, yoshi_current_yoshi_color) = color;
     int x = IntMax(0, IntMin((int16)player_xpos + kStartOffsets[p], CoopLevelWidth() - 16));
     CTX16(p, player_xpos) = CTX16(p, player_current_xpos) = x;
@@ -600,6 +662,7 @@ static void SmwEndExtraPlayer(int p) {
   g_extra_player_died = false;
   if (CoopTimeUp() || CoopAliveCount() == 1) {
     CTX8(p, player_current_power_up) = 0;
+    CoopLoseLife(p);
     g_coop[p].bubbled = true;
     DamagePlayer_Kill();  // Everyone is down. Finish through the normal death sequence.
   } else {
@@ -614,6 +677,8 @@ static void SmwStepExtraPlayer(int p) {
   // Same derivation as PollJoypadInputs. Start, Select and L/R belong to the first player.
   uint16 pad = RtlLocalPlayerInput(p);
   uint8 hold1 = SmwReverseBits(pad) & 0xCF, hold2 = SmwReverseBits(pad >> 8) & 0xC0;
+  bool select = (SmwReverseBits(pad) & 0x20) != 0, drop = select && !cp->prev_select;
+  cp->prev_select = select;
   uint8 press1 = hold1 & ~cp->prev_hold1, press2 = hold2 & ~cp->prev_hold2;
   cp->prev_hold1 = hold1;
   cp->prev_hold2 = hold2;
@@ -637,6 +702,8 @@ static void SmwStepExtraPlayer(int p) {
   UpdateCurrentPlayerPositionRAM();
   SmwUpdatePlayerOnScreenPos();
   GameMode14_InLevel_HandlePlayerState();
+  if (drop)
+    DropReservedItem();  // Select, as for the first player.
   PlayerDraw();  // Collects the tiles, and moves this player's Yoshi along.
   // Pipes and doors are caught where they start. This catches whatever else got through.
   misc_game_mode = mode;
@@ -1396,7 +1463,7 @@ void SmwRunOneFrameOfGame(void) {
     if (!SmwLocalCoopRoom())
       SmwCoopLeaveRoom();
     if (misc_game_mode < 0x0B) {  // A new game starts everyone small again.
-      g_yoshi_thanked = false;
+      g_yoshi_thanked = g_lives_set = false;
       for (int p = 1; p < g_simultaneous_players; ++p)
         SmwPlayerCtxClear(p);
     }

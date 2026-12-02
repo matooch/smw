@@ -23,6 +23,13 @@ bool SmwCoopExtraLeavesBonus(void);
 int SmwCoopFireballSlot(void);
 // The Yoshi "thanks" message appears once per game, however many Yoshis hatch.
 bool SmwCoopYoshiThanks(void);
+// Lives and reserve items are per player. A 1-up goes to whoever collected it (score sprite slot, or the coins).
+void SmwCoopNoteScore(uint8 slot);
+void SmwCoopOneUpFromScore(uint8 slot);
+void SmwCoopOneUpFromCoins(void);
+void SmwCoopNoteCoin(void);
+void SmwCoopGiveOneUp(void);
+uint16 SmwCoopItemDropX(uint16 x);
 uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical);
 bool SmwCoopLevelEdges(uint16 *left, uint16 *right);
 int SmwCoopLowestCameraY(void);

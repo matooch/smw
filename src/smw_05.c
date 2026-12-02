@@ -1187,6 +1187,7 @@ void GiveCoins_MultipleCoins_NoCoinSound(uint8 a) {  // 05b330
 }
 
 void GiveCoins_OneCoin() {  // 05b34a
+  SmwCoopNoteCoin();
   ++counter_coin_handler;
   io_sound_ch3 = 1;
   if (counter_green_star_block)
