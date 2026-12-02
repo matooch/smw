@@ -297,7 +297,8 @@ typedef struct AltPlayer {
   uint8 lives, coins, power, yoshi, item, bonus_stars, score[3], ow_map;
   uint16 ow_animation;
   PointU16 ow_pos, ow_grid, ow_going_to;
-  bool fresh;  // Has not played yet: starts where the stock game puts a new player.
+  bool fresh;   // Has not played yet: starts where the stock game puts a new player.
+  bool stored;  // Holds the player's own state (once they have left a slot).
 } AltPlayer;
 
 static int g_alt_players;      // 3 or 4, or 0 for the stock game.
@@ -322,6 +323,7 @@ int SmwPlayerCharacter(void) {
 }
 
 static void AltStore(int slot, AltPlayer *a) {
+  a->stored = true;
   a->lives = players_lives[slot];
   a->coins = players_coins[slot];
   a->power = players_power_up[slot];
@@ -372,15 +374,23 @@ static int AltNextAfter(int m, int skip) {
 void SmwAlternatingNewGame(void) {
   if (!g_alt_players)
     return;
+  bool continued = g_alt_started;
   if (!g_alt_started) {
     g_alt_started = true;
     for (int m = 0; m < g_alt_players; ++m)
-      g_alt[m].fresh = m >= 2;
-    g_alt_slot[0] = 0;
-    g_alt_slot[1] = 1;
+      g_alt[m] = (AltPlayer){.fresh = m >= 2};
+  } else {
+    for (int s = 0; s < 2; ++s)
+      AltStore(s, &g_alt[g_alt_slot[s]]);
   }
   for (int m = 0; m < g_alt_players; ++m)
     AltResetProgress(&g_alt[m]);
+  // A continue starts again with Mario, then Luigi, each where they last were.
+  for (int s = 0; s < 2; ++s) {
+    if (continued && g_alt_slot[s] != s && g_alt[s].stored)
+      AltLoad(s, &g_alt[s]);
+    g_alt_slot[s] = s;
+  }
   SmwAlternatingApplyGfx();
 }
 
