@@ -55,15 +55,25 @@ An earlier host-only campaign can be opened by its original owner using the same
 
 Without a shared campaign, a dropped connection ends the session. A sync error stops play. Share the terminal output when reporting a test failure.
 
-## Simultaneous local co-op
+## Local multiplayer
 
-Two to four players can play at once on one screen:
+After choosing a file, pick **1 Player** to **4 Players**. One player goes straight into the regular game. For two to four players, choose the connection and play style on the next screen:
+
+- **Local + Alternating** takes turns, one player at a time, as the original two-player game does. With three or four players the turns go Mario, Luigi, Toad, Toadette. Each player keeps their own lives, power-up, item, coins, score and overworld position, and players out of lives are skipped.
+- **Local + Simultaneous** puts everyone in the level together, with a shared lives pool and reserve.
+- **Online + Alternating** (two players) opens the co-op menu to host or join, as described above. Online play for more than two players and online simultaneous play are not available yet; the setup screen says why when you pick them.
+
+Unavailable combinations are dimmed. Up and Down choose a row, Left and Right change it, and Back returns to the previous screen.
+
+Simultaneous play can also be started directly, which preselects it on the setup screen:
 
 ```
 ./smw --simultaneous-coop 4
 ```
 
-Players 1 and 2 are Mario and Luigi. Players 3 and 4 are Toad and Toadette, drawn from `assets/coop_characters.dat`. Without that file, players 3 and 4 are recolored Luigis.
+Players 1 and 2 use the first two controllers, or `Controls` and `ControlsP2` in `smw.ini`. Players 3 and 4 use `ControlsP3` and `ControlsP4`, or the third and fourth controllers. In alternating play with one controller, the controller is passed between turns, as in the original game.
+
+Players 3 and 4 are Toad and Toadette, drawn from `assets/coop_characters.dat`. Without that file, simultaneous players 3 and 4 are recolored Luigis and alternating play is limited to two players. On the overworld map Toad and Toadette are still shown as Mario or Luigi; a short notice names whose turn it is.
 
 Toad and Toadette come from "Expanded SMW Sprites for Mario, Luigi, Toad and Toadette (Part 1: SMW Power-Ups)" by GlacialSiren484 and contributors, on The Spriters Resource. The sheet is free to use with credit. To rebuild the file from the sheet, run `python assets/coop_characters.py <sheet.png> smw_assets.dat assets/coop_characters.dat`.
 
