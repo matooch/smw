@@ -1738,6 +1738,7 @@ void SmwDrawPpuFrame(void) {
   if (g_ppu->hudCapture)
     SmwDrawCoopHud();
   SmwPlayerSetupDraw();
+  SmwAlternatingOverworldDraw();
   SmwAlternatingDraw();
   int extra_rows = SmwLocalCoopZoomRows();
   if (extra_rows && g_ppu->wideForegroundTile) {

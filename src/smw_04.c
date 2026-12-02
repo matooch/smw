@@ -647,6 +647,31 @@ uint8 DrawOverworldPlayer_DrawCurrentPlayer(uint8 k_in, uint8 j, PointU8 pt, uin
   return k;
 }
 
+// The map sprite DrawOverworldPlayer_DrawCurrentPlayer gives a player (with Yoshi or not), with each tile's place
+// relative to where it puts the first. For the players alternating play keeps out of the two slots.
+int SmwOverworldPlayerTiles(int animation, int yoshi, OamEnt *out) {
+  int n = 0;
+  if (yoshi) {
+    for (int i = 0, v = 16 * animation + 2 * (counter_global_frames & 8); i < 8; i++, v += 2) {
+      uint16 t = *(uint16 *)&kOwSpriteTilemapYoshi[v];
+      if (t == 0xffff)
+        continue;
+      if ((t & 0xF00) == 512)
+        t = kOwYoshiPalette[(yoshi - 4) >> 1] | (t & 0xF0FF);
+      out[n].xpos = kOwPlayerAndYoshiXDisp[v >> 1];
+      out[n].ypos = kOwPlayerAndYoshiYDisp[v >> 1];
+      *(uint16 *)&out[n++].charnum = t;
+    }
+  } else {
+    for (int i = 0, v = 16 * animation + (counter_global_frames & 0x18); i < 4; i++) {
+      out[n].xpos = (i & 1) * 8;
+      out[n].ypos = (i >> 1) * 8;
+      *(uint16 *)&out[n++].charnum = kOwSpriteTilemap[(v >> 1) + i];
+    }
+  }
+  return n;
+}
+
 void GameMode0C_LoadOverworld_048D91() {  // 048d91
   flag_change_submap_music_on_player_switch = 0;
   LOBYTE(get_PointU16(l1_l2_scroll_spr_sub_pos, 0)->x) = 15;

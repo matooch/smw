@@ -52,6 +52,8 @@ bool SmwAlternatingReadController(void);
 const uint8 *SmwAlternatingNameTiles(void);
 void SmwAlternatingDraw(void);
 void SmwAlternatingOverworldPalettes(void);
+void SmwAlternatingOverworldDraw(void);
+int SmwOverworldPlayerTiles(int animation, int yoshi, OamEnt *out);
 // Stores a power-up the game would put in the item box; false outside simultaneous co-op.
 bool SmwCoopStoreReserve(uint8 item);
 // The co-op HUD's groups, for spreading them to the edges of a wide screen: left of the first, right from the second.

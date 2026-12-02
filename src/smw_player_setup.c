@@ -489,15 +489,69 @@ const uint8 *SmwAlternatingNameTiles(void) {
 // and shirt (dark, light) and the overalls. Each row gets the colors of the player in that slot: Mario's and Luigi's as
 // the game loads them, and Toad and Toadette as a blue and a pink Mario. The skin colors stay: Luigi's row also paints
 // the backdrop behind the border's player icon with color 7.
-void SmwAlternatingOverworldPalettes(void) {
+static const uint16 *AltMapColors(int c) {
   static const uint16 kToad[3] = {BGR(0, 6, 22), BGR(5, 15, 31), BGR(28, 28, 28)};
   static const uint16 kToadette[3] = {BGR(24, 5, 14), BGR(31, 14, 24), BGR(28, 28, 28)};
+  return c == 2 ? kToad : c == 3 ? kToadette : palettes_palette_mirror + (10 + c) * 16 + 3;
+}
+
+void SmwAlternatingOverworldPalettes(void) {
   if (!g_alt_players || misc_game_mode < 0x0d || misc_game_mode > 0x0f)
     return;
-  for (int slot = 0; slot < 2; ++slot) {
-    int c = g_alt_slot[slot];
-    const uint16 *colors = c == 2 ? kToad : c == 3 ? kToadette : palettes_palette_mirror + (10 + c) * 16 + 3;
-    memcpy(g_ppu->cgram + (10 + slot) * 16 + 3, colors, 3 * sizeof(uint16));
+  for (int slot = 0; slot < 2; ++slot)
+    memcpy(g_ppu->cgram + (10 + slot) * 16 + 3, AltMapColors(g_alt_slot[slot]), 3 * sizeof(uint16));
+}
+
+// One 8x8 sprite tile from VRAM, kept inside the map's window (the border covers sprites outside it).
+static void AltMapTile(int x, int y, const OamEnt *e, const uint16 *row) {
+  Ppu *ppu = g_ppu;
+  const uint16 *t = ppu->vram + (((e->flags & 1 ? PPU_objTileAdr2(ppu) : PPU_objTileAdr1(ppu)) + e->charnum * 16) & 0x7fff);
+  for (int py = 0; py < 8; ++py) {
+    uint16 w0 = t[e->flags & 0x80 ? 7 - py : py], w1 = t[(e->flags & 0x80 ? 7 - py : py) + 8];
+    for (int px = 0; px < 8; ++px) {
+      int b = e->flags & 0x40 ? px : 7 - px, sx = x + px, sy = y + py;
+      unsigned ink = (w0 >> b & 1) | (w0 >> (b + 8) & 1) << 1 | (w1 >> b & 1) << 2 | (w1 >> (b + 8) & 1) << 3;
+      if (ink && sx >= 17 && sx < 239 && sy >= 40 && sy < 206)
+        SetupPixel(sx, sy, row[ink]);
+    }
+  }
+}
+
+// The stock map shows only the two players in the slots. The others stand where they last were, drawn over the
+// frame in their own colors; the slots' players are drawn again on top, as the game draws them in front.
+void SmwAlternatingOverworldDraw(void) {
+  if (!g_alt_players || misc_game_mode != 0x0e || pointer_current_overworld_process == 10 || !SetupLine(0))
+    return;
+  int map = ow_players_map[player_current_character & 1];
+  bool drawn = false;
+  for (int m = 0; m < g_alt_players; ++m) {
+    AltPlayer *a = &g_alt[m];
+    if (a->fresh && !a->ow_pos.x && !a->ow_pos.y) {
+      // Not played yet: they wait where the game starts a player, where slot 1 stands before its first turn.
+      a->ow_map = ow_players_map[1];
+      a->ow_pos = ow_players_pos[1];
+      a->ow_animation = ow_players_animation[1];
+    }
+    if (m == g_alt_slot[0] || m == g_alt_slot[1] || (int8)a->lives < 0 || a->ow_map != map)
+      continue;
+    int anim = a->ow_animation & 0xff;
+    int x = (int16)(a->ow_pos.x - mirror_current_layer1_xpos) - 8, y = (int16)(a->ow_pos.y - mirror_current_layer1_ypos) - 9;
+    if (anim != 18 && (anim < 7 || anim >= 15))
+      y -= 5;
+    uint16 row[16];
+    memcpy(row, g_ppu->cgram + 10 * 16, sizeof(row));
+    memcpy(row + 3, AltMapColors(m), 3 * sizeof(uint16));
+    OamEnt tiles[8];
+    for (int i = 0, n = SmwOverworldPlayerTiles(anim, a->yoshi, tiles); i < n; ++i) {
+      int pal = tiles[i].flags >> 1 & 7;
+      AltMapTile(x + (int8)tiles[i].xpos, y + (int8)tiles[i].ypos, &tiles[i], pal == 2 ? row : g_ppu->cgram + (8 + pal) * 16);
+    }
+    drawn = true;
+  }
+  for (int e = 39; drawn && e < 55; ++e) {
+    const OamEnt *o = (const OamEnt *)&g_ppu->oam[e * 2];  // What the PPU drew this frame.
+    if (o->ypos < 224)
+      AltMapTile(o->xpos, o->ypos, o, g_ppu->cgram + (8 + (o->flags >> 1 & 7)) * 16);
   }
 }
 
