@@ -860,12 +860,14 @@ void SmwCoopCaptureTile(uint8 oam_index, uint8 chr, bool large, int x, int y) {
 // Runs the loaded extra player's PlayerDraw so that its tiles, and those of the Yoshi it draws, are
 // collected instead of drawn, then puts back the OAM and tile state that the first player relies on.
 void SmwCoopDrawExtraPlayer(void (*draw)(void)) {
-  enum { kOam = 0x200, kOamSizes = 0x420, kEntries = 128, kUnwritten = 0xA5, kDynamic = 0xD82, kDynamicSize = 0x19 };
+  enum { kOam = 0x200, kOamSizes = 0x420, kEntries = 128, kDynamic = 0xD82, kDynamicSize = 0x19 };
   CoopPlayer *cp = &g_coop[SmwPlayerCtxLoaded()];
   uint8 saved_oam[kOamSizes + kEntries - kOam], saved_dynamic[kDynamicSize];
   memcpy(saved_oam, g_ram + kOam, sizeof(saved_oam));
   memcpy(saved_dynamic, g_ram + kDynamic, sizeof(saved_dynamic));
-  memset(g_ram + kOam, kUnwritten, kEntries * 4);
+  // Unwritten entries stay below the screen. Off-screen sprites may still set a tile number on theirs.
+  for (int e = 0; e < kEntries; ++e)
+    g_ram[kOam + e * 4 + 1] = 0xF0;
   cp->tile_count = 0;
   g_capture = cp;
   draw();
@@ -880,7 +882,7 @@ void SmwCoopDrawExtraPlayer(void (*draw)(void)) {
   for (int e = 0; e < kEntries; ++e) {
     const uint8 *o = g_ram + kOam + e * 4;
     uint8 size = g_ram[kOamSizes + e];
-    if ((o[0] == kUnwritten && o[1] == kUnwritten && o[2] == kUnwritten) || o[1] >= 0xF0 || cp->tile_count == kCoopMaxTiles)
+    if (o[1] >= 0xF0 || cp->tile_count == kCoopMaxTiles)
       continue;
     cp->tiles[cp->tile_count++] = (CoopTile){o[0] - ((size & 1) << 8), o[1], e, o[2], o[3], (size & 2) != 0};
   }
