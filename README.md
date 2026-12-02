@@ -55,6 +55,18 @@ An earlier host-only campaign can be opened by its original owner using the same
 
 Without a shared campaign, a dropped connection ends the session. A sync error stops play. Share the terminal output when reporting a test failure.
 
+## Simultaneous local co-op
+
+Two to four players can play at once on one screen:
+
+```
+./smw --simultaneous-coop 4
+```
+
+Players 1 and 2 are Mario and Luigi. Players 3 and 4 are Toad and Toadette, drawn from `assets/coop_characters.dat`. Without that file, players 3 and 4 are recolored Luigis.
+
+Toad and Toadette come from "Expanded SMW Sprites for Mario, Luigi, Toad and Toadette (Part 1: SMW Power-Ups)" by GlacialSiren484 and contributors, on The Spriters Resource. The sheet is free to use with credit. To rebuild the file from the sheet, run `python assets/coop_characters.py <sheet.png> smw_assets.dat assets/coop_characters.dat`.
+
 ## Usage and controls
 
 Press **Esc** to open the game menu. Use Tab to switch pages, the arrow keys to navigate, and Enter to select. A controller can open the menu with Guide and switch pages with the shoulder buttons. You can also click tabs and settings.

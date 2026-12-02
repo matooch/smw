@@ -7,6 +7,7 @@
 #include "snes/snes.h"
 #include "src/funcs.h"
 #include "assets/smw_assets.h"
+#include "util.h"
 
 const uint8 *ptr_layer1_data;
 const uint8 *ptr_layer2_data;
@@ -1218,15 +1219,87 @@ typedef struct CoopPiece {
   const uint8 *gfx;  // Tile data: a 16x16 piece is two tile rows 16 tiles apart, as in GFX32 and in VRAM.
   bool large, flip;
   uint8 palette;
+  bool character;  // From the character's own tiles: drawn with its full palette.
 } CoopPiece;
 
 typedef struct CoopSprite {
   int bubble_left, bubble_top;
   bool bubble;
-  const uint16 *palette;
+  const uint16 *palette, *character_palette;
   int count;
   CoopPiece pieces[kCoopMaxTiles];
 } CoopSprite;
+
+// Toad and Toadette for players 3 and 4, from coop_characters.dat (built by assets/coop_characters.py): their tiles
+// over a copy of GFX32, and a full palette for the normal and fire power-ups. Without the file the two are recolored.
+typedef struct CoopCharacter {
+  uint8 *gfx;
+  uint16 palette[2][16];
+  uint8 own[0x8000 / 32];  // By 8x8 tile of the copy: drawn by the sheet (the cape and the rest stay the game's).
+} CoopCharacter;
+static CoopCharacter g_coop_characters[2];
+
+void SmwLoadCoopCharacters(void) {
+  static const char *const kFiles[] = {"coop_characters.dat", "assets/coop_characters.dat"};
+  size_t length = 0;
+  uint8 *data = NULL;
+  for (int i = 0; i < 2 && !data; ++i)
+    data = ReadWholeFile(kFiles[i], &length);
+  if (!data)
+    return;
+  size_t pos = 16;
+  if (length < pos || memcmp(data, "SMWCOOPC", 8) || *(uint32 *)(data + 8) != 1 || *(uint32 *)(data + 12) != 2)
+    goto bad;
+  for (int c = 0; c < 2; ++c) {
+    CoopCharacter *ch = &g_coop_characters[c];
+    if (pos + 68 > length)
+      goto bad;
+    memcpy(ch->palette, data + pos, 64);
+    uint32 tiles = *(uint32 *)(data + pos + 64);
+    pos += 68;
+    ch->gfx = malloc(kGfx32_SIZE);
+    memcpy(ch->gfx, kGfx32, kGfx32_SIZE);
+    for (uint32 i = 0; i < tiles; ++i, pos += 130) {
+      uint16 offset = pos + 130 <= length ? *(uint16 *)(data + pos) : 0xffff;
+      if (offset + 0x200 + 64 > kGfx32_SIZE)
+        goto bad;
+      memcpy(ch->gfx + offset, data + pos + 2, 64);
+      memcpy(ch->gfx + offset + 0x200, data + pos + 66, 64);
+      for (int t = 0; t < 2; ++t)
+        ch->own[(offset >> 5) + t] = ch->own[((offset + 0x200) >> 5) + t] = 1;
+    }
+  }
+  free(data);
+  return;
+bad:
+  fprintf(stderr, "Ignoring coop_characters.dat: it is not a valid file.\n");
+  for (int c = 0; c < 2; ++c) {
+    free(g_coop_characters[c].gfx);
+    g_coop_characters[c].gfx = NULL;
+  }
+  free(data);
+}
+
+static const CoopCharacter *CoopCharacterOf(int p) {
+  return p >= 2 && g_coop_characters[p - 2].gfx ? &g_coop_characters[p - 2] : NULL;
+}
+
+// The player graphics GFX32 for player p: their character's tiles, or the game's own.
+static const uint8 *CoopGfx32(int p) {
+  const CoopCharacter *ch = CoopCharacterOf(p);
+  return ch ? ch->gfx : kGfx32;
+}
+
+// Whether a piece's graphics are the character's own tiles, which use its full palette.
+static bool CoopCharacterTile(int p, const uint8 *gfx) {
+  const CoopCharacter *ch = CoopCharacterOf(p);
+  return ch && gfx >= ch->gfx && gfx < ch->gfx + kGfx32_SIZE && ch->own[(gfx - ch->gfx) >> 5];
+}
+
+static const uint16 *CoopCharacterPalette(int p, uint8 power) {
+  const CoopCharacter *ch = CoopCharacterOf(p);
+  return ch ? ch->palette[power == 3] : NULL;
+}
 
 static const uint8 *SmwCoopTileGfx(const CoopPlayer *cp, const CoopTile *t) {
   unsigned ram;
@@ -1240,6 +1313,8 @@ static const uint8 *SmwCoopTileGfx(const CoopPlayer *cp, const CoopTile *t) {
     return (const uint8 *)(g_ppu->vram + ((base + (t->chr >> 4) * 0x100 + (t->chr & 15) * 16) & 0x7fff));
   }
   // The dynamic tiles are uploaded from RAM; a 16x16 one is followed by its second row 0x200 bytes on.
+  if (CoopCharacterOf(cp - g_coop) && ram >= 0x2000 && ram + 0x240 <= 0x2000 + kGfx32_SIZE)
+    return CoopGfx32(cp - g_coop) + ram - 0x2000;  // GFX32 is copied to RAM at 0x2000.
   return ram + 0x240 <= 0x20000 ? g_ram + ram : NULL;
 }
 
@@ -1258,6 +1333,7 @@ static int SmwPrepareCoopSprites(CoopSprite *out) {
     s->bubble = cp->bubbled;
     s->count = 0;
     s->palette = p >= 2 ? kCoopExtraPalettes[p - 2] : kPlayerPalettes + (p == 0 ? 0 : power == 3 ? 30 : 10);
+    s->character_palette = CoopCharacterPalette(p, power);
     if (cp->bubbled) {
       // Small player's P-Balloon pose inside the bubble.
       unsigned gfx[2] = {kPlayerGFXRt_HeadTilePointerIndex[66], kPlayerGFXRt_BodyTilePointerIndex[66]};
@@ -1267,7 +1343,8 @@ static int SmwPrepareCoopSprites(CoopSprite *out) {
       s->bubble_top = top - 2;
       for (int i = 0; i < 2; ++i) {
         unsigned offset = ((gfx[i] & 0xf7) << 6) + ((gfx[i] & 8) ? 0x4000 : 0);
-        s->pieces[i] = (CoopPiece){left, top - 6 + 16 * i, kGfx32 + offset, true, true, 0};
+        s->pieces[i] = (CoopPiece){left, top - 6 + 16 * i, CoopGfx32(p) + offset, true, true, 0,
+                                   CoopCharacterTile(p, CoopGfx32(p) + offset)};
       }
       s->count = 2;
     } else {
@@ -1282,9 +1359,10 @@ static int SmwPrepareCoopSprites(CoopSprite *out) {
         }
       for (int i = 0; i < cp->tile_count; ++i) {
         const uint8 *gfx = SmwCoopTileGfx(cp, &tiles[i]);
+        bool character = gfx && CoopCharacterTile(p, gfx);
         if (gfx)
-          s->pieces[s->count++] = (CoopPiece){tiles[i].x, tiles[i].y, gfx,
-                                              tiles[i].large, (tiles[i].flags & 0x40) != 0, (tiles[i].flags >> 1) & 7};
+          s->pieces[s->count++] = (CoopPiece){tiles[i].x, tiles[i].y, gfx, tiles[i].large,
+                                              (tiles[i].flags & 0x40) != 0, (tiles[i].flags >> 1) & 7, character};
       }
     }
     ++count;
@@ -1307,9 +1385,13 @@ static void SmwDrawCoopActorsLine(Ppu *ppu, int y, uint8 *dest, const CoopSprite
         continue;
       // GFX32 stores 16 tiles per row. Each 4bpp tile occupies 32 bytes.
       const uint8 *tiles = pc->gfx + ((row & 8) ? 16 * 32 : 0) + (row & 7) * 2;
-      // The player's own palette row (0) is replaced, any other comes from the PPU.
-      SmwDrawLocalPlayerTileLine(ppu, line, pc->left, size, tiles, pc->flip, pc->palette ? NULL : s->palette,
-                                 ppu->cgram + 0x80 + pc->palette * 16);
+      // A character's own tiles use its full palette. Otherwise the player's palette row (0) is replaced, and
+      // any other comes from the PPU.
+      if (pc->character)
+        SmwDrawLocalPlayerTileLine(ppu, line, pc->left, size, tiles, pc->flip, NULL, s->character_palette);
+      else
+        SmwDrawLocalPlayerTileLine(ppu, line, pc->left, size, tiles, pc->flip, pc->palette ? NULL : s->palette,
+                                   ppu->cgram + 0x80 + pc->palette * 16);
     }
   }
 }
@@ -1485,6 +1567,7 @@ static void HudTile(int x, int y, int tile, uint16 attr) {
 }
 
 // A 16x16 sprite graphic in the 4bpp layout of GFX32 and VRAM: the second tile row is 16 tiles on.
+// palette replaces colors 6-15 (or, with palette_base -1, all of them); the rest come from CGRAM at palette_base.
 static void HudSprite16(int x, int y, const uint8 *gfx, const uint16 *palette, int palette_base, bool flip, bool dim) {
   for (int py = 0; py < 16; ++py)
     for (int px = 0; px < 16; ++px) {
@@ -1495,7 +1578,7 @@ static void HudSprite16(int x, int y, const uint8 *gfx, const uint16 *palette, i
                      (((planes[16] >> shift) & 1) << 2) | (((planes[17] >> shift) & 1) << 3);
       if (!ink)
         continue;
-      uint16 c = palette && ink >= 6 ? palette[ink - 6] : g_ppu->cgram[palette_base + ink];
+      uint16 c = palette_base < 0 ? palette[ink] : palette && ink >= 6 ? palette[ink - 6] : g_ppu->cgram[palette_base + ink];
       if (dim)  // A bubbled player's head is shaded.
         c = (c >> 1) & 0x3def;
       HudPixel(x + px, y + py, HudBgr(c));
@@ -1507,8 +1590,9 @@ static void HudHead(int x, int y, int p) {
   const uint16 *palette = p == 0 ? GetPlayerPalette() : p == 1 ? kPlayerPalettes + (power == 3 ? 30 : 10)
                                                               : kCoopExtraPalettes[p - 2];
   unsigned t = kHudHeadTile;
-  const uint8 *gfx = kGfx32 + ((t & 0xf7) << 6) + ((t & 8) ? 0x4000 : 0);
-  HudSprite16(x, y, gfx, palette, 0x80, true, g_coop[p].bubbled);
+  const uint8 *gfx = CoopGfx32(p) + ((t & 0xf7) << 6) + ((t & 8) ? 0x4000 : 0);
+  const uint16 *full = CoopCharacterPalette(p, power);
+  HudSprite16(x, y, gfx, full ? full : palette, full ? -1 : 0x80, true, g_coop[p].bubbled);
 }
 
 // The item box sprite as the native status bar draws it, with its palette and the star's flashing.

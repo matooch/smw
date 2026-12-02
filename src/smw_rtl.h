@@ -25,6 +25,8 @@ int SmwCoopFireballSlot(void);
 bool SmwCoopYoshiThanks(void);
 // The team shares one lives pool and one four-slot reserve. A 1-up from anyone refills the pool.
 void SmwCoopGiveOneUp(void);
+// Loads Toad and Toadette for players 3 and 4 when coop_characters.dat is present. After the assets.
+void SmwLoadCoopCharacters(void);
 // Stores a power-up the game would put in the item box; false outside simultaneous co-op.
 bool SmwCoopStoreReserve(uint8 item);
 // The co-op HUD's groups, for spreading them to the edges of a wide screen: left of the first, right from the second.

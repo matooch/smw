@@ -665,6 +665,7 @@ int main(int argc, char** argv) {
   ParseConfigFile(config_file);
 
   LoadAssets();
+  SmwLoadCoopCharacters();
 
   for (int i = 0; i < kMaxLocalPlayers; i++)
     g_gamepad[i].joystick_id = -1;
