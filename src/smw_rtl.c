@@ -809,10 +809,12 @@ void SmwCoopEndNormalSprites(void) {
       CTX8(p, player_riding_yoshi_flag) = CTX8(p, player_relative_yposition_during_screen_shake) = 0;
 }
 
-// A Yoshi mounted by a player other than the one it ran with: that player owns it from now on.
+// A Yoshi mounted by a player other than the one it ran with: that player owns it from now on. The rest of this run
+// seats the rider, so it stays with them: a later contact check must not hand the Yoshi to another player.
 void SmwCoopYoshiMounted(uint8 k) {
   if (!g_in_sprite)
     return;
+  g_bound = true;
   for (int p = 0; p < g_simultaneous_players; ++p)
     if (CTX8(p, sprites_yoshi_slot_index) == k + 1)
       CTX8(p, sprites_yoshi_slot_index) = 0;
@@ -830,9 +832,10 @@ bool SmwCoopBeginSprite(uint8 k) {
   if (bound)
     target = g_spr_owner[k] - 1;
   if (!bound && yoshi && spr_table00c2[k] == 1) {
-    // A ridden Yoshi runs with its rider, who claimed its slot.
+    // A ridden Yoshi runs with its rider, who claimed its slot when mounting. The game marks the rider as riding
+    // only on the next frame, so the claim alone decides.
     for (int p = 0; p < g_simultaneous_players; ++p)
-      if (CoopAlive(p) && CTX8(p, player_riding_yoshi_flag) &&
+      if (CoopAlive(p) &&
           (CTX8(p, sprites_yoshi_slot_index) == k + 1 || CTX8(p, yoshi_stray_yoshi_flag) == k + 1))
         target = p, bound = true;
   }
