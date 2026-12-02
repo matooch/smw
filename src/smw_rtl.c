@@ -171,13 +171,17 @@ static const uint16 kCoopExtraPalettes[2][10] = {
 // Co-op runs in every ordinary level room: any world, any sublevel. It stays off in the boss rooms, whose scripted
 // fights and cutscenes assume one player: the Mode 7 Koopaling and Bowser rooms (misc_nmito_use_flag bits 6 and 7),
 // and Reznor and the Big Boo boss, which are plain rooms with a boss sprite. The first player plays those alone.
-static bool SmwLocalCoopRoom(void) {
-  if (!g_simultaneous_coop || misc_game_mode != 0x14 || (misc_nmito_use_flag & 0xC0))
-    return false;
+static bool SmwCoopBossRoom(void) {
+  if (misc_nmito_use_flag & 0xC0)
+    return true;
   for (int k = 0; k < 12; ++k)
     if (spr_current_status[k] && (spr_spriteid[k] == 0xA9 || spr_spriteid[k] == 0xC5))
-      return false;
-  return true;
+      return true;
+  return false;
+}
+
+static bool SmwLocalCoopRoom(void) {
+  return g_simultaneous_coop && misc_game_mode == 0x14 && !SmwCoopBossRoom();
 }
 
 // A vertical level is two screens wide.
@@ -233,7 +237,7 @@ void SmwCoopGiveOneUp(void) {
     ++player_current_life_count;
 }
 
-// The team's reserve: four slots and one selection. Select is one gesture at a time, started by the lowest-numbered
+// The team's reserve: one slot per player and one selection. Select is one gesture at a time, started by the lowest-numbered
 // player who presses it: a tap moves to the next occupied slot, a hold drops the selected item above the holder.
 enum { kReserveSlots = 4, kReserveHoldFrames = 24 };
 static uint8 g_reserve[kReserveSlots];
@@ -242,16 +246,17 @@ static bool g_select_done;
 static uint8 g_select_prev;  // Bit p: player p held Select last frame.
 
 static int CoopNextReserve(int from) {
-  for (int i = 1; i <= kReserveSlots; ++i)
-    if (g_reserve[(from + i) % kReserveSlots])
-      return (from + i) % kReserveSlots;
+  int n = g_simultaneous_players;
+  for (int i = 1; i <= n; ++i)
+    if (g_reserve[(from + i) % n])
+      return (from + i) % n;
   return -1;
 }
 
 bool SmwCoopStoreReserve(uint8 item) {
   if (!g_simultaneous_coop || !SmwLocalCoopRoom())
     return false;
-  for (int s = 0; s < kReserveSlots; ++s)
+  for (int s = 0; s < g_simultaneous_players; ++s)
     if (!g_reserve[s]) {
       g_reserve[s] = item;
       if (g_reserve_sel < 0)
@@ -1430,12 +1435,10 @@ static void SmwConfigureWideLayers(Ppu *ppu) {
 // left, the four reserve slots in the centre, and the native timer, coins and score on the right with the bonus stars
 // above the timer. Lettering, digits and symbols are the status bar's own Layer 3 tiles; heads and items are the
 // game's sprites in their palettes.
-extern const uint8 kUpdateStatusBarCounters_BonusStarCounterNumberTiles[20];
-
 enum {
   kHudHeadX = 6, kHudHeadPitch = 10, kHudHeadY = 15,
-  kHudHeadTile = 12,  // GFX32's big standing head, turned to face the lives count.
-  kHudSlotX = 79, kHudSlotPitch = 19, kHudSlotY = 13, kHudSlotSize = 18,
+  kHudHeadTile = 112,  // A big head from GFX32 that fits its 16x16 tile, turned to face the lives count.
+  kHudSlotsCenter = 116, kHudSlotPitch = 19, kHudSlotY = 13, kHudSlotSize = 18,
   // The native timer, coins and score start at 152 and move right to make room for the slots.
   kHudNativeRightX = 152, kHudRightShift = 6,
   kHudStarX = kHudNativeRightX + kHudRightShift, kHudRow1Y = 6,
@@ -1505,7 +1508,7 @@ static void HudHead(int x, int y, int p) {
                                                               : kCoopExtraPalettes[p - 2];
   unsigned t = kHudHeadTile;
   const uint8 *gfx = kGfx32 + ((t & 0xf7) << 6) + ((t & 8) ? 0x4000 : 0);
-  HudSprite16(x, y, gfx, palette, 0x80, true, !CoopAlive(p));
+  HudSprite16(x, y, gfx, palette, 0x80, true, g_coop[p].bubbled);
 }
 
 // The item box sprite as the native status bar draws it, with its palette and the star's flashing.
@@ -1517,11 +1520,6 @@ static void HudItem(int x, int y, int item) {
   int palette = item == 3 ? kStar[(counter_global_frames >> 1) & 3] : kPalette[item - 1], chr = kTile[item - 1];
   const uint8 *gfx = (const uint8 *)(ppu->vram + ((PPU_objTileAdr1(ppu) + (chr >> 4) * 0x100 + (chr & 15) * 16) & 0x7fff));
   HudSprite16(x, y, gfx, NULL, 0x80 + palette * 16, false, false);
-}
-
-static void HudBigDigit(int x, int y, int digit, uint16 attr) {
-  HudTile(x, y, kUpdateStatusBarCounters_BonusStarCounterNumberTiles[2 * digit], attr);
-  HudTile(x, y + 8, kUpdateStatusBarCounters_BonusStarCounterNumberTiles[2 * digit + 1], attr);
 }
 
 static void HudSlot(int x, int y, int item, bool selected) {
@@ -1552,10 +1550,11 @@ static void SmwDrawCoopHud(void) {
     HudHead(kHudHeadX + p * kHudHeadPitch, kHudHeadY, p);
   int x = kHudHeadX + (n - 1) * kHudHeadPitch + 17;
   int lives = g_pool_empty ? 0 : IntMax(0, IntMin((int8)player_current_life_count + 1, 99));
-  HudTile(x, 23, 0x26, HudTilemap(10, 3));  // The x beside the bonus star.
-  uint16 big = HudTilemap(12, 2);
-  HudBigDigit(x + 8, kHudHeadY, lives / 10, big);
-  HudBigDigit(x + 16, kHudHeadY, lives % 10, big);
+  // As the classic lives count under the name: x, then the digits, the tens left blank below 10.
+  HudTile(x, kHudHeadY + 4, 0x26, HudTilemap(3, 3));
+  if (lives >= 10)
+    HudTile(x + 8, kHudHeadY + 4, lives / 10, HudTilemap(5, 3));
+  HudTile(x + 16, kHudHeadY + 4, lives % 10, HudTilemap(5, 3));
 
   // Bonus stars above the timer.
   int stars = IntMin(*(&player_mario_bonus_stars + player_current_character), 99);
@@ -1565,11 +1564,12 @@ static void SmwDrawCoopHud(void) {
     HudTile(kHudStarX + 8, kHudRow1Y, stars / 10, digit);
   HudTile(kHudStarX + (stars >= 10 ? 16 : 8), kHudRow1Y, stars % 10, digit);
 
-  // The reserve: frames always, the selection in gold with a chevron above, the hold meter below.
-  for (int s = 0; s < kReserveSlots; ++s)
-    HudSlot(kHudSlotX + s * kHudSlotPitch, kHudSlotY, g_reserve[s], s == g_reserve_sel);
+  // The reserve, one slot per player: frames always, the selection in gold with a chevron above, the hold meter below.
+  int slots_x = kHudSlotsCenter - (n * kHudSlotPitch - 1) / 2;
+  for (int s = 0; s < n; ++s)
+    HudSlot(slots_x + s * kHudSlotPitch, kHudSlotY, g_reserve[s], s == g_reserve_sel);
   if (g_reserve_sel >= 0) {
-    int sx = kHudSlotX + g_reserve_sel * kHudSlotPitch, gold = HudRgb(31, 26, 4, 0xff);
+    int sx = slots_x + g_reserve_sel * kHudSlotPitch, gold = HudRgb(31, 26, 4, 0xff);
     for (int i = 0; i < 3; ++i)
       HudRect(sx + 6 + i, kHudSlotY - 5 + i, 6 - 2 * i, 1, gold);
     if (g_select_owner >= 0 && !g_select_done) {
@@ -1583,7 +1583,9 @@ static void SmwDrawCoopHud(void) {
 void SmwDrawPpuFrame(void) {
   SmwConfigureWideLayers(g_ppu);
   // The status bar and item box stay at their size while the world zooms.
-  g_ppu->hudCapture = SmwLocalCoopRoom() ? g_coop_hud[0] : NULL;
+  // From the level's fade-in to its fade-out, so the classic status bar never shows first.
+  bool coop_hud = g_simultaneous_coop && g_ppu->drawStatusBar && !SmwCoopBossRoom();
+  g_ppu->hudCapture = coop_hud ? g_coop_hud[0] : NULL;
   g_ppu->hudSpriteIndex = player_current_item_box ? (misc_nmito_use_flag & 0x40 ? 0 : 0xe0) / 2 : -1;
   SimpleHdma hdma_chans[3];
 
