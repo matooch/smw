@@ -223,6 +223,14 @@ int FindCmdForGamepadButton(int button, uint32 modifiers) {
   return 0;
 }
 
+// The first pad's button that plays a command without modifiers, or -1.
+int GetGamepadBinding(int command) {
+  for (int b = 0; b < kGamepadBtn_Count; b++)
+    if (FindCmdForGamepadButton(b, 0) == command)
+      return b;
+  return -1;
+}
+
 static int ParseGamepadButtonName(const char **value) {
   const char *s = *value;
   // Longest substring first

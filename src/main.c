@@ -52,7 +52,6 @@ static void OpenOneGamepad(int i);
 static uint32 GetActiveControllers(void);
 static void HandleVolumeAdjustment(int volume_adjustment);
 static void HandleGamepadAxisInput(GamepadInfo *gi, int axis, Sint16 value);
-static int RemapSdlButton(int button);
 static void HandleGamepadInput(GamepadInfo *gi, int button, bool pressed);
 static void HandleInput(int keyCode, int keyMod, bool pressed);
 static void HandleCommand(uint32 j, bool pressed);
@@ -1305,7 +1304,7 @@ static void OpenOneGamepad(int i) {
   }
 }
 
-static int RemapSdlButton(int button) {
+int RemapSdlButton(int button) {
   switch (button) {
   case SDL_CONTROLLER_BUTTON_A: return kGamepadBtn_A;
   case SDL_CONTROLLER_BUTTON_B: return kGamepadBtn_B;
@@ -1331,7 +1330,8 @@ static void HandleGamepadInput(GamepadInfo *gi, int button, bool pressed) {
     return;
   gi->modifiers ^= 1 << button;
   if (pressed)
-    gi->last_cmd[button] = FindCmdForGamepadButton(button + gi->index * kGamepadBtn_Count, gi->modifiers);
+    gi->last_cmd[button] = GameMenuPadCommand(&g_menu, gi->index, button,
+        FindCmdForGamepadButton(button + gi->index * kGamepadBtn_Count, gi->modifiers));
   if (gi->last_cmd[button] != 0)
     HandleCommand(gi->last_cmd[button], pressed);
 }
