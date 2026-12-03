@@ -128,3 +128,7 @@ Additionally, the following commands are available:
 | Alt+Enter | Toggle Fullscreen     |
 | Shift+F1-F10 | Save snapshot |
 | Ctrl+F1-F10 | Replay the snapshot |
+
+## Credits
+
+- Toad and Toadette sprites: "Expanded SMW Sprites for Mario, Luigi, Toad and Toadette (Part 1: SMW Power-Ups)" by [GlacialSiren484](https://www.spriters-resource.com/submitter/GlacialSiren484) and contributors, from The Spriters Resource. Used with credit, as the sheet asks; yellow Toad is a recolor of their Toad.
