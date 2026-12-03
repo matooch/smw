@@ -7,6 +7,7 @@
 #include "common_rtl.h"
 #include "snes/snes.h"
 #include "assets/smw_assets.h"
+#include "config.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -550,15 +551,19 @@ const uint16 *SmwAlternatingPalette(const uint16 *stock) {
   return SmwCharacterPalette(SmwPlayerCharacter(), stock - kPlayerPalettes >= 20);
 }
 
-// Controls follow the player, not the slot: as in the stock game one pad is shared, and with two pads players 1 and 2
-// have their own. Players 3 and 4 also have their own keys or pads.
+// Controls follow the player, not the slot. A player whose own pad is connected plays with it (and their own keys) alone;
+// without one, player 1's pad and keys work for them too, as the stock game shares one pad.
 bool SmwAlternatingReadController(void) {
   if (!g_alt_players || misc_game_mode < 0x0b)
     return false;
   int c = SmwPlayerMember();
-  int port = (io_controllers_plugged_in & 0x80) && c < 2 ? c : 0;
-  uint8 hold1 = (&io_controller_hold1_copyp1)[port], hold2 = (&io_controller_hold2_copyp1)[port];
-  uint8 press1 = (&io_controller_press1_copyp1)[port], press2 = (&io_controller_press2_copyp1)[port];
+  bool own_pad = c > 0 && GamepadConnected(c);
+  int port = c == 1 && (own_pad || (io_controllers_plugged_in & 0x80)) ? 1 : 0;
+  uint8 hold1 = 0, hold2 = 0, press1 = 0, press2 = 0;
+  if (c < 2 || !own_pad) {
+    hold1 = (&io_controller_hold1_copyp1)[port], hold2 = (&io_controller_hold2_copyp1)[port];
+    press1 = (&io_controller_press1_copyp1)[port], press2 = (&io_controller_press2_copyp1)[port];
+  }
   if (c >= 2) {
     uint16 pad = RtlLocalPlayerInput(c);
     uint8 own1 = 0, own2 = 0;

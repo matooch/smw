@@ -1317,6 +1317,10 @@ static void OpenOneGamepad(int i) {
   }
 }
 
+bool GamepadConnected(int player) {
+  return g_gamepad[player].joystick_id != -1;
+}
+
 int RemapSdlButton(int button) {
   switch (button) {
   case SDL_CONTROLLER_BUTTON_A: return kGamepadBtn_A;

@@ -71,7 +71,7 @@ Simultaneous play can also be started directly, which preselects it on the setup
 ./smw --simultaneous-coop 4
 ```
 
-Players 1 and 2 use the first two controllers, or `Controls` and `ControlsP2` in `smw.ini`. Players 3 and 4 use `ControlsP3` and `ControlsP4`, or the third and fourth controllers. In alternating play with one controller, the controller is passed between turns, as in the original game.
+Players 1 and 2 use the first two controllers, or `Controls` and `ControlsP2` in `smw.ini`. Players 3 and 4 use `ControlsP3` and `ControlsP4`, or the third and fourth controllers. In alternating play, each player whose own controller is connected plays their turns with it, and only with it. A player without one uses player 1's controller (and their own keys), so with one controller it is passed between turns, as in the original game.
 
 By default the players are Mario, Luigi, blue Toad and yellow Toad: red, green, blue and yellow, as the Yoshis. On the party setup screen press **Select** to pick player 1's character, **Select** again for the next player, and **B** (or A) to change it to the next character nobody else has: Mario, Luigi, blue Toad, yellow Toad or Toadette. Left and Right also move between players; Up, Down, Start or Y go back to the rows. Controls stay with the player whatever character they pick.
 
