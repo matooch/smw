@@ -752,6 +752,13 @@ error_reading:;
     return 1;
   }
   g_window = window;
+  static uint32 icon_pixels[64 * 64];
+  SmwWindowIcon(icon_pixels);
+  SDL_Surface *icon = SDL_CreateRGBSurfaceFrom(icon_pixels, 64, 64, 32, 64 * 4, 0xff0000, 0xff00, 0xff, 0xff000000);
+  if (icon) {
+    SDL_SetWindowIcon(window, icon);
+    SDL_FreeSurface(icon);
+  }
   SDL_SetWindowHitTest(window, HitTestCallback, NULL);
   SDL_StopTextInput();
 

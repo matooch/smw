@@ -190,14 +190,18 @@ void SmwDrawMenuText(int x, int y, const char *s, uint16 fill) {
 }
 
 // A 16x16 piece of a character's player graphics: the second tile row is 16 tiles on, as in GFX32.
+static unsigned SpriteInk(const uint8 *gfx, int px, int py) {
+  int gx = 15 - px;  // Turned to face right.
+  const uint8 *planes = gfx + (py >> 3) * 16 * 32 + (gx >> 3) * 32 + (py & 7) * 2;
+  int shift = 7 - (gx & 7);
+  return ((planes[0] >> shift) & 1) | (((planes[1] >> shift) & 1) << 1) |
+         (((planes[16] >> shift) & 1) << 2) | (((planes[17] >> shift) & 1) << 3);
+}
+
 static void SetupSprite16(int x, int y, const uint8 *gfx, const uint16 *palette) {
   for (int py = 0; py < 16; ++py)
     for (int px = 0; px < 16; ++px) {
-      int gx = 15 - px;  // Turned to face right.
-      const uint8 *planes = gfx + (py >> 3) * 16 * 32 + (gx >> 3) * 32 + (py & 7) * 2;
-      int shift = 7 - (gx & 7);
-      unsigned ink = ((planes[0] >> shift) & 1) | (((planes[1] >> shift) & 1) << 1) |
-                     (((planes[16] >> shift) & 1) << 2) | (((planes[17] >> shift) & 1) << 3);
+      unsigned ink = SpriteInk(gfx, px, py);
       if (ink)
         SetupPixel(x + px, y + py, ink >= 6 ? palette[ink - 6] : kPlayerFixedColors[ink]);
     }
@@ -216,6 +220,20 @@ static void SetupPlayer(int x, int y, int character) {
 
 static void SetupHead(int x, int y, int character) {
   SetupSprite16(x, y, SetupTile(character, 112), SmwCharacterPalette(character, false));
+}
+
+// Big Mario standing, from the game's own graphics, as 64x64 ARGB pixels for the window and taskbar icon.
+void SmwWindowIcon(uint32 *out) {
+  const uint8 *head = SetupTile(0, kPlayerGFXRt_HeadTilePointerIndex[0x46]);
+  const uint8 *body = SetupTile(0, kPlayerGFXRt_BodyTilePointerIndex[0x46]);
+  const uint16 *palette = SmwCharacterPalette(0, false);
+  for (int y = 0; y < 64; ++y)
+    for (int x = 0; x < 64; ++x) {
+      int sx = (x >> 1) - 8, sy = y >> 1;  // 16x32 in the middle of 32x32, doubled.
+      unsigned ink = sx < 0 || sx >= 16 ? 0 : SpriteInk(sy < 16 ? head : body, sx, sy & 15);
+      uint16 c = ink >= 6 ? palette[ink - 6] : kPlayerFixedColors[ink];
+      out[y * 64 + x] = !ink ? 0 : 0xff000000u | (c & 31) * 255 / 31 << 16 | (c >> 5 & 31) * 255 / 31 << 8 | (c >> 10 & 31) * 255 / 31;
+    }
 }
 
 enum { kPanelX = 20, kPanelY = 114, kPanelW = 216, kPanelH = 60 };

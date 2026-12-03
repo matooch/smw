@@ -31,6 +31,7 @@ void SmwLoadCoopCharacters(void);
 bool SmwHasCharacter(int character);
 const uint8 *SmwCharacterGfx(int character);
 const uint16 *SmwCharacterPalette(int character, bool fire);
+void SmwWindowIcon(uint32 *out);
 
 // Player setup after file select (smw_player_setup.c). The step returns one of these or the stock result (0 or 1).
 enum { kPlayerSetupWaiting = 0xff, kPlayerSetupBack = 0xfe, kPlayerSetupNative = 0xfd };
