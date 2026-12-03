@@ -1241,7 +1241,15 @@ typedef struct CoopCharacter {
   uint16 palette[2][10];
   uint8 own[0x8000 / 32];  // By 8x8 tile of the copy: drawn by the sheet (the cape and the rest stay the game's).
 } CoopCharacter;
-static CoopCharacter g_coop_characters[2];
+static CoopCharacter g_coop_characters[3];  // Toad, Toadette, and yellow Toad (Toad recolored).
+
+// Yellow Toad: blue Toad with his blues turned to yellows and golds; light blues become pale yellow.
+static uint16 YellowFromBlue(uint16 c) {
+  int r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
+  if (b <= r + 4)
+    return c;
+  return b | (r < 16 ? b * 4 / 5 : g) << 5 | (r * 3 / 5) << 10;
+}
 
 void SmwLoadCoopCharacters(void) {
   static const char *const kFiles[] = {"coop_characters.dat", "assets/coop_characters.dat"};
@@ -1274,6 +1282,10 @@ void SmwLoadCoopCharacters(void) {
     }
   }
   free(data);
+  g_coop_characters[2] = g_coop_characters[0];  // Shares Toad's tiles.
+  for (int f = 0; f < 2; ++f)
+    for (int i = 0; i < 10; ++i)
+      g_coop_characters[2].palette[f][i] = YellowFromBlue(g_coop_characters[0].palette[f][i]);
   return;
 bad:
   fprintf(stderr, "Ignoring coop_characters.dat: it is not a valid file.\n");
@@ -1284,15 +1296,27 @@ bad:
   free(data);
 }
 
-static const CoopCharacter *CoopCharacterOf(int p) {
-  return p >= 2 && g_coop_characters[p - 2].gfx ? &g_coop_characters[p - 2] : NULL;
+static const CoopCharacter *CoopCharacterOf(int c) {
+  return c >= 2 && c <= 4 && g_coop_characters[c - 2].gfx ? &g_coop_characters[c - 2] : NULL;
+}
+
+static const CoopCharacter *CoopPlayerCharacter(int p) {
+  return CoopCharacterOf(SmwCharacterOfPlayer(p));
+}
+
+// The palette for a player's tiles that are not their character's own: Mario's or Luigi's, or a recolored Mario for
+// the Toads and Toadette (and players 3 and 4 without coop_characters.dat).
+static const uint16 *CoopStockPalette(int p, uint8 power) {
+  int c = SmwCharacterOfPlayer(p);
+  return c < 2 ? kPlayerPalettes + c * 10 + (power == 3 ? 20 : 0) : kCoopExtraPalettes[p >= 2 ? p - 2 : 0];
 }
 
 bool SmwHasCharacter(int character) {
   return character < 2 || CoopCharacterOf(character);
 }
 
-// Character 0-3 (Mario, Luigi, Toad, Toadette): player graphics in GFX32's layout, and colors 6-15 of its palette.
+// Character 0-4 (Mario, Luigi, Toad, Toadette, yellow Toad): player graphics in GFX32's layout, and colors 6-15 of its
+// palette.
 const uint8 *SmwCharacterGfx(int character) {
   const CoopCharacter *ch = CoopCharacterOf(character);
   return ch ? ch->gfx : kGfx32;
@@ -1305,18 +1329,18 @@ const uint16 *SmwCharacterPalette(int character, bool fire) {
 
 // The player graphics GFX32 for player p: their character's tiles, or the game's own.
 static const uint8 *CoopGfx32(int p) {
-  const CoopCharacter *ch = CoopCharacterOf(p);
+  const CoopCharacter *ch = CoopPlayerCharacter(p);
   return ch ? ch->gfx : kGfx32;
 }
 
 // Whether a piece's graphics are the character's own tiles, which use its palette.
 static bool CoopCharacterTile(int p, const uint8 *gfx) {
-  const CoopCharacter *ch = CoopCharacterOf(p);
+  const CoopCharacter *ch = CoopPlayerCharacter(p);
   return ch && gfx >= ch->gfx && gfx < ch->gfx + kGfx32_SIZE && ch->own[(gfx - ch->gfx) >> 5];
 }
 
 static const uint16 *CoopCharacterPalette(int p, uint8 power) {
-  const CoopCharacter *ch = CoopCharacterOf(p);
+  const CoopCharacter *ch = CoopPlayerCharacter(p);
   return ch ? ch->palette[power == 3] : NULL;
 }
 
@@ -1331,9 +1355,10 @@ static const uint8 *SmwCoopTileGfx(const CoopPlayer *cp, const CoopTile *t) {
     unsigned base = t->flags & 1 ? PPU_objTileAdr2(g_ppu) : PPU_objTileAdr1(g_ppu);
     return (const uint8 *)(g_ppu->vram + ((base + (t->chr >> 4) * 0x100 + (t->chr & 15) * 16) & 0x7fff));
   }
-  // The dynamic tiles are uploaded from RAM; a 16x16 one is followed by its second row 0x200 bytes on.
-  if (CoopCharacterOf(cp - g_coop) && ram >= 0x2000 && ram + 0x240 <= 0x2000 + kGfx32_SIZE)
-    return CoopGfx32(cp - g_coop) + ram - 0x2000;  // GFX32 is copied to RAM at 0x2000.
+  // The dynamic tiles are uploaded from RAM; a 16x16 one is followed by its second row 0x200 bytes on. GFX32 is copied
+  // to RAM at 0x2000, as the first player's character: the others' come from their own copy.
+  if (ram >= 0x2000 && ram + 0x240 <= 0x2000 + kGfx32_SIZE)
+    return CoopGfx32(cp - g_coop) + ram - 0x2000;
   return ram + 0x240 <= 0x20000 ? g_ram + ram : NULL;
 }
 
@@ -1351,7 +1376,7 @@ static int SmwPrepareCoopSprites(CoopSprite *out) {
     uint8 power = cp->bubbled ? 0 : CTX8(p, player_current_power_up);
     s->bubble = cp->bubbled;
     s->count = 0;
-    s->palette = p >= 2 ? kCoopExtraPalettes[p - 2] : kPlayerPalettes + (p == 0 ? 0 : power == 3 ? 30 : 10);
+    s->palette = CoopStockPalette(p, power);
     s->character_palette = CoopCharacterPalette(p, power);
     if (cp->bubbled) {
       // Small player's P-Balloon pose inside the bubble.
@@ -1606,8 +1631,7 @@ static void HudSprite16(int x, int y, const uint8 *gfx, const uint16 *palette, i
 
 static void HudHead(int x, int y, int p) {
   uint8 power = CTX8(p, player_current_power_up);
-  const uint16 *palette = p == 0 ? GetPlayerPalette() : p == 1 ? kPlayerPalettes + (power == 3 ? 30 : 10)
-                                                              : kCoopExtraPalettes[p - 2];
+  const uint16 *palette = p == 0 ? GetPlayerPalette() : CoopStockPalette(p, power);
   unsigned t = kHudHeadTile;
   const uint8 *gfx = CoopGfx32(p) + ((t & 0xf7) << 6) + ((t & 8) ? 0x4000 : 0);
   const uint16 *full = CoopCharacterPalette(p, power);

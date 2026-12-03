@@ -44,6 +44,7 @@ void SmwDrawMenuText(int x, int y, const char *s, uint16 fill);
 void SmwAlternatingSetPlayers(int players);
 bool SmwAlternatingActive(void);
 int SmwPlayerCharacter(void);
+int SmwCharacterOfPlayer(int p);
 void SmwAlternatingNewGame(void);
 void SmwAlternatingBeforeSwitch(void);
 void SmwAlternatingApplyGfx(void);
