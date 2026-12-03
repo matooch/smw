@@ -1251,6 +1251,72 @@ static uint16 YellowFromBlue(uint16 c) {
   return b | (r < 16 ? b * 4 / 5 : g) << 5 | (r * 3 / 5) << 10;
 }
 
+// Changes a 4bpp 8x8 tile's colors through map (color -> color).
+static void RecolorTile(uint8 *tile, const uint8 map[16]) {
+  for (int y = 0; y < 8; ++y)
+    for (int x = 0; x < 8; ++x) {
+      int b = 7 - x;
+      uint8 *p = tile + y * 2;
+      int ink = (p[0] >> b & 1) | (p[1] >> b & 1) << 1 | (p[16] >> b & 1) << 2 | (p[17] >> b & 1) << 3, to = map[ink];
+      p[0] = (p[0] & ~(1 << b)) | (to & 1) << b;
+      p[1] = (p[1] & ~(1 << b)) | (to >> 1 & 1) << b;
+      p[16] = (p[16] & ~(1 << b)) | (to >> 2 & 1) << b;
+      p[17] = (p[17] & ~(1 << b)) | (to >> 3 & 1) << b;
+    }
+}
+
+static int ColorDistance(uint16 a, uint16 b) {
+  int dr = (a & 31) - (b & 31), dg = (a >> 5 & 31) - (b >> 5 & 31), db = (a >> 10 & 31) - (b >> 10 & 31);
+  return dr * dr + dg * dg + db * db;
+}
+
+// The cape is the game's own tiles, which Mario's palette colors yellow (15), orange (14) and dark red (8); a
+// character's palette has other colors there. Its copy of the cape is redrawn with a yellow from its normal palette
+// (the cape is never worn with fire), freeing a color the normal palette has twice if there is no yellow, and the
+// game's fixed orange (4) and brown (3). Then the cape counts as the character's own tiles.
+static void CoopYellowCape(CoopCharacter *ch) {
+  // The cape's 16x16 tiles (kPlayerGFXRt_CapeTilePointerIndex, kPlayerGFXRt_DATA_00E1D4) and 8x8 ones (00E1D4).
+  static const uint8 kCape16[] = {0x0a, 0x22, 0x2c, 0x40, 0x42, 0x44, 0x6e, 0x84, 0x86, 0x88, 0x8a,
+                                  0x8c, 0x8e, 0x92, 0xa4, 0xa6, 0xac, 0xae, 0xca, 0xcc, 0xeb, 0xed};
+  static const uint8 kCape8[] = {0x00, 0x01, 0x03, 0x06, 0x80, 0x81, 0x82, 0x84, 0x86, 0x90, 0x91, 0xce};
+  uint16 *normal = ch->palette[0];
+  int yellow = -1;
+  for (int i = 0; i < 10; ++i)
+    if ((normal[i] & 31) >= 24 && (normal[i] >> 5 & 31) >= 24 && (normal[i] >> 10 & 31) < 16)
+      yellow = i;
+  if (yellow < 0) {
+    // The twin whose fire color is nearest takes its pixels.
+    int best = INT_MAX, from = -1, to = -1;
+    for (int i = 0; i < 10; ++i)
+      for (int j = i + 1; j < 10; ++j)
+        if (normal[i] == normal[j] && ColorDistance(ch->palette[1][i], ch->palette[1][j]) < best)
+          best = ColorDistance(ch->palette[1][i], ch->palette[1][j]), from = j, to = i;
+    if (from < 0)
+      return;
+    uint8 merge[16];
+    for (int k = 0; k < 16; ++k)
+      merge[k] = k == from + 6 ? to + 6 : k;
+    for (int t = 0; t < kGfx32_SIZE / 32; ++t)
+      if (ch->own[t])
+        RecolorTile(ch->gfx + 32 * t, merge);
+    normal[from] = 31 | 31 << 5;
+    yellow = from;
+  }
+  uint8 cape[16];
+  for (int k = 0; k < 16; ++k)
+    cape[k] = k == 15 ? yellow + 6 : k == 14 ? 4 : k == 8 ? 3 : k;
+  for (int i = 0; i < (int)(sizeof(kCape16) + sizeof(kCape8)); ++i) {
+    int t = i < (int)sizeof(kCape16) ? kCape16[i] : kCape8[i - sizeof(kCape16)];
+    for (int k = 0; k < (i < (int)sizeof(kCape16) ? 4 : 1); ++k) {
+      int tile = t + (k & 1) + (k >> 1) * 16;  // A 16x16 tile's second row is 16 tiles on.
+      if (!ch->own[tile] && 32 * tile + 32 <= kGfx32_SIZE) {
+        RecolorTile(ch->gfx + 32 * tile, cape);
+        ch->own[tile] = 1;
+      }
+    }
+  }
+}
+
 void SmwLoadCoopCharacters(void) {
   static const char *const kFiles[] = {"coop_characters.dat", "assets/coop_characters.dat"};
   size_t length = 0;
@@ -1282,6 +1348,8 @@ void SmwLoadCoopCharacters(void) {
     }
   }
   free(data);
+  for (int c = 0; c < 2; ++c)
+    CoopYellowCape(&g_coop_characters[c]);
   g_coop_characters[2] = g_coop_characters[0];  // Shares Toad's tiles.
   for (int f = 0; f < 2; ++f)
     for (int i = 0; i < 10; ++i)
