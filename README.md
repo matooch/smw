@@ -41,7 +41,7 @@ From the game directory, open two terminals for a test on one computer. Start th
 
 On Windows, use `./smw.exe`. On two computers, use the host's IPv4 address on a trusted private network in both commands. Keep the same port in both commands.
 
-The host starts at the title screen as Mario. Select **2 Player Game** using the game menu. The other player starts as a spectator and takes over as Luigi when the game switches turns. The window title shows who is playing. Either machine can run the game locally when it owns the turn.
+The host starts at the title screen as Mario. Select **2 Player Game** using the game menu. The other player starts as a spectator and takes over as Luigi when the game switches turns. The window title shows who is playing. Either machine can run the game locally when it owns the turn. The player whose turn it is pauses the game for both machines by opening the game menu (Esc), and the window title of the other machine says so. The watching player's menu does not pause the game.
 
 The spectator can replay several buffered frames between display updates and can request a fresh checkpoint if it falls behind. Set `SMW_COOP_STATS=1` in the terminal before launching either copy to print simulation and display rates every five seconds.
 
@@ -49,7 +49,7 @@ To keep a shared campaign, add `--campaign co-op.campaign` on both computers. Ea
 
 Either player can open the next session with `--coop-host`. Both use their existing campaign paths, and the game restores the latest saved checkpoint available on either machine. Each player keeps their Mario or Luigi assignment when the connection host changes. Both computers save at turn handoffs and about every ten seconds during active level play. Gameplay since the latest save may need to be replayed.
 
-With a shared campaign, both game windows automatically try to reconnect after the connection drops. Keep both windows open and restore the connection. The game resumes at the latest shared checkpoint, so progress made during the interrupted turn may need to be replayed. Automatic reconnect uses the same host address and player assignments. Both players need a build with co-op protocol 10. Existing campaign files still work. To change the connection host, reopen the game with the roles swapped as described above.
+With a shared campaign, both game windows automatically try to reconnect after the connection drops. Keep both windows open and restore the connection. The game resumes at the latest shared checkpoint, so progress made during the interrupted turn may need to be replayed. Automatic reconnect uses the same host address and player assignments. Both players need a build with co-op protocol 11. Existing campaign files still work. To change the connection host, reopen the game with the roles swapped as described above.
 
 An earlier host-only campaign can be opened by its original owner using the same path. The other player joins with a new local campaign path and receives their own copy.
 
@@ -60,7 +60,7 @@ Without a shared campaign, a dropped connection ends the session. A sync error s
 After choosing a file, pick **1 Player** to **4 Players**. One player goes straight into the regular game. For two to four players, choose the connection and play style on the next screen:
 
 - **Local + Alternating** takes turns, one player at a time, as the original two-player game does. With three or four players the turns go player 1, 2, 3, 4. Each player keeps their own lives, power-up, item, coins, score and overworld position, and players out of lives are skipped.
-- **Local + Simultaneous** puts everyone in the level together, with a shared lives pool and reserve.
+- **Local + Simultaneous** puts everyone in the level together, with a shared lives pool and reserve. Players can carry each other: hold Y against a ducking player to pick them up, then let go of Y to throw them forward (Up: throw up, Down: set them down). A rider's Yoshi can also eat a ducking player and spit them out with Y. A thrown player tumbles for a moment and slides to a stop; a carried player jumps to get free.
 - **Online + Alternating** (two players) opens the co-op menu to host or join, as described above. Online play for more than two players and online simultaneous play are not available yet; the setup screen says why when you pick them.
 
 Unavailable combinations are dimmed. Up and Down choose a row, Left and Right change it, and Back returns to the previous screen.
@@ -71,7 +71,7 @@ Simultaneous play can also be started directly, which preselects it on the setup
 ./smw --simultaneous-coop 4
 ```
 
-Players 1 and 2 use the first two controllers, or `Controls` and `ControlsP2` in `smw.ini`. Players 3 and 4 use `ControlsP3` and `ControlsP4`, or the third and fourth controllers. In alternating play with one controller, the controller is passed between turns, as in the original game.
+Players 1 and 2 use the first two controllers, or `Controls` and `ControlsP2` in `smw.ini`. Players 3 and 4 use `ControlsP3` and `ControlsP4`, or the third and fourth controllers. In alternating play, each player whose own controller is connected plays their turns with it, and only with it. A player without one uses player 1's controller (and their own keys), so with one controller it is passed between turns, as in the original game.
 
 By default the players are Mario, Luigi, blue Toad and yellow Toad: red, green, blue and yellow, as the Yoshis. On the party setup screen press **Select** to pick player 1's character, **Select** again for the next player, and **B** (or A) to change it to the next character nobody else has: Mario, Luigi, blue Toad, yellow Toad or Toadette. Left and Right also move between players; Up, Down, Start or Y go back to the rows. Controls stay with the player whatever character they pick.
 

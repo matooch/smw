@@ -42,7 +42,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 10,
+  kProtocolVersion = 11,
   kBufferSize = 1024 * 1024,
   kIoChunk = 64 * 1024,
   kHeaderSize = 5,
@@ -68,7 +68,7 @@ typedef enum CoopPacket {
   kHelloPacket = 1, kFramePacket, kOfferPacket, kReadyPacket, kCommitPacket,
   kCatchupRequestPacket, kCatchupCheckpointPacket,
   kStartPacket, kStartReadyPacket, kStartGoPacket, kCampaignPacket, kHeartbeatPacket,
-  kLevelCheckpointPacket, kLevelCheckpointReadyPacket,
+  kLevelCheckpointPacket, kLevelCheckpointReadyPacket, kPausePacket,
 } CoopPacket;
 
 typedef struct SocketBuffer {
@@ -88,6 +88,9 @@ struct CoopSession {
   bool catchup_requested, catchup_pending;
   bool checkpoint_requested;
   bool has_played, reconnecting;
+  bool menu_open;    // The local game menu: it pauses the game while this machine plays.
+  int pause_sent;    // The pause state the peer was last told, or -1 to tell it again.
+  bool peer_paused;  // The playing peer has paused the game.
   uint32 frame;
   uint32 turn;
   uint32 expected_hash;
@@ -645,6 +648,8 @@ static bool QueueTurn(CoopSession *s, CoopPacket kind) {
 static void StartPlay(CoopSession *s) {
   bool owns_turn = s->local_player == (s->turn & 1);
   s->phase = owns_turn ? kPlaying : kWatching;
+  s->pause_sent = -1;
+  s->peer_paused = false;
   s->takeover = owns_turn && (s->frame != 0 || s->reconnecting);
   if (s->frame || s->reconnecting)
     fprintf(stderr, "Co-op: resumed at frame %u, turn %u as %s\n",
@@ -698,6 +703,10 @@ static bool RestoreAndSaveCampaign(CoopSession *s) {
 static bool HandleControl(CoopSession *s, uint8 kind, const uint8 *data, size_t size) {
   if (kind == kHeartbeatPacket && size == 0 && s->has_played && !s->reconnecting)
     return true;
+  if (kind == kPausePacket && size == 1 && s->has_played) {
+    s->peer_paused = s->phase == kWatching && data[0];
+    return true;
+  }
 
   if (s->phase == kHello && kind == kHelloPacket && size == 14) {
     if (memcmp(data, "SMWC", 4) || Read32(data + 4) != kProtocolVersion ||
@@ -931,6 +940,7 @@ CoopFrameMode CoopNextFrame(CoopSession *s, RtlCoopInput *input, bool local_due)
       break;
     const uint8 *data = header + kHeaderSize;
     if (s->phase == kWatching && kind == kFramePacket && size == kFramePacketSize) {
+      s->peer_paused = false;
       if (Read32(data) != s->frame + 1 || data[9] > 1 ||
           (Read32(data + 4) & ~0xfffu) != 0x40000000u) {
         Fail(s, "Invalid frame data");
@@ -947,7 +957,7 @@ CoopFrameMode CoopNextFrame(CoopSession *s, RtlCoopInput *input, bool local_due)
       break;
     Consume(in, kHeaderSize + size);
   }
-  if (s->phase != kPlaying || !local_due)
+  if (s->phase != kPlaying || !local_due || CoopPaused(s))
     return kCoopFrameWait;
   if (!s->takeover)
     return kCoopFrameLocal;
@@ -1017,6 +1027,23 @@ void CoopFinishFrame(CoopSession *s, CoopFrameMode mode, const RtlCoopInput *inp
   }
 }
 
+// Only the machine that plays can pause: its menu holds the game on both machines, a watcher's menu holds nothing.
+void CoopSetMenuOpen(CoopSession *s, bool open) {
+  s->menu_open = open;
+  int paused = s->phase == kPlaying && open;
+  if (s->phase == kPlaying && !s->reconnecting && paused != s->pause_sent) {
+    uint8 *message = Queue(s, kPausePacket, 1);
+    if (message) {
+      message[0] = (uint8)paused;
+      s->pause_sent = paused;
+    }
+  }
+}
+
+bool CoopPaused(const CoopSession *s) {
+  return s->phase == kPlaying ? s->menu_open : s->phase == kWatching && s->peer_paused;
+}
+
 bool CoopIsReconnecting(const CoopSession *s) {
   return s->reconnecting && s->phase != kFailed;
 }
@@ -1045,8 +1072,14 @@ const char *CoopStatus(const CoopSession *s) {
   case kConnecting: case kHello: case kAwaitPeerCampaign: case kAwaitStart:
   case kAwaitStartReady:
   case kAwaitStartGo: return "Connecting";
-  case kPlaying: return (s->turn & 1) ? "Playing as Luigi" : "Playing as Mario";
-  case kWatching: return (s->turn & 1) ? "Watching Luigi" : "Watching Mario";
+  case kPlaying:
+    if (s->menu_open)
+      return "Paused";
+    return (s->turn & 1) ? "Playing as Luigi" : "Playing as Mario";
+  case kWatching:
+    if (s->peer_paused)
+      return (s->turn & 1) ? "Luigi paused the game" : "Mario paused the game";
+    return (s->turn & 1) ? "Watching Luigi" : "Watching Mario";
   case kAwaitOffer: case kAwaitReady: case kAwaitCommit: return "Passing the turn";
   case kRetry: return "Reconnecting...";
   case kFailed: return s->error;

@@ -930,6 +930,7 @@ error_reading:;
 
     if (g_coop) {
       CoopPoll(g_coop);
+      CoopSetMenuOpen(g_coop, g_menu.open);
       int stepped = 0;
       // Replaying buffered inputs faster than real time keeps the watcher close.
       // The active player uses the local clock, regardless of spectator progress.
@@ -972,7 +973,7 @@ error_reading:;
         last_coop_status = status;
       }
       bool reconnecting = CoopIsReconnecting(g_coop);
-      if (reconnecting && !audiopaused) {
+      if ((reconnecting || CoopPaused(g_coop)) && !audiopaused) {
         SDL_PauseAudioDevice(g_audio_device, 1);
         audiopaused = true;
       }
@@ -1315,6 +1316,10 @@ static void OpenOneGamepad(int i) {
       gi->joystick_id = joystick_id;
     }
   }
+}
+
+bool GamepadConnected(int player) {
+  return g_gamepad[player].joystick_id != -1;
 }
 
 int RemapSdlButton(int button) {

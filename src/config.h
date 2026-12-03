@@ -126,3 +126,4 @@ SDL_Keycode GetKeyboardBinding(int command);
 int FindCmdForGamepadButton(int button, uint32 modifiers);
 int GetGamepadBinding(int command);
 int RemapSdlButton(int button);
+bool GamepadConnected(int player);  // Whether a gamepad is assigned to that local player (0-3).
