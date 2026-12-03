@@ -9,6 +9,8 @@ void SmwStepLocalCoop(void);
 void SmwRunExtraPlayers(void);
 void SmwUpdatePlayerOnScreenPos(void);
 bool SmwLocalMarioBubbled(void);
+bool SmwLocalMarioCarried(void);  // Another player holds the first player, who does not move by themself.
+bool SmwLocalMarioInMouth(void);  // ... in their Yoshi's mouth, out of sight.
 bool SmwTryBubbleCurrentPlayer(void);
 int8 SmwPlayerJumpSpeed(uint8 speed, bool spin);
 uint8 SmwNextWalkFrame(uint8 frame, uint8 power);

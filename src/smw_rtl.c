@@ -125,6 +125,9 @@ typedef struct CoopPlayer {
   int bubble_vx, bubble_vy, anchor_feet;  // Velocity in 1/256 px per frame; the rescuer's last footing.
   bool had_yoshi;
   uint8 yoshi_color;
+  // Carrying another player: carried_by and carrying are a player + 1 (0 = nobody). in_mouth: held by a Yoshi.
+  uint8 carried_by, carrying, thrown;  // thrown: frames left of a throw, while the player tumbles without control.
+  bool in_mouth;
   int tile_count;
   CoopTile tiles[kCoopMaxTiles];
   // This frame's dynamic tiles (player head, body and cape, Yoshi head and body, a small extra) as RAM addresses.
@@ -564,6 +567,119 @@ static void SmwStepRescueBubble(int p) {
   }
 }
 
+// Players carry each other: a ducking player is picked up by holding Y (or X) against them, or caught by a ridden
+// Yoshi's tongue. Letting go of Y throws them forward, up with Up held, or sets them down with Down held; Y again
+// spits them out of Yoshi's mouth. A thrown player tumbles, ducked, without control for a moment, and slides to a
+// stop like a P-switch. A held player gets free by jumping.
+enum { kCarryThrowFrames = 40, kCarryKickSpeed = 0x30, kCarryUpSpeed = -0x60 };
+enum { kReleaseDrop, kReleaseKick, kReleaseUp, kReleaseEscape };
+
+static bool CoopCanBeCarried(int p) {
+  CoopPlayer *cp = &g_coop[p];
+  return CoopAlive(p) && !cp->carried_by && !cp->carrying && !cp->thrown && !CTX8(p, player_current_state) &&
+         CTX8(p, player_ducking_flag) && !CTX8(p, player_in_air_flag) && !CTX8(p, player_riding_yoshi_flag);
+}
+
+static void CoopPlaceCarried(int p) {
+  CoopPlayer *cp = &g_coop[p];
+  int c = cp->carried_by - 1, side = CTX8(c, player_facing_direction) ? 1 : -1;
+  int x = IntMax(0, IntMin(CoopX(c) + side * (cp->in_mouth ? 20 : 12), CoopLevelWidth() - 16));
+  CTX16(p, player_xpos) = CTX16(p, player_current_xpos) = x;
+  CTX16(p, player_ypos) = CTX16(p, player_current_ypos) = CoopY(c) - (cp->in_mouth ? 0 : 6);
+  CTX8(p, player_sub_xpos) = CTX8(p, player_sub_ypos) = CTX8(p, player_sub_xspeed) = 0;
+  CTX8(p, player_xspeed) = CTX8(p, player_yspeed) = 0;
+  CTX8(p, player_in_air_flag) = 0;
+  CTX8(p, player_ducking_flag) = 1;
+  CTX8(p, player_facing_direction) = CTX8(c, player_facing_direction);
+}
+
+static void CoopReleaseCarried(int p, int how) {
+  CoopPlayer *cp = &g_coop[p];
+  int c = cp->carried_by - 1, side = CTX8(c, player_facing_direction) ? 1 : -1;
+  int x = CoopX(c) + side * (how == kReleaseDrop ? 14 : cp->in_mouth ? 24 : 16);
+  CTX16(p, player_xpos) = CTX16(p, player_current_xpos) = IntMax(0, IntMin(x, CoopLevelWidth() - 16));
+  CTX16(p, player_ypos) = CTX16(p, player_current_ypos) = CoopY(c) - (how == kReleaseDrop ? 0 : 4);
+  int xspeed = how == kReleaseKick ? side * kCarryKickSpeed + (int8)CTX8(c, player_xspeed) / 4
+             : how == kReleaseUp ? (int8)CTX8(c, player_xspeed) : 0;
+  CTX8(p, player_xspeed) = (uint8)IntMax(-0x38, IntMin(xspeed, 0x38));
+  CTX8(p, player_yspeed) = (uint8)(how == kReleaseUp ? kCarryUpSpeed : how == kReleaseKick ? -0x18 :
+                                   how == kReleaseEscape ? -0x30 : 0);
+  CTX8(p, player_in_air_flag) = how == kReleaseDrop ? 0 : 11;
+  CTX8(p, player_ducking_flag) = how != kReleaseEscape;
+  cp->thrown = how == kReleaseKick || how == kReleaseUp ? kCarryThrowFrames : 0;
+  cp->carried_by = 0;
+  cp->in_mouth = false;
+  g_coop[c].carrying = 0;
+  if (how == kReleaseKick || how == kReleaseUp) {
+    CTX8(c, timer_display_player_kicking_pose) = 8;
+    io_sound_ch1 = 3;  // The shell kick.
+  }
+}
+
+static void CoopStepCarry(void) {
+  static uint16 prev_pad[kSmwMaxPlayers];
+  uint16 pad[kSmwMaxPlayers], pressed[kSmwMaxPlayers];
+  for (int p = 0; p < g_simultaneous_players; ++p) {
+    pad[p] = RtlLocalPlayerInput(p);
+    pressed[p] = pad[p] & ~prev_pad[p];
+    prev_pad[p] = pad[p];
+  }
+  enum { kJump = 0x101, kGrab = 0x202, kUp = 0x10, kDown = 0x20 };
+  for (int p = 0; p < g_simultaneous_players; ++p) {
+    CoopPlayer *cp = &g_coop[p];
+    if (!cp->carried_by)
+      continue;
+    int c = cp->carried_by - 1;
+    if (!CoopAlive(c) || !CoopAlive(p) || CTX8(c, player_current_state) || CTX8(p, player_current_state) ||
+        cp->in_mouth != (CTX8(c, player_riding_yoshi_flag) != 0))
+      CoopReleaseCarried(p, kReleaseDrop);
+    else if (pressed[p] & kJump)
+      CoopReleaseCarried(p, kReleaseEscape);
+    else if (cp->in_mouth ? (pressed[c] & kGrab) != 0 : !(pad[c] & kGrab))
+      CoopReleaseCarried(p, cp->in_mouth || !(pad[c] & (kUp | kDown)) ? kReleaseKick : pad[c] & kUp ? kReleaseUp : kReleaseDrop);
+  }
+  for (int c = 0; c < g_simultaneous_players; ++c) {
+    CoopPlayer *cc = &g_coop[c];
+    bool yoshi = CTX8(c, player_riding_yoshi_flag) != 0;
+    if (!CoopAlive(c) || cc->carrying || cc->carried_by || cc->thrown || CTX8(c, player_current_state) ||
+        !(yoshi ? pressed[c] & kGrab : pad[c] & kGrab) ||
+        (!yoshi && (CTX8(c, player_carrying_something_flag1) | CTX8(c, player_carrying_something_flag2))))
+      continue;
+    int side = CTX8(c, player_facing_direction) ? 1 : -1;
+    for (int t = 0; t < g_simultaneous_players; ++t) {
+      int dx = (CoopX(t) - CoopX(c)) * side, dy = CoopY(t) - CoopY(c);
+      if (t == c || !CoopCanBeCarried(t) || abs(dy) >= 20 || (yoshi ? dx < 4 || dx > 48 : abs(dx) >= 14))
+        continue;
+      g_coop[t].carried_by = c + 1;
+      g_coop[t].in_mouth = yoshi;
+      cc->carrying = t + 1;
+      if (!yoshi)
+        CTX8(c, timer_display_player_pick_up_pose) = 8;
+      break;
+    }
+  }
+  for (int p = 0; p < g_simultaneous_players; ++p) {
+    CoopPlayer *cp = &g_coop[p];
+    if (cp->thrown && (--cp->thrown < kCarryThrowFrames - 8) && !CTX8(p, player_in_air_flag) && !CTX8(p, player_xspeed))
+      cp->thrown = 0;  // Landed and stopped.
+    if (cp->carried_by)
+      CoopPlaceCarried(p);
+  }
+  // The first player's own controls, while carried or thrown: none, but Down to stay ducked.
+  if (g_coop[0].carried_by || g_coop[0].thrown) {
+    io_controller_hold1 = g_coop[0].thrown ? 4 : 0;
+    io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+  }
+}
+
+bool SmwLocalMarioCarried(void) {
+  return g_simultaneous_coop && g_coop[0].carried_by && SmwLocalCoopRoom();
+}
+
+bool SmwLocalMarioInMouth(void) {
+  return SmwLocalMarioCarried() && g_coop[0].in_mouth;
+}
+
 static void CoopMoveFirstTo(int p);
 
 // Called when the first player first stands in a room: everyone is placed at the entrance, keeping their power-up
@@ -628,9 +744,11 @@ void SmwStepLocalCoop(void) {
   for (int p = 0; p < g_simultaneous_players; ++p) {
     uint16 pad = RtlLocalPlayerInput(p), pressed = pad & ~prev_pad[p];
     prev_pad[p] = pad;
-    if ((pad & 0x10) && (pressed & 0x100) && CoopAlive(p) && CoopAliveCount() > 1 && !CTX8(p, player_current_state))
+    if ((pad & 0x10) && (pressed & 0x100) && CoopAlive(p) && CoopAliveCount() > 1 && !CTX8(p, player_current_state) &&
+        !g_coop[p].carried_by)
       SmwBubblePlayer(p, true);
   }
+  CoopStepCarry();
   int leader = INT_MIN;
   for (int p = 0; p < g_simultaneous_players; ++p)
     if (CoopAlive(p))
@@ -738,6 +856,10 @@ static void SmwStepExtraPlayer(int p) {
     io_controller_press1 &= ~0x40;
     io_controller_press2 &= ~0x40;
   }
+  if (cp->thrown) {
+    io_controller_hold1 = 4;  // Tumbling: stays ducked.
+    io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+  }
 
   uint8 mode = misc_game_mode, sublevels = counter_sublevels_entered, exit_action = misc_exit_level_action;
   uint8 end_timer = timer_end_level, music = io_music_ch1, music_backup = misc_music_register_backup;
@@ -804,6 +926,10 @@ void SmwCoopBeginNormalSprites(void) {
 void SmwCoopEndNormalSprites(void) {
   if (!CoopSpritesActive())
     return;
+  // A player carrying another holds them as a carried sprite: the carry pose, and no spin jump or shell grab.
+  for (int p = 0; p < g_simultaneous_players; ++p)
+    if (g_coop[p].carrying && !g_coop[p].in_mouth && !CTX8(p, player_riding_yoshi_flag))
+      CTX8(p, player_carrying_something_flag1) = CTX8(p, player_carrying_something_flag2) = 1;
   for (int p = 1; p < g_simultaneous_players; ++p)
     if (CoopAlive(p) && !CTX8(p, sprites_yoshi_slot_index))
       CTX8(p, player_riding_yoshi_flag) = CTX8(p, player_relative_yposition_during_screen_shake) = 0;
@@ -1054,9 +1180,19 @@ void SmwRunExtraPlayers(void) {
     return;
   bool frozen = player_current_state == 9 || timer_end_level || timer_end_level_via_keyhole;
   SmwPlayerCtxStore(0);
-  for (int p = 1; p < g_simultaneous_players && misc_game_mode == 0x14; ++p)
-    if (CoopAlive(p))
-      frozen ? SmwDrawFrozenExtraPlayer(p) : SmwStepExtraPlayer(p);
+  for (int p = 1; p < g_simultaneous_players && misc_game_mode == 0x14; ++p) {
+    if (!CoopAlive(p))
+      continue;
+    if (g_coop[p].carried_by && !frozen) {
+      CoopPlaceCarried(p);  // After the carrier's move, where it was done.
+      if (g_coop[p].in_mouth)
+        g_coop[p].tile_count = 0;
+      else
+        SmwDrawFrozenExtraPlayer(p);
+      continue;
+    }
+    frozen ? SmwDrawFrozenExtraPlayer(p) : SmwStepExtraPlayer(p);
+  }
 }
 
 // Per axis: when a player leaves or rejoins the group the focus jumps, so the jump is

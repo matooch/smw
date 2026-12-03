@@ -60,7 +60,7 @@ Without a shared campaign, a dropped connection ends the session. A sync error s
 After choosing a file, pick **1 Player** to **4 Players**. One player goes straight into the regular game. For two to four players, choose the connection and play style on the next screen:
 
 - **Local + Alternating** takes turns, one player at a time, as the original two-player game does. With three or four players the turns go player 1, 2, 3, 4. Each player keeps their own lives, power-up, item, coins, score and overworld position, and players out of lives are skipped.
-- **Local + Simultaneous** puts everyone in the level together, with a shared lives pool and reserve.
+- **Local + Simultaneous** puts everyone in the level together, with a shared lives pool and reserve. Players can carry each other: hold Y against a ducking player to pick them up, then let go of Y to throw them forward (Up: throw up, Down: set them down). A rider's Yoshi can also eat a ducking player and spit them out with Y. A thrown player tumbles for a moment and slides to a stop; a carried player jumps to get free.
 - **Online + Alternating** (two players) opens the co-op menu to host or join, as described above. Online play for more than two players and online simultaneous play are not available yet; the setup screen says why when you pick them.
 
 Unavailable combinations are dimmed. Up and Down choose a row, Left and Right change it, and Back returns to the previous screen.

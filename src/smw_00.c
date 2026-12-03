@@ -2306,7 +2306,7 @@ void GameMode14_InLevel() {  // 00a1da
         mirror_current_layer1_ypos += shaking_layer1_disp_y;
       }
       UpdateStatusBarCounters();
-      if (!SmwLocalMarioBubbled())
+      if (!SmwLocalMarioBubbled() && !SmwLocalMarioInMouth())
         PlayerDraw();
       UpdateCurrentPlayerPositionRAM();
       GameMode14_InLevel_00C47E();
@@ -3492,7 +3492,7 @@ LABEL_11:
         } while (--v4);
       }
     }
-    if (!SmwLocalMarioBubbled()) {
+    if (!SmwLocalMarioBubbled() && !SmwLocalMarioCarried()) {
       SmwPlayerCtxSelfTest();
       GameMode14_InLevel_HandlePlayerState();
       SmwPlayerCtxSelfTest();
