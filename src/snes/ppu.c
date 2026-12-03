@@ -13,9 +13,10 @@
 
 extern bool g_new_ppu;
 void PpuDrawWholeLineOldPpu(Ppu *ppu, int line);
-static void PpuDrawWholeLine(Ppu *ppu, uint y);
+static void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest);
 
 static bool ppu_evaluateSprites(Ppu* ppu, int line, bool wide, int candle_offset);
+static uint32_t PpuHudColor(const Ppu *ppu, int index);
 static uint16_t ppu_getVramRemap(Ppu* ppu);
 
 
@@ -130,6 +131,8 @@ void ppu_runLine(Ppu* ppu, int line) {
       memset(&ppu->brightnessMult[32], ppu->brightnessMult[31], 31);
     }
 
+    if (ppu->hudCapture && line - 1 < kPpuHudLines)
+      memset(ppu->hudCapture + (line - 1) * kPpuXPixels, 0, kPpuXPixels * 4);
     // evaluate sprites
     ClearBackdrop(&ppu->objBuffer, ppu->extraLeftRight);
     ppu->lineHasSprites = false;
@@ -144,12 +147,36 @@ void ppu_runLine(Ppu* ppu, int line) {
       }
     }
 
-    if (g_new_ppu || ppu->extraLeftRight) {
-      PpuDrawWholeLine(ppu, line);
+    if (g_new_ppu || ppu->extraLeftRight || ppu->fullWorldForeground) {
+      PpuDrawWholeLine(ppu, line, ppu->renderBuffer + (line - 1) * ppu->renderPitch);
     } else {
       PpuDrawWholeLineOldPpu(ppu, line);
     }
   }
+}
+
+void ppu_drawWorldRow(Ppu *ppu, int row, uint8 *dest) {
+  int y = (row + 1) & 255;
+  int delta = row + 1 - y;
+  uint16 v0 = ppu->vScroll[0], v1 = ppu->vScroll[1];
+  bool sprites = ppu->lineHasSprites, range_over = ppu->rangeOver, time_over = ppu->timeOver;
+  ppu->vScroll[0] += delta;
+  ppu->vScroll[1] += delta;
+  ppu->lineHasSprites = false;
+  ppu->extendedWorldRow = true;
+  if (!PPU_forcedBlank(ppu)) {
+    ClearBackdrop(&ppu->objBuffer, ppu->extraLeftRight);
+    ppu->lineHasSprites = ppu_evaluateSprites(ppu, row, false, 0);
+    if (ppu->wideLeft[4] || ppu->wideRight[4])
+      ppu->lineHasSprites |= ppu_evaluateSprites(ppu, row, true, 0);
+  }
+  PpuDrawWholeLine(ppu, y, dest);
+  ppu->extendedWorldRow = false;
+  ppu->lineHasSprites = sprites;
+  ppu->rangeOver = range_over;
+  ppu->timeOver = time_over;
+  ppu->vScroll[0] = v0;
+  ppu->vScroll[1] = v1;
 }
 
 typedef struct PpuWindows {
@@ -689,8 +716,12 @@ static void PpuDrawWideForeground(Ppu *ppu, int y, bool sub, bool mosaic) {
   for (int i = 0; i < win.nr; i++) {
     if (win.bits & (1 << i))
       continue;
-    PpuDrawWideForegroundSpan(ppu, sub, y, win.edges[i], IntMin(win.edges[i + 1], 0), mosaic);
-    PpuDrawWideForegroundSpan(ppu, sub, y, IntMax(win.edges[i], kPpuXPixels), win.edges[i + 1], mosaic);
+    if (ppu->extendedWorldRow || ppu->fullWorldForeground) {
+      PpuDrawWideForegroundSpan(ppu, sub, y, win.edges[i], win.edges[i + 1], mosaic);
+    } else {
+      PpuDrawWideForegroundSpan(ppu, sub, y, win.edges[i], IntMin(win.edges[i + 1], 0), mosaic);
+      PpuDrawWideForegroundSpan(ppu, sub, y, IntMax(win.edges[i], kPpuXPixels), win.edges[i + 1], mosaic);
+    }
   }
 }
 
@@ -714,13 +745,15 @@ static void PpuDrawBackgrounds(Ppu *ppu, int y, bool sub) {
     if (ppu->lineHasSprites)
       PpuDrawSprites(ppu, y, sub, true);
 
-    bool mosaic_size = PPU_mosaicSize(ppu) > 1;
+    bool mosaic_size = !ppu->extendedWorldRow && PPU_mosaicSize(ppu) > 1;
     bool foreground_mosaic = mosaic_size && PPU_mosaicEnabled(ppu, 0);
-    if (foreground_mosaic)
-      PpuDrawBackground_4bpp_mosaic(ppu, y, sub, 0, 0xc000, 0x8000);
-    else
-      PpuDrawBackground_4bpp(ppu, y, sub, 0, 0xc000, 0x8000);
-    if (ppu->extraLeftRight && ppu->wideForegroundTile && IS_SCREEN_ENABLED(ppu, sub, 0))
+    if (!ppu->extendedWorldRow && !ppu->fullWorldForeground) {
+      if (foreground_mosaic)
+        PpuDrawBackground_4bpp_mosaic(ppu, y, sub, 0, 0xc000, 0x8000);
+      else
+        PpuDrawBackground_4bpp(ppu, y, sub, 0, 0xc000, 0x8000);
+    }
+    if (ppu->wideForegroundTile && IS_SCREEN_ENABLED(ppu, sub, 0))
       PpuDrawWideForeground(ppu, y, sub, foreground_mosaic);
 
     if (mosaic_size && PPU_mosaicEnabled(ppu, 1))
@@ -728,8 +761,21 @@ static void PpuDrawBackgrounds(Ppu *ppu, int y, bool sub) {
     else
       PpuDrawBackground_4bpp(ppu, y, sub, 1, 0xb100, 0x7100);
 
+    if (ppu->extendedWorldRow)
+      return;
     uint bg3prio = PPU_bg3priority(ppu) ? 0xf200 : 0x3200;
-    if (mosaic_size && PPU_mosaicEnabled(ppu, 2))
+    if (ppu->hudCapture && PPU_bgTilemapAdr(ppu, 2) == 0x5000 && ppu->drawStatusBar && y <= 37) {
+      // The status bar goes to its own overlay so it stays put while the world zooms.
+      if (sub)
+        return;
+      PpuPixelPrioBufs layer = {0};
+      PpuDrawBackground_2bpp(ppu, y, sub, 2, bg3prio, 0x1200, layer.data);
+      const PpuZbufType *tiles = layer.data + kPpuExtraLeftRight;
+      uint32_t *hud = ppu->hudCapture + (y - 1) * kPpuXPixels;
+      for (int x = 0; x < kPpuXPixels; x++)
+        if ((tiles[x] & 0xff) && !hud[x])
+          hud[x] = PpuHudColor(ppu, tiles[x] & 0xff);
+    } else if (mosaic_size && PPU_mosaicEnabled(ppu, 2))
       PpuDrawBackground_2bpp_mosaic(ppu, y, sub, 2, bg3prio, 0x1200);
     else if (ppu->extraLeftRight && PPU_bgTilemapAdr(ppu, 2) == 0x5000 &&
              ppu->statusBarAtEdges && ppu->drawStatusBar && y <= 37) {
@@ -804,10 +850,9 @@ static void PpuDrawOverworldBackdrop(const Ppu *ppu, uint32 *dst, int left, int 
   }
 }
 
-static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
+static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest) {
+  uint32 *dst = (uint32 *)dest + ppu->renderOrigin - ppu->extraLeftRight;
   if (PPU_forcedBlank(ppu)) {
-    uint8 *dst = &ppu->renderBuffer[(y - 1) * ppu->renderPitch +
-                   (ppu->renderOrigin - ppu->extraLeftRight) * sizeof(uint32)];
     size_t n = sizeof(uint32) * (256 + ppu->extraLeftRight * 2);
     memset(dst, 0, n);
     return;
@@ -838,9 +883,6 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
   };
   uint32 cw_clip_math = ((cwin.bits & kCwBitsMod[PPU_clipMode(ppu)]) ^ kCwBitsMod[PPU_clipMode(ppu) + 4]) |
     ((cwin.bits & kCwBitsMod[PPU_preventMathMode(ppu)]) ^ kCwBitsMod[PPU_preventMathMode(ppu) + 4]) << 8;
-
-  uint32 *dst = (uint32*)&ppu->renderBuffer[(y - 1) * ppu->renderPitch] +
-                ppu->renderOrigin - ppu->extraLeftRight;
 
   uint32 windex = 0;
   do {
@@ -901,6 +943,13 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y) {
   } while (cw_clip_math >>= 1, ++windex < cwin.nr);
 }
 
+static uint32_t PpuHudColor(const Ppu *ppu, int index) {
+  uint16_t c = ppu->cgram[index];
+  // Alpha marks a drawn pixel; the frame copy drops it.
+  return 0xff000000 | ppu->brightnessMult[c & 31] << 16 |
+         ppu->brightnessMult[(c >> 5) & 31] << 8 | ppu->brightnessMult[(c >> 10) & 31];
+}
+
 static bool ppu_evaluateSprites(Ppu* ppu, int line, bool wide, int candle_offset) {
   static const uint8 spriteSizes[8][2] = {
     {8, 16}, {8, 32}, {8, 64}, {16, 32},
@@ -916,13 +965,18 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line, bool wide, int candle_offset
   int spritesFound = 0;
   int tilesFound = 0;
   for (int i = 0; i < count; i++) {
-    uint8_t y = ppu->oam[index] >> 8;
-    // check if the sprite is on this line and get the sprite size
-    uint8_t row = line - y;
+    int y = ppu->oam[index] >> 8;
+    // The port hides unused OAM entries at 0xf0. Out-of-view world rows
+    // also need signed Y so a sprite at the top cannot wrap to the bottom.
+    if (ppu->extendedWorldRow && y == 0xf0) {
+      index += 2;
+      continue;
+    }
+    int row = ppu->extendedWorldRow ? line - (y > 0xf0 ? y - 256 : y) : (uint8)(line - y);
     int oamFlags = (ppu->highOam[index >> 3] >> (index & 7)) & 3;
     int spriteSize = spriteSizes[PPU_objSize(ppu)][oamFlags >> 1];
     int spriteHeight = PPU_objInterlace(ppu) ? spriteSize / 2 : spriteSize;
-    if(row < spriteHeight) {
+    if (row >= 0 && row < spriteHeight) {
       // in y-range, get the x location, using the high bit as well
       int rawX = ppu->oam[index] & 0xff;
       int x = rawX - (oamFlags & 1) * 256;
@@ -992,6 +1046,18 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line, bool wide, int candle_offset
                 px_right = IntMin(px_right, -tile_x);
               else
                 px_left = IntMax(px_left, 256 - tile_x);
+            }
+            if (ppu->hudCapture && index == ppu->hudSpriteIndex && !ppu->extendedWorldRow &&
+                line < kPpuHudLines) {
+              uint32_t *hud = ppu->hudCapture + line * kPpuXPixels;
+              for (int px = px_left; px < px_right; px++) {
+                int shift = oam1 & 0x4000 ? px : 7 - px;
+                uint32 bits = plane >> shift;
+                int pixel = (bits >> 0) & 1 | (bits >> 7) & 2 | (bits >> 14) & 4 | (bits >> 21) & 8;
+                if (pixel && tile_x + px >= 0 && tile_x + px < kPpuXPixels)
+                  hud[tile_x + px] = PpuHudColor(ppu, paletteBase + pixel);
+              }
+              continue;
             }
             PpuZbufType *dst = ppu->objBuffer.data + tile_x + px_left + kPpuExtraLeftRight;
 

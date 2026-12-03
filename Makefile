@@ -23,7 +23,7 @@ $(TARGET_EXEC): $(OBJS) $(RES)
 	$(CC) $^ -o $@ $(LDFLAGS) $(SDLFLAGS) $(COOP_LIBS)
 
 %.o : %.c
-	$(CC) -c $(CFLAGS) $< -o $@
+	$(CC) -c $(CFLAGS) -MMD -MP $< -o $@
 
 #$(RES): src/platform/win32/smw.rc
 #	@echo "Generating Windows resources"
@@ -33,9 +33,12 @@ smw_assets.dat:
 	@echo "Extracting game resources"
 	$(PYTHON) assets/restool.py
 
+# Rebuild objects whose headers changed; stale struct layouts corrupt memory silently.
+-include $(OBJS:.o=.d)
+
 clean: clean_obj clean_gen
 clean_obj:
-	@$(RM) $(OBJS) $(TARGET_EXEC)
+	@$(RM) $(OBJS) $(OBJS:.o=.d) $(TARGET_EXEC)
 clean_gen:
 	@$(RM) $(RES) smw_assets.dat
 	@rm -rf assets/__pycache__

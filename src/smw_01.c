@@ -774,6 +774,7 @@ void SpawnNormalSpriteTurnAroundSmoke_Entry2(uint8 k, uint8 r0, uint8 r1) {  // 
 }
 
 void ProcessNormalSprites() {  // 01808c
+  SmwCoopBeginNormalSprites();
   player_carrying_something_flag1 = player_carrying_something_flag2;
   player_carrying_something_flag2 = 0;
   misc_player_on_solid_sprite = 0;
@@ -783,7 +784,9 @@ void ProcessNormalSprites() {  // 01808c
   for (int8 i = 11; i >= 0; --i) {
     spr_current_slotid = i;
     ProcessNormalSprites_GetNormalSpriteOAMIndexAndDecrementTimers(i);
-    ProcessNormalSprites_HandleSprite(i);
+    if (SmwCoopBeginSprite(i))
+      ProcessNormalSprites_HandleSprite(i);
+    SmwCoopEndSprite();
   }
   if (flag_run_cluster_sprites)
     ProcessClusterSprites();
@@ -791,6 +794,7 @@ void ProcessNormalSprites() {  // 01808c
     player_riding_yoshi_flag = 0;
     player_relative_yposition_during_screen_shake = 0;
   }
+  SmwCoopEndNormalSprites();
 }
 
 uint8 CheckIfNormalSpriteOffScreen(uint8 k) {  // 0180cb
@@ -3353,6 +3357,7 @@ uint8 CheckPlayerToNormalSpriteColl_ReturnNoContact() {  // 01a7f5
 }
 
 uint8 CheckPlayerToNormalSpriteColl_ProcessInteract(uint8 k) {  // 01a7f7
+  SmwCoopRetargetForSprite(k);
   if ((uint8)(player_current_xpos - GetSprXPos(k) + 80) >= 0xA0)
     return 0;
   if ((uint8)(player_current_ypos - GetSprYPos(k) + 96) >= 0xC0)
@@ -3364,6 +3369,8 @@ uint8 CheckPlayerToNormalSpriteColl_ProcessInteract(uint8 k) {  // 01a7f7
 uint8 CheckPlayerToNormalSpriteColl_01A80F(uint8 k) {  // 01a80f
   uint8 v8;
   CollInfo ci;
+
+  SmwCoopRetargetForSprite(k);
 
   if (player_current_state)
     return 0;
@@ -4319,7 +4326,16 @@ void NormalSpritePlatformGFXRt_01B37E(uint8 k, uint8 a) {  // 01b37e
   FinishOAMWrite(k, 2, a);
 }
 
-uint8 SolidSpriteBlock(uint8 k) {  // 01b457
+static uint8 SolidSpriteBlock_Player(uint8 k);
+uint8 SolidSpriteBlock(uint8 k) {
+  uint8 r = SolidSpriteBlock_Player(k);
+  // Everyone else gets to stand on it too.
+  for (int p = SmwCoopNextSolidPlayer(-1); p >= 0; p = SmwCoopNextSolidPlayer(p))
+    SolidSpriteBlock_Player(k);
+  return r;
+}
+
+static uint8 SolidSpriteBlock_Player(uint8 k) {  // 01b457
   uint8 r = CheckPlayerToNormalSpriteColl_ProcessInteract(k);
   if (!r)
     return 0;
@@ -4584,7 +4600,14 @@ uint8 FinishOAMWrite_01B844(uint16 r4w) {  // 01b844
   return (uint16)(r4w - mirror_current_layer1_xpos) >= 0x100;
 }
 
-void SprXXX_TurnBlockBridge_01B852(uint8 k, uint16 t) {  // 01b852
+static void SprXXX_TurnBlockBridge_Player(uint8 k, uint16 t);
+void SprXXX_TurnBlockBridge_01B852(uint8 k, uint16 t) {
+  SprXXX_TurnBlockBridge_Player(k, t);
+  for (int p = SmwCoopNextSolidPlayer(-1); p >= 0; p = SmwCoopNextSolidPlayer(p))
+    SprXXX_TurnBlockBridge_Player(k, t);
+}
+
+static void SprXXX_TurnBlockBridge_Player(uint8 k, uint16 t) {  // 01b852
   uint8 R0 = t;
   uint8 r2 = t >> 8;
   uint8 r14 = R0;
@@ -5470,7 +5493,8 @@ void SprXXX_PowerUps_01C4F0(uint8 k) {  // 01c4f0
 void SprXXX_PowerUps_01C538(uint8 k, uint8 a) {  // 01c538
   uint8 v2 = player_current_power_up | (4 * (a - 116));
   if (kSprXXX_PowerUps_ItemBoxSprite[v2]) {
-    player_current_item_box = kSprXXX_PowerUps_ItemBoxSprite[v2];
+    if (!SmwCoopStoreReserve(kSprXXX_PowerUps_ItemBoxSprite[v2]))
+      player_current_item_box = kSprXXX_PowerUps_ItemBoxSprite[v2];
     io_sound_ch3 = 11;
   }
   kSprXXX_PowerUps_HandlePowerUpPtrs[kSprXXX_PowerUps_GivePowerPtrIndex[v2]](k);
@@ -5773,7 +5797,19 @@ void Spr05F_BrownChainedPlatform_01C9E2(uint8 k) {  // 01c9e2
   spr_current_slotid = k;
 }
 
-void sub_1C9EC(uint8 k, PointU16 pt) {  // 01c9ec
+static void sub_1C9EC_Player(uint8 k, PointU16 pt);
+void sub_1C9EC(uint8 k, PointU16 pt) {
+  sub_1C9EC_Player(k, pt);
+  for (int p = SmwCoopNextSolidPlayer(-1); p >= 0; p = SmwCoopNextSolidPlayer(p)) {
+    uint8 on_top = spr_table1602[k], seen = spr_table160e[k];
+    sub_1C9EC_Player(k, pt);
+    // A player not on the platform must not clear what another one set.
+    spr_table1602[k] |= on_top;
+    spr_table160e[k] |= seen;
+  }
+}
+
+static void sub_1C9EC_Player(uint8 k, PointU16 pt) {  // 01c9ec
   uint16 t = pt.x - mirror_current_layer1_xpos + 16;
   uint8 v1 = flag_sprites_locked | (t >= 0x120);
   spr_table15c4[k] = v1;
@@ -7826,6 +7862,16 @@ LABEL_43:
   sprites_tile_priority = v8;
 }
 
+bool SmwMarioCanMountYoshi(uint8 k) {
+  CollInfo ci;
+  SetHiLo(&ci.r10, &ci.r4, GetSprXPos(k) + 4);
+  SetHiLo(&ci.r11, &ci.r5, GetSprYPos(k) + 19);
+  ci.r6 = ci.r7 = 8;
+  StandardSpriteToSpriteCollisionChecks_GetMarioClipping(&ci);
+  return StandardSpriteToSpriteCollisionChecks_CheckContact(&ci) && player_in_air_flag &&
+         !(player_riding_yoshi_flag | player_carrying_something_flag1) && (player_yspeed & 0x80) == 0;
+}
+
 void Spr035_Yoshi(uint8 k) {  // 01ebca
   player_freeze_player_flag = 0;
   flag_display_yoshis_wings = yoshi_yoshi_has_wings;
@@ -7858,7 +7904,8 @@ void Spr035_Yoshi(uint8 k) {  // 01ebca
         uint8 tt = misc_intro_level_flag | flag_yoshi_saved | (ow_players_map[player_current_character] - 1);
         if (!tt) {
           ++flag_yoshi_saved;
-          misc_display_message = 3;
+          if (SmwCoopYoshiThanks())
+            misc_display_message = 3;
         }
       }
       spr_table1602[k] = kSpr035_Yoshi_GrowingAniSequence[(uint8)(v1 - 1) >> 3];
@@ -7890,14 +7937,8 @@ LABEL_27:
       SetFacingDirectionBasedOnSpeed(k);
       if (CheckNormalSpriteLevelColl_Wall(k))
         ChangeNormalSpriteDirection_FlipXSpeedAndDirection(k);
-      CollInfo ci;
-      SetHiLo(&ci.r10, &ci.r4, GetSprXPos(k) + 4);
-      SetHiLo(&ci.r11, &ci.r5, GetSprYPos(k) + 19);
-      ci.r7 = 8;
-      ci.r6 = 8;
-      StandardSpriteToSpriteCollisionChecks_GetMarioClipping(&ci);
-      if (StandardSpriteToSpriteCollisionChecks_CheckContact(&ci) && player_in_air_flag &&
-          !(player_riding_yoshi_flag | player_carrying_something_flag1) && (player_yspeed & 0x80) == 0) {
+      if (SmwMarioCanMountYoshi(k)) {
+        SmwCoopYoshiMounted(k);
         Spr035_Yoshi_01EDCE(k, 1);
         player_xspeed = 0;
         player_yspeed = 0;

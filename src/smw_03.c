@@ -814,6 +814,7 @@ void Spr0C0_SinkingLavaPlatform_Draw(uint8 k) {  // 03873a
   FinishOAMWrite(k, 2, 2);
 }
 
+static void Spr0BF_MegaMole_Player(uint8 k);
 void Spr0BF_MegaMole(uint8 k) {  // 038770
   Spr0BF_MegaMole_Draw(k);
   if (spr_current_status[k] == 8) {
@@ -839,19 +840,25 @@ void Spr0BF_MegaMole(uint8 k) {  // 038770
       }
       if (!v1)
         spr_table151c[k] = spr_table157c[k];
-      if (CheckPlayerToNormalSpriteCollision(k) & 1) {
-        if (sign8(player_ypos - GetSprYPos(k) + 40)) {
-          if ((player_yspeed & 0x80) == 0) {
-            misc_player_on_solid_sprite = 1;
-            spr_decrementing_table154c[k] = 6;
-            player_yspeed = 0;
-            player_ypos = GetSprYPos(k) + (player_riding_yoshi_flag ? -58 : -42);
-            player_xpos += (int8)sprites_position_disp;
-          }
-        } else if (!(spr_table15d0[k] | spr_decrementing_table154c[k])) {
-          DamagePlayer_Hurt();
-        }
+      Spr0BF_MegaMole_Player(k);
+      for (int p = SmwCoopNextSolidPlayer(-1); p >= 0; p = SmwCoopNextSolidPlayer(p))
+        Spr0BF_MegaMole_Player(k);
+    }
+  }
+}
+
+static void Spr0BF_MegaMole_Player(uint8 k) {
+  if (CheckPlayerToNormalSpriteCollision(k) & 1) {
+    if (sign8(player_ypos - GetSprYPos(k) + 40)) {
+      if ((player_yspeed & 0x80) == 0) {
+        misc_player_on_solid_sprite = 1;
+        spr_decrementing_table154c[k] = 6;
+        player_yspeed = 0;
+        player_ypos = GetSprYPos(k) + (player_riding_yoshi_flag ? -58 : -42);
+        player_xpos += (int8)sprites_position_disp;
       }
+    } else if (!(spr_table15d0[k] | spr_decrementing_table154c[k])) {
+      DamagePlayer_Hurt();
     }
   }
 }
@@ -1130,9 +1137,8 @@ void Spr0BC_BowserStatue_Draw(uint8 k) {  // 038b3d
   FinishOAMWrite(k, 0xFF, 2);
 }
 
+static void Spr0B8_CarrotTopLiftUpperLeft_Player(uint8 k);
 void Spr0B8_CarrotTopLiftUpperLeft(uint8 k) {  // 038c2f
-  CollInfo ci;
-
   Spr0B7_CarrotTopLiftUpperRight_Draw(k);
   if (!flag_sprites_locked) {
     SubOffscreen_Bank03_Entry1(k);
@@ -1148,21 +1154,28 @@ void Spr0B8_CarrotTopLiftUpperLeft(uint8 k) {  // 038c2f
     UpdateNormalSpritePosition_Y(k);
     spr_table151c[k] = spr_xpos_lo[k];
     UpdateNormalSpritePosition_X(k);
-    Spr0B7_CarrotTopLiftUpperRight_038CE4(k, &ci);
-    StandardSpriteToSpriteCollisionChecks_GetSpriteClippingA(k, &ci);
-    if (StandardSpriteToSpriteCollisionChecks_CheckContact(&ci) && (player_yspeed & 0x80) == 0) {
-      uint8 v2 = player_xpos - spr_table151c[k] + 28;
-      if (spr_spriteid[k] == 0xB8)
-        v2 = player_xpos - spr_table151c[k] + 84;
-      uint8 v3 = v2;
-      uint8 v4 = player_riding_yoshi_flag ? 48 : 32;
-      if (sign8(kSpr0B7_CarrotTopLiftUpperRight_DATA_038BAA[v3] + spr_ypos_lo[k] - (player_ypos + v4))) {
-        uint8 r0 = v4 - 3;
-        player_ypos = GetSprYPos(k) + kSpr0B7_CarrotTopLiftUpperRight_DATA_038BAA[v3] - r0;
-        player_yspeed = 0;
-        misc_player_on_solid_sprite = 1;
-        player_xpos += (int8)sprites_position_disp;
-      }
+    Spr0B8_CarrotTopLiftUpperLeft_Player(k);
+    for (int p = SmwCoopNextSolidPlayer(-1); p >= 0; p = SmwCoopNextSolidPlayer(p))
+      Spr0B8_CarrotTopLiftUpperLeft_Player(k);
+  }
+}
+
+static void Spr0B8_CarrotTopLiftUpperLeft_Player(uint8 k) {
+  CollInfo ci;
+  Spr0B7_CarrotTopLiftUpperRight_038CE4(k, &ci);
+  StandardSpriteToSpriteCollisionChecks_GetSpriteClippingA(k, &ci);
+  if (StandardSpriteToSpriteCollisionChecks_CheckContact(&ci) && (player_yspeed & 0x80) == 0) {
+    uint8 v2 = player_xpos - spr_table151c[k] + 28;
+    if (spr_spriteid[k] == 0xB8)
+      v2 = player_xpos - spr_table151c[k] + 84;
+    uint8 v3 = v2;
+    uint8 v4 = player_riding_yoshi_flag ? 48 : 32;
+    if (sign8(kSpr0B7_CarrotTopLiftUpperRight_DATA_038BAA[v3] + spr_ypos_lo[k] - (player_ypos + v4))) {
+      uint8 r0 = v4 - 3;
+      player_ypos = GetSprYPos(k) + kSpr0B7_CarrotTopLiftUpperRight_DATA_038BAA[v3] - r0;
+      player_yspeed = 0;
+      misc_player_on_solid_sprite = 1;
+      player_xpos += (int8)sprites_position_disp;
     }
   }
 }
@@ -3408,6 +3421,7 @@ void StandardSpriteToSpriteCollisionChecks_GetMarioClipping(CollInfo *ci) {  // 
     v0 += 2;
   ci->r3 = kStandardSpriteToSpriteCollisionChecks_MarioClippingHeight[v0];
   SetHiLo(&ci->r9, &ci->r1, player_ypos + kStandardSpriteToSpriteCollisionChecks_MarioClipDispY[v0]);
+  SmwCoopNoteMarioClip(ci);
 }
 
 void StandardSpriteToSpriteCollisionChecks_GetSpriteClippingA(uint8 k, CollInfo *ci) {  // 03b69f
@@ -3427,7 +3441,12 @@ void StandardSpriteToSpriteCollisionChecks_GetSpriteClippingB(uint8 k, CollInfo 
 }
 
 
-uint8 StandardSpriteToSpriteCollisionChecks_CheckContact(CollInfo *ci) {  // 03b72b
+static uint8 StandardSpriteToSpriteCollisionChecks_CheckContact_Boxes(CollInfo *ci);
+uint8 StandardSpriteToSpriteCollisionChecks_CheckContact(CollInfo *ci) {
+  return StandardSpriteToSpriteCollisionChecks_CheckContact_Boxes(ci) || SmwCoopRetryMarioContact(ci);
+}
+
+static uint8 StandardSpriteToSpriteCollisionChecks_CheckContact_Boxes(CollInfo *ci) {  // 03b72b
   for (uint8 i = 1; (i & 0x80) == 0; --i) {
     uint8 r0 = *(&ci->r0 + i);
     uint8 v4 = r0 - *(&ci->r4 + i);

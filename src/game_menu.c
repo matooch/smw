@@ -11,7 +11,7 @@
 
 enum { kDisplay, kControls, kPlay, kOnline, kAbout, kTabCount };
 enum { kRowStart = 44, kRowHeight = 13 };
-static const char *const kTabs[] = {"Display", "Keys", "Play", "Co-op", "About"};
+static const char *const kTabs[] = {"Display", "Input", "Play", "Co-op", "About"};
 static const char *const kButtons[] = {
   "Up", "Down", "Left", "Right", "Select", "Start", "A", "B", "X", "Y", "L", "R",
 };
@@ -24,7 +24,10 @@ static void SaveSettings(const GameMenu *m) {
   fprintf(file, "1 %d %d %d %d", m->framing, m->scale, m->scanlines, m->speed);
   for (int i = 0; i < kGameMenuButtons; i++)
     fprintf(file, " %d", (int)m->bindings[i]);
-  fprintf(file, " %d\n", m->hud_edges);
+  fprintf(file, " %d", m->hud_edges);
+  for (int i = 0; i < kGameMenuButtons; i++)
+    fprintf(file, " %d", m->pad_bindings[i]);
+  fprintf(file, "\n");
   fclose(file);
 }
 
@@ -49,8 +52,18 @@ void GameMenuInit(GameMenu *m, int default_scale) {
     int hud_edges;
     if (fscanf(file, "%d", &hud_edges) == 1)
       m->hud_edges = hud_edges == 1;
+    for (int i = 0, button; i < kGameMenuButtons && fscanf(file, "%d", &button) == 1; i++)
+      m->pad_bindings[i] = (unsigned)button <= kGamepadBtn_Count ? button : 0;
   }
   fclose(file);
+}
+
+// The player setup's Online choice: the co-op tab with Host and Join.
+void GameMenuOpenOnline(GameMenu *m) {
+  m->open = true;
+  m->tab = kOnline;
+  m->row = 0;
+  m->edit = -1;
 }
 
 void GameMenuClose(GameMenu *m) {
@@ -79,6 +92,30 @@ int GameMenuKeyCommand(const GameMenu *m, SDL_Keycode key, SDL_Keymod mod) {
   if (cmd >= kKeys_Controls && cmd <= kKeys_Controls_Last && m->bindings[cmd - kKeys_Controls])
     return 0;
   return cmd;
+}
+
+// A button bound in the menu plays its control on every pad (each for its own player), and the button smw.ini gave
+// that control no longer does.
+int GameMenuPadCommand(const GameMenu *m, int player, int button, int cmd) {
+  int base = player ? kKeys_ControlsP2 + 12 * (player - 1) : kKeys_Controls;
+  for (int i = 0; i < kGameMenuButtons; i++)
+    if (m->pad_bindings[i] == button + 1)
+      return base + i;
+  if (cmd >= base && cmd < base + kGameMenuButtons && m->pad_bindings[cmd - base])
+    return 0;
+  return cmd;
+}
+
+static int PadBinding(const GameMenu *m, int row) {
+  return m->pad_bindings[row] ? m->pad_bindings[row] - 1 : GetGamepadBinding(kKeys_Controls + row);
+}
+
+static const char *PadName(int button) {
+  static const char *const kNames[kGamepadBtn_Count] = {
+    "A", "B", "X", "Y", "Back", "Guide", "Start", "L3", "R3", "LB", "RB",
+    "D-Up", "D-Down", "D-Left", "D-Right", "LT", "RT",
+  };
+  return button >= 0 && button < kGamepadBtn_Count ? kNames[button] : "None";
 }
 
 static int RowCount(const GameMenu *m, const GameMenuInfo *info) {
@@ -192,6 +229,24 @@ static void Rebind(GameMenu *m, SDL_Keycode key) {
   SaveSettings(m);
 }
 
+// Every pad button already plays a control, so a button another control has swaps with this one's.
+static void RebindPad(GameMenu *m, int button) {
+  int row = m->edit, old = PadBinding(m, row);
+  m->edit = -1;
+  if (button < 0)
+    return;
+  int cmd = GameMenuPadCommand(m, 0, button, FindCmdForGamepadButton(button, 0));
+  if (cmd && cmd != kKeys_Controls + row) {
+    if (cmd > kKeys_Controls_Last || old < 0) {
+      strcpy(m->notice, "BUTTON IS ALREADY USED");
+      return;
+    }
+    m->pad_bindings[cmd - kKeys_Controls] = old + 1;
+  }
+  m->pad_bindings[row] = button + 1;
+  SaveSettings(m);
+}
+
 bool GameMenuEvent(GameMenu *m, const GameMenuInfo *info, const SDL_Event *event,
                    int mouse_x, int mouse_y, GameMenuAction *action) {
   *action = kMenuNone;
@@ -215,6 +270,13 @@ bool GameMenuEvent(GameMenu *m, const GameMenuInfo *info, const SDL_Event *event
   } else if (m->tab == kControls && m->edit >= 0) {
     if (key != SDLK_UNKNOWN)
       Rebind(m, key);
+    else if (guide)
+      m->edit = -1;
+    else if (event->type == SDL_CONTROLLERBUTTONDOWN)
+      RebindPad(m, RemapSdlButton(event->cbutton.button));
+    else if (event->type == SDL_CONTROLLERAXISMOTION && event->caxis.value >= 16000 &&
+             (event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT))
+      RebindPad(m, event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? kGamepadBtn_L2 : kGamepadBtn_R2);
   } else {
     if (event->type == SDL_KEYDOWN && event->key.repeat &&
         (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_TAB))
@@ -340,7 +402,7 @@ static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row
     }
     break;
   case kControls:
-    return m->edit == row ? "Press a key..." : SDL_GetKeyName(Binding(m, row));
+    return m->edit == row ? "Press a key or button" : SDL_GetKeyName(Binding(m, row));
   case kPlay:
     if (row == 0)
       return info->online ? "1x" : (const char *const[]){"50%", "100%", "200%"}[m->speed];
@@ -394,8 +456,11 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
     Text(&c, 17, y + 3, RowLabel(m, info, row), 19, 1, chosen ? highlight : primary);
     char value_buf[32];
     const char *value = RowValue(m, info, row, value_buf, sizeof(value_buf));
-    int x = m->tab == kOnline && !info->online ? 75 : 122;
-    int max_chars = (241 - x) / 6;
+    int x = m->tab == kOnline && !info->online ? 75 : m->tab == kControls ? 65 : 122;
+    int max_chars = (m->tab == kControls && m->edit != row ? 175 : 241) - x;
+    max_chars /= 6;
+    if (m->tab == kControls && m->edit != row)
+      Text(&c, 181, y + 3, PadName(PadBinding(m, row)), 10, 1, chosen ? primary : muted);
     size_t len = strlen(value);
     if (m->tab == kOnline && !info->online && m->edit == row && len > (size_t)max_chars)
       value += len - max_chars;
@@ -415,6 +480,7 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
   const char *hint = completed ? "Checkpoint saved to both players" : m->notice[0] ? m->notice : m->edit >= 0 ?
       (m->tab == kOnline ? "Enter done / Ctrl-Backspace clear" : "Esc cancel") :
       m->tab == kDisplay ? "Native view with level background" :
+      m->tab == kControls ? "Keyboard and pad / Enter to change" :
       "Tab pages / Arrows / Enter select";
   Text(&c, 15, 207, hint, 38, 1, m->notice[0] ? highlight : muted);
 }

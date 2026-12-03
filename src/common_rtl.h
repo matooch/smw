@@ -37,6 +37,8 @@ void SimpleHdma_DoLine(SimpleHdma *c);
 void RtlHdmaSetup(uint8 which, uint8 transfer_unit, uint8 reg, uint32 addr, uint8 indirect_bank);
 
 extern uint8 g_ram[0x20000];
+extern bool g_simultaneous_coop;
+extern int g_simultaneous_players;
 extern uint8 *g_sram;
 extern int g_sram_size;
 extern const uint8 *g_rom;
@@ -124,6 +126,8 @@ void RtlApuUpload(const uint8 *p);
 void RtlRenderAudio(int16 *audio_buffer, int samples, int channels);
 void RtlPushApuState();
 bool RtlRunFrame(uint32 inputs);
+void RtlSetExtraInputs(uint32 p3_p4);
+uint16 RtlLocalPlayerInput(int player);
 // Co-op frames and checkpoints are used at frame boundaries on the game thread.
 typedef struct RtlCoopInput {
   uint32 controllers;

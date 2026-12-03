@@ -55,12 +55,38 @@ An earlier host-only campaign can be opened by its original owner using the same
 
 Without a shared campaign, a dropped connection ends the session. A sync error stops play. Share the terminal output when reporting a test failure.
 
+## Local multiplayer
+
+After choosing a file, pick **1 Player** to **4 Players**. One player goes straight into the regular game. For two to four players, choose the connection and play style on the next screen:
+
+- **Local + Alternating** takes turns, one player at a time, as the original two-player game does. With three or four players the turns go player 1, 2, 3, 4. Each player keeps their own lives, power-up, item, coins, score and overworld position, and players out of lives are skipped.
+- **Local + Simultaneous** puts everyone in the level together, with a shared lives pool and reserve.
+- **Online + Alternating** (two players) opens the co-op menu to host or join, as described above. Online play for more than two players and online simultaneous play are not available yet; the setup screen says why when you pick them.
+
+Unavailable combinations are dimmed. Up and Down choose a row, Left and Right change it, and Back returns to the previous screen.
+
+Simultaneous play can also be started directly, which preselects it on the setup screen:
+
+```
+./smw --simultaneous-coop 4
+```
+
+Players 1 and 2 use the first two controllers, or `Controls` and `ControlsP2` in `smw.ini`. Players 3 and 4 use `ControlsP3` and `ControlsP4`, or the third and fourth controllers. In alternating play with one controller, the controller is passed between turns, as in the original game.
+
+By default the players are Mario, Luigi, blue Toad and yellow Toad: red, green, blue and yellow, as the Yoshis. On the party setup screen press **Select** to pick player 1's character, **Select** again for the next player, and **B** (or A) to change it to the next character nobody else has: Mario, Luigi, blue Toad, yellow Toad or Toadette. Left and Right also move between players; Up, Down, Start or Y go back to the rows. Controls stay with the player whatever character they pick.
+
+Toad, yellow Toad and Toadette are drawn from `assets/coop_characters.dat`; yellow Toad is blue Toad recolored. Without that file nobody can pick, simultaneous players 3 and 4 are recolored Marios, and alternating play is limited to two players. On the overworld map the Toads and Toadette are shown as Mario in their colors, and a short notice names whose turn it is.
+
+Toad and Toadette come from "Expanded SMW Sprites for Mario, Luigi, Toad and Toadette (Part 1: SMW Power-Ups)" by GlacialSiren484 and contributors, on The Spriters Resource. The sheet is free to use with credit. To rebuild the file from the sheet, run `python assets/coop_characters.py <sheet.png> smw_assets.dat assets/coop_characters.dat`.
+
 ## Usage and controls
 
 Press **Esc** to open the game menu. Use Tab to switch pages, the arrow keys to navigate, and Enter to select. A controller can open the menu with Guide and switch pages with the shoulder buttons. You can also click tabs and settings.
 
 - **Display** changes scan lines, window resolution, fullscreen, and widescreen framing. The 16:9 and 21:9 views draw extra visible level tiles in stock horizontal stages. The game's background fills space beyond streamed tiles or level edges. The overworld keeps its centered map and original border, surrounded by a parchment backdrop. Stock horizontal levels load ordinary sprites ahead of the wider view under the same rules for all peers. HUD placement keeps the counters in their classic position or moves them toward the edges.
-- **Keys** changes player one's keyboard bindings. Display, speed, and binding preferences are stored in `smw-menu.cfg`.
+- **Input** changes player one's keyboard bindings and the controller buttons. Pick a control and press a key or a pad button for it. A pad button applies to every controller, each for its own player. Picking a button another control already uses swaps the two. Display, speed, and binding preferences are stored in `smw-menu.cfg`.
+
+The window icon is Mario from the game's graphics. To use your own picture, put a PNG named `smw-icon.png` (256x256 works well) next to `smw.ini`.
 - **Play** selects offline game speed and saves or loads local snapshots. In co-op, it shows the saved frame and offers a manual checkpoint during your active level turn. Wait for the saved frame to advance before relying on the new save.
 - **Co-op** hosts, joins, or disconnects over TCP. Enter the host IPv4 address, port, and your local campaign path. Use different paths on each process when testing on one computer.
 - **About** shows the build version and co-op protocol.

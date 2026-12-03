@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <SDL.h>
@@ -19,6 +20,7 @@
 
 #include "types.h"
 #include "smw_rtl.h"
+#include "third_party/stb/stb_image.h"
 #include "common_cpu_infra.h"
 #include "config.h"
 #include "coop.h"
@@ -51,7 +53,6 @@ static void OpenOneGamepad(int i);
 static uint32 GetActiveControllers(void);
 static void HandleVolumeAdjustment(int volume_adjustment);
 static void HandleGamepadAxisInput(GamepadInfo *gi, int axis, Sint16 value);
-static int RemapSdlButton(int button);
 static void HandleGamepadInput(GamepadInfo *gi, int button, bool pressed);
 static void HandleInput(int keyCode, int keyMod, bool pressed);
 static void HandleCommand(uint32 j, bool pressed);
@@ -83,7 +84,7 @@ static SDL_Window *g_window;
 
 static uint8 g_paused, g_turbo, g_replay_turbo = true, g_cursor = true;
 static uint8 g_current_window_scale;
-static uint32 g_input_state;
+static uint64 g_input_state;
 static bool g_display_perf;
 static int g_curr_fps;
 static int g_ppu_render_flags = 0;
@@ -95,7 +96,7 @@ static CoopSession *g_coop;
 static bool g_coop_enabled, g_allow_stretched_original;
 static ByteArray g_offline_state;
 
-static GamepadInfo g_gamepad[2];
+static GamepadInfo g_gamepad[kMaxLocalPlayers];
 
 extern Snes *g_snes;
 
@@ -111,8 +112,10 @@ void Warning(const char *error) {
 }
 
 static GamepadInfo *GetGamepadInfo(SDL_JoystickID id) {
-  return (g_gamepad[0].joystick_id == id) ? &g_gamepad[0] :
-    (g_gamepad[1].joystick_id == id) ? &g_gamepad[1] : NULL;
+  for (int i = 0; i < kMaxLocalPlayers; i++)
+    if (g_gamepad[i].joystick_id == id)
+      return &g_gamepad[i];
+  return NULL;
 }
 
 void ChangeWindowScale(int scale_step) {
@@ -212,10 +215,87 @@ static void UpdateNativeViewport(void) {
   PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
 }
 
+static uint32 LerpPixel(uint32 a, uint32 b, int w) {  // w in 0..256
+  return (((a & 0xff00ff) * (256 - w) + (b & 0xff00ff) * w) >> 8 & 0xff00ff) |
+         (((a & 0x00ff00) * (256 - w) + (b & 0x00ff00) * w) >> 8 & 0x00ff00);
+}
+
+// Sharp bilinear: source pixels stay solid blocks and only their edges blend, so a
+// fractional zoom neither drops rows and columns nor blurs the whole picture.
+static void SharpBilinearTap(double pos, double out_per_src, int lo, int hi, int *index, int *weight) {
+  double t = pos - 0.5;
+  int i = (int)floor(t);
+  double f = (t - i - 0.5) * out_per_src + 0.5;
+  *weight = f <= 0 ? 0 : f >= 1 ? 256 : (int)(f * 256);
+  if (i < lo || i + 1 > hi - 1)
+    *weight = 0;
+  *index = IntMax(lo, IntMin(i, hi - 1));
+}
+
+static const uint32 *CoopSourceRow(const uint8 *ppu_pixels, int y, int rows) {
+  y = IntMax(-rows, IntMin(y, g_snes_height + rows - 1));
+  return (const uint32 *)(y < 0 || y >= g_snes_height ? SmwLocalCoopExtraRow(y)
+                                                      : ppu_pixels + y * kPpuFramePitch);
+}
+
+static void CopyCoopPixels(const uint8 *ppu_pixels, uint8 *pixel_buffer, size_t pitch) {
+  double zoom = SmwLocalCoopZoomQ8() / 256.0, s = (g_snes_height + 2 * zoom) / g_snes_height;
+  int rows = SmwLocalCoopZoomRows(), out_w = g_snes_width * 2, ky = g_menu.scanlines ? 1 : 2;
+  double left = kPpuExtraLeftRight - (g_snes_width * s - kPpuXPixels) / 2;
+  int extra = IntMin(kPpuExtraLeftRight, (int)ceil((g_snes_width * s - kPpuXPixels) / 2) + 1);
+  int col_lo = kPpuExtraLeftRight - extra, col_hi = kPpuExtraLeftRight + kPpuXPixels + extra;
+  static int col_index[kPpuBufferWidth * 2], col_weight[kPpuBufferWidth * 2];
+  for (int x = 0; x < out_w; x++)
+    SharpBilinearTap(left + (x + 0.5) / 2 * s, 2 / s, col_lo, col_hi, &col_index[x], &col_weight[x]);
+  for (int y = 0; y < g_snes_height * ky; y++) {
+    int row, row_weight;
+    SharpBilinearTap((y + 0.5) / ky * s - zoom, ky / s, -rows, g_snes_height + rows, &row, &row_weight);
+    const uint32 *a = CoopSourceRow(ppu_pixels, row, rows), *b = CoopSourceRow(ppu_pixels, row + 1, rows);
+    uint32 *out = (uint32 *)(pixel_buffer + y * (2 / ky) * pitch);
+    for (int x = 0; x < out_w; x++) {
+      int i = col_index[x], w = col_weight[x];
+      uint32 top = w ? LerpPixel(a[i], a[i + 1], w) : a[i];
+      uint32 bottom = w ? LerpPixel(b[i], b[i + 1], w) : b[i];
+      out[x] = row_weight ? LerpPixel(top, bottom, row_weight) : top;
+    }
+    if (ky == 1) {
+      uint32 *scanline = (uint32 *)((uint8 *)out + pitch);
+      for (int x = 0; x < out_w; x++)
+        scanline[x] = DimPixel(out[x], g_menu.scanlines == 1 ? 222 : 174);
+    }
+  }
+  // The status bar is drawn at its normal size over the zoomed world.
+  const uint32 *hud = g_my_ppu->hudCapture;
+  if (!hud)
+    return;
+  int hud_left = (g_snes_width - kPpuXPixels) / 2, edge = g_menu.hud_edges ? hud_left : 0;
+  for (int y = 0; y < kPpuHudLines * 2; y++) {
+    const uint32 *src = hud + y / 2 * kPpuXPixels;
+    uint32 *out = (uint32 *)(pixel_buffer + y * pitch);
+    for (int x = 0; x < kPpuXPixels; x++) {
+      if (!src[x])
+        continue;
+      int to = hud_left + x + (x < kCoopHudLeftEnd ? -edge : x >= kCoopHudRightStart ? edge : 0);
+      uint32 color = src[x] & 0xffffff, alpha = src[x] >> 24;
+      if (g_menu.scanlines && (y & 1))
+        color = DimPixel(color, g_menu.scanlines == 1 ? 222 : 174);
+      if (alpha == 0xff) {
+        out[to * 2] = out[to * 2 + 1] = color;
+      } else {  // Translucent: the slot backgrounds.
+        out[to * 2] = LerpPixel(out[to * 2], color, alpha);
+        out[to * 2 + 1] = LerpPixel(out[to * 2 + 1], color, alpha);
+      }
+    }
+  }
+}
+
 static void CopyPpuPixels(uint8 *pixel_buffer, size_t pitch) {
   const uint8 *ppu_pixels = g_other_image ? g_my_pixels : g_pixels;
-  int extra = (g_snes_width - kPpuXPixels) / 2;
-  int crop = kPpuExtraLeftRight - extra;
+  if (g_simultaneous_coop && g_other_image) {
+    CopyCoopPixels(ppu_pixels, pixel_buffer, pitch);
+    return;
+  }
+  int crop = kPpuExtraLeftRight - (g_snes_width - kPpuXPixels) / 2;
   int scale = g_menu.scanlines ? 2 : 1;
   for (int y = 0; y < g_snes_height; y++) {
     const uint8 *source = ppu_pixels + y * kPpuFramePitch + crop * 4;
@@ -236,12 +316,18 @@ static void CopyPpuPixels(uint8 *pixel_buffer, size_t pitch) {
 }
 
 void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
+  if (g_simultaneous_coop) {
+    double width = g_snes_width * (g_snes_height + 2 * SmwLocalCoopZoomQ8() / 256.0) / g_snes_height;
+    int extra = IntMin(kPpuExtraLeftRight, (int)ceil((width - kPpuXPixels) / 2) + 1);
+    PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
+  }
   g_rtl_game_info->draw_ppu_frame();
   CopyPpuPixels(pixel_buffer, pitch);
 }
 
 static void DrawPpuFrameWithPerf(bool redraw) {
-  int render_scale = g_menu.scanlines ? 2 : 1;
+  // Co-op renders at 2x so the zoomed view can be resampled cleanly.
+  int render_scale = g_menu.scanlines || (g_simultaneous_coop && g_other_image) ? 2 : 1;
   uint8 *pixel_buffer = 0;
   int pitch = 0;
 
@@ -397,7 +483,7 @@ void MkDir(const char *s) {
 
 static void ClearInputState(void) {
   g_input_state = g_turbo = 0;
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < kMaxLocalPlayers; i++) {
     g_gamepad[i].axis_buttons = 0;
     g_gamepad[i].modifiers = 0;
     memset(g_gamepad[i].last_cmd, 0, sizeof(g_gamepad[i].last_cmd));
@@ -486,6 +572,10 @@ static void ApplyGameMenuAction(GameMenuAction action) {
   }
   case kMenuHost:
   case kMenuJoin:
+    if (g_simultaneous_coop) {
+      snprintf(g_menu.notice, sizeof(g_menu.notice), "SIMULTANEOUS PROTOTYPE IS LOCAL");
+      break;
+    }
 #ifndef __SWITCH__
     if (strncmp(g_menu.campaign, "campaigns/", 10) == 0)
       MkDir("campaigns");
@@ -540,6 +630,20 @@ int main(int argc, char** argv) {
     g_debug_flag = true;
     argc -= 1, argv += 1;
   }
+  if (argc && strcmp(argv[0], "--simultaneous-coop") == 0) {
+    int players = 2;
+    bool has_count = argc == 2 && argv[1][0] >= '0' && argv[1][0] <= '9';
+    if (has_count)
+      players = atoi(argv[1]);
+    if (g_debug_flag || argc != 1 + has_count || players < 2 || players > kMaxLocalPlayers) {
+      fprintf(stderr, "Usage: smw [--config FILE] --simultaneous-coop [2-4]\n");
+      return 1;
+    }
+    g_simultaneous_coop = true;
+    g_simultaneous_players = players;
+    SmwPlayerSetupDefaults(players, true);
+    argc -= 1 + has_count, argv += 1 + has_count;
+  }
   bool coop_host = argc && strcmp(argv[0], "--coop-host") == 0;
   bool coop_join = argc && strcmp(argv[0], "--coop-join") == 0;
   g_coop_enabled = coop_host || coop_join;
@@ -562,8 +666,10 @@ int main(int argc, char** argv) {
   ParseConfigFile(config_file);
 
   LoadAssets();
+  SmwLoadCoopCharacters();
 
-  g_gamepad[0].joystick_id = g_gamepad[1].joystick_id = -1;
+  for (int i = 0; i < kMaxLocalPlayers; i++)
+    g_gamepad[i].joystick_id = -1;
   GameMenuInit(&g_menu, g_config.window_scale ? IntMin(g_config.window_scale, kMaxWindowScale) : 2);
   g_allow_stretched_original = g_config.ignore_aspect_ratio;
   g_config.ignore_aspect_ratio = g_allow_stretched_original && !g_menu.framing;
@@ -634,12 +740,31 @@ error_reading:;
     return 1;
   }
 
-  SDL_Window *window = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, window_width, window_height, g_win_flags);
+  if (g_simultaneous_coop && (game_id != kGameID_SMW || g_lunar_magic || !RtlUsesOnlyNativeFrames())) {
+    fprintf(stderr, "Simultaneous co-op requires the stock SMW native engine.\n");
+    return 1;
+  }
+  char coop_title[64];
+  snprintf(coop_title, sizeof(coop_title), "SMW | Simultaneous Co-op Prototype (%dP)", g_simultaneous_players);
+  const char *window_title = g_simultaneous_coop ? coop_title : kWindowTitle;
+  SDL_Window *window = SDL_CreateWindow(window_title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, window_width, window_height, g_win_flags);
   if(window == NULL) {
     printf("Failed to create window: %s\n", SDL_GetError());
     return 1;
   }
   g_window = window;
+  // smw-icon.png next to the game if there is one (not in the repo: no artwork is), else Mario from the game graphics.
+  static uint32 icon_pixels[64 * 64];
+  int icon_w, icon_h, icon_n;
+  uint8 *icon_png = stbi_load("smw-icon.png", &icon_w, &icon_h, &icon_n, 4);
+  SDL_Surface *icon = icon_png ?
+      SDL_CreateRGBSurfaceWithFormatFrom(icon_png, icon_w, icon_h, 32, icon_w * 4, SDL_PIXELFORMAT_RGBA32) :
+      (SmwWindowIcon(icon_pixels), SDL_CreateRGBSurfaceFrom(icon_pixels, 64, 64, 32, 64 * 4, 0xff0000, 0xff00, 0xff, 0xff000000));
+  if (icon) {
+    SDL_SetWindowIcon(window, icon);
+    SDL_FreeSurface(icon);
+  }
+  stbi_image_free(icon_png);
   SDL_SetWindowHitTest(window, HitTestCallback, NULL);
   SDL_StopTextInput();
 
@@ -722,6 +847,16 @@ error_reading:;
   while (running) {
     bool menu_dirty = false;
     SDL_Event event;
+
+    // The player setup runs the stock two-player select during an online session, and its Online choice opens the
+    // co-op menu to host or join.
+    g_player_setup_online_session = g_coop_enabled;
+    if (g_player_setup_open_online) {
+      g_player_setup_open_online = false;
+      GameMenuOpenOnline(&g_menu);
+      ClearInputState();
+      menu_dirty = true;
+    }
 
     while (SDL_PollEvent(&event)) {
       GameMenuInfo info = GetGameMenuInfo();
@@ -818,7 +953,7 @@ error_reading:;
           coop_due += coop_step;
           if (g_input_state & 0xf0)
             g_gamepad[0].axis_buttons = 0;
-          input.controllers = 0x40000000u | ((g_input_state | g_gamepad[0].axis_buttons) & 0xfffu);
+          input.controllers = 0x40000000u | (((uint32)g_input_state | g_gamepad[0].axis_buttons) & 0xfffu);
         }
 
         bool changed = RtlRunCoopFrame(&input, mode == kCoopFrameRemote);
@@ -884,12 +1019,15 @@ error_reading:;
     }
 
     // Clear gamepad inputs when joypad directional inputs to avoid wonkiness
-    if (g_input_state & 0xf0)
-      g_gamepad[0].axis_buttons = 0;
-    if (g_input_state & 0xf0000)
-      g_gamepad[1].axis_buttons = 0;
-    uint32 inputs = g_input_state | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12;
+    uint64 packed = g_input_state;
+    for (int i = 0; i < kMaxLocalPlayers; i++) {
+      if ((g_input_state >> (12 * i)) & 0xf0)
+        g_gamepad[i].axis_buttons = 0;
+      packed |= (uint64)g_gamepad[i].axis_buttons << (12 * i);
+    }
+    uint32 inputs = (uint32)(packed & 0xffffff);
     inputs |= GetActiveControllers();
+    RtlSetExtraInputs((uint32)((packed >> 24) & 0xffffff));
     bool is_replay = RtlRunFrame(inputs);
     if (g_menu.speed == 2) {
       g_rtl_game_info->draw_ppu_frame();
@@ -1009,13 +1147,20 @@ static void HandleCommand(uint32 j, bool pressed) {
     return;
 
   if (j <= kKeys_Controls_Last) {
-    uint32 m = 1 << kKbdRemap[j - kKeys_Controls];
+    uint64 m = (uint64)1 << kKbdRemap[j - kKeys_Controls];
     g_input_state = pressed ? (g_input_state | m) : (g_input_state & ~m);
     return;
   }
 
   if (j <= kKeys_ControlsP2_Last) {
-    uint32 m = 0x1000 << kKbdRemap[j - kKeys_ControlsP2];
+    uint64 m = (uint64)0x1000 << kKbdRemap[j - kKeys_ControlsP2];
+    g_input_state = pressed ? (g_input_state | m) : (g_input_state & ~m);
+    return;
+  }
+
+  if (j >= kKeys_ControlsP3 && j <= kKeys_ControlsP4_Last) {
+    int p = j <= kKeys_ControlsP3_Last ? 2 : 3;
+    uint64 m = (uint64)1 << (12 * p + kKbdRemap[j - (p == 2 ? kKeys_ControlsP3 : kKeys_ControlsP4)]);
     g_input_state = pressed ? (g_input_state | m) : (g_input_state & ~m);
     return;
   }
@@ -1094,6 +1239,34 @@ static void HandleCommand(uint32 j, bool pressed) {
 }
 
 static void HandleInput(int keyCode, int keyMod, bool pressed) {
+  if (g_simultaneous_coop) {
+    // Control is Luigi's jump while Mario uses the keyboard, so it does not modify other keys. The arrows, slash and
+    // Control drive Luigi unless the key map gives them to someone.
+    int ctrl = keyMod & KMOD_CTRL;
+    keyMod &= ~KMOD_CTRL;
+    if (!GameMenuKeyCommand(&g_menu, keyCode, (SDL_Keymod)keyMod)) {
+      switch (keyCode) {
+      case SDLK_LEFT:
+        HandleCommand(kKeys_ControlsP2 + 2, pressed);
+        return;
+      case SDLK_RIGHT:
+        HandleCommand(kKeys_ControlsP2 + 3, pressed);
+        return;
+      case SDLK_UP:
+        HandleCommand(kKeys_ControlsP2, pressed);
+        return;
+      case SDLK_SLASH:
+        HandleCommand(kKeys_ControlsP2 + 9, pressed);
+        return;
+      case SDLK_LCTRL:
+      case SDLK_RCTRL: {
+        int other = keyCode == SDLK_LCTRL ? KMOD_RCTRL : KMOD_LCTRL;
+        HandleCommand(kKeys_ControlsP2 + 7, pressed || (ctrl & other));
+        return;
+      }
+      }
+    }
+  }
   int j = GameMenuKeyCommand(&g_menu, keyCode, (SDL_Keymod)keyMod);
   if (j != 0)
     HandleCommand(j, pressed);
@@ -1123,12 +1296,12 @@ static void OpenOneGamepad(int i) {
     if (GetGamepadInfo(joystick_id))
       return;
 
-    uint8 scan_order[3] = { SDL_GameControllerGetPlayerIndex(controller), 0, 1 };
+    uint8 scan_order[kMaxLocalPlayers + 1] = { SDL_GameControllerGetPlayerIndex(controller), 0, 1, 2, 3 };
 
     int found_idx = -1;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < kMaxLocalPlayers + 1; i++) {
       uint8 j = scan_order[i];
-      if (j < 2 && g_config.enable_gamepad[j] && (i == 0 || g_gamepad[j].joystick_id == -1)) {
+      if (j < kMaxLocalPlayers && g_config.enable_gamepad[j] && (i == 0 || g_gamepad[j].joystick_id == -1)) {
         found_idx = j;
         break;
       }
@@ -1144,7 +1317,7 @@ static void OpenOneGamepad(int i) {
   }
 }
 
-static int RemapSdlButton(int button) {
+int RemapSdlButton(int button) {
   switch (button) {
   case SDL_CONTROLLER_BUTTON_A: return kGamepadBtn_A;
   case SDL_CONTROLLER_BUTTON_B: return kGamepadBtn_B;
@@ -1170,7 +1343,8 @@ static void HandleGamepadInput(GamepadInfo *gi, int button, bool pressed) {
     return;
   gi->modifiers ^= 1 << button;
   if (pressed)
-    gi->last_cmd[button] = FindCmdForGamepadButton(button + gi->index * kGamepadBtn_Count, gi->modifiers);
+    gi->last_cmd[button] = GameMenuPadCommand(&g_menu, gi->index, button,
+        FindCmdForGamepadButton(button + gi->index * kGamepadBtn_Count, gi->modifiers));
   if (gi->last_cmd[button] != 0)
     HandleCommand(gi->last_cmd[button], pressed);
 }

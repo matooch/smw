@@ -400,6 +400,24 @@ void RtlStopReplay(void) {
   StateRecorder_StopReplay(&state_recorder);
 }
 
+static uint32 g_extra_inputs, g_frame_inputs;
+
+static uint32 RtlCleanDpad(uint32 v) {
+  if ((v & 0x30) == 0x30) v ^= 0x30;
+  if ((v & 0xc0) == 0xc0) v ^= 0xc0;
+  return v;
+}
+
+void RtlSetExtraInputs(uint32 p3_p4) {
+  g_extra_inputs = RtlCleanDpad(p3_p4 & 0xfff) | RtlCleanDpad((p3_p4 >> 12) & 0xfff) << 12;
+}
+
+uint16 RtlLocalPlayerInput(int player) {
+  assert(player >= 0 && player < 4);
+  uint32 v = player < 2 ? g_frame_inputs >> (12 * player) : g_extra_inputs >> (12 * (player - 2));
+  return v & 0xfff;
+}
+
 static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) {
 
   if (g_did_finish_level_hook) {
@@ -457,6 +475,9 @@ static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) 
       }
     }
   }
+  g_frame_inputs = inputs;
+  if (coop || is_replay)
+    g_extra_inputs = 0;
   g_snes->input1_currentState = inputs & 0xfff;
   g_snes->input2_currentState = (inputs >> 12) & 0xfff;
 
@@ -570,7 +591,7 @@ bool RtlLoadCoopCheckpoint(const uint8 *data, size_t size) {
 }
 
 bool RtlSaveSnapshot(const char *filename, bool saving_with_bug) {
-  if (g_running_coop_frame)
+  if (g_running_coop_frame || g_simultaneous_coop)
     return false;
   FILE *f = fopen(filename, "wb");
   if (!f)
@@ -616,6 +637,8 @@ void SmwLoadNextPlaybackSnapshot() {
 }
 
 bool RtlSaveLoad(int cmd, int slot) {
+  if (g_simultaneous_coop)
+    return false;
   char name[128];
   if (cmd == kSaveLoad_Replay && slot == 256) {
     g_playback_mode = 1;
@@ -912,7 +935,8 @@ void RtlCheat(char c) {
 
 void RtlReadSram(void) {
   char filename[64];
-  snprintf(filename, sizeof(filename), "saves/%s.srm", g_rtl_game_info->title);
+  snprintf(filename, sizeof(filename), "saves/%s%s.srm", g_rtl_game_info->title,
+           g_simultaneous_coop ? "-simultaneous" : "");
   FILE *f = fopen(filename, "rb");
   if (f) {
     if (fread(g_sram, 1, g_sram_size, f) != g_sram_size)
@@ -927,8 +951,9 @@ void RtlWriteSram(void) {
   if (g_running_coop_frame)
     return;
   char filename[64], filename_bak[64];
-  snprintf(filename, sizeof(filename), "saves/%s.srm", g_rtl_game_info->title);
-  snprintf(filename_bak, sizeof(filename_bak), "saves/%s.srm.bak", g_rtl_game_info->title);
+  snprintf(filename, sizeof(filename), "saves/%s%s.srm", g_rtl_game_info->title,
+           g_simultaneous_coop ? "-simultaneous" : "");
+  snprintf(filename_bak, sizeof(filename_bak), "%s.bak", filename);
   rename(filename, filename_bak);
   FILE *f = fopen(filename, "wb");
   if (f) {

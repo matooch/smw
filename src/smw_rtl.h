@@ -4,6 +4,101 @@
 #include "snes/snes_regs.h"
 
 extern bool g_lunar_magic;
+enum { kSmwMaxPlayers = 4 };
+void SmwStepLocalCoop(void);
+void SmwRunExtraPlayers(void);
+void SmwUpdatePlayerOnScreenPos(void);
+bool SmwLocalMarioBubbled(void);
+bool SmwTryBubbleCurrentPlayer(void);
+int8 SmwPlayerJumpSpeed(uint8 speed, bool spin);
+uint8 SmwNextWalkFrame(uint8 frame, uint8 power);
+uint8 SmwWalkFrameDuration(uint8 speed, uint8 speed_index);
+int SmwWalkBob(uint8 power, uint8 pose, uint8 frame);
+bool SmwMarioCanMountYoshi(uint8 slot);
+bool SmwLocalCoopBlockAlreadyHit(void);
+// A pipe, door or bonus exit used by an extra player takes the whole group along.
+bool SmwCoopExtraEntered(void);
+bool SmwCoopExtraLeavesBonus(void);
+// Each player has two fireballs: -1 outside co-op (use the native slots), -2 when this player has none left.
+int SmwCoopFireballSlot(void);
+// The Yoshi "thanks" message appears once per game, however many Yoshis hatch.
+bool SmwCoopYoshiThanks(void);
+// The team shares one lives pool and one four-slot reserve. A 1-up from anyone refills the pool.
+void SmwCoopGiveOneUp(void);
+// Loads Toad and Toadette for players 3 and 4 when coop_characters.dat is present. After the assets.
+void SmwLoadCoopCharacters(void);
+// Character 0-3 (Mario, Luigi, Toad, Toadette): whether it can be played, its player graphics and palette colors 6-15.
+bool SmwHasCharacter(int character);
+const uint8 *SmwCharacterGfx(int character);
+const uint16 *SmwCharacterPalette(int character, bool fire);
+void SmwWindowIcon(uint32 *out);
+
+// Player setup after file select (smw_player_setup.c). The step returns one of these or the stock result (0 or 1).
+enum { kPlayerSetupWaiting = 0xff, kPlayerSetupBack = 0xfe, kPlayerSetupNative = 0xfd };
+int SmwPlayerSetupStep(void);
+void SmwPlayerSetupDraw(void);
+void SmwPlayerSetupDefaults(int players, bool simultaneous);
+extern bool g_player_setup_online_session, g_player_setup_open_online;
+void SmwDrawMenuText(int x, int y, const char *s, uint16 fill);
+// Alternating play for three or four local players, on top of the stock two-player game.
+void SmwAlternatingSetPlayers(int players);
+bool SmwAlternatingActive(void);
+int SmwPlayerCharacter(void);
+int SmwCharacterOfPlayer(int p);
+void SmwAlternatingNewGame(void);
+void SmwAlternatingBeforeSwitch(void);
+void SmwAlternatingApplyGfx(void);
+void SmwAlternatingGfxReloaded(void);
+const uint16 *SmwAlternatingPalette(const uint16 *stock);
+bool SmwAlternatingReadController(void);
+const uint8 *SmwAlternatingNameTiles(void);
+void SmwAlternatingDraw(void);
+void SmwAlternatingOverworldPalettes(void);
+void SmwAlternatingOverworldDraw(void);
+int SmwOverworldPlayerTiles(int animation, int yoshi, OamEnt *out);
+// Stores a power-up the game would put in the item box; false outside simultaneous co-op.
+bool SmwCoopStoreReserve(uint8 item);
+// The co-op HUD's groups, for spreading them to the edges of a wide screen: left of the first, right from the second.
+enum { kCoopHudLeftEnd = 78, kCoopHudRightStart = 156 };
+uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical);
+bool SmwCoopLevelEdges(uint16 *left, uint16 *right);
+int SmwCoopLowestCameraY(void);
+int SmwLocalCoopZoomRows(void);
+int SmwLocalCoopZoomQ8(void);
+const uint8 *SmwLocalCoopExtraRow(int y);
+
+struct CollInfo;
+// Normal sprites and the players beyond the first (smw_rtl.c). All are no-ops outside the co-op room.
+void SmwCoopBeginNormalSprites(void);
+bool SmwCoopBeginSprite(uint8 k);
+void SmwCoopEndSprite(void);
+void SmwCoopEndNormalSprites(void);
+void SmwCoopYoshiMounted(uint8 k);
+void SmwCoopRetargetForSprite(uint8 k);
+void SmwCoopNoteMarioClip(struct CollInfo *ci);
+bool SmwCoopRetryMarioContact(struct CollInfo *ci);
+int SmwCoopNextSolidPlayer(int prev);
+int SmwCoopNextPlayer(int prev);
+// Extended, minor extended and cluster sprites: contact checks reach every live player (End is SmwCoopEndSprite).
+void SmwCoopBeginProjectile(void);
+// Bounce sprites act on the player that hit the block.
+void SmwCoopNoteBounce(uint8 k);
+void SmwCoopExtraYoshiEggs(uint8 j);
+void SmwCoopBeginBounce(uint8 k);
+void SmwCoopEndBounce(void);
+// An extra player's PlayerDraw goes to a tile list, drawn later over the frame.
+void SmwCoopDrawExtraPlayer(void (*draw)(void));
+bool SmwCoopCapturingPlayerTiles(void);
+void SmwCoopCaptureTile(uint8 oam_index, uint8 chr, bool large, int x, int y);
+
+// Per-player RAM contexts (smw_players.c). Player 0 is live in RAM until another is loaded.
+void SmwPlayerCtxStore(int p);
+void SmwPlayerCtxLoad(int p);
+void SmwPlayerCtxClear(int p);
+uint8 *SmwPlayerCtxByte(int p, const void *ram_var);
+int SmwPlayerCtxLoaded(void);
+void SmwPlayerCtxSelfTest(void);
+static inline bool SmwExtraPlayerRunning(void) { return SmwPlayerCtxLoaded() != 0; }
 extern int g_dbg_ctr_mine;
 
 PointU16 *get_PointU16(PointU16 *pt, uint8 off);
