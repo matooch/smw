@@ -83,6 +83,8 @@ Press **Esc** to open the game menu. Use Tab to switch pages, the arrow keys to 
 
 - **Display** changes scan lines, window resolution, fullscreen, and widescreen framing. The 16:9 and 21:9 views draw extra visible level tiles in stock horizontal stages. The game's background fills space beyond streamed tiles or level edges. The overworld keeps its centered map and original border, surrounded by a parchment backdrop. Stock horizontal levels load ordinary sprites ahead of the wider view under the same rules for all peers. HUD placement keeps the counters in their classic position or moves them toward the edges.
 - **Input** changes player one's keyboard bindings and the controller buttons. Pick a control and press a key or a pad button for it. A pad button applies to every controller, each for its own player. Picking a button another control already uses swaps the two. Display, speed, and binding preferences are stored in `smw-menu.cfg`.
+
+The window icon is Mario from the game's graphics. To use your own picture, put a PNG named `smw-icon.png` (256x256 works well) next to `smw.ini`.
 - **Play** selects offline game speed and saves or loads local snapshots. In co-op, it shows the saved frame and offers a manual checkpoint during your active level turn. Wait for the saved frame to advance before relying on the new save.
 - **Co-op** hosts, joins, or disconnects over TCP. Enter the host IPv4 address, port, and your local campaign path. Use different paths on each process when testing on one computer.
 - **About** shows the build version and co-op protocol.

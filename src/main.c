@@ -20,6 +20,7 @@
 
 #include "types.h"
 #include "smw_rtl.h"
+#include "third_party/stb/stb_image.h"
 #include "common_cpu_infra.h"
 #include "config.h"
 #include "coop.h"
@@ -752,13 +753,18 @@ error_reading:;
     return 1;
   }
   g_window = window;
+  // smw-icon.png next to the game if there is one (not in the repo: no artwork is), else Mario from the game graphics.
   static uint32 icon_pixels[64 * 64];
-  SmwWindowIcon(icon_pixels);
-  SDL_Surface *icon = SDL_CreateRGBSurfaceFrom(icon_pixels, 64, 64, 32, 64 * 4, 0xff0000, 0xff00, 0xff, 0xff000000);
+  int icon_w, icon_h, icon_n;
+  uint8 *icon_png = stbi_load("smw-icon.png", &icon_w, &icon_h, &icon_n, 4);
+  SDL_Surface *icon = icon_png ?
+      SDL_CreateRGBSurfaceWithFormatFrom(icon_png, icon_w, icon_h, 32, icon_w * 4, SDL_PIXELFORMAT_RGBA32) :
+      (SmwWindowIcon(icon_pixels), SDL_CreateRGBSurfaceFrom(icon_pixels, 64, 64, 32, 64 * 4, 0xff0000, 0xff00, 0xff, 0xff000000));
   if (icon) {
     SDL_SetWindowIcon(window, icon);
     SDL_FreeSurface(icon);
   }
+  stbi_image_free(icon_png);
   SDL_SetWindowHitTest(window, HitTestCallback, NULL);
   SDL_StopTextInput();
 
