@@ -2057,3 +2057,13 @@ void LoadStripeImage_UploadToVRAM(const uint8 *pp) {  // 00871e
   }
 }
 
+bool SmwAtTitleScreens(void) {
+  return misc_game_mode >= 0x07 && misc_game_mode <= 0x09;
+}
+
+int SmwLevelPauseState(void) {
+  if (misc_game_mode != 0x14 || !(flag_pause & 1))
+    return 0;
+  // The same test the level's pause code uses before Select exits.
+  return (ow_level_tile_settings[ow_level_number_lo] & 0x80) && (int8)misc_exit_level_action <= 0 ? 2 : 1;
+}

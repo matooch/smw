@@ -7,6 +7,14 @@
 #include <stdlib.h>
 #include <stdbool.h>
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+// Phones and tablets: Android and iOS. They share the touch controls and keep files in the app's own storage.
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+#define SMW_MOBILE 1
+#endif
+
 #if defined(_WIN32) && !COMPILER_TCC
 #include <crtdbg.h>
 #ifndef assert

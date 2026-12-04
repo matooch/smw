@@ -502,7 +502,7 @@ bool RtlRunCoopFrame(RtlCoopInput *input, bool remote) {
   return two_player && flag_two_player_game && character != player_current_character;
 }
 
-static const uint8 kCoopCheckpointVersion[] = { 'S', 'M', 'W', 1 };
+static const uint8 kCoopCheckpointVersion[] = { 'S', 'M', 'W', 2 };
 
 typedef struct CoopCheckpointSize {
   SaveLoadInfo base;
@@ -518,6 +518,7 @@ static void TransferCoopState(SaveLoadInfo *sli) {
   sli->func(sli, &snes_frame_counter, sizeof(snes_frame_counter));
   snes_saveload(g_snes, sli);
   ppu_saveload(g_my_ppu, sli);
+  SmwAlternatingSaveLoad(sli);
 }
 
 // The shared serializer also resets fields on load. Preserve them when

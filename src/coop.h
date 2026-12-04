@@ -24,3 +24,17 @@ unsigned CoopProtocolVersion(void);
 void CoopSavedPosition(const CoopSession *session, unsigned *frame, unsigned *turn);
 bool CoopRequestCheckpoint(CoopSession *session);
 const char *CoopStatus(const CoopSession *session);
+// Before the game starts (and while everybody reconnects): who is in the host's lobby.
+typedef struct CoopLobbyInfo {
+  int players, local_player;  // local_player is -1 until the host places this machine.
+  unsigned joined;            // A bit per player.
+  bool host, starting;
+  const char *names[4];
+} CoopLobbyInfo;
+bool CoopLobby(const CoopSession *session, CoopLobbyInfo *info);
+// Finding games on the local network (Bonjour, Apple systems only). A host bound to every address advertises
+// itself; CoopFindHost, called every frame, returns the first game found (pointers stay valid until the next call).
+void *CoopAdvertise(const char *port);
+void CoopStopAdvertising(void *advert);
+bool CoopFindHost(const char **name, const char **address, const char **port);
+void CoopStopFinding(void);

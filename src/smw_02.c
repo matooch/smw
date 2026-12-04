@@ -2996,6 +2996,27 @@ static uint8 FindChainedPlatformOverflowSlot(void) {
   return 0xff;
 }
 
+// The wide view keeps sprites alive further off-screen than the original game, which can leave a level with no
+// free slot when the next sprite comes due (Yoshi's Island 3's last block bridge never appeared). A level sprite
+// that the original game would already have erased gives its slot up and loads again when the camera returns.
+static uint8 FreeSlotKeptOnlyByWideView(uint8 first, uint8 stop) {
+  if (!SmwUsesWideSpriteRange())
+    return 0xff;
+  for (uint8 slot = first; slot != stop; slot--) {
+    if (spr_current_status[slot] != 8 || (spr_property_bits167a[slot] & 4) ||
+        spr_load_status_table_index[slot] == 0xff || spr_spriteid[slot] == kSmwChainedPlatform ||
+        ((slot & 1) && SlotHasChainedPlatform(slot - 1)))
+      continue;
+    // The widest range the original keeps a sprite in (SpriteOffScreen2): 0x70 left to 0x1a0 right of the camera.
+    int x = (int16)(GetSprXPos(slot) - mirror_current_layer1_xpos);
+    if (x >= -0x70 && x < 0x1a0)
+      continue;
+    SubOffscreen_Bank01_EraseSprite(slot);
+    return slot;
+  }
+  return 0xff;
+}
+
 void SmwReleaseLevelSprite(uint8 slot) {
   uint8 entry = spr_load_status_table_index[slot];
   if (entry == 0xff)
@@ -3134,6 +3155,9 @@ bool LoadOneSprite(const uint8 *p, uint8 k, PointU16 pt) {
         if (v10 != 0xff)
           break;
       }
+      v10 = FreeSlotKeptOnlyByWideView(r15, r6);
+      if (v10 != 0xff)
+        break;
       if (r5 != 123) {
       LABEL_38:
         sprites_load_status[k] = 0;

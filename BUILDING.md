@@ -96,6 +96,32 @@ make clean all  # clear gen+obj and rebuild
 CC=clang make   # specify compiler
 ```
 
+# Android
+
+Dependencies and requirements:
+
+  * The Android SDK with NDK `27.3.13750724` and the Android 35 platform (install them with Android Studio's SDK Manager or `sdkmanager "ndk;27.3.13750724" "platforms;android-35"`), and `ANDROID_HOME` pointing at the SDK
+  * JDK 17 or newer, and Gradle 9
+  * `smw_assets.dat` in the root folder (see Requirements)
+
+1. Run `android/build.sh`. The first time, it downloads SDL 2.32.10 into `android/SDL`.
+2. Install `android/smw.apk` with `adb install -r android/smw.apk`, or copy it to the device and open it there.
+
+The APK holds `smw_assets.dat`, which is made from your ROM, so keep it to your own devices. It runs on 64-bit ARM (arm64) devices with Android 7 or newer. Saves and settings stay in the app's own storage. A gamepad (built in, Bluetooth or USB) plays as player 1, and more gamepads add players 2 to 4. There are no touch controls yet, so a gamepad is needed to play. The Back button also opens the menu.
+
+# iOS and iPadOS
+
+Dependencies and requirements:
+
+  * A Mac with Xcode and its iOS platform (Xcode → Settings → Components), and CMake (`brew install cmake`)
+  * `smw_assets.dat` in the root folder (see Requirements)
+  * For a device: an Apple developer account signed in to Xcode (Xcode → Settings → Accounts), and the device connected, trusted and in Developer Mode
+
+1. For the iOS Simulator, run `ios/build.sh sim`. The first time, it downloads SDL 2.32.10 into `ios/SDL`.
+2. For an iPhone or iPad, run `ios/build.sh device TEAM_ID`, where `TEAM_ID` is your 10-character Apple team ID (shown in Xcode's Accounts settings). Then install it with `xcrun devicectl device install app --device DEVICE build/Release-iphoneos/SMW.app`, run from `ios/`.
+
+The app holds `smw_assets.dat`, which is made from your ROM, so keep it to your own devices. It needs iOS 15 or newer. Saves and settings stay in the app's own storage. Gamepads work as on Android.
+
 # Nintendo Switch
 
 Dependencies and requirements:

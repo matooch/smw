@@ -1,0 +1,45 @@
+// The SDL Java glue and the game data come from build.sh: SDL is downloaded into android/SDL, and the data is copied
+// into build/game-assets (smw_assets.dat is made from your own ROM, so it is never in the repo).
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.matooch.smw'
+    compileSdk 35
+    ndkVersion '27.3.13750724'
+    defaultConfig {
+        applicationId 'com.matooch.smw'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+        externalNativeBuild {
+            ndkBuild {
+                arguments 'APP_PLATFORM=android-24'
+                abiFilters 'arm64-v8a'
+            }
+        }
+    }
+    externalNativeBuild {
+        ndkBuild {
+            path 'jni/Android.mk'
+        }
+    }
+    sourceSets {
+        main {
+            java.srcDirs += '../SDL/android-project/app/src/main/java'
+            assets.srcDirs += "${layout.buildDirectory.get()}/game-assets"
+            res.srcDirs += "${layout.buildDirectory.get()}/game-res"
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug  // A personal build: sideloaded, not published.
+        }
+    }
+    lint {
+        abortOnError false
+    }
+}

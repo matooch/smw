@@ -32,6 +32,9 @@
 #ifdef __SWITCH__
 #include "switch_impl.h"
 #endif
+#ifdef SMW_MOBILE
+#include "platform/touch/touch_controls.h"
+#endif
 
 #include "assets/smw_assets.h"
 
@@ -99,6 +102,28 @@ static ByteArray g_offline_state;
 static GamepadInfo g_gamepad[kMaxLocalPlayers];
 
 extern Snes *g_snes;
+
+#ifdef __ANDROID__
+#include <android/log.h>
+#include <pthread.h>
+// Android drops stdout and stderr: copy them to logcat, tag "smw".
+static void *AndroidLogThread(void *arg) {
+  FILE *f = fdopen((int)(intptr_t)arg, "r");
+  char line[512];
+  while (fgets(line, sizeof(line), f))
+    __android_log_write(ANDROID_LOG_INFO, "smw", line);
+  return NULL;
+}
+static void AndroidLogStdio(void) {
+  int fds[2];
+  pthread_t thread;
+  setvbuf(stdout, NULL, _IOLBF, 0);
+  setvbuf(stderr, NULL, _IONBF, 0);
+  if (pipe(fds) == 0 && dup2(fds[1], 1) >= 0 && dup2(fds[1], 2) >= 0 &&
+      pthread_create(&thread, NULL, AndroidLogThread, (void *)(intptr_t)fds[0]) == 0)
+    pthread_detach(thread);
+}
+#endif
 
 void NORETURN Die(const char *error) {
   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
@@ -188,12 +213,20 @@ static SDL_HitTestResult HitTestCallback(SDL_Window *win, const SDL_Point *pt, v
   return SDL_HITTEST_NORMAL;
 }
 
+static const char *g_found_name, *g_found_address, *g_found_port;  // A co-op game found on the network, or NULL.
+#ifdef __APPLE__
+enum { kCanFindGames = 1 };  // Bonjour: see coop_discovery.c.
+#else
+enum { kCanFindGames = 0 };
+#endif
+
 static GameMenuInfo GetGameMenuInfo(void) {
   GameMenuInfo info = {
     .online = g_coop != NULL,
     .can_connect = game_id == kGameID_SMW && !g_lunar_magic && kRom_SIZE == 524288 && !g_debug_flag,
     .protocol = CoopProtocolVersion(),
     .online_status = g_coop ? CoopStatus(g_coop) : "",
+    .found_host = g_found_name,
   };
 #ifdef __SWITCH__
   info.can_connect = false;
@@ -358,9 +391,16 @@ static void DrawPpuFrameWithPerf(bool redraw) {
   if (g_got_mismatch_count)
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_got_mismatch_count, render_scale == 4);
 
+  CoopLobbyInfo lobby;
   if (g_menu.open) {
     GameMenuInfo info = GetGameMenuInfo();
     GameMenuDraw(&g_menu, &info, pixel_buffer, pitch, g_snes_width, render_scale);
+  } else if (g_coop && CoopLobby(g_coop, &lobby)) {
+    GameMenuDrawLobby(pixel_buffer, pitch, g_snes_width, render_scale, &lobby);
+  } else if (SmwLevelPauseState()) {
+    GameMenuDrawPauseHint(pixel_buffer, pitch, g_snes_width, render_scale, SmwLevelPauseState() == 2);
+  } else if (g_found_name && !g_coop && SmwAtTitleScreens()) {
+    GameMenuDrawJoinHint(pixel_buffer, pitch, g_snes_width, render_scale, g_found_name);
   }
   g_renderer_funcs.EndDraw();
 }
@@ -462,6 +502,9 @@ static void SdlRenderer_EndDraw(void) {
   //  printf("%f ms\n", v * 1000);
   SDL_RenderClear(g_renderer);
   SDL_RenderCopy(g_renderer, g_texture, &g_sdl_renderer_rect, NULL);
+#ifdef SMW_MOBILE
+  TouchControlsDraw(g_renderer);
+#endif
   SDL_RenderPresent(g_renderer); // vsyncs to 60 FPS?
 }
 
@@ -572,16 +615,23 @@ static void ApplyGameMenuAction(GameMenuAction action) {
   }
   case kMenuHost:
   case kMenuJoin:
-    if (g_simultaneous_coop) {
-      snprintf(g_menu.notice, sizeof(g_menu.notice), "SIMULTANEOUS PROTOTYPE IS LOCAL");
-      break;
-    }
 #ifndef __SWITCH__
+  {
+    SmwPlayerSetupStopJoining();
+    g_simultaneous_coop = false;  // Online play alternates; the host's party comes with the session.
+    const char *address = g_menu.address, *port = g_menu.port;
+    if (action == kMenuJoin && !*address) {  // Auto: the game found on the network.
+      if (!g_found_name) {
+        strcpy(g_menu.notice, "NO GAME FOUND ON THE NETWORK");
+        break;
+      }
+      address = g_found_address, port = g_found_port;
+    }
     if (strncmp(g_menu.campaign, "campaigns/", 10) == 0)
       MkDir("campaigns");
     RtlSaveCoopCheckpoint(&g_offline_state);
     RtlReset(0);
-    g_coop = CoopOpen(action == kMenuHost, g_menu.address, g_menu.port, g_menu.campaign);
+    g_coop = CoopOpen(action == kMenuHost, address, port, g_menu.campaign);
     if (g_coop) {
       g_coop_enabled = true;
       g_snes->disableRender = false;
@@ -593,6 +643,7 @@ static void ApplyGameMenuAction(GameMenuAction action) {
       LeaveMenuCoop();
       strcpy(g_menu.notice, "COULD NOT OPEN CO-OP");
     }
+  }
 #endif
     break;
   case kMenuDisconnect:
@@ -613,19 +664,34 @@ static void ApplyGameMenuAction(GameMenuAction action) {
   }
 }
 
+#ifndef SMW_MOBILE  // Android and iOS start the game through SDL_main.
 #undef main
+#endif
 int main(int argc, char** argv) {
 #ifdef __SWITCH__
   SwitchImpl_Init();
 #endif
   argc--, argv++;
   const char *config_file = NULL;
+#ifdef __ANDROID__
+  AndroidLogStdio();
+  // Saves and settings go in the app's own folder. Files missing there are read from the APK (see ReadWholeFile).
+  if (chdir(SDL_AndroidGetInternalStoragePath()) != 0)
+    Die("Could not open the app's storage folder");
+#elif defined(SMW_MOBILE)
+  // Saves and settings go in the app's Application Support folder; game data is read from the app (see ReadWholeFile).
+  char *pref_path = SDL_GetPrefPath("matooch", "SMW");
+  if (!pref_path || chdir(pref_path) != 0)
+    Die("Could not open the app's storage folder");
+  SDL_free(pref_path);
+#else
   if (argc >= 2 && strcmp(argv[0], "--config") == 0) {
     config_file = argv[1];
     argc -= 2, argv += 2;
   } else {
     SwitchDirectory();
   }
+#endif
   if (argc >= 1 && strcmp(argv[0], "--debug") == 0) {
     g_debug_flag = true;
     argc -= 1, argv += 1;
@@ -653,17 +719,34 @@ int main(int argc, char** argv) {
     fprintf(stderr, "Co-op is available on desktop builds.\n");
     return 1;
 #endif
-    if (argc == 5 && strcmp(argv[3], "--campaign") == 0)
-      campaign = argv[4];
-    if ((argc != 3 && !campaign) || g_debug_flag) {
-      fprintf(stderr, "Usage: smw --coop-host BIND_IP PORT [--campaign FILE] | smw --coop-join HOST PORT [--campaign FILE]\n");
+    int players = 2;
+    bool usage = argc < 3 || g_debug_flag;
+    for (int i = 3; !usage && i < argc; i += 2) {
+      if (i + 1 < argc && strcmp(argv[i], "--campaign") == 0)
+        campaign = argv[i + 1];
+      else if (i + 1 < argc && coop_host && strcmp(argv[i], "--players") == 0)
+        players = atoi(argv[i + 1]);
+      else
+        usage = true;
+    }
+    if (usage || players < 2 || players > 4) {
+      fprintf(stderr, "Usage: smw --coop-host BIND_IP PORT [--campaign FILE] [--players 2-4] |"
+                      " smw --coop-join HOST PORT [--campaign FILE]\n");
       return 1;
     }
+    SmwPlayerSetupDefaults(players, false);
     coop_address = argv[1];
     coop_port = argv[2];
     argv += argc;
   }
   ParseConfigFile(config_file);
+#ifdef SMW_MOBILE
+  g_config.output_method = kOutputMethod_SDL;  // OpenGL here is desktop GL; SDL's renderer uses GLES or Metal.
+  g_config.fullscreen = 1;  // Hides the status and navigation bars.
+  g_win_flags |= SDL_WINDOW_ALLOW_HIGHDPI;  // iOS otherwise draws at 1/3 of the screen's pixels and blurs it up.
+  SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+  SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#endif
 
   LoadAssets();
   SmwLoadCoopCharacters();
@@ -701,6 +784,8 @@ int main(int argc, char** argv) {
     g_config.audio_samples = kDefaultSamples;
 
   SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+  // Buttons go by position, not label: the bottom one is SNES B on every pad, Nintendo-style ones included.
+  SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
 
   // set up SDL
   if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
@@ -833,7 +918,7 @@ error_reading:;
   uint32 frameCtr = 0;
   uint8 audiopaused = true;
   bool has_bug_in_title = false;
-  const char *last_coop_status = NULL;
+  char last_coop_status[64] = "";
   uint64 coop_due = 0;
   uint64 coop_frequency = SDL_GetPerformanceFrequency();
   uint64 coop_step = coop_frequency / 60;
@@ -851,6 +936,21 @@ error_reading:;
     // The player setup runs the stock two-player select during an online session, and its Online choice opens the
     // co-op menu to host or join.
     g_player_setup_online_session = g_coop_enabled;
+    // Look for co-op games on the network while not in one: the menu's Auto address and the title's join bar.
+    if (g_coop)
+      CoopStopFinding();
+    if (g_coop || !GetGameMenuInfo().can_connect || !CoopFindHost(&g_found_name, &g_found_address, &g_found_port))
+      g_found_name = NULL;
+    // JOIN GAME on the player select: the typed address, or the first game found.
+    if (!g_coop && !g_menu.open && SmwPlayerSetupJoining()) {
+      if (g_menu.address[0] || g_found_name) {
+        ApplyGameMenuAction(kMenuJoin);
+      } else if (!kCanFindGames) {
+        SmwPlayerSetupStopJoining();
+        GameMenuOpenOnline(&g_menu);  // Nothing finds games here: type the host's address.
+        ClearInputState();
+      }
+    }
     if (g_player_setup_open_online) {
       g_player_setup_open_online = false;
       GameMenuOpenOnline(&g_menu);
@@ -859,6 +959,12 @@ error_reading:;
     }
 
     while (SDL_PollEvent(&event)) {
+#ifdef SMW_MOBILE
+      TouchControlsEvent(g_window, &event);
+      // The Back button opens and closes the menu, like Esc.
+      if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) && event.key.keysym.sym == SDLK_AC_BACK)
+        event.key.keysym.sym = SDLK_ESCAPE, event.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
+#endif
       GameMenuInfo info = GetGameMenuInfo();
       GameMenuAction action;
       bool was_open = g_menu.open;
@@ -876,9 +982,20 @@ error_reading:;
         continue;
       }
       switch (event.type) {
-      case SDL_CONTROLLERDEVICEADDED:
-        OpenOneGamepad(event.cdevice.which);
+      case SDL_CONTROLLERDEVICEADDED: {
+        int device = event.cdevice.which;
+#ifdef SMW_MOBILE
+        // A real gamepad replaces the touch controls and takes their player slot.
+        SDL_JoystickID dropped;
+        device = TouchPadAdded(device, &dropped);
+        if ((gi = GetGamepadInfo(dropped)) != NULL) {
+          memset(gi, 0, sizeof(GamepadInfo));
+          gi->joystick_id = -1;
+        }
+#endif
+        OpenOneGamepad(device);
         break;
+      }
       case SDL_CONTROLLERDEVICEREMOVED:
         gi = GetGamepadInfo(event.cdevice.which);
         if (gi) {
@@ -966,11 +1083,11 @@ error_reading:;
       if (stepped)
         CoopPoll(g_coop);
       const char *status = CoopStatus(g_coop);
-      if (status != last_coop_status) {
+      if (strcmp(status, last_coop_status)) {
         char title[96];
         snprintf(title, sizeof(title), "%s | Co-op | %s", kWindowTitle, status);
         SDL_SetWindowTitle(g_window, title);
-        last_coop_status = status;
+        snprintf(last_coop_status, sizeof(last_coop_status), "%s", status);
       }
       bool reconnecting = CoopIsReconnecting(g_coop);
       if ((reconnecting || CoopPaused(g_coop)) && !audiopaused) {
@@ -986,7 +1103,9 @@ error_reading:;
         coop_steps += stepped;
         coop_presented++;
       } else {
-        if (menu_dirty || (g_menu.open && SDL_GetTicks() - last_menu_frame >= 32)) {
+        CoopLobbyInfo lobby;  // The lobby changes as players join, with no game frames.
+        bool live = g_menu.open || CoopLobby(g_coop, &lobby);
+        if (menu_dirty || (live && SDL_GetTicks() - last_menu_frame >= 32)) {
           DrawPpuFrameWithPerf(false);
           last_menu_frame = SDL_GetTicks();
         }
@@ -1144,6 +1263,26 @@ static void RenderNumber(uint8 *dst, size_t pitch, int n, uint8 big) {
 
 static void HandleCommand(uint32 j, bool pressed) {
   static const uint8 kKbdRemap[] = { 4, 5, 6, 7, 2, 3, 8, 0, 9, 1, 10, 11 };
+  // Any player's X opens the game menu while a level is paused: SMW does nothing with X there. (X is 9th in a
+  // Controls line.)
+  bool x_button = j == kKeys_Controls + 8 || j == kKeys_ControlsP2 + 8 || j == kKeys_ControlsP3 + 8 || j == kKeys_ControlsP4 + 8;
+  if (pressed && !g_menu.open && SmwLevelPauseState() && x_button) {
+    g_menu.open = true;
+    ClearInputState();
+    return;
+  }
+  // In the online lobby X opens the menu, which has Disconnect.
+  CoopLobbyInfo lobby;
+  if (pressed && !g_menu.open && x_button && g_coop && CoopLobby(g_coop, &lobby)) {
+    GameMenuOpenOnline(&g_menu);
+    ClearInputState();
+    return;
+  }
+  // The title's join bar: X joins the game found on the network, with no player select first.
+  if (pressed && !g_menu.open && x_button && g_found_name && !g_coop && SmwAtTitleScreens()) {
+    ApplyGameMenuAction(kMenuJoin);
+    return;
+  }
   if (j < kKeys_Controls)
     return;
 
@@ -1286,6 +1425,10 @@ static uint32 GetActiveControllers() {
 }
 
 static void OpenOneGamepad(int i) {
+#ifdef SMW_MOBILE
+  if (!TouchPadIsUsable(i))
+    return;
+#endif
   if (SDL_IsGameController(i)) {
     SDL_GameController *controller = SDL_GameControllerOpen(i);
     if (!controller) {

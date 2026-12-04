@@ -143,6 +143,8 @@ bool RtlRunCoopFrame(RtlCoopInput *input, bool remote);
 
 // Checkpoints are currently for trusted peers using the same build and assets.
 void RtlSaveCoopCheckpoint(ByteArray *checkpoint);
+struct SaveLoadInfo;
+void SmwAlternatingSaveLoad(struct SaveLoadInfo *sli);  // The game's native state that checkpoints carry.
 bool RtlValidateCoopCheckpoint(const uint8 *data, size_t size, uint32 frame);
 bool RtlLoadCoopCheckpoint(const uint8 *data, size_t size);
 

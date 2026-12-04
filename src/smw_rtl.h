@@ -6,6 +6,9 @@
 extern bool g_lunar_magic;
 enum { kSmwMaxPlayers = 4 };
 void SmwStepLocalCoop(void);
+// 0: no level is paused; 1: a level is paused; 2: it is paused and Select leaves it (the level was beaten).
+int SmwLevelPauseState(void);
+bool SmwAtTitleScreens(void);  // The title or the file screens, before the player select.
 void SmwRunExtraPlayers(void);
 void SmwUpdatePlayerOnScreenPos(void);
 bool SmwLocalMarioBubbled(void);
@@ -43,6 +46,14 @@ void SmwPlayerSetupDefaults(int players, bool simultaneous);
 extern bool g_player_setup_online_session, g_player_setup_open_online;
 void SmwDrawMenuText(int x, int y, const char *s, uint16 fill);
 // Alternating play for three or four local players, on top of the stock two-player game.
+bool SmwPlayerSetupJoining(void);  // JOIN GAME was picked: the frontend looks for a game.
+void SmwPlayerSetupStopJoining(void);
+// Online sessions: the host's party and who is playing.
+void SmwOnlineParty(int *players, uint8 chars[4]);
+void SmwOnlineSetParty(int players, const uint8 chars[4]);
+const char *SmwOnlinePlayerName(int member);
+int SmwOnlinePlayingMember(void);
+void SmwAlternatingReset(void);
 void SmwAlternatingSetPlayers(int players);
 bool SmwAlternatingActive(void);
 int SmwPlayerCharacter(void);

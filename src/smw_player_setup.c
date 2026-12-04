@@ -12,21 +12,23 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { kSetupCount, kSetupParty };
+enum { kSetupCount, kSetupParty, kSetupJoin };
+enum { kCountJoin = 4 };  // The row under 4 PLAYERS.
 enum { kRowConnection, kRowStyle, kRowContinue };
 
 typedef struct PlayerSetup {
   int screen, count_row, row;
+  int count_pos;  // The count screen's row: count_row, or kCountJoin.
   int pick;  // The player whose character B changes (1-4), or 0.
   bool online, simultaneous;
 } PlayerSetup;
 static PlayerSetup g_setup;
 
-bool g_player_setup_online_session;  // An online session runs the stock two-player select.
+bool g_player_setup_online_session;  // An online session skips the select: the host picked the party.
 bool g_player_setup_open_online;     // Asks the frontend to open its Host/Join menu.
 
 void SmwPlayerSetupDefaults(int players, bool simultaneous) {
-  g_setup.count_row = players - 1;
+  g_setup.count_row = g_setup.count_pos = players - 1;
   g_setup.simultaneous = simultaneous;
 }
 
@@ -82,8 +84,6 @@ static const char *SetupUnavailable(void) {
   int n = SetupPlayers();
   if (g_setup.online && g_setup.simultaneous)
     return "ONLINE IS ALTERNATING ONLY";
-  if (g_setup.online && n > 2)
-    return "ONLINE IS FOR 2 PLAYERS";
   if (!g_setup.simultaneous && n > 2 && !SmwHasCharacter(2))
     return "NEEDS COOP CHARACTERS FILE";
   return NULL;
@@ -92,25 +92,42 @@ static const char *SetupUnavailable(void) {
 // Runs the player select. Returns kPlayerSetupWaiting, kPlayerSetupBack, kPlayerSetupNative (the stock menu), or the
 // stock result: 0 for one player (also simultaneous play), 1 for the alternating game.
 int SmwPlayerSetupStep(void) {
-  if (g_player_setup_online_session)
-    return kPlayerSetupNative;
+  if (g_player_setup_online_session) {
+    // Every machine runs this on the same frame with the party the host sent.
+    g_simultaneous_coop = false;
+    SmwAlternatingSetPlayers(SetupPlayers());
+    return 1;
+  }
   uint8 press = io_controller_press1, back = (io_controller_press1 | io_controller_press2) & 0x40;
   bool confirm = (press & 0x90) || (io_controller_press2 & 0x80), select = press & 0x20;
   // Select moves down the player count, as in the stock menu; on the party screen it picks characters.
   int vertical = (press & 0x08 ? -1 : 0) + (press & (g_setup.screen == kSetupCount ? 0x24 : 0x04) ? 1 : 0);
   int horizontal = (press & 0x02 ? -1 : 0) + (press & 0x01 ? 1 : 0);
   ++counter_blinking_cursor_frame;
+  if (g_setup.screen == kSetupJoin) {
+    if (back) {
+      g_setup.screen = kSetupCount;
+      io_sound_ch3 = 6;
+    }
+    return kPlayerSetupWaiting;
+  }
   if (g_setup.screen == kSetupCount) {
     if (back)
       return kPlayerSetupBack;
     if (vertical) {
-      g_setup.count_row = (g_setup.count_row + vertical + 4) & 3;
+      g_setup.count_pos = (g_setup.count_pos + vertical + 5) % 5;
+      if (g_setup.count_pos != kCountJoin)
+        g_setup.count_row = g_setup.count_pos;
       io_sound_ch3 = 6;
       counter_blinking_cursor_frame = 0;
     }
     if (!confirm)
       return kPlayerSetupWaiting;
     io_sound_ch3 = 1;
+    if (g_setup.count_pos == kCountJoin) {
+      g_setup.screen = kSetupJoin;  // The frontend joins the first game it finds.
+      return kPlayerSetupWaiting;
+    }
     if (g_setup.count_row == 0) {
       g_simultaneous_coop = false;
       SmwAlternatingSetPlayers(0);
@@ -323,19 +340,27 @@ void SmwPlayerSetupDraw(void) {
   if (misc_game_mode != 0x0a || g_player_setup_online_session || !SetupLine(0))
     return;
   SetupPanel();
+  if (g_setup.screen == kSetupJoin) {
+    static const char kText[] = "LOOKING FOR A GAME";
+    int dots = counter_blinking_cursor_frame / 16 % 4, x = kPanelX + (kPanelW - 21 * 8) / 2;
+    SmwDrawMenuText(x, kPanelY + 18, kText, kWhite);
+    SmwDrawMenuText(x + 18 * 8, kPanelY + 18, &"..."[3 - dots], kWhite);
+    SmwDrawMenuText(kPanelX + (kPanelW - 6 * 8) / 2, kPanelY + 38, "B BACK", kDim);
+    return;
+  }
   if (g_setup.screen == kSetupCount) {
-    static const char *const kRows[4] = {"1 PLAYER", "2 PLAYERS", "3 PLAYERS", "4 PLAYERS"};
-    for (int i = 0; i < 4; ++i) {
-      int y = kPanelY + 6 + i * 12;
-      if (i == g_setup.count_row) {
-        SetupRect(kPanelX + 6, y - 2, 120, 12, kRowFill);
+    static const char *const kRows[5] = {"1 PLAYER", "2 PLAYERS", "3 PLAYERS", "4 PLAYERS", "JOIN GAME"};
+    for (int i = 0; i < 5; ++i) {
+      int y = kPanelY + 5 + i * 11;
+      if (i == g_setup.count_pos) {
+        SetupRect(kPanelX + 6, y - 2, 120, 11, kRowFill);
         if (SetupCursorVisible())
           SetupCursor(kPanelX + 10, y);
       }
       SmwDrawMenuText(kPanelX + 26, y, kRows[i], kWhite);
     }
     SetupRect(kPanelX + 132, kPanelY + 6, 1, kPanelH - 12, kPanelEdge);
-    for (int c = 0; c <= g_setup.count_row; ++c)
+    for (int c = 0; g_setup.count_pos != kCountJoin && c <= g_setup.count_row; ++c)
       SetupPlayer(kPanelX + 140 + c * 18, kPanelY + 48, g_char[c]);
     return;
   }
@@ -416,6 +441,32 @@ void SmwAlternatingSetPlayers(int players) {
   g_alt_started = false;
 }
 
+bool SmwPlayerSetupJoining(void) {
+  return misc_game_mode == 0x0a && g_setup.screen == kSetupJoin && !g_player_setup_online_session;
+}
+
+void SmwPlayerSetupStopJoining(void) {
+  g_setup.screen = kSetupCount;
+}
+
+void SmwOnlineParty(int *players, uint8 chars[4]) {
+  *players = SetupPlayers() < 2 ? 2 : SetupPlayers();
+  for (int p = 0; p < 4; ++p)
+    chars[p] = (uint8)g_char[p];
+}
+
+// The host's party, on every machine of an online session. The game state of a resumed game comes with its checkpoint.
+void SmwOnlineSetParty(int players, const uint8 chars[4]) {
+  g_setup.count_row = g_setup.count_pos = players - 1;
+  g_setup.screen = kSetupCount;
+  for (int p = 0; p < 4; ++p)
+    g_char[p] = chars[p] < kCharacterCount ? chars[p] : 0;
+}
+
+const char *SmwOnlinePlayerName(int member) {
+  return kCharacterNames[g_char[member & 3]];
+}
+
 bool SmwAlternatingActive(void) {
   return g_alt_players != 0;
 }
@@ -423,6 +474,29 @@ bool SmwAlternatingActive(void) {
 // The player in the native player's place, 0-3, whose controls it follows.
 static int SmwPlayerMember(void) {
   return g_alt_players ? g_alt_slot[player_current_character & 1] : g_simultaneous_coop ? 0 : player_current_character & 1;
+}
+
+// Online, the machine of this player plays; the others watch.
+int SmwOnlinePlayingMember(void) {
+  return SmwPlayerMember();
+}
+
+// The alternating game's state is native, so online checkpoints carry it: a machine that loads one goes on with the
+// same players in the same slots. An online session starts with it cleared on every machine.
+void SmwAlternatingSaveLoad(SaveLoadInfo *sli) {
+  sli->func(sli, &g_alt_players, sizeof(g_alt_players));
+  sli->func(sli, g_alt_slot, sizeof(g_alt_slot));
+  sli->func(sli, &g_alt_started, sizeof(g_alt_started));
+  sli->func(sli, g_alt, sizeof(g_alt));
+  sli->func(sli, &g_alt_gfx_loaded, sizeof(g_alt_gfx_loaded));
+}
+
+void SmwAlternatingReset(void) {
+  g_alt_players = 0;
+  g_alt_started = false;
+  g_alt_notice_timer = 0;
+  memset(g_alt_slot, 0, sizeof(g_alt_slot));
+  memset(g_alt, 0, sizeof(g_alt));  // Padding too: campaign files compare checkpoints byte for byte.
 }
 
 // The character that player is: 0 Mario, 1 Luigi, 2 blue Toad, 3 Toadette, 4 yellow Toad.
@@ -486,8 +560,9 @@ void SmwAlternatingNewGame(void) {
   bool continued = g_alt_started;
   if (!g_alt_started) {
     g_alt_started = true;
+    memset(g_alt, 0, sizeof(g_alt));
     for (int m = 0; m < g_alt_players; ++m)
-      g_alt[m] = (AltPlayer){.fresh = m >= 2};
+      g_alt[m].fresh = m >= 2;
   } else {
     for (int s = 0; s < 2; ++s)
       AltStore(s, &g_alt[g_alt_slot[s]]);
@@ -557,7 +632,11 @@ bool SmwAlternatingReadController(void) {
   if (!g_alt_players || misc_game_mode < 0x0b)
     return false;
   int c = SmwPlayerMember();
-  bool own_pad = c > 0 && GamepadConnected(c);
+  // Online, every machine runs every turn with the playing machine's first pad: its own pads are not in the input.
+  bool online = g_player_setup_online_session;
+  bool own_pad = !online && c > 0 && GamepadConnected(c);
+  if (online)
+    c = 0;
   int port = c == 1 && (own_pad || (io_controllers_plugged_in & 0x80)) ? 1 : 0;
   uint8 hold1 = 0, hold2 = 0, press1 = 0, press2 = 0;
   if (c < 2 || !own_pad) {
