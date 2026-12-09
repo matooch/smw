@@ -82,8 +82,6 @@ static void SetupFixCharacters(void) {
 // Why the chosen party cannot start, or NULL when it can.
 static const char *SetupUnavailable(void) {
   int n = SetupPlayers();
-  if (g_setup.online && g_setup.simultaneous)
-    return "ONLINE IS ALTERNATING ONLY";
   if (!g_setup.simultaneous && n > 2 && !SmwHasCharacter(2))
     return "NEEDS COOP CHARACTERS FILE";
   return NULL;
@@ -94,9 +92,10 @@ static const char *SetupUnavailable(void) {
 int SmwPlayerSetupStep(void) {
   if (g_player_setup_online_session) {
     // Every machine runs this on the same frame with the party the host sent.
-    g_simultaneous_coop = false;
-    SmwAlternatingSetPlayers(SetupPlayers());
-    return 1;
+    g_simultaneous_coop = g_setup.simultaneous;
+    g_simultaneous_players = SetupPlayers();
+    SmwAlternatingSetPlayers(g_setup.simultaneous ? 0 : SetupPlayers());
+    return !g_setup.simultaneous;
   }
   uint8 press = io_controller_press1, back = (io_controller_press1 | io_controller_press2) & 0x40;
   bool confirm = (press & 0x90) || (io_controller_press2 & 0x80), select = press & 0x20;
@@ -449,16 +448,21 @@ void SmwPlayerSetupStopJoining(void) {
   g_setup.screen = kSetupCount;
 }
 
-void SmwOnlineParty(int *players, uint8 chars[4]) {
+void SmwOnlineParty(int *players, uint8 chars[4], bool *simultaneous) {
   *players = SetupPlayers() < 2 ? 2 : SetupPlayers();
   for (int p = 0; p < 4; ++p)
     chars[p] = (uint8)g_char[p];
+  *simultaneous = g_setup.simultaneous;
 }
 
-// The host's party, on every machine of an online session. The game state of a resumed game comes with its checkpoint.
-void SmwOnlineSetParty(int players, const uint8 chars[4]) {
+// The host's party, on every machine of an online session. The game state of a resumed game comes with its checkpoint,
+// whose layout depends on the kind of play: simultaneous play is set before it loads.
+void SmwOnlineSetParty(int players, const uint8 chars[4], bool simultaneous) {
   g_setup.count_row = g_setup.count_pos = players - 1;
   g_setup.screen = kSetupCount;
+  g_setup.simultaneous = simultaneous;
+  g_simultaneous_coop = simultaneous;
+  g_simultaneous_players = players;
   for (int p = 0; p < 4; ++p)
     g_char[p] = chars[p] < kCharacterCount ? chars[p] : 0;
 }

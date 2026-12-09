@@ -616,13 +616,14 @@ static void CoopReleaseCarried(int p, int how) {
   }
 }
 
+static uint16 g_carry_prev_pad[kSmwMaxPlayers], g_bubble_prev_pad[kSmwMaxPlayers];
+
 static void CoopStepCarry(void) {
-  static uint16 prev_pad[kSmwMaxPlayers];
   uint16 pad[kSmwMaxPlayers], pressed[kSmwMaxPlayers];
   for (int p = 0; p < g_simultaneous_players; ++p) {
     pad[p] = RtlLocalPlayerInput(p);
-    pressed[p] = pad[p] & ~prev_pad[p];
-    prev_pad[p] = pad[p];
+    pressed[p] = pad[p] & ~g_carry_prev_pad[p];
+    g_carry_prev_pad[p] = pad[p];
   }
   enum { kJump = 0x101, kGrab = 0x202, kUp = 0x10, kDown = 0x20 };
   for (int p = 0; p < g_simultaneous_players; ++p) {
@@ -740,10 +741,9 @@ void SmwStepLocalCoop(void) {
     if (g_coop[p].bubbled)
       SmwStepRescueBubble(p);
   // Up + A: a player takes a bubble by choice, keeping their power-up and Yoshi.
-  static uint16 prev_pad[kSmwMaxPlayers];
   for (int p = 0; p < g_simultaneous_players; ++p) {
-    uint16 pad = RtlLocalPlayerInput(p), pressed = pad & ~prev_pad[p];
-    prev_pad[p] = pad;
+    uint16 pad = RtlLocalPlayerInput(p), pressed = pad & ~g_bubble_prev_pad[p];
+    g_bubble_prev_pad[p] = pad;
     if ((pad & 0x10) && (pressed & 0x100) && CoopAlive(p) && CoopAliveCount() > 1 && !CTX8(p, player_current_state) &&
         !g_coop[p].carried_by)
       SmwBubblePlayer(p, true);
@@ -1201,6 +1201,18 @@ typedef struct CoopFocus {
   int frame, alive, focus, offset;
 } CoopFocus;
 static CoopFocus g_coop_focus[2] = {{-1}, {-1}};
+
+// Online simultaneous play rolls the game back, and checkpoints carry it: every variable here that lasts from one
+// frame to the next. Drawing state (the HUD, the extra rows) is made again each frame.
+void SmwSimultaneousSaveLoad(SaveLoadInfo *sli) {
+#define X(v) sli->func(sli, &(v), sizeof(v))
+  X(g_coop); X(g_extra_player_died); X(g_pending_enter); X(g_pending_exit); X(g_level_ending); X(g_timer_seen);
+  X(g_fire_owner); X(g_yoshi_thanked); X(g_pool_empty); X(g_spr_owner); X(g_in_sprite); X(g_no_retarget); X(g_bound);
+  X(g_cur_sprite); X(g_bounce_owner); X(g_bounce_swapped); X(g_reserve); X(g_reserve_sel); X(g_select_owner);
+  X(g_select_hold); X(g_select_done); X(g_select_prev); X(g_carry_prev_pad); X(g_bubble_prev_pad); X(g_coop_focus);
+#undef X
+  SmwPlayerCtxSaveLoad(sli);
+}
 
 uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical) {
   if (!g_coop[1].active || !SmwLocalCoopRoom()) {

@@ -1,8 +1,11 @@
-// Online alternating play for two to four machines. The host is the hub: each other machine has one connection to it,
-// and the host passes every game message from one of them on to the others, so all of them see one stream. One
-// machine plays (the one whose player has the turn) and sends its inputs; the others replay them and check that they
-// reach the same state. At a turn switch the player sends a checkpoint, every watcher loads it and says so, and then
-// the machine of the next player takes over.
+// Online play for two to four machines. The host is the hub: each other machine has one connection to it, and the host
+// passes every game message from one of them on to the others, so all of them see one stream.
+// Alternating play: one machine plays (the one whose player has the turn) and sends its inputs; the others replay them
+// and check that they reach the same state. At a turn switch the player sends a checkpoint, every watcher loads it and
+// says so, and then the machine of the next player takes over.
+// Simultaneous play: every machine runs the whole game and sends its own player's input each frame. Its own input takes
+// effect at once; another player's is guessed (the last one that arrived) until it comes. When a guess was wrong the
+// machine loads its snapshot of that frame and runs the frames up to now again with the real input (rollback).
 #include <errno.h>
 #include <time.h>
 
@@ -49,14 +52,14 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 12,
+  kProtocolVersion = 13,
   kMaxLinks = 3,  // The host's connections: four players.
   kNoPlayer = 0xff,
   kBufferSize = 1024 * 1024,
   kIoChunk = 64 * 1024,
   kHeaderSize = 5,
   kHelloSize = 16,
-  kWelcomeSize = 6,
+  kWelcomeSize = 7,
   kFramePacketSize = 14,
   kHashInterval = 120,
   kCatchupFrames = 12,
@@ -66,6 +69,13 @@ enum {
   kHeartbeatMs = 1000,
   kConnectionTimeoutMs = 10000,
   kCheckpointIntervalFrames = 10 * 60,
+  // Simultaneous play: snapshots and inputs are kept for kRing frames. A machine runs at most kMaxAhead frames past the
+  // last input it has from every other machine, so a late input is never older than its snapshots.
+  kRing = 32,
+  kMaxAhead = 12,
+  kSimInputSize = 12,
+  kSyncEveryFrames = 10,  // A machine ahead of the others waits a frame at most this often.
+  kStatsFrames = 600,
 };
 
 typedef enum CoopPhase {
@@ -73,6 +83,7 @@ typedef enum CoopPhase {
   kConnecting,  // A joiner's connection attempt.
   kHello,       // A joiner waits for the host to place it.
   kPlaying, kWatching, kAwaitOffer, kAwaitReady, kAwaitCommit,
+  kSimultaneous,     // Every machine plays.
   kAwaitStartReady,  // The host sent the start and waits for every joiner.
   kAwaitStartGo,     // A joiner loaded the start and waits for the others.
   kRetry, kFailed,
@@ -84,12 +95,13 @@ typedef enum CoopPacket {
   kStartPacket, kStartReadyPacket, kStartGoPacket, kCampaignPacket, kHeartbeatPacket,
   kLevelCheckpointPacket, kLevelCheckpointReadyPacket, kPausePacket,
   kWelcomePacket, kLobbyPacket, kRejectPacket,
+  kInputPacket, kHashPacket,  // Simultaneous play.
 } CoopPacket;
 
 // Game messages go to every machine; the others are between a joiner and the host.
 static bool IsGamePacket(uint8 kind) {
   return (kind >= kFramePacket && kind <= kCatchupCheckpointPacket) ||
-         (kind >= kLevelCheckpointPacket && kind <= kPausePacket);
+         (kind >= kLevelCheckpointPacket && kind <= kPausePacket) || kind == kInputPacket || kind == kHashPacket;
 }
 
 typedef struct SocketBuffer {
@@ -145,7 +157,26 @@ struct CoopSession {
   void *advert;  // The Bonjour advertisement of a host bound to every address.
   const char *error;
   char error_text[64];
+
+  // Simultaneous play. s->frame is the next frame to run; during a rollback, frames before s->target run again.
+  bool simultaneous;
+  uint32 target;
+  uint32 rollback_to;         // The earliest frame that ran with a wrong guess, or kNoRollback.
+  uint32 received[4];         // Each player's inputs are known for the frames before this.
+  uint16 pad[kRing][4];       // Each frame's known inputs, and the host's audio port sample.
+  uint8 apu[kRing];
+  uint16 used_pad[kRing][4];  // What each frame ran with.
+  uint8 used_apu[kRing];
+  ByteArray snapshot[kRing];  // The game at the start of each frame.
+  uint32 hash[kRing];         // The game after each hash frame.
+  int8 peer_lead[4];          // How far each machine says it is ahead of this one.
+  uint32 next_hash, last_wait;
+  uint32 host_hash[4], host_hash_frame[4], own_hash[4], own_hash_frame[4];
+  ByteArray scratch;
+  uint32 stats_frame, rollbacks, rerun, deepest, waits;
 };
+
+enum { kNoRollback = 0xffffffffu };
 
 // Message fields are little-endian. The checkpoint body uses the runtime format.
 static uint32 Read32(const uint8 *p) {
@@ -223,16 +254,16 @@ static bool OpenCampaignLock(CoopSession *s) {
 #endif
 }
 
-static bool RestoreCheckpoint(const uint8 *data, size_t size, uint32 frame, uint32 turn) {
-  return RtlLoadCoopCheckpoint(data, size) &&
-         (uint32)snes_frame_counter == frame && flag_two_player_game &&
-         player_current_character == (turn & 1);
+static bool RestoreCheckpoint(const CoopSession *s, const uint8 *data, size_t size, uint32 frame, uint32 turn) {
+  return RtlLoadCoopCheckpoint(data, size) && (uint32)snes_frame_counter == frame &&
+         (s->simultaneous || (flag_two_player_game && player_current_character == (turn & 1)));
 }
 
 typedef struct CampaignRecord {
   uint64 id;
   uint32 turn, frame;
   uint8 player, players, chars[4];
+  bool simultaneous;
   const uint8 *checkpoint;
   size_t size;
 } CampaignRecord;
@@ -268,6 +299,7 @@ static void EncodeCampaignHeader(const CoopSession *s, uint8 *header, uint32 fra
   Write32(header + 32, s->local_player);
   header[36] = s->players;
   memcpy(header + 37, s->chars, 4);
+  header[41] = s->simultaneous;
   Write32(header + 20, CampaignHash(header, checkpoint, size));
 }
 
@@ -278,7 +310,8 @@ static bool DecodeCampaign(const CoopSession *s, const uint8 *data, size_t size,
   record->id = Read32(data + 24) | (uint64)Read32(data + 28) << 32;
   record->players = data[36];
   memcpy(record->chars, data + 37, 4);
-  if (player > 3 || !record->id || record->players < 2 || record->players > 4)
+  record->simultaneous = data[41] != 0;
+  if (player > 3 || !record->id || record->players < 2 || record->players > 4 || data[41] > 1)
     return false;
   record->player = (uint8)player;
   record->checkpoint = data + kCampaignHeaderSize;
@@ -322,8 +355,9 @@ static bool ReadCampaign(CoopSession *s, bool required) {
   } else if ((ok = ok && DecodeCampaign(s, bytes.data, bytes.size, &record))) {
     AdoptCampaign(s, &record, record.player);
     if (s->host) {
-      s->players = record.players;  // A saved game goes on with its party.
+      s->players = record.players;  // A saved game goes on with its party and kind of play.
       memcpy(s->chars, record.chars, 4);
+      s->simultaneous = record.simultaneous;
     }
   }
   ByteArray_Destroy(&bytes);
@@ -639,7 +673,7 @@ CoopSession *CoopOpen(bool host, const char *address, const char *port, const ch
   s->host = host;
   s->local_player = host ? 0 : kNoPlayer;
   int players;
-  SmwOnlineParty(&players, s->chars);
+  SmwOnlineParty(&players, s->chars, &s->simultaneous);
   s->players = (uint8)players;
   s->asset_hash = AssetHash();
   s->campaign = campaign;
@@ -654,7 +688,7 @@ CoopSession *CoopOpen(bool host, const char *address, const char *port, const ch
     return s;
   }
   if (host)
-    SmwOnlineSetParty(s->players, s->chars);
+    SmwOnlineSetParty(s->players, s->chars, s->simultaneous);
 
   char *end;
   long port_number = strtol(port, &end, 10);
@@ -672,8 +706,6 @@ CoopSession *CoopOpen(bool host, const char *address, const char *port, const ch
     Fail(s, "Could not resolve the IPv4 address");
     return s;
   }
-  if (campaign && !s->checkpoint.size)
-    RtlSaveCoopCheckpoint(&s->initial_checkpoint);
   if (!OpenConnection(s))
     Fail(s, host ? "Could not listen on this address and port" : "Could not connect to the host");
   else if (any_address)
@@ -698,6 +730,9 @@ void CoopClose(CoopSession *s) {
   ByteArray_Destroy(&s->checkpoint);
   ByteArray_Destroy(&s->initial_checkpoint);
   ByteArray_Destroy(&s->level_checkpoint);
+  ByteArray_Destroy(&s->scratch);
+  for (int i = 0; i < kRing; i++)
+    ByteArray_Destroy(&s->snapshot[i]);
   free(s);
 #ifdef _WIN32
   WSACleanup();
@@ -809,6 +844,30 @@ static bool OwnsTurn(const CoopSession *s) {
 }
 
 static void StartPlay(CoopSession *s) {
+  // The state the game starts from, for a reconnect before anything was saved. Simultaneous play's checkpoints have
+  // their own layout, so it is taken once the kind of play is known.
+  if (s->campaign && !s->frame && !s->initial_checkpoint.size)
+    RtlSaveCoopCheckpoint(&s->initial_checkpoint);
+  if (s->simultaneous) {
+    s->phase = kSimultaneous;
+    s->target = s->stats_frame = s->next_hash = s->frame;
+    s->next_hash += (kHashInterval - s->frame % kHashInterval) % kHashInterval;
+    s->rollback_to = kNoRollback;
+    s->last_wait = 0;
+    for (int p = 0; p < 4; p++) {
+      s->received[p] = s->frame;
+      s->peer_lead[p] = 0;
+      s->host_hash_frame[p] = s->own_hash_frame[p] = kNoRollback;
+    }
+    memset(s->pad, 0, sizeof(s->pad));
+    memset(s->apu, 0, sizeof(s->apu));
+    s->rollbacks = s->rerun = s->deepest = s->waits = 0;
+    fprintf(stderr, "Co-op: %s at frame %u as player %d of %d, simultaneous\n", s->has_played ? "resumed" : "started",
+            s->frame, s->local_player + 1, s->players);
+    s->has_played = true;
+    s->reconnecting = false;
+    return;
+  }
   bool owns_turn = OwnsTurn(s);
   s->phase = owns_turn ? kPlaying : kWatching;
   s->pause_sent = -1;
@@ -856,7 +915,7 @@ static bool AgreeOnCampaign(CoopSession *s, const CampaignRecord *peer) {
 
 static bool RestoreAndSaveCampaign(CoopSession *s) {
   bool restored = s->checkpoint.size ?
-      RestoreCheckpoint(s->checkpoint.data, s->checkpoint.size, s->frame, s->turn) :
+      RestoreCheckpoint(s, s->checkpoint.data, s->checkpoint.size, s->frame, s->turn) :
       !s->reconnecting || RtlLoadCoopCheckpoint(s->initial_checkpoint.data, s->initial_checkpoint.size);
   if (!restored) {
     Fail(s, "Could not restore the agreed campaign checkpoint");
@@ -926,6 +985,7 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       welcome[0] = l->player;
       welcome[1] = s->players;
       memcpy(welcome + 2, s->chars, 4);
+      welcome[6] = s->simultaneous;
       fprintf(stderr, "Co-op: player %d joined\n", player + 1);
       QueueLobby(s);
       return s->phase != kFailed;
@@ -963,11 +1023,12 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     return false;
   }
   if (kind == kWelcomePacket && s->phase == kHello && size == kWelcomeSize &&
-      data[1] >= 2 && data[1] <= 4 && data[0] < data[1]) {
+      data[1] >= 2 && data[1] <= 4 && data[0] < data[1] && data[6] <= 1) {
     s->local_player = data[0];
     s->players = data[1];
     memcpy(s->chars, data + 2, 4);
-    SmwOnlineSetParty(s->players, s->chars);
+    s->simultaneous = data[6];
+    SmwOnlineSetParty(s->players, s->chars, s->simultaneous);
     if (!QueueCampaign(s, kCampaignPacket))
       return false;
     s->phase = kLobby;
@@ -1168,7 +1229,7 @@ static bool HandleControl(CoopSession *s, uint8 kind, const uint8 *data, size_t 
   }
   if (s->phase == kAwaitOffer && kind == kOfferPacket) {
     s->catchup_requested = false;
-    if (!RestoreCheckpoint(data + 8, size - 8, s->frame, s->turn)) {
+    if (!RestoreCheckpoint(s, data + 8, size - 8, s->frame, s->turn)) {
       Fail(s, "Incompatible handoff checkpoint");
       return false;
     }
@@ -1271,7 +1332,255 @@ static bool WaitForCatchup(CoopSession *s) {
   return false;
 }
 
+// ---- Simultaneous play ----
+
+// A player's input for a frame: the one that arrived, or else a guess, the last one that arrived.
+static uint16 SimPad(const CoopSession *s, uint32 frame, int p) {
+  return s->pad[(frame < s->received[p] ? frame : s->received[p] - 1) % kRing][p];
+}
+
+static uint8 SimApu(const CoopSession *s, uint32 frame) {
+  return s->apu[(frame < s->received[0] ? frame : s->received[0] - 1) % kRing];
+}
+
+// The frames before this have every player's input.
+static uint32 SimConfirmed(const CoopSession *s) {
+  uint32 confirmed = s->received[0];
+  for (int p = 1; p < s->players; p++)
+    if (s->received[p] < confirmed)
+      confirmed = s->received[p];
+  return confirmed;
+}
+
+static uint32 SimReached(const CoopSession *s) {
+  return s->target > s->frame ? s->target : s->frame;
+}
+
+static bool SimInput(CoopSession *s, const uint8 *data, size_t size) {
+  uint32 frame = Read32(data);
+  int p = size == kSimInputSize ? data[4] : kNoPlayer;
+  if (p >= s->players || p == s->local_player || frame != s->received[p] ||
+      frame >= SimReached(s) + kRing - kMaxAhead) {
+    Fail(s, "Invalid frame data");
+    return false;
+  }
+  uint16 pad = (data[5] | data[6] << 8) & 0xfff;
+  uint32 slot = frame % kRing;
+  s->pad[slot][p] = pad;
+  if (p == 0)
+    s->apu[slot] = data[7];
+  s->received[p] = frame + 1;
+  s->peer_lead[p] = (int8)data[8 + s->local_player];
+  // A frame that ran with a wrong guess: the game goes back to it. Frames still to run again take the input anyway.
+  if (frame < s->frame && frame < s->rollback_to &&
+      (s->used_pad[slot][p] != pad || (p == 0 && s->used_apu[slot] != data[7])))
+    s->rollback_to = frame;
+  return true;
+}
+
+static void CompareHash(CoopSession *s, int k) {
+  if (s->own_hash_frame[k] == kNoRollback || s->own_hash_frame[k] != s->host_hash_frame[k])
+    return;
+  if (s->own_hash[k] != s->host_hash[k]) {
+    fprintf(stderr, "Co-op: local state %08x, host's state %08x at frame %u\n",
+            s->own_hash[k], s->host_hash[k], s->own_hash_frame[k]);
+    Fail(s, "Game state diverged");
+    return;
+  }
+  s->own_hash_frame[k] = s->host_hash_frame[k] = kNoRollback;
+}
+
+// The host's checkpoint: every machine saves the same bytes, so their campaign files agree.
+static bool SimCheckpointMessage(CoopSession *s, const uint8 *data, size_t size) {
+  uint32 turn = Read32(data), frame = Read32(data + 4);
+  if (s->host || !s->campaign || frame <= s->saved_frame)
+    return true;
+  if (!RtlValidateCoopCheckpoint(data + 8, size - 8, frame)) {
+    Fail(s, "Invalid mid-level checkpoint");
+    return false;
+  }
+  if (!SaveCampaignAt(s, frame, turn, data + 8, size - 8))
+    return false;
+  uint8 *ready = Queue(s, kLevelCheckpointReadyPacket, 8);
+  if (ready) {
+    Write32(ready, turn);
+    Write32(ready + 4, frame);
+  }
+  return ready != NULL;
+}
+
+static bool SimMessage(CoopSession *s, uint8 kind, const uint8 *data, size_t size) {
+  if (kind == kInputPacket)
+    return SimInput(s, data, size);
+  if (kind == kHashPacket && size == 8 && !s->host) {
+    int k = Read32(data) / kHashInterval % 4;
+    s->host_hash_frame[k] = Read32(data);
+    s->host_hash[k] = Read32(data + 4);
+    CompareHash(s, k);
+    return s->phase != kFailed;
+  }
+  if (kind == kLevelCheckpointPacket && size >= 8)
+    return SimCheckpointMessage(s, data, size);
+  if (kind == kLevelCheckpointReadyPacket)
+    return HandleControl(s, kind, data, size);
+  Fail(s, "Unexpected message for current co-op state");
+  return false;
+}
+
+// Whether this machine should let a frame's time pass: it waits for the others' inputs, or it is ahead of a machine by
+// more than that machine is ahead of it (each runs on its own clock).
+static CoopFrameMode SimHold(CoopSession *s) {
+  for (int p = 0; p < s->players; p++) {
+    if (p == s->local_player)
+      continue;
+    int lead = (int)(s->frame - s->received[p]);
+    if (lead >= kMaxAhead) {
+      s->waits++;
+      return kCoopFrameWait;
+    }
+    if (lead - s->peer_lead[p] >= 2 && s->frame - s->last_wait >= kSyncEveryFrames) {
+      s->last_wait = s->frame;
+      s->waits++;
+      return kCoopFrameIdle;
+    }
+  }
+  return kCoopFrameStep;
+}
+
+static void SendLocalInput(CoopSession *s, uint16 pad) {
+  uint32 frame = s->frame, slot = frame % kRing;
+  int p = s->local_player;
+  s->pad[slot][p] = pad;
+  if (s->host)
+    s->apu[slot] = RtlApuPort2();
+  s->received[p] = frame + 1;
+  uint8 *message = Queue(s, kInputPacket, kSimInputSize);
+  if (!message)
+    return;
+  Write32(message, frame);
+  message[4] = (uint8)p;
+  message[5] = (uint8)pad;
+  message[6] = (uint8)(pad >> 8);
+  message[7] = s->apu[slot];
+  for (int q = 0; q < 4; q++) {
+    int lead = (int)(frame - s->received[q]);
+    message[8 + q] = (uint8)(int8)(lead < -127 ? -127 : lead > 127 ? 127 : lead);
+  }
+}
+
+static CoopFrameMode SimNextFrame(CoopSession *s, RtlCoopInput *input, bool local_due) {
+  SocketBuffer *in = &s->incoming;
+  while (s->phase == kSimultaneous && in->end - in->begin >= kHeaderSize) {
+    const uint8 *header = in->bytes + in->begin;
+    size_t size = Read32(header + 1);
+    if (in->end - in->begin < kHeaderSize + size || !SimMessage(s, header[0], header + kHeaderSize, size))
+      break;
+    Consume(in, kHeaderSize + size);
+  }
+  if (s->phase != kSimultaneous)
+    return kCoopFrameWait;
+
+  if (s->rollback_to != kNoRollback) {
+    uint32 depth = SimReached(s) - s->rollback_to;
+    s->target = SimReached(s);
+    RtlLoadRollbackState(&s->snapshot[s->rollback_to % kRing]);
+    s->frame = s->rollback_to;
+    s->rollback_to = kNoRollback;
+    s->rollbacks++;
+    s->rerun += depth;
+    if (depth > s->deepest)
+      s->deepest = depth;
+  }
+  CoopFrameMode mode = kCoopFrameRollback;
+  if (s->frame >= s->target) {
+    if (!local_due)
+      return kCoopFrameWait;
+    if ((mode = SimHold(s)) != kCoopFrameStep)
+      return mode;
+    if ((uint32)snes_frame_counter != s->frame) {
+      Fail(s, "Game frame out of step");
+      return kCoopFrameWait;
+    }
+    SendLocalInput(s, input->controllers & 0xfff);
+  }
+
+  uint32 frame = s->frame, slot = frame % kRing;
+  RtlSaveRollbackState(&s->snapshot[slot]);
+  for (int p = 0; p < 4; p++)
+    s->used_pad[slot][p] = p < s->players ? SimPad(s, frame, p) : 0;
+  s->used_apu[slot] = SimApu(s, frame);
+  const uint16 *pad = s->used_pad[slot];
+  input->controllers = 0x40000000u | pad[0] | (uint32)pad[1] << 12;
+  input->extra = pad[2] | (uint32)pad[3] << 12;
+  input->apu_port2 = s->used_apu[slot];
+  input->rollback = mode == kCoopFrameRollback;
+  return mode;
+}
+
+// A frame's hash is compared once every machine has run it with the real inputs.
+static void SimCheckHashes(CoopSession *s) {
+  uint32 confirmed = SimConfirmed(s);
+  while (s->phase == kSimultaneous && s->next_hash < s->frame && s->next_hash < confirmed) {
+    uint32 frame = s->next_hash, hash = s->hash[frame % kRing];
+    s->next_hash += kHashInterval;
+    if (s->host) {
+      uint8 *message = Queue(s, kHashPacket, 8);
+      if (message) {
+        Write32(message, frame);
+        Write32(message + 4, hash);
+      }
+    } else {
+      int k = frame / kHashInterval % 4;
+      s->own_hash_frame[k] = frame;
+      s->own_hash[k] = hash;
+      CompareHash(s, k);
+    }
+  }
+}
+
+// The host saves the campaign now and then, at the latest frame that has every input, and sends it to the others.
+static void SimCheckpoint(CoopSession *s) {
+  uint32 frame = SimConfirmed(s);
+  if (frame > s->frame)
+    frame = s->frame;
+  if (!s->host || !s->campaign || s->level_checkpoint.size || s->frame < s->target || frame <= s->saved_frame ||
+      (!s->checkpoint_requested && frame - s->saved_frame < kCheckpointIntervalFrames))
+    return;
+  if (frame < s->frame) {
+    RtlSaveRollbackState(&s->scratch);
+    RtlLoadRollbackState(&s->snapshot[frame % kRing]);
+  }
+  RtlSaveCoopCheckpoint(&s->level_checkpoint);
+  if (frame < s->frame)
+    RtlLoadRollbackState(&s->scratch);
+  uint8 *message = Queue(s, kLevelCheckpointPacket, 8 + s->level_checkpoint.size);
+  if (!message)
+    return;
+  s->checkpoint_requested = false;
+  s->level_checkpoint_frame = frame;
+  s->level_checkpoint_turn = s->turn;
+  Write32(message, s->turn);
+  Write32(message + 4, frame);
+  memcpy(message + 8, s->level_checkpoint.data, s->level_checkpoint.size);
+}
+
+static void SimFinishFrame(CoopSession *s) {
+  uint32 frame = s->frame++;
+  if (frame % kHashInterval == 0)
+    s->hash[frame % kRing] = GameplayHash();
+  SimCheckHashes(s);
+  SimCheckpoint(s);
+  if (s->frame >= s->target && s->frame - s->stats_frame >= kStatsFrames) {
+    fprintf(stderr, "Co-op: frame %u, %u rollbacks re-ran %u frames (deepest %u), %u waits\n",
+            s->frame, s->rollbacks, s->rerun, s->deepest, s->waits);
+    s->stats_frame = s->frame;
+    s->rollbacks = s->rerun = s->deepest = s->waits = 0;
+  }
+}
+
 CoopFrameMode CoopNextFrame(CoopSession *s, RtlCoopInput *input, bool local_due) {
+  if (s->phase == kSimultaneous)
+    return SimNextFrame(s, input, local_due);
   if (s->phase == kWatching && WaitForCatchup(s))
     return kCoopFrameWait;
   SocketBuffer *in = &s->incoming;
@@ -1309,6 +1618,10 @@ CoopFrameMode CoopNextFrame(CoopSession *s, RtlCoopInput *input, bool local_due)
 }
 
 void CoopFinishFrame(CoopSession *s, CoopFrameMode mode, const RtlCoopInput *input, bool changed) {
+  if (s->phase == kSimultaneous) {
+    SimFinishFrame(s);
+    return;
+  }
   s->frame++;
   bool check_hash = changed || s->frame % kHashInterval == 0;
   uint32 hash = check_hash ? GameplayHash() : 0;
@@ -1401,6 +1714,10 @@ void CoopSavedPosition(const CoopSession *s, unsigned *frame, unsigned *turn) {
 }
 
 bool CoopRequestCheckpoint(CoopSession *s) {
+  if (s->phase == kSimultaneous && s->host && s->campaign) {
+    s->checkpoint_requested = true;
+    return true;
+  }
   if (!s->campaign || s->phase != kPlaying || misc_game_mode != 0x14 || !flag_two_player_game)
     return false;
   s->checkpoint_requested = true;
@@ -1448,6 +1765,9 @@ const char *CoopStatus(const CoopSession *s) {
     return text;
   case kWatching:
     snprintf(text, sizeof(text), s->peer_paused ? "%s paused the game" : "Watching %s", name);
+    return text;
+  case kSimultaneous:
+    snprintf(text, sizeof(text), "Playing as %s", SmwOnlinePlayerName(s->local_player));
     return text;
   case kAwaitOffer: case kAwaitReady: case kAwaitCommit: return "Passing the turn";
   case kFailed: return s->error;

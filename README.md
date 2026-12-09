@@ -54,7 +54,9 @@ To keep a shared campaign, add `--campaign co-op.campaign` on both computers. Ea
 
 Any player can open the next session with `--coop-host`. Everyone uses their existing campaign path, and the game restores the latest saved checkpoint available on any machine. Each player keeps their place when the host changes. Every machine saves at turn handoffs and about every ten seconds during active level play. Gameplay since the latest save may need to be replayed.
 
-With a shared campaign, every game window automatically tries to reconnect when any connection drops: the host opens its lobby again, and play resumes at the latest shared checkpoint once everybody is back, each in their own place. Progress made during the interrupted turn may need to be replayed. Every player needs a build with co-op protocol 12. Campaign files from protocol 11 and earlier cannot be resumed; such a file starts a new campaign. To change the connection host, reopen the game with the roles swapped as described above.
+With a shared campaign, every game window automatically tries to reconnect when any connection drops: the host opens its lobby again, and play resumes at the latest shared checkpoint once everybody is back, each in their own place. Progress made during the interrupted turn may need to be replayed. Every player needs a build with co-op protocol 13. Campaign files from protocol 11 and earlier cannot be resumed; such a file starts a new campaign. To change the connection host, reopen the game with the roles swapped as described above.
+
+In online simultaneous play (`--simultaneous` with `--coop-host` from the terminal), everyone plays the level together, each machine controlling its own player. Your own input takes effect at once. Every machine runs the whole game; another player's input is guessed until it arrives, and when a guess was wrong the game goes back to that frame and runs again with the real input (rollback), so a remote player can jump a little on screen. The host saves the shared campaign about every ten seconds. Opening the game menu does not pause simultaneous play.
 
 Without a shared campaign, a dropped connection ends the session. A sync error stops play. Share the terminal output when reporting a test failure.
 
@@ -64,7 +66,7 @@ After choosing a file, pick **1 Player** to **4 Players**. One player goes strai
 
 - **Local + Alternating** takes turns, one player at a time, as the original two-player game does. With three or four players the turns go player 1, 2, 3, 4. Each player keeps their own lives, power-up, item, coins, score and overworld position, and players out of lives are skipped.
 - **Local + Simultaneous** puts everyone in the level together, with a shared lives pool and reserve. Players can carry each other: hold Y against a ducking player to pick them up, then let go of Y to throw them forward (Up: throw up, Down: set them down). A rider's Yoshi can also eat a ducking player and spit them out with Y. A thrown player tumbles for a moment and slides to a stop; a carried player jumps to get free.
-- **Online + Alternating** opens the co-op menu to host or join, as described above. Online simultaneous play is not available yet; the setup screen says so when you pick it.
+- **Online + Alternating** and **Online + Simultaneous** open the co-op menu to host or join, as described above.
 - **Join Game**, under 4 Players, looks for a game on the network and joins the first one found (Apple systems; elsewhere it opens the co-op menu to type the address). B goes back.
 
 Unavailable combinations are dimmed. Up and Down choose a row, Left and Right change it, and Back returns to the previous screen.

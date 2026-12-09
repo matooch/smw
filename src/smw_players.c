@@ -1,5 +1,6 @@
 #include "smw_rtl.h"
 #include "variables.h"
+#include "snes/saveload.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -67,6 +68,11 @@ uint8 *SmwPlayerCtxByte(int p, const void *ram_var) {
 
 int SmwPlayerCtxLoaded(void) {
   return g_loaded_player;
+}
+
+void SmwPlayerCtxSaveLoad(SaveLoadInfo *sli) {
+  sli->func(sli, g_ctx_ram, sizeof(g_ctx_ram));
+  sli->func(sli, &g_loaded_player, sizeof(g_loaded_player));
 }
 
 // Debug aid for comparing against the original game: scramble the first

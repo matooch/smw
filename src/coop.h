@@ -9,6 +9,11 @@ typedef enum CoopFrameMode {
   kCoopFrameLocal,
   kCoopFrameRemote,
   kCoopFrameTakeover,
+  // Simultaneous play: a frame on the local clock, a frame run again after a wrong guess (no sound, shown only at the
+  // end), and a frame's time that passes without one so the others catch up.
+  kCoopFrameStep,
+  kCoopFrameRollback,
+  kCoopFrameIdle,
 } CoopFrameMode;
 
 CoopSession *CoopOpen(bool host, const char *address, const char *port, const char *campaign);

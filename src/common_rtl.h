@@ -132,6 +132,8 @@ uint16 RtlLocalPlayerInput(int player);
 typedef struct RtlCoopInput {
   uint32 controllers;
   uint8 apu_port2;
+  uint32 extra;   // Simultaneous play: players 3 and 4, 12 bits each, as RtlSetExtraInputs takes them.
+  bool rollback;  // The frame runs again after a late input: its sounds were played the first time.
 } RtlCoopInput;
 
 typedef struct ByteArray ByteArray;
@@ -147,6 +149,12 @@ struct SaveLoadInfo;
 void SmwAlternatingSaveLoad(struct SaveLoadInfo *sli);  // The game's native state that checkpoints carry.
 bool RtlValidateCoopCheckpoint(const uint8 *data, size_t size, uint32 frame);
 bool RtlLoadCoopCheckpoint(const uint8 *data, size_t size);
+void SmwSimultaneousSaveLoad(struct SaveLoadInfo *sli);  // Simultaneous play's state outside the game's RAM.
+// Online simultaneous play: the audio port the host samples for every machine, and the rollback snapshots, which are
+// the game state without the audio processor (it plays on, apart from the game).
+uint8 RtlApuPort2(void);
+void RtlSaveRollbackState(ByteArray *state);
+void RtlLoadRollbackState(const ByteArray *state);
 
 void RtlReadSram();
 void RtlWriteSram();

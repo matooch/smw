@@ -572,6 +572,7 @@ static void LeaveMenuCoop(void) {
   g_coop = NULL;
   g_coop_enabled = false;
   g_menu.checkpoint_waiting = false;
+  g_simultaneous_coop = false;  // As when the offline state was saved: the checkpoint layout depends on it.
   if (g_offline_state.size) {
     if (!RtlLoadCoopCheckpoint(g_offline_state.data, g_offline_state.size))
       RtlReset(0);
@@ -618,7 +619,7 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 #ifndef __SWITCH__
   {
     SmwPlayerSetupStopJoining();
-    g_simultaneous_coop = false;  // Online play alternates; the host's party comes with the session.
+    g_simultaneous_coop = false;  // The host's party and kind of play come with the session.
     const char *address = g_menu.address, *port = g_menu.port;
     if (action == kMenuJoin && !*address) {  // Auto: the game found on the network.
       if (!g_found_name) {
@@ -720,21 +721,23 @@ int main(int argc, char** argv) {
     return 1;
 #endif
     int players = 2;
-    bool usage = argc < 3 || g_debug_flag;
+    bool usage = argc < 3 || g_debug_flag, simultaneous = false;
     for (int i = 3; !usage && i < argc; i += 2) {
       if (i + 1 < argc && strcmp(argv[i], "--campaign") == 0)
         campaign = argv[i + 1];
       else if (i + 1 < argc && coop_host && strcmp(argv[i], "--players") == 0)
         players = atoi(argv[i + 1]);
+      else if (coop_host && strcmp(argv[i], "--simultaneous") == 0)
+        simultaneous = true, i--;
       else
         usage = true;
     }
     if (usage || players < 2 || players > 4) {
-      fprintf(stderr, "Usage: smw --coop-host BIND_IP PORT [--campaign FILE] [--players 2-4] |"
+      fprintf(stderr, "Usage: smw --coop-host BIND_IP PORT [--campaign FILE] [--players 2-4] [--simultaneous] |"
                       " smw --coop-join HOST PORT [--campaign FILE]\n");
       return 1;
     }
-    SmwPlayerSetupDefaults(players, false);
+    SmwPlayerSetupDefaults(players, simultaneous);
     coop_address = argv[1];
     coop_port = argv[2];
     argv += argc;
@@ -1051,34 +1054,39 @@ error_reading:;
       int stepped = 0;
       // Replaying buffered inputs faster than real time keeps the watcher close.
       // The active player uses the local clock, regardless of spectator progress.
-      for (; stepped < 8; stepped++) {
+      // Frames run again after a rollback do not count: they all run before the next image.
+      while (stepped < 8) {
         uint64 now = SDL_GetPerformanceCounter();
-        RtlCoopInput input;
+        if (g_input_state & 0xf0)
+          g_gamepad[0].axis_buttons = 0;
+        // The local pad. Simultaneous play sends it and puts every player's input in its place.
+        RtlCoopInput input = { 0x40000000u | (((uint32)g_input_state | g_gamepad[0].axis_buttons) & 0xfffu) };
         CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= coop_due);
         if (mode == kCoopFrameWait)
           break;
 
         if (mode == kCoopFrameRemote) {
           coop_due = 0;
-        } else {
+        } else if (mode != kCoopFrameRollback) {
           if (mode == kCoopFrameTakeover) {
             coop_due = now;
             g_input_state = 0;
             g_gamepad[0].axis_buttons = g_gamepad[1].axis_buttons = 0;
+            input.controllers = 0x40000000u;
           }
           if (coop_due == 0 || now - coop_due > 8 * coop_step)
             coop_due = now;
           coop_due += coop_step;
-          if (g_input_state & 0xf0)
-            g_gamepad[0].axis_buttons = 0;
-          input.controllers = 0x40000000u | (((uint32)g_input_state | g_gamepad[0].axis_buttons) & 0xfffu);
+          if (mode == kCoopFrameIdle)
+            break;
         }
 
-        bool changed = RtlRunCoopFrame(&input, mode == kCoopFrameRemote);
+        bool changed = RtlRunCoopFrame(&input, mode != kCoopFrameLocal && mode != kCoopFrameTakeover);
         // The PPU callback also advances game-visible IRQ state. Run it for every
         // step and present only the latest image from this batch.
         g_rtl_game_info->draw_ppu_frame();
         CoopFinishFrame(g_coop, mode, &input, changed);
+        stepped += mode != kCoopFrameRollback;
       }
       if (stepped)
         CoopPoll(g_coop);

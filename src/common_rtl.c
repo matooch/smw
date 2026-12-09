@@ -476,7 +476,9 @@ static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) 
     }
   }
   g_frame_inputs = inputs;
-  if (coop || is_replay)
+  if (coop)
+    RtlSetExtraInputs(coop->extra);
+  else if (is_replay)
     g_extra_inputs = 0;
   g_snes->input1_currentState = inputs & 0xfff;
   g_snes->input2_currentState = (inputs >> 12) & 0xfff;
@@ -485,7 +487,8 @@ static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) 
 
   snes_frame_counter++;
 
-  RtlPushApuState();
+  if (!coop || !coop->rollback)
+    RtlPushApuState();
   return is_replay;
 }
 
@@ -519,6 +522,43 @@ static void TransferCoopState(SaveLoadInfo *sli) {
   snes_saveload(g_snes, sli);
   ppu_saveload(g_my_ppu, sli);
   SmwAlternatingSaveLoad(sli);
+  if (g_simultaneous_coop)
+    SmwSimultaneousSaveLoad(sli);
+}
+
+static void TransferRollbackState(SaveLoadInfo *sli) {
+  Snes *snes = g_snes;
+  sli->func(sli, &snes_frame_counter, sizeof(snes_frame_counter));
+  // snes_saveload without the audio processor.
+  cpu_saveload(snes->cpu, sli);
+  dma_saveload(snes->dma, sli);
+  ppu_saveload(snes->ppu, sli);
+  cart_saveload(snes->cart, sli);
+  sli->func(sli, &snes->hPos, offsetof(Snes, openBus) + 1 - offsetof(Snes, hPos));
+  sli->func(sli, snes->ram, 0x20000);
+  sli->func(sli, &snes->ramAdr, 4);
+  ppu_saveload(g_my_ppu, sli);
+  SmwAlternatingSaveLoad(sli);
+  SmwSimultaneousSaveLoad(sli);
+}
+
+void RtlSaveRollbackState(ByteArray *state) {
+  SaveFuncState save = { { &saveFunc }, *state };
+  save.array.size = 0;
+  TransferRollbackState(&save.base);
+  *state = save.array;
+}
+
+void RtlLoadRollbackState(const ByteArray *state) {
+  LoadFuncState load = { { &loadFunc }, state->data, state->data + state->size };
+  TransferRollbackState(&load.base);
+}
+
+uint8 RtlApuPort2(void) {
+  RtlApuLock();
+  uint8 value = RtlApuReadReg(2);
+  RtlApuUnlock();
+  return value;
 }
 
 // The shared serializer also resets fields on load. Preserve them when

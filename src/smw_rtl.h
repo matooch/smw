@@ -49,8 +49,8 @@ void SmwDrawMenuText(int x, int y, const char *s, uint16 fill);
 bool SmwPlayerSetupJoining(void);  // JOIN GAME was picked: the frontend looks for a game.
 void SmwPlayerSetupStopJoining(void);
 // Online sessions: the host's party and who is playing.
-void SmwOnlineParty(int *players, uint8 chars[4]);
-void SmwOnlineSetParty(int players, const uint8 chars[4]);
+void SmwOnlineParty(int *players, uint8 chars[4], bool *simultaneous);
+void SmwOnlineSetParty(int players, const uint8 chars[4], bool simultaneous);
 const char *SmwOnlinePlayerName(int member);
 int SmwOnlinePlayingMember(void);
 void SmwAlternatingReset(void);
@@ -110,6 +110,8 @@ void SmwPlayerCtxLoad(int p);
 void SmwPlayerCtxClear(int p);
 uint8 *SmwPlayerCtxByte(int p, const void *ram_var);
 int SmwPlayerCtxLoaded(void);
+struct SaveLoadInfo;
+void SmwPlayerCtxSaveLoad(struct SaveLoadInfo *sli);
 void SmwPlayerCtxSelfTest(void);
 static inline bool SmwExtraPlayerRunning(void) { return SmwPlayerCtxLoaded() != 0; }
 extern int g_dbg_ctr_mine;
