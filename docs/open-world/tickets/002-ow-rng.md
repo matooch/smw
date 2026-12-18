@@ -1,6 +1,6 @@
 # 002 — Deterministic integer RNG
 
-Phase: 1 · Depends on: 001 · Branch: ow/002-ow-rng · Status: changes requested (round 1)
+Phase: 1 · Depends on: 001 · Branch: ow/002-ow-rng · Status: accepted (round 2)
 
 ## Goal
 `src/ow_rng.h/.c` gives a seeded PRNG and a position hash that produce identical numbers on every platform.
@@ -45,3 +45,8 @@ Verdict: **changes** (branch `ow/002-ow-rng`, commit 44109fd).
 - **2.** Add the regression checks `CHECK(OwHash3(1,0,0) != OwHash3(0,1,0));` and
   `CHECK(OwHash3(5,3,7) != OwHash3(0,6,7));`.
 - Nit (do it while there): end files with a newline.
+
+## Re-review (Claude, 2026-12-18)
+Verdict: **accept** (commit c6fc61d). Only `OwHash3` changed in `src/ow_rng.c`; the seed is mixed first. An
+independent Python check finds 0 collisions of the form `OwHash3(s,x,0) == OwHash3(0,s^x,0)` for s 1–49, x 0–63.
+`make test` → ok for both tests; `make -j8` has no compiler warnings.
