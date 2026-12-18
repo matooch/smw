@@ -38,5 +38,7 @@ TEST_MAIN(
 		CHECK(OwHash3(1, 1, 0) == b);
 		CHECK(OwHash3(2, 0, 0) == c);
 		CHECK(OwHash3(1, 0, 0) != OwHash3(1, 0, 1));
+		CHECK(OwHash3(1, 0, 0) != OwHash3(0, 1, 0));
+		CHECK(OwHash3(5, 3, 7) != OwHash3(0, 6, 7));
 	}
 )

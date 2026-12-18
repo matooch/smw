@@ -26,8 +26,9 @@ uint32_t OwRngRange(OwRng *r, uint32_t n)
 
 uint32_t OwHash3(uint64_t seed, int32_t x, int32_t y)
 {
-	// Fold the three inputs into one 64-bit word, then run the same finaliser.
-	uint64_t z = seed;
+	// Mix the seed first so a seed cannot slide into the x lane
+	// (OwHash3(s,x,y) must differ from OwHash3(0,s^x,y)).
+	uint64_t z = OwRngMix64(seed + 0x9E3779B97F4A7C15ULL);
 	z = (z ^ (uint64_t)(uint32_t)x) * 0xC2B2AE3D27D4EB4FULL;
 	z = (z ^ (uint64_t)(uint32_t)y) * 0x165667B19E3779F9ULL;
 	return (uint32_t)(OwRngMix64(z) >> 32);
