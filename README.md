@@ -1,3 +1,6 @@
+<img width="1672" height="941" alt="SMW Mania Retro Mountain Panorama" src="https://github.com/user-attachments/assets/bc613022-020e-4f1b-9f96-12f0bb262c23" />
+
+
 # smw
 A reimplementation of Super Mario World.
 
