@@ -19,6 +19,7 @@ static uint64_t OwChecksumFNV1a(const uint8_t buf[kOwWindowH][kOwWindowW])
 TEST_MAIN(
 	// Golden: FNV-1a-64 of seed 1234's window (offset basis 0xCBF29CE484222325),
 	// computed once with this exact generator; do not regenerate by hand.
+	// (Changed from 0x2CC4BD89F44B7C84 by the review fix: 3 dirt rows instead of 2.)
 	{
 		uint8_t a[kOwWindowH][kOwWindowW];
 		uint8_t b[kOwWindowH][kOwWindowW];
@@ -28,7 +29,7 @@ TEST_MAIN(
 		OwGenWindow(1234, b);
 		ca = OwChecksumFNV1a(a);
 		cb = OwChecksumFNV1a(b);
-		CHECK(ca == 0x2CC4BD89F44B7C84ULL); // golden value, see note above
+		CHECK(ca == 0xBFC32089F31252ACULL); // golden value, see note above
 		CHECK(cb == ca);
 	}
 	// Seeds 1 and 2 differ.
@@ -83,6 +84,20 @@ TEST_MAIN(
 					CHECK(d <= 1 && d >= -1);
 				}
 				prev = surface;
+				// Under the grass: rows surface+1..surface+3 are dirt (unless
+				// the floor starts first), and surface+4 is stone.
+				{
+					int k;
+					for (k = 1; k <= 3; ++k) {
+						int row = surface + k;
+						if (row < 25) {
+							CHECK(w[row][x] == (uint8_t)kOwDirt);
+						}
+					}
+					if (surface + 4 < 25) {
+						CHECK(w[surface + 4][x] == (uint8_t)kOwStone);
+					}
+				}
 				// Floor rows are stone.
 				CHECK(w[25][x] == (uint8_t)kOwStone);
 				CHECK(w[26][x] == (uint8_t)kOwStone);

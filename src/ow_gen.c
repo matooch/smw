@@ -50,7 +50,7 @@ void OwGenWindow(uint64_t seed, uint8_t out[kOwWindowH][kOwWindowW])
 		for (y = surface; y < kOwWindowH; ++y) {
 			if (y == surface) {
 				out[y][x] = (uint8_t)kOwGrass;
-			} else if (y < surface + kOwDirtDepth && y < kOwFloorTop) {
+			} else if (y <= surface + kOwDirtDepth && y < kOwFloorTop) {
 				out[y][x] = (uint8_t)kOwDirt;
 			} else {
 				out[y][x] = (uint8_t)kOwStone;
