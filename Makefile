@@ -16,7 +16,11 @@ else
     SDLFLAGS:=$(shell sdl2-config --libs) -lm
 endif
 
-.PHONY: all clean clean_obj
+.PHONY: all clean clean_obj test
+
+# ROM-free unit tests: each tests/X_test.c becomes its own program, no SDL, no ROM.
+TESTS:=$(wildcard tests/*_test.c)
+OW_SRCS:=$(wildcard src/ow_*.c)
 
 all: $(TARGET_EXEC) smw_assets.dat
 $(TARGET_EXEC): $(OBJS) $(RES)
@@ -36,9 +40,20 @@ smw_assets.dat:
 # Rebuild objects whose headers changed; stale struct layouts corrupt memory silently.
 -include $(OBJS:.o=.d)
 
+test:
+	@mkdir -p tests/bin
+	@for t in $(TESTS); do \
+		bin=tests/bin/$$(basename $$t .c); \
+		echo "== $$t"; \
+		$(CC) -O1 -Wall -Werror -I. -Isrc $$t $(OW_SRCS) -o $$bin || exit 1; \
+		./$$bin || exit 1; \
+	done
+
 clean: clean_obj clean_gen
 clean_obj:
 	@$(RM) $(OBJS) $(OBJS:.o=.d) $(TARGET_EXEC)
+	@$(RM) tests/*.o tests/*.d
+	@rm -rf tests/bin
 clean_gen:
 	@$(RM) $(RES) smw_assets.dat
 	@rm -rf assets/__pycache__
