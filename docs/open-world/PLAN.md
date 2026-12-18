@@ -183,7 +183,7 @@ Each phase ends playable. Tickets are cut per phase when it starts (WORKFLOW §2
 - S3: Check which Map16 tiles from which tilesets can coexist in one VRAM upload.
 **Accept:** a written note per spike in `docs/open-world/spikes/`; S1 runs on macOS.
 
-### Phase 1 — Smallest playable slice
+### Phase 1 — Smallest playable slice ([tickets](tickets/README.md))
 One seeded overworld region (one window, no re-basing), dig and place blocks, two players.
 - `--open-world SEED` (and a menu entry later) starts the mode.
 - `OwGenChunk` makes surface + dirt + stone from the seed.
