@@ -1,6 +1,6 @@
 # 001a — Build with Apple clang 21
 
-Phase: 1 · Depends on: 001 · Branch: ow/001a-clang21-build · Status: accepted, title screen check by owner
+Phase: 1 · Depends on: 001 · Branch: ow/001a-clang21-build · Status: done (owner checked title screen)
 
 ## Goal
 `make -j8` builds again with Apple clang 21, with **no change to game behaviour**.
