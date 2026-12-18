@@ -25,7 +25,7 @@ typedef struct PlayerSetup {
 static PlayerSetup g_setup;
 
 bool g_player_setup_online_session;  // An online session skips the select: the host picked the party.
-bool g_player_setup_open_online;     // Asks the frontend to open its Host/Join menu.
+bool g_player_setup_host;            // Asks the frontend to host an online game with this party.
 
 void SmwPlayerSetupDefaults(int players, bool simultaneous) {
   g_setup.count_row = g_setup.count_pos = players - 1;
@@ -180,7 +180,7 @@ int SmwPlayerSetupStep(void) {
   }
   io_sound_ch3 = 1;
   if (g_setup.online) {
-    g_player_setup_open_online = true;  // Host or Join; the session restarts at the title.
+    g_player_setup_host = true;  // The frontend hosts and shows the lobby; B there comes back here.
     return kPlayerSetupWaiting;
   }
   g_simultaneous_coop = g_setup.simultaneous;

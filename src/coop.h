@@ -37,9 +37,11 @@ typedef struct CoopLobbyInfo {
   const char *names[4];
 } CoopLobbyInfo;
 bool CoopLobby(const CoopSession *session, CoopLobbyInfo *info);
-// Finding games on the local network (Bonjour, Apple systems only). A host bound to every address advertises
-// itself; CoopFindHost, called every frame, returns the first game found (pointers stay valid until the next call).
+// Finding games: on the local network (Bonjour, Apple systems only), where a host bound to every address advertises
+// itself, and on a Tailscale network (the machines `tailscale status` lists, and those in CoopRememberPeer's list).
+// CoopFindHost, called every frame, returns the first game found (pointers stay valid until the next call).
 void *CoopAdvertise(const char *port);
 void CoopStopAdvertising(void *advert);
 bool CoopFindHost(const char **name, const char **address, const char **port);
 void CoopStopFinding(void);
+void CoopRememberPeer(const char *address);  // An IPv4 address this machine played with; kept if on Tailscale.

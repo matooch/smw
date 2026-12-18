@@ -25,6 +25,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <arpa/inet.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -52,7 +53,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 13,
+  kProtocolVersion = 14,
   kMaxLinks = 3,  // The host's connections: four players.
   kNoPlayer = 0xff,
   kBufferSize = 1024 * 1024,
@@ -70,9 +71,10 @@ enum {
   kConnectionTimeoutMs = 10000,
   kCheckpointIntervalFrames = 10 * 60,
   // Simultaneous play: snapshots and inputs are kept for kRing frames. A machine runs at most kMaxAhead frames past the
-  // last input it has from every other machine, so a late input is never older than its snapshots.
-  kRing = 32,
-  kMaxAhead = 12,
+  // last input it has from every other machine, so a late input is never older than its snapshots (kRing must be more
+  // than 2 * kMaxAhead). A second ahead rides out a phone network's stalls, which last up to about one.
+  kRing = 128,
+  kMaxAhead = 60,
   kSimInputSize = 12,
   kSyncEveryFrames = 10,  // A machine ahead of the others waits a frame at most this often.
   kStatsFrames = 600,
@@ -958,6 +960,16 @@ static void TryStart(CoopSession *s) {
   s->phase = kAwaitStartReady;
 }
 
+// Join Game looks for hosts on the Tailscale machines this one played with (see CoopFindHost).
+static void RememberPeer(CoopSocket socket) {
+  struct sockaddr_storage peer;
+  socklen_t size = sizeof(peer);
+  char address[INET_ADDRSTRLEN];
+  if (getpeername(socket, (struct sockaddr *)&peer, &size) == 0 && peer.ss_family == AF_INET &&
+      inet_ntop(AF_INET, &((struct sockaddr_in *)&peer)->sin_addr, address, sizeof(address)))
+    CoopRememberPeer(address);
+}
+
 // Messages between a joiner and the host: joining, the lobby and the start. Returns false when the link or the
 // session was closed.
 static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *data, size_t size) {
@@ -979,6 +991,7 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       }
       l->player = (uint8)player;
       l->state = kLinkJoined;
+      RememberPeer(l->socket);
       uint8 *welcome = LinkQueue(s, l, kWelcomePacket, kWelcomeSize);
       if (!welcome)
         return false;
@@ -1028,6 +1041,7 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     s->players = data[1];
     memcpy(s->chars, data + 2, 4);
     s->simultaneous = data[6];
+    RememberPeer(s->links[0].socket);
     SmwOnlineSetParty(s->players, s->chars, s->simultaneous);
     if (!QueueCampaign(s, kCampaignPacket))
       return false;

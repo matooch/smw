@@ -567,6 +567,8 @@ static void SetCoopPacing(bool enabled) {
 #endif
 }
 
+static bool g_host_any_address;
+
 static void LeaveMenuCoop(void) {
   CoopClose(g_coop);
   g_coop = NULL;
@@ -620,7 +622,8 @@ static void ApplyGameMenuAction(GameMenuAction action) {
   {
     SmwPlayerSetupStopJoining();
     g_simultaneous_coop = false;  // The host's party and kind of play come with the session.
-    const char *address = g_menu.address, *port = g_menu.port;
+    // The menu's address is usually a host to join: hosting from the player select listens on every network.
+    const char *address = g_host_any_address ? "" : g_menu.address, *port = g_menu.port;
     if (action == kMenuJoin && !*address) {  // Auto: the game found on the network.
       if (!g_found_name) {
         strcpy(g_menu.notice, "NO GAME FOUND ON THE NETWORK");
@@ -689,7 +692,8 @@ int main(int argc, char** argv) {
   if (argc >= 2 && strcmp(argv[0], "--config") == 0) {
     config_file = argv[1];
     argc -= 2, argv += 2;
-  } else {
+  } else if (!getenv("SMW_DATA_DIR") || chdir(getenv("SMW_DATA_DIR")) != 0) {
+    // SMW_DATA_DIR: a Mac app bundle runs the game itself (Local Network privacy needs that) and sets its folder.
     SwitchDirectory();
   }
 #endif
@@ -954,10 +958,12 @@ error_reading:;
         ClearInputState();
       }
     }
-    if (g_player_setup_open_online) {
-      g_player_setup_open_online = false;
-      GameMenuOpenOnline(&g_menu);
-      ClearInputState();
+    // CONTINUE with ONLINE on the player select hosts at once; the lobby shows who joined.
+    if (g_player_setup_host) {
+      g_player_setup_host = false;
+      g_host_any_address = true;
+      ApplyGameMenuAction(kMenuHost);
+      g_host_any_address = false;
       menu_dirty = true;
     }
 
@@ -1279,8 +1285,13 @@ static void HandleCommand(uint32 j, bool pressed) {
     ClearInputState();
     return;
   }
-  // In the online lobby X opens the menu, which has Disconnect.
+  // In the online lobby B leaves, back to where the game was (the player select), and X opens the menu.
+  bool b_button = j == kKeys_Controls + 7 || j == kKeys_ControlsP2 + 7 || j == kKeys_ControlsP3 + 7 || j == kKeys_ControlsP4 + 7;
   CoopLobbyInfo lobby;
+  if (pressed && !g_menu.open && b_button && g_coop && CoopLobby(g_coop, &lobby)) {
+    LeaveMenuCoop();
+    return;
+  }
   if (pressed && !g_menu.open && x_button && g_coop && CoopLobby(g_coop, &lobby)) {
     GameMenuOpenOnline(&g_menu);
     ClearInputState();

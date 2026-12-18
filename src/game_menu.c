@@ -543,9 +543,9 @@ void GameMenuDrawLobby(uint8 *pixels, int pitch, int width, int pixel_scale, con
     const char *state = !in ? "WAITING" : p == lobby->local_player ? "YOU" : "READY";
     Text(&c, 216 - 6 * (int)strlen(state), y, state, 10, 1, p == lobby->local_player ? 0xffffcc73 : in ? 0xff8fd18a : 0xff7d8590);
   }
-  static const char kLeave[] = " MENU TO LEAVE";
+  static const char kLeave[] = " TO LEAVE";
   int x = 128 - 3 * (int)(1 + strlen(kLeave));
-  Text(&c, x, top + h - 12, "X", 1, 1, 0xffffcc73);
+  Text(&c, x, top + h - 12, "B", 1, 1, 0xffffcc73);
   Text(&c, x + 6, top + h - 12, kLeave, 20, 1, 0xff7d8590);
 }
 

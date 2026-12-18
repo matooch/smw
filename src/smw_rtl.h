@@ -43,7 +43,7 @@ enum { kPlayerSetupWaiting = 0xff, kPlayerSetupBack = 0xfe, kPlayerSetupNative =
 int SmwPlayerSetupStep(void);
 void SmwPlayerSetupDraw(void);
 void SmwPlayerSetupDefaults(int players, bool simultaneous);
-extern bool g_player_setup_online_session, g_player_setup_open_online;
+extern bool g_player_setup_online_session, g_player_setup_host;
 void SmwDrawMenuText(int x, int y, const char *s, uint16 fill);
 // Alternating play for three or four local players, on top of the stock two-player game.
 bool SmwPlayerSetupJoining(void);  // JOIN GAME was picked: the frontend looks for a game.
