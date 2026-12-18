@@ -34,15 +34,8 @@ Claude creates the worktree and branch. Then, in a terminal:
 cd /Users/bigman/Github/smw-ow-NNN
 ```
 
-```bash
-ollama serve
-```
-
-In a second terminal, from the worktree (Ollama's Anthropic-compatible endpoint; model name as `ollama list` shows):
-
-```bash
-ANTHROPIC_BASE_URL=http://localhost:11434 ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY="" claude --model qwen4
-```
+Start Claude Code there, connected to the local Qwen served by Atomic Chat (model
+`Qwen4-35B-A3B-AD-IQ4_XS`, owner's setup as of 2026-12-18), and paste the prompt above.
 
 Tickets from 004 on run the game and need the assets: link (never copy or commit) your extracted file into the
 worktree with `ln -s /Users/bigman/Github/smw/smw_assets.dat .` (it is git-ignored).
