@@ -22,7 +22,7 @@ The [design board](player-setup-mockups.png) shows a new player-count screen and
 | 2 | Local | Original two-player game | Existing simultaneous co-op |
 | 2 | Online | Existing two-peer mode | Future work |
 | 3–4 | Local | Proposed extension below | Existing simultaneous co-op |
-| 3–4 | Online | Future work | Future work |
+| 3–4 | Online | Planned, two machines: [online alternating](../online-alternating/README.md) | Future work |
 
 ## Proposed four-player alternating rounds
 

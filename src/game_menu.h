@@ -2,6 +2,7 @@
 
 #include <SDL.h>
 #include "types.h"
+#include "coop.h"
 
 enum { kGameMenuButtons = 12, kGameMenuMaxWidth = 524 };
 
@@ -25,6 +26,7 @@ typedef struct GameMenuInfo {
   bool online, can_connect;
   unsigned protocol, saved_frame, saved_turn;
   const char *online_status;
+  const char *found_host;  // A co-op game found on the local network, or NULL.
 } GameMenuInfo;
 
 void GameMenuInit(GameMenu *menu, int default_scale);
@@ -37,3 +39,8 @@ bool GameMenuEvent(GameMenu *menu, const GameMenuInfo *info, const SDL_Event *ev
                    int mouse_x, int mouse_y, GameMenuAction *action);
 void GameMenuDraw(const GameMenu *menu, const GameMenuInfo *info, uint8 *pixels,
                   int pitch, int width, int pixel_scale);
+// The bar shown at the bottom while a level is paused: what Start, Select and X do.
+void GameMenuDrawPauseHint(uint8 *pixels, int pitch, int width, int pixel_scale, bool can_leave);
+// The bar shown on the title and file screens while a co-op game is found on the network.
+void GameMenuDrawLobby(uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby);
+void GameMenuDrawJoinHint(uint8 *pixels, int pitch, int width, int pixel_scale, const char *host);

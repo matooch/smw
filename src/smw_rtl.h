@@ -6,9 +6,14 @@
 extern bool g_lunar_magic;
 enum { kSmwMaxPlayers = 4 };
 void SmwStepLocalCoop(void);
+// 0: no level is paused; 1: a level is paused; 2: it is paused and Select leaves it (the level was beaten).
+int SmwLevelPauseState(void);
+bool SmwAtTitleScreens(void);  // The title or the file screens, before the player select.
 void SmwRunExtraPlayers(void);
 void SmwUpdatePlayerOnScreenPos(void);
 bool SmwLocalMarioBubbled(void);
+bool SmwLocalMarioCarried(void);  // Another player holds the first player, who does not move by themself.
+bool SmwLocalMarioInMouth(void);  // ... in their Yoshi's mouth, out of sight.
 bool SmwTryBubbleCurrentPlayer(void);
 int8 SmwPlayerJumpSpeed(uint8 speed, bool spin);
 uint8 SmwNextWalkFrame(uint8 frame, uint8 power);
@@ -38,9 +43,17 @@ enum { kPlayerSetupWaiting = 0xff, kPlayerSetupBack = 0xfe, kPlayerSetupNative =
 int SmwPlayerSetupStep(void);
 void SmwPlayerSetupDraw(void);
 void SmwPlayerSetupDefaults(int players, bool simultaneous);
-extern bool g_player_setup_online_session, g_player_setup_open_online;
+extern bool g_player_setup_online_session, g_player_setup_host;
 void SmwDrawMenuText(int x, int y, const char *s, uint16 fill);
 // Alternating play for three or four local players, on top of the stock two-player game.
+bool SmwPlayerSetupJoining(void);  // JOIN GAME was picked: the frontend looks for a game.
+void SmwPlayerSetupStopJoining(void);
+// Online sessions: the host's party and who is playing.
+void SmwOnlineParty(int *players, uint8 chars[4], bool *simultaneous);
+void SmwOnlineSetParty(int players, const uint8 chars[4], bool simultaneous);
+const char *SmwOnlinePlayerName(int member);
+int SmwOnlinePlayingMember(void);
+void SmwAlternatingReset(void);
 void SmwAlternatingSetPlayers(int players);
 bool SmwAlternatingActive(void);
 int SmwPlayerCharacter(void);
@@ -97,6 +110,8 @@ void SmwPlayerCtxLoad(int p);
 void SmwPlayerCtxClear(int p);
 uint8 *SmwPlayerCtxByte(int p, const void *ram_var);
 int SmwPlayerCtxLoaded(void);
+struct SaveLoadInfo;
+void SmwPlayerCtxSaveLoad(struct SaveLoadInfo *sli);
 void SmwPlayerCtxSelfTest(void);
 static inline bool SmwExtraPlayerRunning(void) { return SmwPlayerCtxLoaded() != 0; }
 extern int g_dbg_ctr_mine;

@@ -33,7 +33,7 @@ static void SaveSettings(const GameMenu *m) {
 
 void GameMenuInit(GameMenu *m, int default_scale) {
   *m = (GameMenu){.edit = -1, .scale = default_scale, .speed = 1};
-  strcpy(m->address, "127.0.0.1");
+  m->address[0] = 0;  // Auto: a host listens on every network, and Join takes the game found on it.
   strcpy(m->port, "47861");
   strcpy(m->campaign, "campaigns/co-op.campaign");
   FILE *file = fopen(kSettings, "r");
@@ -179,8 +179,8 @@ static GameMenuAction Select(GameMenu *m, const GameMenuInfo *info, int step, bo
       m->edit = m->row;
       SDL_StartTextInput();
       SDL_SetTextInputRect(&(SDL_Rect){32, 60, 196, 20});
-    } else if (!m->address[0] || !m->port[0] || !m->campaign[0]) {
-      strcpy(m->notice, "ENTER ADDRESS, PORT AND SAVE PATH");
+    } else if (!m->port[0] || !m->campaign[0]) {
+      strcpy(m->notice, "ENTER PORT AND SAVE PATH");
     } else {
       char *end;
       long port = strtol(m->port, &end, 10);
@@ -369,9 +369,9 @@ static const uint8 *Glyph(unsigned char ch) {
     {0,0,0,0,0}, {0,0x60,0x60,0,0}, {0,0x36,0x36,0,0}, {8,8,8,8,8},
     {0x20,0x10,0x08,0x04,0x02}, {0x02,0x04,0x08,0x10,0x20}, {0x40,0x40,0x40,0x40,0x40},
     {0x02,0x01,0x51,0x09,0x06}, {0x23,0x13,0x08,0x64,0x62}, {0,8,0x14,0x22,0x41},
-    {0x41,0x22,0x14,8,0}, {0,0,0x5f,0,0}, {0,0x40,0x20,0,0},
+    {0x41,0x22,0x14,8,0}, {0,0,0x5f,0,0}, {0,0x40,0x20,0,0}, {0,0,0x07,0,0},
   };
-  static const char symbol_names[] = " .:-/\\_?%<>!,";
+  static const char symbol_names[] = " .:-/\\_?%<>!,'";
   if (ch >= 'A' && ch <= 'Z') return upper[ch - 'A'];
   if (ch >= 'a' && ch <= 'z') return lower[ch - 'a'];
   if (ch >= '0' && ch <= '9') return digits[ch - '0'];
@@ -414,6 +414,12 @@ static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row
   case kOnline:
     if (info->online)
       return row == 0 ? info->online_status : "";
+    if (row == 0 && !m->address[0] && m->edit != 0)
+#ifdef __APPLE__
+      return info->found_host ? info->found_host : "Auto (searching)";
+#else
+      return "Auto";  // Hosts listen on every network; joining needs the address typed (no discovery here yet).
+#endif
     if (row < 3)
       return row == 0 ? m->address : row == 1 ? m->port : m->campaign;
     break;
@@ -483,4 +489,73 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
       m->tab == kControls ? "Keyboard and pad / Enter to change" :
       "Tab pages / Arrows / Enter select";
   Text(&c, 15, 207, hint, 38, 1, m->notice[0] ? highlight : muted);
+}
+
+void GameMenuDrawPauseHint(uint8 *pixels, int pitch, int width, int pixel_scale, bool can_leave) {
+  MenuCanvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  static const char *const kHints[3][2] = {{"Start", " to play"}, {"Select", " to leave level"}, {"X", " to open menu"}};
+  // One line when Select can't leave the level; otherwise Start and Select, then X below.
+  int lines = can_leave ? 2 : 1, top = 224 - 4 - lines * 10;
+  Fill(&c, 0, top, 256, 224 - top, 0xff111c2b);
+  Fill(&c, 0, top, 256, 1, 0xffffcc73);
+  for (int line = 0; line < lines; line++) {
+    int first = line == 0 ? 0 : 2, last = can_leave ? (line == 0 ? 1 : 2) : 2, chars = 0;
+    for (int i = first; i <= last; i++)
+      if (i != 1 || can_leave)
+        chars += (int)(strlen(kHints[i][0]) + strlen(kHints[i][1])) + (chars ? 3 : 0);
+    int x = (256 - chars * 6) / 2, y = top + 4 + line * 10;
+    for (int i = first; i <= last; i++) {
+      if (i == 1 && !can_leave)
+        continue;
+      if (x != (256 - chars * 6) / 2)
+        x += 3 * 6;
+      Text(&c, x, y, kHints[i][0], 16, 1, 0xffffcc73);
+      x += 6 * (int)strlen(kHints[i][0]);
+      Text(&c, x, y, kHints[i][1], 32, 1, 0xfff3ebd9);
+      x += 6 * (int)strlen(kHints[i][1]);
+    }
+  }
+}
+
+// The online lobby: each player's place, filled as they join. The game starts by itself when all are in.
+void GameMenuDrawLobby(uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby) {
+  MenuCanvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  int joined = 0;
+  for (int p = 0; p < 4; p++)
+    joined += lobby->joined >> p & 1;
+  int h = 52 + 12 * lobby->players, top = (224 - h) / 2;
+  Fill(&c, 24, top, 208, h, 0xf0111c2b);
+  Fill(&c, 24, top, 208, 1, 0xffffcc73);
+  Fill(&c, 24, top + h - 1, 208, 1, 0xffffcc73);
+  const char *title = lobby->host ? "HOSTING ONLINE GAME" : "ONLINE GAME";
+  Text(&c, 128 - 3 * (int)strlen(title), top + 8, title, 32, 1, 0xffffcc73);
+  char line[40];
+  if (lobby->starting)
+    snprintf(line, sizeof(line), "STARTING...");
+  else
+    snprintf(line, sizeof(line), "WAITING FOR PLAYERS %d/%d", joined, lobby->players);
+  Text(&c, 128 - 3 * (int)strlen(line), top + 20, line, 40, 1, 0xfff3ebd9);
+  for (int p = 0; p < lobby->players; p++) {
+    int y = top + 36 + 12 * p;
+    bool in = lobby->joined >> p & 1;
+    snprintf(line, sizeof(line), "P%d %s", p + 1, lobby->names[p]);
+    Text(&c, 40, y, line, 20, 1, in ? 0xfff3ebd9 : 0xff7d8590);
+    const char *state = !in ? "WAITING" : p == lobby->local_player ? "YOU" : "READY";
+    Text(&c, 216 - 6 * (int)strlen(state), y, state, 10, 1, p == lobby->local_player ? 0xffffcc73 : in ? 0xff8fd18a : 0xff7d8590);
+  }
+  static const char kLeave[] = " TO LEAVE";
+  int x = 128 - 3 * (int)(1 + strlen(kLeave));
+  Text(&c, x, top + h - 12, "B", 1, 1, 0xffffcc73);
+  Text(&c, x + 6, top + h - 12, kLeave, 20, 1, 0xff7d8590);
+}
+
+void GameMenuDrawJoinHint(uint8 *pixels, int pitch, int width, int pixel_scale, const char *host) {
+  MenuCanvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  char text[48];
+  snprintf(text, sizeof(text), " to join %.32s", host);
+  int top = 224 - 14, x = (256 - 6 * (1 + (int)strlen(text))) / 2;
+  Fill(&c, 0, top, 256, 14, 0xff111c2b);
+  Fill(&c, 0, top, 256, 1, 0xffffcc73);
+  Text(&c, x, top + 4, "X", 1, 1, 0xffffcc73);
+  Text(&c, x + 6, top + 4, text, 42, 1, 0xfff3ebd9);
 }

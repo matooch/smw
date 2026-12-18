@@ -2,6 +2,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
+#include "types.h"
+#ifdef SMW_MOBILE
+#include <SDL.h>
+#endif
 
 char *NextDelim(char **s, int sep) {
   char *r = *s;
@@ -39,6 +43,24 @@ const char *StringStartsWithNoCase(const char *a, const char *b) {
 }
 
 uint8 *ReadWholeFile(const char *name, size_t *length) {
+#ifdef SMW_MOBILE
+  // SDL reads a relative path from the app's folder or the APK (Android), or from the app bundle or the app's folder
+  // (iOS): game data and smw.ini ship inside the app.
+  SDL_RWops *rw = SDL_RWFromFile(name, "rb");
+  if (rw == NULL)
+    return NULL;
+  Sint64 rw_size = SDL_RWsize(rw);
+  if (rw_size < 0)
+    Die("SDL_RWsize failed");
+  uint8 *data = (uint8 *)malloc((size_t)rw_size + 1);
+  if (!data) Die("malloc failed");
+  data[rw_size] = 0;
+  if (SDL_RWread(rw, data, 1, (size_t)rw_size) != (size_t)rw_size)
+    Die("SDL_RWread failed");
+  SDL_RWclose(rw);
+  if (length) *length = (size_t)rw_size;
+  return data;
+#endif
   FILE *f = fopen(name, "rb");
   if (f == NULL)
     return NULL;
