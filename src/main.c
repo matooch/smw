@@ -25,6 +25,7 @@
 #include "config.h"
 #include "coop.h"
 #include "game_menu.h"
+#include "ow_mode.h"
 #include "util.h"
 #include "smw_spc_player.h"
 
@@ -706,6 +707,14 @@ int main(int argc, char** argv) {
   if (argc >= 1 && strcmp(argv[0], "--debug") == 0) {
     g_debug_flag = true;
     argc -= 1, argv += 1;
+  }
+  // Open-world mode (ticket 004): boot straight into a level. The seed is stored for
+  // later tickets; the level is fixed. OwBoot runs from the first game frame via the
+  // hook in InitAndMainLoop_ProcessGameMode (src/smw_00.c), once the game is initialized.
+  if (argc >= 2 && strcmp(argv[0], "--open-world") == 0) {
+    g_ow_active = true;
+    g_ow_seed = strtoull(argv[1], NULL, 10);
+    argc -= 2, argv += 2;
   }
   if (argc && strcmp(argv[0], "--simultaneous-coop") == 0) {
     int players = 2;

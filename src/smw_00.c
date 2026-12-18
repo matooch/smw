@@ -1,5 +1,6 @@
 #include "consts.h"
 #include "funcs.h"
+#include "ow_mode.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include "assets/smw_assets.h"
@@ -1018,6 +1019,12 @@ void SetEnemyRollcallParallaxHDMA() {  // 0092ed
 }
 
 void InitAndMainLoop_ProcessGameMode() {  // 009322
+  // Open-world mode (ticket 004): --open-world SEED boots straight into one level.
+  // The first frame runs the boot sequence (src/ow_mode.c); the stock level load
+  // (mode 11 -> 12 -> fade -> 20) then runs unchanged. This is the only game-file
+  // edit; everything else lives in src/ow_mode.c.
+  if (g_ow_active)
+    OwBootStep();
   kInitAndMainLoop_GameModePtrs[misc_game_mode]();
 }
 
