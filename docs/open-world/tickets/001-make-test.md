@@ -1,6 +1,6 @@
 # 001 — ROM-free `make test` target
 
-Phase: 1 · Depends on: none · Branch: ow/001-make-test · Status: todo
+Phase: 1 · Depends on: none · Branch: ow/001-make-test · Status: done (accepted)
 
 ## Goal
 `make test` builds and runs every `tests/*_test.c` as its own small program with no ROM, no SDL and no
@@ -33,3 +33,11 @@ Phase: 1 · Depends on: none · Branch: ow/001-make-test · Status: todo
 
 ## Out of scope
 Game-level tests, CI, any `src/` change.
+
+## Review (Claude, 2026-12-18)
+Verdict: **accept** (branch `ow/001-make-test`, commits 6fdb790, 21b08f2). Owner merges into `feat/open-world`.
+- Re-ran: `make test` → `ok`, exit 0; `git status` clean; `tests/bin/` ignored.
+- `make -j8` failure confirmed pre-existing and unrelated: Apple clang 21 rejects `smb1/smb1_00.c:963`
+  (`bool < 7`, `-Wtautological-constant-out-of-range-compare` under `-Werror`). Tracked as ticket 001a.
+- Nits, not blocking: files lack a final newline; `TEST_MAIN(body)` breaks on top-level commas in the body
+  (e.g. `int a = 1, b = 2;`) — write one declaration per statement in tests.

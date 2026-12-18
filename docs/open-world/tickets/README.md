@@ -7,6 +7,7 @@ Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENT
 | # | Ticket | Depends on | Kind |
 |---|---|---|---|
 | 001 | [ROM-free `make test`](001-make-test.md) | — | build |
+| 001a | [Build with Apple clang 21](001a-clang21-build.md) | 001 | build fix |
 | 002 | [Deterministic integer RNG](002-ow-rng.md) | 001 | pure logic |
 | 003 | [Seeded terrain generator](003-ow-gen.md) | 002 | pure logic |
 | 004 | [`--open-world SEED` boots into a level](004-boot-into-level.md) | — (parallel with 001–003) | spike + game hook |
