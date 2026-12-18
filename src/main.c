@@ -851,7 +851,7 @@ error_reading:;
     return 1;
   }
   g_window = window;
-  // smw-icon.png next to the game if there is one (not in the repo: no artwork is), else Mario from the game graphics.
+  // smw-icon.png next to the game if there is one, else Mario from the game graphics.
   static uint32 icon_pixels[64 * 64];
   int icon_w, icon_h, icon_n;
   uint8 *icon_png = stbi_load("smw-icon.png", &icon_w, &icon_h, &icon_n, 4);
