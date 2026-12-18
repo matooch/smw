@@ -350,9 +350,15 @@ static void CopyPpuPixels(uint8 *pixel_buffer, size_t pitch) {
 
 void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   if (g_simultaneous_coop) {
-    double width = g_snes_width * (g_snes_height + 2 * SmwLocalCoopZoomQ8() / 256.0) / g_snes_height;
+    // Zoomed all the way out the view is wider than the window, at 4:3 too. Both PPUs draw that wide from the start
+    // (the game writes wide sprite positions while it runs), so the edges never show black; the zoom crops the rest.
+    enum { kMaxZoomRows = 16 };  // smw_rtl.c's kLocalCoopZoomRows.
+    double width = g_snes_width * (g_snes_height + 2.0 * kMaxZoomRows) / g_snes_height;
     int extra = IntMin(kPpuExtraLeftRight, (int)ceil((width - kPpuXPixels) / 2) + 1);
+    PpuSetViewport(g_snes->ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
     PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
+  } else if (g_my_ppu->extraLeftRight != (g_snes_width - kPpuXPixels) / 2) {
+    UpdateNativeViewport();  // Back from co-op.
   }
   g_rtl_game_info->draw_ppu_frame();
   CopyPpuPixels(pixel_buffer, pitch);
