@@ -8,7 +8,6 @@ Implement the [approved layout](approved-hud.png) on `feat/simultaneous-coop`. I
 
 - [Current gameplay](current-gameplay.png) shows the original HUD and the added per-player strip.
 - [Current course clear](current-course-clear.png) shows the strip and the duplicate reserve icon during the tally.
-- [Super Mario Bros. Wonder reference](wonder-reference.png) shows how a group of player heads can read clearly beside one shared life count.
 
 The approved image uses the same gameplay scene for both examples. It establishes layout, spacing, selection, and hold feedback. The game supplies the final fonts and sprites.
 
