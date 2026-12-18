@@ -1,6 +1,6 @@
 # 001a — Build with Apple clang 21
 
-Phase: 1 · Depends on: 001 · Branch: ow/001a-clang21-build · Status: todo
+Phase: 1 · Depends on: 001 · Branch: ow/001a-clang21-build · Status: accepted, title screen check by owner
 
 ## Goal
 `make -j8` builds again with Apple clang 21, with **no change to game behaviour**.
@@ -27,3 +27,12 @@ Phase: 1 · Depends on: 001 · Branch: ow/001a-clang21-build · Status: todo
 
 ## Out of scope
 Changing any `.c` file; iOS/Android build files.
+
+## Review (Claude, 2026-12-18)
+Verdict: **accept** (branch `ow/001a-clang21-build`, commit b438d40), pending the owner's look at the title screen.
+- Diff: one CFLAGS flag plus a comment in `Makefile`, nothing else.
+- Re-ran: `make -j8` builds with no compiler warnings (only the old linker note about `__DATA,__common`
+  alignment); `make test` → `ok`; `./smw` stays running 8 s with no errors.
+- Neither Claude nor the implementer can take screenshots here (`screencapture`: "could not create image from
+  display"), so visual checks are the owner's. WORKFLOW: tickets with a visual check name the owner for it.
+- Implementer notes worth keeping: a `--no-audio` option would help scripted runs (later, if needed).

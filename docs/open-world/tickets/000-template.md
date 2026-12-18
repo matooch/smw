@@ -22,7 +22,7 @@ Facts the implementer needs: functions, RAM variables, file:line pointers, earli
 - [ ] `make test` passes (once it exists — QUESTIONS W3).
 - [ ] <ticket-specific command and expected output>
 - [ ] Determinism (simulation tickets only): §6 hash run passes.
-- [ ] Manual: <one thing to look at, if any>
+- [ ] Manual (owner — the agents cannot take screenshots on this Mac): <one thing to look at, if any>
 
 ## Out of scope
 Things the implementer must not do in this ticket.
