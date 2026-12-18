@@ -59,7 +59,8 @@ run in [WORKFLOW.md](WORKFLOW.md).
   **separate, committed, non-ROM asset file**.
 - Android: `android/app/jni/src/Android.mk` globs `src/*.c` (new `.c` files in `src/` are picked up automatically).
 - iOS: `ios/CMakeLists.txt` globs `src/*.c` too, plus touch controls (`src/platform/touch/`).
-- No in-repo test suite or `make test`; play-tests and scripted-pad tests live outside the repo (see WORKFLOW §6).
+- No in-repo test suite or `make test` yet; play-tests and scripted-pad tests live outside the repo. Owner approved
+  (2026-12-18) adding a ROM-free `make test` building `tests/*.c` — the first Phase 1 ticket.
 
 ## 2. Architecture options
 
@@ -146,6 +147,7 @@ Today the host is a player machine and the party is fixed in the lobby. Wanted: 
   Slot activation is itself an event in the simulation, so every machine agrees.
 - **Pacing:** the server runs at a fixed 60 Hz and never waits for a slow client beyond a cap; a client that falls
   too far behind is resynced with a fresh state.
+- **Where (owner, 2026-12-18):** the owner's own machine, joined over Tailscale; public hosting later.
 - **Discovery:** Bonjour and Tailscale already exist (`coop_discovery.c`); the server advertises as a normal host.
 - **Not in scope yet:** accounts, public internet hosting, anti-cheat (peers are trusted, as today).
 
@@ -186,7 +188,8 @@ One seeded overworld region (one window, no re-basing), dig and place blocks, tw
 - `--open-world SEED` (and a menu entry later) starts the mode.
 - `OwGenChunk` makes surface + dirt + stone from the seed.
 - Controls (owner decision): B jump, A spin jump, Y run/grab as in SMW. **X** toward a solid tile digs it (via
-  `GenerateTile`), toward an empty tile places the one block type. Y also uses the equipped power-up (later phases).
+  `GenerateTile`), toward an empty tile places the selected hotbar block (one type in this phase); hold X to keep mining; L/R
+  cycle the hotbar later. Y also uses the equipped power-up (later phases).
 - Works in local 2P and online 2P.
 **Accept:** same seed → same first screen (screenshot compare); `ow_gen` unit test passes on macOS; a scripted 2-
 instance online run of 3,600 frames with digging has no hash mismatch; iOS/Android still build.

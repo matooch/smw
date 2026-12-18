@@ -53,13 +53,16 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **G1a (P0) How X chooses dig vs place.**
   **Default:** X pressed toward a solid tile digs it (hold to keep mining); X toward an empty tile places the selected
   hotbar block. Direction = facing, Up/Down for above/below. L/R (now free) cycle the hotbar.
+  **Answer (2026-12-18):** context X as in the default; L/R cycle the hotbar.
 
 ## Headless server (from the S1 answer)
 
 - **N1 (P0) Join freely = drop-in/drop-out mid-session?** Today's simultaneous play fixes the party at lobby time.
   **Default:** yes — players join and leave a running world; a joiner gets a world snapshot, then live inputs.
+  **Answer (2026-12-18):** yes, drop in/out mid-session, up to 4 at once.
 - **N2 (P1) Where does it run?** **Default:** a Mac/Linux box you own, reached over Tailscale (discovery already
   supports it); a public internet server later.
+  **Answer (2026-12-18):** the owner's own machine, reached over Tailscale.
 - **N3 (P1) Who is authoritative?** **Default:** the headless server runs the simulation and is the hub (as the host
   is now); clients keep rollback for their own feel; the server's hash is the truth.
 - **N4 (P1) Max players per world.** **Default:** 4 (engine limit `kSmwMaxPlayers`); more is its own project.
@@ -88,5 +91,6 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **W3 (P1) Tests in repo.** The scripted-pad test harness lives outside the repo. Add a minimal, ROM-free test
   target (`make test` building `tests/*.c` for generation, journal, save code) to the repo?
   **Default:** yes — pure-logic tests only, no ROM needed.
+  **Answer (2026-12-18):** yes, ROM-free `make test` with `tests/*.c` in the repo.
 - **W4 (P1) Who play-tests?** **Default:** you, at the end of each phase, with
   the usual install to `/Applications/SMW.app` (the install script lives outside this repo).

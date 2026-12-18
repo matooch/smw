@@ -96,7 +96,7 @@ For each report:
 
 ## 6. Keeping determinism testable
 
-- **Unit level (ROM-free):** `tests/ow_*_test.c` run by `make test` (to add — QUESTIONS W3): same seed → same chunk
+- **Unit level (ROM-free):** `tests/ow_*_test.c` run by `make test` (approved 2026-12-18; the first Phase 1 ticket adds it): same seed → same chunk
   bytes (golden checksum), journal apply + undo → identical store, save → load → identical store and structs.
 - **Game level, one process:** a debug flag (e.g. `SMW_OW_SELFCHECK=1`) that every N frames saves a rollback state,
   runs K frames, loads it, runs the same K frames again with the same inputs, and compares `GameplayHash()`. Any
