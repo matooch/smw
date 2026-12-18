@@ -1,0 +1,219 @@
+# Open-world mode: plan
+
+Status: planning only. Vision in [VISION.md](VISION.md); decisions in [QUESTIONS.md](QUESTIONS.md); how tickets are
+run in [WORKFLOW.md](WORKFLOW.md).
+
+## 1. What exists today (facts from the repo, Dec 2026)
+
+### Engine
+- The game is a C reimplementation of the SNES code (`src/smw_00.c` … `src/smw_0d.c`, ~42k lines, comments give the
+  original ROM address, e.g. `DamagePlayer_Hurt() // 00f5b7`). It runs on a 128 KB RAM image `g_ram[0x20000]`
+  (`src/common_rtl.c:21`), named by macros in `src/variables.h`.
+- Rendering goes through a SNES PPU implementation (`src/snes/ppu.*`, from LakeSnes); audio through an SPC/DSP
+  (`src/snes/apu.*`, `src/smw_spc_player.c`). The game writes VRAM/palettes/OAM as the SNES did.
+- Lunar Magic extensions are reimplemented in `src/lm.c`: level loading (`LmHook_LoadLevel`, `LmHook_LoadLevelB`),
+  custom palettes, ExAnimation, graphics upload (`LmHook_UploadGraphicsFiles`), sprite list parsing
+  (`Lm_ParseLevelSpriteList`), tilemap streaming as the camera moves (`LmHook_UploadLevelLayer1And2Tilemaps`,
+  `Lm_BufferTilemap_L1_*`, `LmHook_BufferScrollingTiles_L2_*`), and Map16 lookup (`Lm_GetMap16RomAddr`,
+  `GetMap16RomAddr`).
+- **The level tile map** is two byte planes in RAM: `blocks_map16_table_lo` at `g_ram+0xC800` and
+  `blocks_map16_table_hi` at `g_ram+0x1C800` (0x3800 = 14,336 tiles each: a horizontal level is 32 screens × 16
+  columns × 27 rows; Lunar Magic can make levels taller via `lm_level_height`). Each cell is a Map16 tile number.
+- **Map16 definitions** (16×16 tile = four 8×8 tiles with palette/flip bits) come from the assets
+  `kMap16Data`, `kMap16Data_Castle`, `_Rope`, `_Underground`, `_GhostHouse`, `_OverworldLayer1`
+  (`assets/compile_resources.py:293-299`). Tile behaviour ("acts like") is per Map16 number.
+- **Changing a tile at run time** is already a game feature: `GenerateTile()` (`src/smw_00.c:3135`, ROM `00beb0`) with
+  27 generators in `kGenerateTile_TileGenerationPtr` writes the map and queues a VRAM update. Breaking turn blocks,
+  hitting ? blocks and P-switch coins all go through it.
+- **Camera**: `mirror_current_layer1_xpos` (`g_ram+0x1A`) etc. are 16-bit; scroll streaming state at `0x45-0x55`.
+- **Sprites**: the classic 12 normal sprite slots (`spr_spriteid` `0x9E`, `spr_current_status` `0x14C8`, …) plus
+  bounce, score, extended, cluster sprites. ~490 `Spr*` functions across `smw_01/02/03/05.c`.
+- **Player damage**: `DamagePlayer_Hurt` (`00f5b7`), `DamagePlayer_Kill`, `DamagePlayer_PitFall` in `src/smw_00.c`
+  around line 6231. Power-up state is `0x19` (inside the per-player range below).
+- Widescreen already draws extra level tiles and loads sprites ahead of the wider view (README › Display).
+
+### Multiplayer
+- `src/smw_players.c`: each player is a copy of selected RAM ranges (`kCtxRanges`: controller, power-up, position,
+  speeds, timers, Yoshi state…) swapped in/out of `g_ram` with `SmwPlayerCtxLoad/Store`; shared state (lives,
+  coins, sprites, camera, level) is not copied. `kSmwMaxPlayers = 4` (`src/smw_rtl.h:7`).
+  `SmwPlayerCtxSelfTest()` exists.
+- `src/smw_player_setup.c`: party/character setup screen, `SmwOnlineParty/SmwOnlineSetParty` carry the mode.
+- `src/coop.c` (1,790 lines, protocol 14): TCP hub with the host in the middle, lobby (`CoopLobby`), campaign files,
+  reconnect, and simultaneous play (`kCoopFrameStep/Rollback/Idle`):
+  - every machine runs the whole game; inputs travel as `kInputPacket` (frame, player, 12-bit pad, host APU port 2);
+  - ring of 32 snapshots; a machine runs at most 12 frames past its last full input; a wrong guess →
+    `RtlLoadRollbackState` + re-run;
+  - `kHashPacket`: the host's FNV-1a `GameplayHash()` = `g_ram` + SRAM, every 120 confirmed frames; mismatch →
+    "Game state diverged";
+  - the host sends a campaign checkpoint every 600 confirmed frames.
+- `src/common_rtl.c:545` `RtlSaveRollbackState/RtlLoadRollbackState`: SNES state without APU + PPU + co-op statics,
+  ~300 KB, ~17 µs save / ~13 µs load on Apple silicon.
+- `src/coop_discovery.c`: Bonjour advertise/find (Apple), Tailscale peers.
+- `src/main.c`: `--coop-host/--coop-join/--simultaneous/--simultaneous-coop`; the frame loop calls
+  `CoopNextFrame` (line ~1076) and `RtlRunFrame`.
+
+### Assets and ports
+- `assets/restool.py` + `assets/compile_resources.py` build `smw_assets.dat` from the user's ROM (graphics, Map16,
+  palettes, levels, music, optionally the ROM itself). `assets/smw_assets.h` lists the asset ids.
+  `assets/coop_characters.py` builds `assets/coop_characters.dat` (third-party, credited sheet) — a precedent for a
+  **separate, committed, non-ROM asset file**.
+- Android: `android/app/jni/src/Android.mk` globs `src/*.c` (new `.c` files in `src/` are picked up automatically).
+- iOS: `ios/CMakeLists.txt` globs `src/*.c` too, plus touch controls (`src/platform/touch/`).
+- No in-repo test suite or `make test`; play-tests and scripted-pad tests live outside the repo (see WORKFLOW §6).
+
+## 2. Architecture options
+
+### 2.1 The world map
+
+| Option | What it is | For | Against |
+|---|---|---|---|
+| **A. Stream a window into the level table** (recommended) | The world lives in its own chunked store outside `g_ram`. A fixed window of it (e.g. 32 screens wide × N rows, the size the level table already holds) is copied into `blocks_map16_table_lo/hi`; when the players near the window edge, the window is re-based (tiles shifted, positions/sprites/camera offset by the same amount). | Every existing system — collision, `GenerateTile`, tile streaming to VRAM, sprites' block interaction, widescreen — keeps working unchanged. Smallest first slice. | Re-basing must move every position (players, sprites, camera, bounce/extended sprites) atomically; players far apart in co-op must fit in one window (see 2.3). |
+| B. Replace the tile-map accessors | Hook every read/write of the map (`blocks_map16_table_*` users, LM pointers) to a chunk lookup. | No window limit; players can be anywhere. | Hundreds of call sites in translated code; high risk of desync and bugs; poor fit for a local model. |
+| C. New engine layer | Write a fresh world/physics loop, reuse only graphics. | Total freedom. | Loses SMW physics/sprites, the main reason to build here. |
+
+**Recommendation: A**, with B kept as a later option if the window limit hurts.
+
+Chunk store (new code, e.g. `src/ow_world.c`):
+- chunk = 16×16 tiles (one SMW screen column is 16 wide), cell = `uint16` world-tile id;
+- world-tile id → (Map16 number, tileset, item drop, hardness, light) via a table in a new file, not in RAM;
+- world size first target: 1,024 × 256 tiles (≈ 512 KB), larger later; edits are stored as a sparse per-chunk diff
+  over the generated base so saves and network traffic stay small.
+
+### 2.2 Generation
+- Pure function `OwGenChunk(seed, cx, cy, out)` with its own integer PRNG (e.g. SplitMix64/PCG, no `rand()`, no
+  floats) so every machine and platform produces identical tiles. Unit-testable in isolation.
+- Layering: surface height noise → biome bands along X → caves (cellular automata or worm carving) → ores by depth →
+  structures (houses, ghost house, castle) from templates.
+
+### 2.3 Camera, scroll and co-op spread
+- Positions and the camera are 16-bit pixels (`0x1A` etc.), i.e. ≤ 4,096 tiles; the window keeps everything inside
+  that range, so no widening of the original code is needed.
+- Simultaneous co-op already shares one camera. Option: players are tethered to one window (leash or teleport-to-
+  leader, as in the current co-op). Split screen is not supported by the engine and is out of scope.
+
+### 2.4 Graphics and palettes
+- Reuse SMW Map16 tiles (from the user's `smw_assets.dat`) for blocks that exist in SMW: ground of each tileset,
+  turn/cement/used blocks, pipes, ice, cheese, cloud, ghost-house wood, castle stone, etc.
+- SMW loads one tileset (FG/BG graphics set + palette) per level. A biome boundary inside one window needs either
+  (a) a shared "open-world tileset" built from several SMW sets plus original tiles, uploaded into VRAM in place of a
+  level's set, or (b) per-window tileset switching. **Recommend (a)**: a new asset built at extract time from ROM
+  data (stays in `smw_assets.dat`, never committed) plus original tiles in a committed file like
+  `assets/open_world_tiles.dat` (the `coop_characters.dat` precedent).
+- New items, NPCs, UI and crafting icons are original art.
+
+### 2.5 Player physics, damage and power-ups
+- Player physics stay as-is (SMW code, per-player contexts).
+- **Health/armor:** intercept `DamagePlayer_Hurt`/`DamagePlayer_Kill` in open-world mode: subtract damage (minus
+  armor) from a per-player HP value stored in a new per-player block, play the hurt flash, only call the original kill
+  at 0 HP. Pits deal damage and respawn rather than kill.
+- **Power-ups as equipment:** the power-up byte `0x19` is set from the equipped item every frame instead of being
+  lost on hit. Cape/fire/etc. physics come for free.
+- New per-player state (HP, armor, inventory, equipped) must be in the rollback snapshot and in the hash
+  (see 2.7).
+
+### 2.6 Enemies
+- Reuse SMW sprites as biome enemies (12 slots is tight; spawn caps per window).
+- Enemy HP: a new per-slot HP table; route stomp/fireball/cape kills through a "damage sprite" hook that only kills at
+  0 HP. Each enemy family needs its hit handling checked — do it per enemy, as separate tickets.
+- Spawning: deterministic, from the seed, the frame counter and the biome table, decided inside the simulated frame
+  (never from wall-clock time or local RNG).
+
+### 2.7 Netcode with a mutable world
+The existing model (every machine runs the same deterministic simulation from the same inputs; rollback restores
+snapshots; host hash checks) carries over if **all world state is either in the snapshot or derivable from it**.
+- Block edits are not messages: they happen inside the simulation as a result of inputs, so every machine makes the
+  same edit on the same frame. Nothing new needs to be sent for digging/placing.
+- The world store is too big to snapshot (~512 KB+ × 32 ring slots). Use an **edit journal**: every write to the world
+  store records (frame, x, y, old, new); rollback to frame F undoes journal entries newer than F. The window in
+  `g_ram` is already in the snapshot.
+- Inventories, HP, equipped items, NPC/town state, creep state: small structs added to the snapshot via a
+  `SaveLoad` function like `SmwSimultaneousSaveLoad`.
+- Hash: extend `GameplayHash()` with the open-world structs and a running checksum of the world store (updated per
+  edit, XOR-based so undo is cheap).
+- Joining/reconnect: a joiner needs the seed + edit diff + structs. Extend the campaign checkpoint
+  (`kLevelCheckpointPacket`) with an open-world section; bump `kProtocolVersion`.
+- Off-window simulation (town growth, creep, NPCs) runs on a fixed tick inside the frame so it is deterministic.
+
+### 2.8 Saves
+- One world file per world: header (magic, version, seed, world size, play time), per-chunk edit diffs (RLE), player
+  records (by slot), town/NPC/creep state. Written atomically (temp + rename, as `ReplaceCampaign` in `coop.c`).
+- Online: the host's file is authoritative; the existing campaign mechanism carries it.
+- Location: alongside campaigns (`/campaigns/` and `/saves/` are git-ignored already); add `/worlds/` to `.gitignore`.
+
+## 3. Risks and unknowns
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| **Legal: Nintendo assets** | Repo is public. | ROM-derived data is only built at extract time into `smw_assets.dat`, never committed. New tiles, sprites, NPCs, items, UI and music are original and their source files are licensed for the repo. Pre-commit check rejects `*.sfc`, `*.smc`, `smw_assets.dat`, AppImages, `android/smw.apk.zip`. |
+| Legal: names and characters | Using Nintendo characters/names for new content (town NPCs, the antagonist) in a public build. | Recommend original designs and names for new characters and the mode itself; ROM sprites appear only via the user's own extracted assets. Owner decision — QUESTIONS L1. |
+| Window re-base misses a position variable | Sprites teleport, desync. | Phase 1 spike lists every positional RAM table; debug key forces re-base every N frames; hash test. |
+| Translated code assumes level-format limits (screen counts, LM pointers) | Crashes at window edges. | Keep window ≤ the largest legal level size; spike first. |
+| Determinism (floats, `rand()`, iteration order, uninitialised memory, platform differences) | Online desync. | Integer-only world code; scripted 2-instance hash test per ticket that touches simulation (WORKFLOW §6). |
+| Rollback cost grows | Frame drops on phones. | Journal, not snapshots; measure with `SMW_COOP_STATS=1`. |
+| 12 sprite slots | Few enemies on screen. | Spawn caps; later, more slots is its own project. |
+| Tileset/palette limits per window | Biome borders look wrong. | Shared open-world tileset (2.4). |
+| Local model drift on large tasks | Broken builds. | Small tickets, Claude review (WORKFLOW). |
+
+## 4. Roadmap
+
+Each phase ends playable. Tickets are cut per phase when it starts (WORKFLOW §2). "2P" means local simultaneous;
+"online" means two instances over `--coop-host --simultaneous` on one machine.
+
+### Phase 0 — Spikes (answers the unknowns, throwaway allowed)
+- S1: Load a hand-made generated tile array into the level table through `LmHook_LoadLevel` and play it.
+- S2: List every RAM table holding a world X/Y position (players, 12 sprites, bounce, extended, cluster, score,
+  minor-extended, camera, layer 2) for re-basing.
+- S3: Check which Map16 tiles from which tilesets can coexist in one VRAM upload.
+**Accept:** a written note per spike in `docs/open-world/spikes/`; S1 runs on macOS.
+
+### Phase 1 — Smallest playable slice
+One seeded overworld region (one window, no re-basing), dig and place blocks, two players.
+- `--open-world SEED` (and a menu entry later) starts the mode.
+- `OwGenChunk` makes surface + dirt + stone from the seed.
+- Y + direction digs the adjacent block (via `GenerateTile`); X places a block of the one type.
+- Works in local 2P and online 2P.
+**Accept:** same seed → same first screen (screenshot compare); `ow_gen` unit test passes on macOS; a scripted 2-
+instance online run of 3,600 frames with digging has no hash mismatch; iOS/Android still build.
+
+### Phase 2 — Big world, saves, inventory
+Window re-basing (players can walk the whole width), chunk store + edit journal, world save/load, a hotbar
+inventory with block items.
+**Accept:** walk 3 windows right and back, edits persist; quit/reload restores edits; online rollback test with edits
+across a re-base passes; save file round-trip test.
+
+### Phase 3 — Health, armor, power-ups as equipment
+HP/armor HUD, damage intercept, respawn at spawn point, power-ups as equipped items.
+**Accept:** a Goomba-class hit removes set HP, not the power-up; 0 HP respawns; equipment survives save/load and
+rollback; hash test.
+
+### Phase 4 — Enemies with HP and deterministic spawning
+Spawn table per biome (start with grassland), enemy HP, damage values.
+**Accept:** same seed + same inputs → same spawns on two instances; a 3-HP enemy needs 3 stomps; online hash test.
+
+### Phase 5 — Crafting and resources
+Ores by depth, a crafting station block, recipes (data file), crafting power-up items.
+**Accept:** recipe table unit test; craft a power-up from mined ore in a scripted run.
+
+### Phase 6 — Town building
+Houses (valid-room check), a town zone around spawn, prosperity value.
+**Accept:** room validity unit test; prosperity changes saved and synced.
+
+### Phase 7 — NPCs
+Townsfolk move in on conditions, shop/trade UI, relationship value.
+**Accept:** NPC arrives when conditions are met (scripted); buy/sell round trip; relationship persists.
+
+### Phase 8 — The creep
+Enemy stronghold region, creep spreading on a deterministic tick, pushback mechanics.
+**Accept:** creep advance is identical on two instances; converted tiles save and load.
+
+### Phase 9 — Biomes
+One ticket set per biome: grassland, forest, ghost house, cave, castle, sky, desert/cheese, ice, Star Road — tiles,
+generation rules, enemy table.
+**Accept per biome:** appears for ≥ 3 test seeds; its enemies spawn only there.
+
+### Phase 10 — Mining depth
+Depth layers, ore tiers, deeper = harder enemies, lighting if feasible.
+**Accept:** ore distribution test per depth; performance holds 60 fps on iPhone.
+
+Ports: every phase keeps macOS, Windows (TCC), iOS and Android building; touch controls get dig/place buttons in
+Phase 1 or 2 (QUESTIONS).

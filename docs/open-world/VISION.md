@@ -1,0 +1,84 @@
+# Open-world mode: vision
+
+Status: planning only. Nothing here is built yet. See [PLAN.md](PLAN.md) for how, [QUESTIONS.md](QUESTIONS.md)
+for open decisions, and [WORKFLOW.md](WORKFLOW.md) for how the work is run.
+
+Items marked **(suggestion)** were added by Claude while organizing; everything else is the owner's idea as given.
+
+## One line
+
+An open-world, Terraria-like sandbox mode built on this Super Mario World engine: its physics and graphics, plus
+new graphics where needed, played alone or with the existing 2–4 player simultaneous co-op, local and online.
+
+## Pillars
+
+1. **The engine's feel.** SMW's player physics and graphics, with new graphics where the original has none.
+2. **Play together.** Uses the multiplayer backend already built (simultaneous co-op, local and online) and the same
+   multiplayer format: same player setup, lobby, Bonjour/Tailscale discovery, rollback netcode.
+3. **A world you change.** Break blocks, place blocks, craft.
+4. **A world that is yours.** Generated from a random seed.
+5. **A reason to build.** A town that grows, threatened by a slowly advancing enemy power.
+
+## The world
+
+- Generated from a random seed.
+- Mining underground.
+- Biomes to explore, based on SMW's biomes, each with its own enemies:
+  - grassland
+  - forest
+  - ghost house
+  - cave
+  - castle
+  - sky
+  - desert / cheese
+  - ice (Vanilla Dome style)
+  - Star Road
+- **(suggestion)** Depth layers: surface → shallow caves → deep caves → a molten/castle layer at the bottom, so
+  "mining depth" is a progression axis as well as a biome.
+- **(suggestion)** The seed is shown on the world-create screen and in the pause menu so players can share worlds.
+
+## Interacting with the world
+
+- Break blocks and place blocks.
+- Crafting.
+- Gather resources to find and create power-ups.
+- **(suggestion)** Blocks drop themselves as items; an inventory (hotbar + bag) holds them; a crafting station is a
+  placeable block, as in the genre.
+
+## Players
+
+- Health and armor instead of one-hit deaths.
+- Power-ups make you stronger and work like equipped items, not a temporary form (e.g. a fire power-up is gear you
+  equip, not a form you lose on the first hit).
+- **(suggestion)** Getting hit costs health, never the equipped power-up. Death drops some items/coins and
+  respawns you in town.
+
+## Enemies
+
+- Enemies spawn.
+- Each biome has its own enemies.
+- Enemies have health and deal set damage ("hit points").
+- **(suggestion)** Stomping and other SMW attacks deal damage instead of always killing, so stronger enemies take
+  several hits.
+
+## The town
+
+- A Mushroom Kingdom-style town the players build up and prosper in.
+- NPCs (red Toads) move into the town.
+  - They sell things and trade.
+  - Players can build relationships with them.
+- **(suggestion)** An NPC moves in when a condition is met (a house of the right size exists, the town has a
+  certain item or prosperity level), as in the genre.
+
+## The threat
+
+- Bowser's power grows in another part of the land and slowly creeps toward the town.
+- **(suggestion)** The creep converts tiles into a corrupted "castle" biome over time; players push it back by
+  defeating strongholds or placing cleansing blocks. Its speed is tunable and it pauses while no one is online.
+
+## Legal guardrail (applies to everything above)
+
+The original game's graphics, sound and levels are only ever read at run time from the player's own
+`smw_assets.dat`, extracted from their own ROM. Anything new (tiles, NPCs, items, UI, music) is original work.
+Because the repo is public, new characters and places that would be distributed should be original designs with
+their own names; the Mario names above describe the intent. See PLAN.md › Risks and QUESTIONS.md › Legal.
