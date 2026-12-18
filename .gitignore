@@ -19,3 +19,4 @@ smw_assets.dat
 __pycache__
 /enhanced/
 *.sfc
+/tests/bin/
