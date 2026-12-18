@@ -1,6 +1,6 @@
 # Tickets
 
-Run in order unless noted; one branch and worktree per ticket (WORKFLOW §1). Template: [000-template.md](000-template.md).
+Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENTER.md). Run in order unless noted; one branch and worktree per ticket (WORKFLOW §1). Template: [000-template.md](000-template.md).
 
 ## Phase 1 — smallest playable slice
 
