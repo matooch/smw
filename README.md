@@ -1,7 +1,6 @@
 # smw
 A reimplementation of Super Mario World.
 
-Our discord server is: https://discord.gg/AJJbJAzNNJ
 
 ## About
 
