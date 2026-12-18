@@ -9,6 +9,7 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
   mode itself be original designs with their own names, while ROM sprites appear only via the player's own
   extracted assets?
   **Default:** yes — original designs and names for everything new; Mario names stay as design notes only.
+  **Answer (2026-12-18):** original designs and names for all new content; ROM sprites only from each player's own extracted assets.
 - **L2 (P1) Where does new art come from?** Hand-drawn by you, commissioned, or free-licensed packs (CC0/CC-BY) with
   credit like the Toad sheet?
   **Default:** CC0/CC-BY or your own, credited in README, stored in a committed `assets/*.dat` built by a script.
@@ -18,6 +19,7 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **S1 (P0) Mode or separate game?** A new mode inside this `smw` binary (menu entry + `--open-world SEED`) or a
   separate executable?
   **Default:** a mode in the same binary; shares netcode, ports and build.
+  **Answer (2026-12-18):** a mode in the same binary. Also wanted: an always-on headless server that people can join freely (see N1–N4).
 - **S2 (P0) First slice.** One seeded region, dig/place one block type, 2 players local and online — right size?
   **Default:** yes, exactly that (PLAN Phase 1).
 - **S3 (P1) World size.** Small/medium/large like the genre?
@@ -31,6 +33,7 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 
 - **G1 (P0) Dig/place controls.** SMW uses every button. Which input digs and places?
   **Default:** hold L + direction to dig the adjacent tile, hold R + direction to place; Select cycles hotbar.
+  **Answer (2026-12-18):** keep SNES layout (B jump, A spin jump, Y run/grab). **X = dig and place.** **Y also = use the equipped tool/power-up** (cape spin, throw fire, any future item power). Details in G1a.
 - **G2 (P1) Co-op camera.** Players must stay within one window. Leash (camera pulls), teleport-to-leader, or
   something else?
   **Default:** keep current co-op behaviour, plus teleport-to-leader when a player falls more than one window behind.
@@ -47,10 +50,25 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **G8 (P2) Relationships.** What do they unlock?
   **Default:** better prices and unique items at higher levels.
 
+- **G1a (P0) How X chooses dig vs place.**
+  **Default:** X pressed toward a solid tile digs it (hold to keep mining); X toward an empty tile places the selected
+  hotbar block. Direction = facing, Up/Down for above/below. L/R (now free) cycle the hotbar.
+
+## Headless server (from the S1 answer)
+
+- **N1 (P0) Join freely = drop-in/drop-out mid-session?** Today's simultaneous play fixes the party at lobby time.
+  **Default:** yes — players join and leave a running world; a joiner gets a world snapshot, then live inputs.
+- **N2 (P1) Where does it run?** **Default:** a Mac/Linux box you own, reached over Tailscale (discovery already
+  supports it); a public internet server later.
+- **N3 (P1) Who is authoritative?** **Default:** the headless server runs the simulation and is the hub (as the host
+  is now); clients keep rollback for their own feel; the server's hash is the truth.
+- **N4 (P1) Max players per world.** **Default:** 4 (engine limit `kSmwMaxPlayers`); more is its own project.
+
 ## Technical
 
 - **T1 (P0) Window approach.** Approve streaming a window into the existing level table (PLAN 2.1 option A)?
   **Default:** yes.
+  **Answer (2026-12-18):** yes, window streamed into the level table.
 - **T2 (P0) Determinism budget.** OK to require integer-only simulation code and a 2-instance hash test on every
   simulation ticket?
   **Default:** yes.
@@ -64,6 +82,7 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **W1 (P0) Local model.** Which model and setup (e.g. Qwen in Claude Code via a local endpoint), and does it have
   shell access to build and run the game?
   **Default:** Qwen with shell access on this Mac, its own git worktree per ticket.
+  **Answer (2026-12-18):** Qwen in Claude Code on this Mac, with shell access, one worktree per ticket.
 - **W2 (P0) Branching.** One long-lived `feat/open-world` branch with ticket branches merged into it by you?
   **Default:** yes; nothing goes to `main` until a phase is accepted.
 - **W3 (P1) Tests in repo.** The scripted-pad test harness lives outside the repo. Add a minimal, ROM-free test

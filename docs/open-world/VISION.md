@@ -15,6 +15,7 @@ new graphics where needed, played alone or with the existing 2–4 player simult
 1. **The engine's feel.** SMW's player physics and graphics, with new graphics where the original has none.
 2. **Play together.** Uses the multiplayer backend already built (simultaneous co-op, local and online) and the same
    multiplayer format: same player setup, lobby, Bonjour/Tailscale discovery, rollback netcode.
+   An always-on headless server that people can join and leave freely (owner, 2026-12-18).
 3. **A world you change.** Break blocks, place blocks, craft.
 4. **A world that is yours.** Generated from a random seed.
 5. **A reason to build.** A town that grows, threatened by a slowly advancing enemy power.
@@ -41,6 +42,8 @@ new graphics where needed, played alone or with the existing 2–4 player simult
 
 - Break blocks and place blocks.
 - Crafting.
+- Controls (owner, 2026-12-18): SNES layout kept — B jump, A spin jump, Y run/grab. X digs and places. Y also uses
+  the equipped tool or power-up (cape spin, throw fire, any other item power).
 - Gather resources to find and create power-ups.
 - **(suggestion)** Blocks drop themselves as items; an inventory (hotbar + bag) holds them; a crafting station is a
   placeable block, as in the genre.
@@ -80,5 +83,5 @@ new graphics where needed, played alone or with the existing 2–4 player simult
 
 The original game's graphics, sound and levels are only ever read at run time from the player's own
 `smw_assets.dat`, extracted from their own ROM. Anything new (tiles, NPCs, items, UI, music) is original work.
-Because the repo is public, new characters and places that would be distributed should be original designs with
-their own names; the Mario names above describe the intent. See PLAN.md › Risks and QUESTIONS.md › Legal.
+Decided (2026-12-18): all new characters, places and the mode itself get original designs and names; the Mario
+names above describe the intent only. See PLAN.md › Risks and QUESTIONS.md › Legal.

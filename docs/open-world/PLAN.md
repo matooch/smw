@@ -134,7 +134,22 @@ snapshots; host hash checks) carries over if **all world state is either in the 
   (`kLevelCheckpointPacket`) with an open-world section; bump `kProtocolVersion`.
 - Off-window simulation (town growth, creep, NPCs) runs on a fixed tick inside the frame so it is deterministic.
 
-### 2.8 Saves
+### 2.8 Headless server and drop-in joining (owner request, 2026-12-18)
+Today the host is a player machine and the party is fixed in the lobby. Wanted: an always-on server people join freely.
+- **Headless build:** the same binary with `--server` runs the simulation with no window, no audio output and no local
+  player (SDL video/audio not initialised; PPU rendering skipped). It is the hub and the authority: its hash is the
+  truth and it writes the world save.
+- **Free slots:** the server keeps 4 player slots (`kSmwMaxPlayers`). An empty slot's input is "no buttons" and its
+  player is inactive (not drawn, no collision). Join = the server picks a free slot at a chosen future frame F, sends
+  the joiner a full state at F (rollback state + open-world structs + world diff, like today's checkpoint) and from
+  F on that slot uses the joiner's inputs. Leave/disconnect = slot goes inactive at a frame the server announces.
+  Slot activation is itself an event in the simulation, so every machine agrees.
+- **Pacing:** the server runs at a fixed 60 Hz and never waits for a slow client beyond a cap; a client that falls
+  too far behind is resynced with a fresh state.
+- **Discovery:** Bonjour and Tailscale already exist (`coop_discovery.c`); the server advertises as a normal host.
+- **Not in scope yet:** accounts, public internet hosting, anti-cheat (peers are trusted, as today).
+
+### 2.9 Saves
 - One world file per world: header (magic, version, seed, world size, play time), per-chunk edit diffs (RLE), player
   records (by slot), town/NPC/creep state. Written atomically (temp + rename, as `ReplaceCampaign` in `coop.c`).
 - Online: the host's file is authoritative; the existing campaign mechanism carries it.
@@ -170,7 +185,8 @@ Each phase ends playable. Tickets are cut per phase when it starts (WORKFLOW §2
 One seeded overworld region (one window, no re-basing), dig and place blocks, two players.
 - `--open-world SEED` (and a menu entry later) starts the mode.
 - `OwGenChunk` makes surface + dirt + stone from the seed.
-- Y + direction digs the adjacent block (via `GenerateTile`); X places a block of the one type.
+- Controls (owner decision): B jump, A spin jump, Y run/grab as in SMW. **X** toward a solid tile digs it (via
+  `GenerateTile`), toward an empty tile places the one block type. Y also uses the equipped power-up (later phases).
 - Works in local 2P and online 2P.
 **Accept:** same seed → same first screen (screenshot compare); `ow_gen` unit test passes on macOS; a scripted 2-
 instance online run of 3,600 frames with digging has no hash mismatch; iOS/Android still build.
@@ -181,8 +197,14 @@ inventory with block items.
 **Accept:** walk 3 windows right and back, edits persist; quit/reload restores edits; online rollback test with edits
 across a re-base passes; save file round-trip test.
 
+### Phase 2b — Headless server and drop-in join
+`--server` headless mode, free player slots, join/leave mid-session.
+**Accept:** server runs 1 h headless with no window; a client joins at minute 5, a second at minute 10, the first
+leaves and rejoins; no hash mismatch; edits made by a client that left are still in the world.
+
 ### Phase 3 — Health, armor, power-ups as equipment
-HP/armor HUD, damage intercept, respawn at spawn point, power-ups as equipped items.
+HP/armor HUD, damage intercept, respawn at spawn point, power-ups as equipped items; Y uses the equipped item
+(cape spin, fireball, future item powers).
 **Accept:** a Goomba-class hit removes set HP, not the power-up; 0 HP respawns; equipment survives save/load and
 rollback; hash test.
 
