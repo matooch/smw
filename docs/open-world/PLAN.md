@@ -91,6 +91,18 @@ Chunk store (new code, e.g. `src/ow_world.c`):
   that range, so no widening of the original code is needed.
 - Simultaneous co-op already shares one camera. Option: players are tethered to one window (leash or teleport-to-
   leader, as in the current co-op). Split screen is not supported by the engine and is out of scope.
+- **Owner decision (2026-12-19): online, each player has their own camera.**
+  - The difficulty: SMW's camera (`0x1A`…, scroll state `0x45-0x55`) is gameplay state in `g_ram`. It drives
+    tilemap streaming to VRAM, sprite spawn and despawn, and where sprite code puts OAM entries. So it cannot simply
+    differ per client.
+  - Plan: keep one simulation camera that is deterministic and shared, and loose enough to hold all players. Each
+    client then draws its own view camera, render-only and outside `g_ram`:
+    - layer 1 is drawn from the level table around the local player;
+    - sprites and players are re-projected to that camera;
+    - nothing the view camera does is ever hashed or rolled back.
+  - Sprites must not despawn just because they are off the simulation camera. The open world spawns its own
+    sprites anyway (Phase 3).
+  - This needs a spike ticket before any build ticket.
 
 ### 2.4 Graphics and palettes
 - Reuse SMW Map16 tiles (from the user's `smw_assets.dat`) for blocks that exist in SMW: ground of each tileset,
@@ -197,6 +209,9 @@ instance online run of 3,600 frames with digging has no hash mismatch; iOS/Andro
 ### Phase 2 — Big world, saves, inventory
 Window re-basing (players can walk the whole width), chunk store + edit journal, world save/load, a hotbar
 inventory with block items.
+- The hotbar is 8 small slots at the bottom of the screen, replacing the top item box. L/R cycle the slots, and L+R
+  opens the inventory screen (QUESTIONS G1b). The HUD is drawn by the port, not by SMW's status bar code.
+- Per-player view cameras for online play (2.3): a spike first, then the build.
 **Accept:** walk 3 windows right and back, edits persist; quit/reload restores edits; online rollback test with edits
 across a re-base passes; save file round-trip test.
 
