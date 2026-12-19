@@ -55,6 +55,16 @@ new graphics where needed, played alone or with the existing 2–4 player simult
 - **(suggestion)** Blocks drop themselves as items; an inventory (hotbar + bag) holds them; a crafting station is a
   placeable block, as in the genre.
 
+- Play-test notes (owner, 2026-12-20):
+  - **Placing.** Blocks are placed next to an adjacent block, not free in the air. Place with X is fine.
+  - **Breaking.** A fresh press-and-hold of Y next to a block (not Y held for running) breaks it over time, like
+    hitting in Minecraft.
+  - **Tools.** Tools break certain blocks and make breaking faster.
+  - **Aiming.** A floating selector shows which block you are about to hit, or where you will place (helps a lot on
+    a controller). The mouse and keyboard layout needs refining: the mouse should aim at the block to hit or place.
+  - **Tile looks.** Tiles should look like the original game's biomes: a surrounded ground tile shows full fill, and
+    an exposed side shows the biome's grass top or side. Tiles update from what is next to them.
+
 ## Players
 
 - Health and armor instead of one-hit deaths.

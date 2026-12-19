@@ -60,10 +60,16 @@ Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENT
 | 034 | [Chunk generator v2](034-gen-chunk.md) | 032 | pure |
 | 035 | [World preview image tool](035-gen-preview.md) | 034 | tooling |
 | 036 | [Item and block registry](036-item-registry.md) | 030 | data + refactor |
-| 037 | [Mining takes time: hardness and picks](037-dig-hardness.md) | 036 | gameplay |
+| 037 | [Break with a held Y: mining time, hardness, picks](037-dig-hardness.md) | 036 | gameplay |
 | 038 | [Recipes and pure crafting](038-recipes.md) | 036 | pure |
 | 039 | [Crafting page in the L+R screen](039-craft-screen.md) | 038 | UI + gameplay |
 | 040 | [Enemy spawn rules and HP table](040-spawn-rules.md) | — | pure (Phase 4) |
+| 041 | [Place only next to a block](041-place-adjacent.md) | 037 | gameplay |
+| 042 | [Selector outline on the target tile](042-selector.md) | 041 | UI |
+| 043 | Mouse aiming (aim offset in the online input stream) | 042 | to write (netcode, Claude/Sonnet) |
+| 044 | [Autotile rules](044-autotile-rules.md) | — | pure |
+| 045 | Spike: SMW ground edge pieces (Map16 numbers, solidity) | — | to write (needs eyes: Claude/Sonnet) |
+| 046 | Autotiling in the game (window load and on every edit) | 044, 045 | to write |
 | — | Chunked edit store outside the rollback snapshot | — | to write (netcode, Claude/Sonnet) |
 | — | Vertical re-base | 033 | to write |
 | — | Open-world tileset and block art | registry | to write (QUESTIONS G10) |
