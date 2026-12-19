@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include "ow_hud.h"
 #include "ow_mode.h"
+#include "common_rtl.h"
+#include "smw_rtl.h"
+#include "variables.h"
 
 const uint8_t *GameMenuGlyph(unsigned char ch);  // game_menu.c: 5 columns, bit n = row n.
 
@@ -18,9 +21,7 @@ static void Fill(const Canvas *c, int x, int y, int w, int h, uint32_t color) {
   }
 }
 
-static void Number(const Canvas *c, int x, int y, int n, uint32_t color) {
-  char text[4];
-  snprintf(text, sizeof(text), "%d", n);
+static void Text(const Canvas *c, int x, int y, const char *text, uint32_t color) {
   for (const char *p = text; *p; p++, x += 6) {
     const uint8_t *g = GameMenuGlyph((unsigned char)*p);
     for (int col = 0; col < 5; col++)
@@ -28,6 +29,12 @@ static void Number(const Canvas *c, int x, int y, int n, uint32_t color) {
         if (g[col] & (1 << row))
           Fill(c, x + col, y + row, 1, 1, color);
   }
+}
+
+static void Number(const Canvas *c, int x, int y, int n, uint32_t color) {
+  char text[4];
+  snprintf(text, sizeof(text), "%d", n);
+  Text(c, x, y, text, color);
 }
 
 // Original icons: a flat square with a darker edge (air draws nothing).
@@ -63,4 +70,40 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
       }
     }
   }
+}
+
+// A slot's icon with its count at the bottom right, drawn at (x, y) inside a kCell square.
+static void Stack(const Canvas *c, int x, int y, int item, int count) {
+  Icon(c, x + 1, y + 1, item);
+  if (!item)
+    return;
+  int nx = x + 1 + kIcon - 6 * (count > 9 ? 2 : 1) + 1;
+  Number(c, nx + 1, y + kCell - 7, count, 0xff000000);
+  Number(c, nx, y + kCell - 8, count, 0xffffffff);
+}
+
+// Inventory screen (ticket 017) of player p: 4 rows x 8, hotbar on top, cursor, held stack, info strip below.
+void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) {
+  const OwInv *v = &g_ow.inv[p];
+  if (!v->open)
+    return;
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  int x0 = (256 - kBarW) / 2, y0 = 40;
+  Fill(&c, x0 - 6, y0 - 6, kBarW + 12, 4 * kCell + 12 + 14, 0xff10141c);
+  for (int i = 0; i < kOwSlots; i++) {
+    int sx = x0 + i % 8 * kCell, sy = y0 + i / 8 * kCell + (i >= 8) * 3;  // A gap under the hotbar row.
+    Fill(&c, sx, sy, kCell, kCell, i == v->cursor ? 0xffffd23f : 0xff3a4150);
+    Fill(&c, sx + 1, sy + 1, kCell - 2, kCell - 2, i == v->selected ? 0xff4a4220 : 0xff1e222c);
+    Stack(&c, sx, sy, v->item[i], v->count[i]);
+  }
+  if (v->hcount) {  // The held stack rides on the cursor, offset so the slot underneath stays visible.
+    int sx = x0 + v->cursor % 8 * kCell + 5, sy = y0 + v->cursor / 8 * kCell + (v->cursor >= 8) * 3 + 5;
+    Fill(&c, sx, sy, kCell, kCell, 0xffffd23f);
+    Fill(&c, sx + 1, sy + 1, kCell - 2, kCell - 2, 0xff2c3040);
+    Stack(&c, sx, sy, v->hitem, v->hcount);
+  }
+  char info[48];  // World tile of the player, from the saved player context (p is a game player).
+  int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8) / 16, ty = (*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16) / 16;
+  snprintf(info, sizeof(info), "SEED %llu  X %d Y %d", (unsigned long long)g_ow.seed, tx, ty);
+  Text(&c, x0, y0 + 4 * kCell + 7, info, 0xffffffff);
 }

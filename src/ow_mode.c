@@ -197,9 +197,25 @@ bool OwXHeld(void) { return (io_controller_hold2 & 0x40) != 0; }
 
 void OwPlayerInput(int p) {
   OwInv *v = &g_ow.inv[p];
+  uint8_t was = v->open, press = io_controller_press1;  // Raw pad, before the mask below: the screen's controls.
+  if (v->quiet && !(io_controller_hold1 & 0x80))
+    v->quiet = 0;
   OwInvInput(v, (io_controller_hold2 >> 5 & kOwBtnL) | (io_controller_hold2 >> 3 & kOwBtnR));  // L = 0x20, R = 0x10.
   io_controller_hold2 &= ~0x30;  // L/R do nothing else in open-world mode.
   io_controller_press2 &= ~0x30;
-  if (v->open)
+  if (v->open && !was)  // Offline: one screen at a time.
+    for (int q = 0; q < 4; q++)
+      if (q != p && g_ow.inv[q].open)
+        v->open = 0;
+  if (was && v->open) {  // D-pad right 1, left 2, down 4, up 8; Y 0x40; B 0x80 (A too: the game merges them).
+    OwInvCursor(v, (press & 1) - (press >> 1 & 1), (press >> 2 & 1) - (press >> 3 & 1));
+    if (press & 0x40)
+      OwInvPick(v);
+    if (press & 0x80)
+      v->open = 0, v->quiet = 1;
+  }
+  if (was && !v->open)
+    OwInvReturnHeld(v);
+  if (was || v->open || v->quiet)  // The close frame and the frames until B is up reach the game as no input.
     io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
 }

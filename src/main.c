@@ -406,6 +406,8 @@ static void DrawPpuFrameWithPerf(bool redraw) {
       OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, local < 0 ? 0 : local, 1);
     else
       OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, 0, g_simultaneous_coop ? g_simultaneous_players : 1);
+    for (int p = g_coop ? (local < 0 ? 0 : local) : 0; p < (g_coop ? (local < 0 ? 0 : local) + 1 : g_simultaneous_coop ? g_simultaneous_players : 1); p++)
+      OwInvUiDraw(pixel_buffer, pitch, g_snes_width, render_scale, p);
   }
   CoopLobbyInfo lobby;
   if (g_menu.open) {
@@ -693,6 +695,7 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 // SMW_OW_SCRIPT=1|2: scripted local pad (walk, dig forward, dig down, jump) for online open-world tests; one step per call.
 // SMW_OW_SCRIPT=4|5: 1|2 plus inventory buttons.
 // SMW_OW_SCRIPT=6: placing check (see below).
+// SMW_OW_SCRIPT=7: inventory screen check (use SMW_OW_GIVE=1): L+R open, Y pick up slot 0, down, Y drop in the bag, Y, up, right x3, Y drop in slot 3, hold B to close; prints the slots and Mario's y.
 // SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
 static bool OwScriptPad(uint32 *pad) {
   static int script = -1;
@@ -703,6 +706,19 @@ static bool OwScriptPad(uint32 *pad) {
   if (script == 6) {  // Placing check: every 60 frames nudge left 2-6 frames, tap right once, release, then tap X (place or dig). Use SMW_OW_GIVE=1 SMW_OW_TRACE=1.
     unsigned t = tick > 120 ? (tick - 120) % 60 : 99, n = tick > 120 ? (tick - 120) / 60 % 3 + 1 : 0;
     *pad = t < n * 2 ? 0x40 : t >= 10 && t < 12 ? 0x80 : t >= 30 && t < 33 ? 0x200 : 0;
+    return true;
+  }
+  if (script == 7) {
+    static const unsigned t[][2] = { {200, 0xC00}, {210, 0}, {260, 2}, {265, 0}, {300, 0x20}, {305, 0}, {340, 2}, {345, 0}, {380, 2}, {385, 0}, {420, 0x10}, {425, 0}, {460, 0x80}, {465, 0}, {500, 0x80}, {505, 0}, {540, 0x80}, {545, 0}, {580, 2}, {585, 0}, {700, 1}, {740, 0} };
+    *pad = 0;
+    for (unsigned i = 0; i < sizeof(t) / sizeof(*t); i++)
+      if (tick > t[i][0])
+        *pad = t[i][1];
+    if (tick % 20 == 0 && tick >= 220 && tick <= 760) {
+      const OwInv *v = &g_ow.inv[0];
+      printf("ow inv t%u: open %d cur %d held %dx%d | s0 %dx%d s3 %dx%d s8 %dx%d | mario y %d\n", tick, v->open, v->cursor, v->hitem, v->hcount, v->item[0], v->count[0], v->item[3], v->count[3], v->item[8], v->count[8], (int)*(uint16 *)(g_ram + 0x96));
+      fflush(stdout);
+    }
     return true;
   }
   if (script == 3) {

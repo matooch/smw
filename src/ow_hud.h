@@ -7,4 +7,7 @@
 
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count);
 
+// Inventory screen (ticket 017) of player p, if open. Display only.
+void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p);
+
 #endif

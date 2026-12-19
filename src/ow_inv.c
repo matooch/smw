@@ -44,3 +44,28 @@ void OwInvInput(OwInv *v, uint8_t lr) {
     v->chorded = 0;
   v->prev = lr;
 }
+
+void OwInvCursor(OwInv *v, int dx, int dy) {
+  v->cursor = ((v->cursor / 8 + dy + 4) % 4) * 8 + (v->cursor % 8 + dx + 8) % 8;
+}
+
+void OwInvPick(OwInv *v) {
+  int s = v->cursor;
+  if (v->hcount && v->item[s] == v->hitem) {  // Same item: top the stack up.
+    int n = kOwMaxStack - v->count[s] < v->hcount ? kOwMaxStack - v->count[s] : v->hcount;
+    v->count[s] += n;
+    v->hcount -= n;
+    if (!v->hcount)
+      v->hitem = 0;
+    return;
+  }
+  uint8_t item = v->item[s], count = v->count[s];  // Otherwise swap (empty on either side is fine).
+  v->item[s] = v->hitem, v->count[s] = v->hcount;
+  v->hitem = item, v->hcount = count;
+}
+
+void OwInvReturnHeld(OwInv *v) {
+  while (v->hcount && OwInvAdd(v, v->hitem))
+    v->hcount--;
+  v->hitem = v->hcount = 0;
+}

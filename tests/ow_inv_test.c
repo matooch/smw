@@ -48,4 +48,23 @@ TEST_MAIN(
 	// L released before R goes down is two lone presses, not a chord.
 	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1); Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1);
 	CHECK(v.open == 1 && v.selected == 7);
+
+	// Inventory screen: cursor wraps over 8x4.
+	memset(&v, 0, sizeof(v));
+	OwInvCursor(&v, -1, 0); CHECK(v.cursor == 7);
+	OwInvCursor(&v, 1, 0); CHECK(v.cursor == 0);
+	OwInvCursor(&v, 0, -1); CHECK(v.cursor == 24);
+	OwInvCursor(&v, 1, 1); CHECK(v.cursor == 1);
+	// Pick up, drop in an empty slot, empty-on-empty does nothing.
+	memset(&v, 0, sizeof(v)); v.item[0] = 2; v.count[0] = 99;
+	OwInvPick(&v); CHECK(v.item[0] == 0 && v.hitem == 2 && v.hcount == 99);
+	v.cursor = 11; OwInvPick(&v); CHECK(v.item[11] == 2 && v.count[11] == 99 && v.hcount == 0 && v.hitem == 0);
+	v.cursor = 3; OwInvPick(&v); CHECK(v.item[3] == 0 && v.hcount == 0);
+	// Swap with a different item; merge with the same item keeps the remainder held.
+	v.item[3] = 3; v.count[3] = 4; v.cursor = 11; OwInvPick(&v); CHECK(v.hitem == 2 && v.hcount == 99 && v.item[11] == 0);
+	v.cursor = 3; OwInvPick(&v); CHECK(v.item[3] == 2 && v.count[3] == 99 && v.hitem == 3 && v.hcount == 4);
+	v.item[5] = 3; v.count[5] = 97; v.cursor = 5; OwInvPick(&v); CHECK(v.count[5] == 99 && v.hcount == 2 && v.hitem == 3);
+	// Returning the held stack: merges into a matching slot, else the first empty one.
+	OwInvReturnHeld(&v); CHECK(v.hcount == 0 && v.item[0] == 3 && v.count[0] == 2);
+
 )

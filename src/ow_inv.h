@@ -18,6 +18,9 @@ typedef struct OwInv {
   uint8_t prev;        // L/R held last frame (kOwBtn*).
   uint8_t age[2];      // Frames since L / R went down (saturating).
   uint8_t chorded;     // This L/R gesture was a chord: releases move nothing.
+  uint8_t cursor;      // Inventory screen cursor, slot 0-31 (row = cursor / 8; row 0 is the hotbar).
+  uint8_t hitem, hcount;  // Stack held by the screen's Y pick-up (hcount 0 = nothing held).
+  uint8_t quiet;       // B closed the screen: the game gets no input until B is released (no jump).
 } OwInv;
 
 // One block of `item` into a matching non-full stack (hotbar first), else the first empty slot (hotbar first).
@@ -30,5 +33,13 @@ bool OwInvTakeSelected(OwInv *v);
 // Once per frame with the held L/R bits. L+R pressed within kOwChordFrames of each other toggles `open` (on the
 // frame the second goes down); a lone L / R moves the selection left / right (wrapping) when released.
 void OwInvInput(OwInv *v, uint8_t lr);
+
+// Inventory screen (ticket 017). Cursor moves with wrap over 8 columns x 4 rows.
+void OwInvCursor(OwInv *v, int dx, int dy);
+// Y: pick up the cursor's stack, or drop the held stack there: into an empty slot, merged into the same item (the
+// remainder stays held), else swapped.
+void OwInvPick(OwInv *v);
+// Puts a still-held stack back (first slots that take it; blocks that find no room are lost).
+void OwInvReturnHeld(OwInv *v);
 
 #endif
