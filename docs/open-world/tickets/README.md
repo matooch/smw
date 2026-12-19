@@ -59,7 +59,11 @@ Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENT
 | 033 | [Spike S5: vertical positions](033-spike-vertical.md) | — | spike |
 | 034 | [Chunk generator v2](034-gen-chunk.md) | 032 | pure |
 | 035 | [World preview image tool](035-gen-preview.md) | 034 | tooling |
-| — | Block registry (replaces the 3-tile enum) | Phase 3 merged | to write |
+| 036 | [Item and block registry](036-item-registry.md) | 030 | data + refactor |
+| 037 | [Mining takes time: hardness and picks](037-dig-hardness.md) | 036 | gameplay |
+| 038 | [Recipes and pure crafting](038-recipes.md) | 036 | pure |
+| 039 | [Crafting page in the L+R screen](039-craft-screen.md) | 038 | UI + gameplay |
+| 040 | [Enemy spawn rules and HP table](040-spawn-rules.md) | — | pure (Phase 4) |
 | — | Chunked edit store outside the rollback snapshot | — | to write (netcode, Claude/Sonnet) |
 | — | Vertical re-base | 033 | to write |
 | — | Open-world tileset and block art | registry | to write (QUESTIONS G10) |
