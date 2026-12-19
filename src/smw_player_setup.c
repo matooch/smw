@@ -2,6 +2,7 @@
 // connection and the play style (layout A). It is drawn over the stock player-select screen with the title's own
 // Layer 3 font and the players' sprites. Also the alternating game for three or four local players.
 #include "smw_rtl.h"
+#include "ow_mode.h"
 #include "variables.h"
 #include "funcs.h"
 #include "common_rtl.h"
@@ -661,9 +662,9 @@ bool SmwAlternatingReadController(void) {
     g_alt_prev_hold1[c] = own1;
     g_alt_prev_hold2[c] = own2;
   }
-  io_controller_hold1 = hold1 | (hold2 & 0xc0);
+  io_controller_hold1 = hold1 | (hold2 & OwMergeMask(0xc0));
   io_controller_hold2 = hold2;
-  io_controller_press1 = press1 | (press2 & 0x40);
+  io_controller_press1 = press1 | (press2 & OwMergeMask(0x40));
   io_controller_press2 = press2;
   return true;
 }

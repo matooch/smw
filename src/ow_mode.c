@@ -148,3 +148,6 @@ void OwBootStep(void) {
   else if (getenv("SMW_OW_SELFCHECK"))
     OwSelfCheck();
 }
+
+bool OwXPressed(void) { return (io_controller_press2 & 0x40) != 0; }
+bool OwXHeld(void) { return (io_controller_hold2 & 0x40) != 0; }

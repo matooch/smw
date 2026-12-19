@@ -1,4 +1,5 @@
 #include "smw_rtl.h"
+#include "ow_mode.h"
 #include "variables.h"
 #include <limits.h>
 #include <time.h>
@@ -847,9 +848,9 @@ static void SmwStepExtraPlayer(int p) {
   uint8 press1 = hold1 & ~cp->prev_hold1, press2 = hold2 & ~cp->prev_hold2;
   cp->prev_hold1 = hold1;
   cp->prev_hold2 = hold2;
-  io_controller_hold1 = hold1 | hold2;
+  io_controller_hold1 = hold1 | (hold2 & OwMergeMask(0xFF));
   io_controller_hold2 = hold2;
-  io_controller_press1 = press1 | (press2 & 0x40);
+  io_controller_press1 = press1 | (press2 & OwMergeMask(0x40));
   io_controller_press2 = press2;
   if (player_current_state) {
     io_controller_hold1 &= ~4;

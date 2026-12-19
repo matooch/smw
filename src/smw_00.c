@@ -591,9 +591,9 @@ void PollJoypadInputs() {  // 008650
     v0 = player_current_character;
   if (SmwAlternatingReadController())
     return;
-  io_controller_hold1 = *(&io_controller_hold1_copyp1 + v0) | *(&io_controller_hold2_copyp1 + v0) & 0xC0;
+  io_controller_hold1 = *(&io_controller_hold1_copyp1 + v0) | *(&io_controller_hold2_copyp1 + v0) & OwMergeMask(0xC0);
   io_controller_hold2 = *(&io_controller_hold2_copyp1 + v0);
-  io_controller_press1 = *(&io_controller_press1_copyp1 + v0) | *(&io_controller_press2_copyp1 + v0) & 0x40;
+  io_controller_press1 = *(&io_controller_press1_copyp1 + v0) | *(&io_controller_press2_copyp1 + v0) & OwMergeMask(0x40);
   io_controller_press2 = *(&io_controller_press2_copyp1 + v0);
 }
 

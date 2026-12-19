@@ -22,6 +22,9 @@ struct SaveLoadInfo;
 void OwSaveLoad(struct SaveLoadInfo *sli);
 uint32_t OwHash(uint32_t h);  // FNV-1a continuation of h over the state.
 void OwBoot(void);            // Runs the whole boot-to-level sequence once.
+static inline uint8_t OwMergeMask(uint8_t m) { return g_ow.active ? m & ~0x40 : m; }  // Drops X from the X-into-Y merge.
+bool OwXPressed(void);        // X of the loaded player context (io_controller_press2 / hold2 bit 0x40).
+bool OwXHeld(void);
 void OwBootStep(void);        // Per-frame hook: runs OwBoot on the first frame.
 
 #endif
