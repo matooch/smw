@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "ow_hud.h"
+#include "ow_hp.h"
 #include "ow_mode.h"
 #include "common_rtl.h"
 #include "smw_rtl.h"
@@ -48,6 +49,48 @@ static void Icon(const Canvas *c, int x, int y, int item) {
     Fill(c, x + 1, y + 6, kIcon - 2, kIcon - 7, 0xff8a5a30);  // Grass on a dirt body.
 }
 
+// Ticket 028: HP hearts above the hotbar. Original pixel art from rectangles: a 7x6 heart,
+// 2 HP per heart (kOwMaxHp / 2 = 10 hearts): full red, half = left half red, empty dark.
+enum { kHeartW = 7, kHeartH = 6, kHeartGap = 4 };
+static const uint32_t kHeartFull = 0xffd82800, kHeartEmpty = 0xff404048;
+
+static void Heart(const Canvas *c, int x, int y, uint32_t color) {
+  Fill(c, x + 1, y, 2, 1, color);
+  Fill(c, x + 4, y, 2, 1, color);
+  Fill(c, x, y + 1, kHeartW, 2, color);
+  Fill(c, x + 1, y + 3, 5, 1, color);
+  Fill(c, x + 2, y + 4, 3, 1, color);
+  Fill(c, x + 3, y + 5, 1, 1, color);
+}
+
+// The dark heart with its left half red (columns 0-3 of the shape).
+static void HeartHalf(const Canvas *c, int x, int y) {
+  Heart(c, x, y, kHeartEmpty);
+  Fill(c, x + 1, y, 2, 1, kHeartFull);
+  Fill(c, x, y + 1, 4, 2, kHeartFull);
+  Fill(c, x + 1, y + 3, 3, 1, kHeartFull);
+  Fill(c, x + 2, y + 4, 2, 1, kHeartFull);
+  Fill(c, x + 3, y + 5, 1, 1, kHeartFull);
+}
+
+// kOwMaxHp/2 hearts for hp points, left to right, centred inside the kBarW-wide bar at (x, y).
+static void Hearts(const Canvas *c, int x, int y, int hp) {
+  if (hp < 0)
+    hp = 0;
+  if (hp > kOwMaxHp)
+    hp = kOwMaxHp;
+  int x0 = x + (kBarW - (kOwMaxHp / 2 * (kHeartW + kHeartGap) - kHeartGap)) / 2;
+  for (int k = 0; k < kOwMaxHp / 2; k++) {
+    int hx = x0 + k * (kHeartW + kHeartGap);
+    if (hp >= 2 * k + 2)
+      Heart(c, hx, y, kHeartFull);
+    else if (hp == 2 * k + 1)
+      HeartHalf(c, hx, y);
+    else
+      Heart(c, hx, y, kHeartEmpty);
+  }
+}
+
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   if (count > 4)
@@ -69,6 +112,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
         Number(&c, sx + 1 + (kIcon - 6 * (v->count[s] > 9 ? 2 : 1) + 1), y + kCell - 8, v->count[s], 0xffffffff);
       }
     }
+    Hearts(&c, x, y - 2 - kHeartH - 1, g_ow.hp[first + i].hp);  // Above the bar's backdrop, inside its width.
   }
 }
 
