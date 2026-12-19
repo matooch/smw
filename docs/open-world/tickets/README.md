@@ -38,3 +38,15 @@ Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENT
 | 022 | [World save/load](022-world-save.md) | 021 | persistence |
 | 023 | [Spike: per-player online camera](023-spike-view-camera.md) | — | spike |
 | 024 | [Phase 2 acceptance](024-phase2-acceptance.md) | all | Claude + owner |
+
+## Phase 3 — health and equipment
+
+| # | Ticket | Depends on | Kind |
+|---|---|---|---|
+| 025 | [Per-player HP state](025-hp-state.md) | 022 | gameplay (pure) |
+| 026 | [Hits take HP](026-damage-intercept.md) | 025 | game hook |
+| 027 | [Respawn at spawn](027-respawn.md) | 026 | game hook |
+| 028 | [Hearts HUD](028-hp-hud.md) | 025 | UI |
+| 029 | [Power-ups as equipment + save v2](029-equipment.md) | 027 | gameplay + persistence |
+| 030 | [Equip slot in the screen](030-equip-slot-ui.md) | 029 | UI |
+| 031 | [Phase 3 acceptance](031-phase3-acceptance.md) | all | Claude + owner |
