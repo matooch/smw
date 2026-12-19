@@ -29,3 +29,16 @@ In open-world mode, the SMW item reserve box at the top is gone. The bottom of t
 
 ## Out of scope
 The inventory screen (017).
+
+## Review (Claude, 2026-12-19)
+A Sonnet subagent did this on `ow/016-hotbar-hud` (aa5c3ea, a8cf231), on top of 015. Verdict: **accept, pending
+the owner's look.**
+- `src/ow_hud.c` is draw-only, from `g_ow.inv`. It sits in `main.c` with the other overlays.
+- Online it draws only the local player's bar (`CoopLocalPlayer()`). Offline it draws every player's bar.
+- The SMW item box, the item sprite and the co-op per-player reserve squares are hidden, gated on `g_ow.active`.
+  The reserve item still works in gameplay.
+- I looked at the PNGs: one bar at the bottom with dirt ×99 and the highlight moving after R, and two
+  non-overlapping bars in 2P with no reserve squares at the top.
+- `make test` is ok ×6, there are no warnings, and line endings are kept. The self-check is clean, and the
+  two-instance run has no divergence.
+- Not checked: the online bar render, 3–4P, and widescreen widths.
