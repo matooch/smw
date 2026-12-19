@@ -28,4 +28,12 @@ TEST_MAIN(
 	CHECK(!OwBodyOverlapsTile(270, 128, 0, 15, 9) && OwBodyOverlapsTile(270, 128, 0, 17, 9));
 	// Small Mario's head is at y+20 (row 8 is free above row 9); big Mario's is at y+6.
 	CHECK(!OwBodyOverlapsTile(256, 128, 0, 16, 8) && OwBodyOverlapsTile(256, 128, 1, 16, 8));
+	// Front aim: never inside the body, and the tile right next to the clip box (x+2..x+13), at every x.
+	for (int x = 32; x < 1024; x++) {
+		for (int r = 0; r < 2; r++) {
+			OwAimTarget(x, 128, r, 0, 0, 1, &tx, &ty);
+			CHECK(!OwBodyOverlapsTile(x, 128, 1, tx, ty));
+			CHECK(r ? tx * 16 > x + 13 && tx * 16 <= x + 29 : tx * 16 + 15 < x + 2 && tx * 16 + 15 >= x - 14);
+		}
+	}
 )

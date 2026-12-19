@@ -10,7 +10,8 @@ void OwAimTarget(int xpos, int ypos, int facing_right, int up, int down, int big
 		*tx = col;
 		*ty = (ypos + 32) >> 4;
 	} else {
-		*tx = col + (facing_right ? 1 : -1);
+		// The first tile fully past SMW's clip box (x+2..x+13), so a place in front never lands in Mario's body.
+		*tx = facing_right ? ((xpos + 13) >> 4) + 1 : ((xpos + 2) >> 4) - 1;
 		*ty = (ypos + 24) >> 4;
 	}
 }
