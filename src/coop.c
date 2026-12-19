@@ -55,7 +55,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 15,
+  kProtocolVersion = 16,
   kMaxLinks = 3,  // The host's connections: four players.
   kNoPlayer = 0xff,
   kBufferSize = 1024 * 1024,
