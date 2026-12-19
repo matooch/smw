@@ -1,0 +1,348 @@
+// World preview image tool (ticket 035): draws the whole generated
+// 4096 x 512 open world to a 24-bit BMP, one pixel per tile, so the
+// generator can be judged by eye without playing. Standalone: links only
+// ow_gen2.c, ow_noise.c and ow_rng.c -- no game code, no ROM data.
+//
+// Usage:
+//   ow_preview SEED OUT.bmp [scale]        whole world: 4096/scale x 512/scale px
+//   ow_preview SEED OUT.bmp crop X Y W H   2x-zoom crop: W x H tiles at (X, Y),
+//                                          each tile drawn as a 2x2 pixel block
+//
+// Full mode: the top 4 pixel rows are a band colored by OwBiomeAt. The
+// world's top rows are always air (the surface is at row 100 or lower), so
+// the band overwrites only sky and the image stays 4096 x 512 at scale 1.
+// Air gets two colors: sky blue above the surface, dark gray below it
+// (cave air). Material counts are printed to stdout.
+//
+// BMP layout follows src/frame_dump.c (ticket 013): 54-byte header,
+// bottom-up BGR rows, padded to 4 bytes.
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "ow_gen2.h"
+
+// One fixed color per material (24-bit RGB). The kMatAir slot is unused:
+// air is drawn as sky or cave color depending on the surface row.
+typedef struct {
+	const char *name;
+	uint8_t r, g, b;
+} TColor;
+
+static const TColor kSkyColor = { "air (sky)", 110, 190, 240 };
+static const TColor kCaveColor = { "air (underground)", 45, 45, 50 };
+
+static const TColor kMatColors[kMatCount] = {
+	{ "air", 0, 0, 0 },             // kMatAir: replaced by kSky/kCaveColor.
+	{ "grass", 74, 166, 66 },
+	{ "dirt", 142, 96, 60 },
+	{ "stone", 128, 128, 128 },
+	{ "sand", 228, 208, 138 },
+	{ "gravel", 150, 143, 133 },
+	{ "clay", 172, 110, 88 },
+	{ "mud", 96, 74, 54 },
+	{ "snow", 240, 244, 248 },
+	{ "ice", 158, 208, 238 },
+	{ "copper", 204, 112, 52 },
+	{ "iron", 176, 178, 188 },
+	{ "silver", 218, 224, 230 },
+	{ "gold", 248, 204, 44 },
+	{ "gem", 198, 66, 216 },
+	{ "bedrock", 24, 24, 26 },
+};
+
+// Biome band colors (full mode only): plains, forest, desert, snow.
+static const TColor kBiomeColors[kBiomeCount] = {
+	{ "plains", 96, 198, 96 },
+	{ "forest", 34, 118, 54 },
+	{ "desert", 232, 212, 128 },
+	{ "snow", 232, 238, 244 },
+};
+
+enum { kBandRows = 4 };  // Height of the biome band at the top of full-mode images.
+
+static void Put16(uint8_t *p, uint16_t v)
+{
+	p[0] = (uint8_t)(v & 0xff);
+	p[1] = (uint8_t)((v >> 8) & 0xff);
+}
+
+static void Put32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)(v & 0xff);
+	p[1] = (uint8_t)((v >> 8) & 0xff);
+	p[2] = (uint8_t)((v >> 16) & 0xff);
+	p[3] = (uint8_t)((v >> 24) & 0xff);
+}
+
+// Writes rgb (width x height, 24-bit RGB, top-down) as a 24-bit BMP.
+// BMP rows run bottom-up, BGR, padded to 4 bytes (as src/frame_dump.c).
+static bool WriteBmp(const char *path, const uint8_t *rgb, int width, int height)
+{
+	if (width < 1 || height < 1)
+		return false;
+	size_t rowBytes = (size_t)width * 3;
+	size_t padded = (rowBytes + 3) & ~(size_t)3;
+	uint8_t header[54];
+	header[0] = 'B';
+	header[1] = 'M';
+	Put32(header + 2, (uint32_t)(54 + padded * (size_t)height));  // File size.
+	Put32(header + 6, 0);                                         // Reserved.
+	Put32(header + 10, 54);                                       // Pixel data offset.
+	Put32(header + 14, 40);                                       // BITMAPINFOHEADER size.
+	Put32(header + 18, (uint32_t)width);
+	Put32(header + 22, (uint32_t)height);  // Positive: bottom-up rows.
+	Put16(header + 26, 1);                 // Planes.
+	Put16(header + 28, 24);                // Bits per pixel.
+	Put32(header + 30, 0);                 // BI_rgb.
+	Put32(header + 34, 0);                 // Image size: 0 for BI_rgb.
+	Put32(header + 38, 0);
+	Put32(header + 42, 0);
+	Put32(header + 46, 0);
+	Put32(header + 50, 0);
+	uint8_t *row = malloc(padded);
+	if (!row)
+		return false;
+	FILE *file = fopen(path, "wb");
+	if (file) {
+		bool ok = fwrite(header, 1, sizeof(header), file) == sizeof(header);
+		for (int y = height - 1; ok && y >= 0; y--) {  // Bottom-up: the last source row first.
+			const uint8_t *src = rgb + (size_t)y * rowBytes;
+			for (int x = 0; x < width; x++) {
+				row[x * 3 + 0] = src[x * 3 + 2];  // Blue.
+				row[x * 3 + 1] = src[x * 3 + 1];  // Green.
+				row[x * 3 + 2] = src[x * 3 + 0];  // Red.
+			}
+			memset(row + rowBytes, 0, padded - rowBytes);
+			ok = fwrite(row, 1, padded, file) == padded;
+		}
+		if (fclose(file) != 0)
+			ok = false;
+		if (!ok)
+			fprintf(stderr, "ow_preview: could not write %s\n", path);
+	} else {
+		fprintf(stderr, "ow_preview: could not open %s\n", path);
+	}
+	free(row);
+	return file != NULL;
+}
+
+static void PutPixel(uint8_t *img, int width, int x, int y, const TColor *c)
+{
+	uint8_t *p = img + ((size_t)y * (size_t)width + (size_t)x) * 3;
+	p[0] = c->r;
+	p[1] = c->g;
+	p[2] = c->b;
+}
+
+// Color of one tile: air splits into sky (above the surface) and cave
+// (below it); everything else is its fixed material color.
+static const TColor *TileColor(int mat, int y, int surf)
+{
+	if (mat == kMatAir)
+		return y < surf ? &kSkyColor : &kCaveColor;
+	return &kMatColors[mat];
+}
+
+static void PrintCounts(const char *what, uint64_t seed, const int64_t counts[kMatCount],
+	int64_t airSky, int64_t airUnder, int64_t total)
+{
+	printf("%s seed %llu, %lld tiles\n", what, (unsigned long long)seed, (long long)total);
+	printf("  %s: %lld\n", kSkyColor.name, (long long)airSky);
+	printf("  %s: %lld\n", kCaveColor.name, (long long)airUnder);
+	for (int m = 0; m < kMatCount; m++) {
+		if (m == kMatAir)
+			continue;
+		printf("  %s: %lld\n", kMatColors[m].name, (long long)counts[m]);
+	}
+}
+
+// Full world: image (4096/scale) x (512/scale), one pixel per scale x scale
+// tile block (the block's top-left tile), biome band over the top 4 rows.
+static int RunFull(uint64_t seed, const char *out, int scale)
+{
+	if (scale < 1) {
+		fprintf(stderr, "ow_preview: scale must be >= 1\n");
+		return 2;
+	}
+	int width = kOwWorld2W / scale;
+	int height = kOwWorld2H / scale;
+	if (width < 1 || height < 1) {
+		fprintf(stderr, "ow_preview: scale %d too large for the %d x %d world\n",
+			scale, kOwWorld2W, kOwWorld2H);
+		return 2;
+	}
+	uint8_t *img = malloc((size_t)width * (size_t)height * 3);
+	if (!img) {
+		fprintf(stderr, "ow_preview: out of memory\n");
+		return 1;
+	}
+	static uint8_t ch[kOwChunk][kOwChunk];
+	int64_t counts[kMatCount];
+	int64_t airSky = 0, airUnder = 0;
+	memset(counts, 0, sizeof(counts));
+	for (int cy = 0; cy < kOwWorld2H / kOwChunk; cy++) {
+		for (int cx = 0; cx < kOwWorld2W / kOwChunk; cx++) {
+			OwGenChunk(seed, cx, cy, ch);
+			int surf[kOwChunk];
+			for (int col = 0; col < kOwChunk; col++)
+				surf[col] = OwSurface2(seed, cx * kOwChunk + col);
+			for (int row = 0; row < kOwChunk; row++) {
+				int y = cy * kOwChunk + row;
+				for (int col = 0; col < kOwChunk; col++) {
+					int x = cx * kOwChunk + col;
+					int mat = ch[row][col];
+					if (mat == kMatAir) {
+						if (y < surf[col])
+							airSky++;
+						else
+							airUnder++;
+					} else {
+						counts[mat]++;
+					}
+					// Draw only the top-left tile of each scale x scale block.
+					if (scale > 1 && (x % scale != 0 || y % scale != 0))
+						continue;
+					int ox = x / scale, oy = y / scale;
+					if (ox >= width || oy >= height)
+						continue;  // Scale that does not divide the world: clip.
+					PutPixel(img, width, ox, oy, TileColor(mat, y, surf[col]));
+				}
+			}
+		}
+	}
+	// Biome band: the top 4 pixel rows, colored by the sampled column's biome.
+	for (int c = 0; c < width; c++) {
+		const TColor *bc = &kBiomeColors[OwBiomeAt(seed, c * scale)];
+		for (int r = 0; r < kBandRows && r < height; r++)
+			PutPixel(img, width, c, r, bc);
+	}
+	int64_t total = airSky + airUnder;
+	for (int m = 0; m < kMatCount; m++)
+		total += counts[m];
+	bool ok = WriteBmp(out, img, width, height);
+	free(img);
+	if (!ok)
+		return 1;
+	PrintCounts("world", seed, counts, airSky, airUnder, total);
+	printf("wrote %s (%d x %d)\n", out, width, height);
+	return 0;
+}
+
+// Crop mode: W x H tiles at (X, Y) drawn at 2x zoom (each tile a 2x2 pixel
+// block). No biome band: it is a zoom of one area.
+static int RunCrop(uint64_t seed, const char *out, int x0, int y0, int w, int h)
+{
+	if (x0 < 0 || y0 < 0 || w < 1 || h < 1 ||
+		x0 + w > kOwWorld2W || y0 + h > kOwWorld2H) {
+		fprintf(stderr, "ow_preview: crop %d %d %d %d outside the %d x %d world\n",
+			x0, y0, w, h, kOwWorld2W, kOwWorld2H);
+		return 2;
+	}
+	int width = w * 2, height = h * 2;
+	uint8_t *img = malloc((size_t)width * (size_t)height * 3);
+	if (!img) {
+		fprintf(stderr, "ow_preview: out of memory\n");
+		return 1;
+	}
+	static uint8_t ch[kOwChunk][kOwChunk];
+	int64_t counts[kMatCount];
+	int64_t airSky = 0, airUnder = 0;
+	memset(counts, 0, sizeof(counts));
+	for (int cy = y0 / kOwChunk; cy < (y0 + h - 1) / kOwChunk; cy++) {
+		for (int cx = x0 / kOwChunk; cx < (x0 + w - 1) / kOwChunk; cx++) {
+			OwGenChunk(seed, cx, cy, ch);
+			int surf[kOwChunk];
+			for (int col = 0; col < kOwChunk; col++)
+				surf[col] = OwSurface2(seed, cx * kOwChunk + col);
+			for (int row = 0; row < kOwChunk; row++) {
+				int y = cy * kOwChunk + row;
+				if (y < y0 || y >= y0 + h)
+					continue;
+				for (int col = 0; col < kOwChunk; col++) {
+					int x = cx * kOwChunk + col;
+					if (x < x0 || x >= x0 + w)
+						continue;
+					int mat = ch[row][col];
+					if (mat == kMatAir) {
+						if (y < surf[col])
+							airSky++;
+						else
+							airUnder++;
+					} else {
+						counts[mat]++;
+					}
+					const TColor *c = TileColor(mat, y, surf[col]);
+					int px = (x - x0) * 2, py = (y - y0) * 2;
+					PutPixel(img, width, px, py, c);
+					PutPixel(img, width, px + 1, py, c);
+					PutPixel(img, width, px, py + 1, c);
+					PutPixel(img, width, px + 1, py + 1, c);
+				}
+			}
+		}
+	}
+	int64_t total = airSky + airUnder;
+	for (int m = 0; m < kMatCount; m++)
+		total += counts[m];
+	bool ok = WriteBmp(out, img, width, height);
+	free(img);
+	if (!ok)
+		return 1;
+	PrintCounts("crop", seed, counts, airSky, airUnder, total);
+	printf("wrote %s (%d x %d)\n", out, width, height);
+	return 0;
+}
+
+static void Usage(const char *argv0)
+{
+	fprintf(stderr, "usage: %s SEED OUT.bmp [scale]\n", argv0);
+	fprintf(stderr, "       %s SEED OUT.bmp crop X Y W H\n", argv0);
+}
+
+int main(int argc, char **argv)
+{
+	if (argc >= 4 && strcmp(argv[3], "crop") == 0) {
+		if (argc != 8) {
+			Usage(argv[0]);
+			return 2;
+		}
+		char *end;
+		uint64_t seed = strtoull(argv[1], &end, 10);
+		if (*end != 0 || end == argv[1]) {
+			Usage(argv[0]);
+			return 2;
+		}
+		long vals[4];
+		for (int i = 0; i < 4; i++) {
+			vals[i] = strtol(argv[4 + i], &end, 10);
+			if (*end != 0 || end == argv[4 + i]) {
+				Usage(argv[0]);
+				return 2;
+			}
+		}
+		return RunCrop(seed, argv[2], (int)vals[0], (int)vals[1], (int)vals[2], (int)vals[3]);
+	}
+	if (argc != 3 && argc != 4) {
+		Usage(argv[0]);
+		return 2;
+	}
+	char *end;
+	uint64_t seed = strtoull(argv[1], &end, 10);
+	if (*end != 0 || end == argv[1]) {
+		Usage(argv[0]);
+		return 2;
+	}
+	int scale = 1;
+	if (argc == 4) {
+		scale = (int)strtol(argv[3], &end, 10);
+		if (*end != 0 || end == argv[3]) {
+			Usage(argv[0]);
+			return 2;
+		}
+	}
+	return RunFull(seed, argv[2], scale);
+}

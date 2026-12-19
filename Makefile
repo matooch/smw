@@ -52,6 +52,10 @@ test:
 		./$$bin || exit 1; \
 	done
 
+# World preview tool (ticket 035): standalone, ROM-free; not part of `all`.
+ow_preview: tools/ow_preview.c src/ow_gen2.c src/ow_noise.c src/ow_rng.c
+	$(CC) -O2 -Wall -Wextra -Werror -Isrc -o tools/ow_preview tools/ow_preview.c src/ow_gen2.c src/ow_noise.c src/ow_rng.c
+
 clean: clean_obj clean_gen
 clean_obj:
 	@$(RM) $(OBJS) $(OBJS:.o=.d) $(TARGET_EXEC)
