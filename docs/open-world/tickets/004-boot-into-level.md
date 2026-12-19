@@ -54,3 +54,10 @@ Verdict: **changes** (branch `ow/004-boot-level`, commits e31cbf3, 53251c3).
 Verdict: **accept, pending the owner's visual check** (commits 3427d56, 9b7b985). Tests now build from the pure
 modules only (`src/ow_mode.c` filtered out); the level is named "level 0x01" in code and spike note. `make -j8`:
 no compiler warnings. `make test`: ok ×3. `./smw` and `./smw --open-world 1234` both run 6 s with no output.
+
+## Owner visual check (2026-12-19)
+**Fails.** `./smw --open-world 1234` shows a level with two winged green Koopas, but **no Mario**. Verdict back to
+**changes**. Qwen's trace had Mario at y = 352 for the whole run, walking right and then falling into a pit, so
+he probably exists but is off camera or not drawn. Things to check: Mario vs. the camera (`mirror_current_layer1_xpos/ypos`),
+whether player graphics/OAM are uploaded on this path, and what the stock overworld → level entry sets that
+OwBoot skips.
