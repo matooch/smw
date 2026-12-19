@@ -46,10 +46,11 @@ bool OwSetTile(int x, int y, uint16_t map16) {
   return true;
 }
 
-// Every active player's body, not only the placer's: the others' positions sit in their saved contexts.
+// Every living player's body (bubbled, absent and dying players are skipped), not only the placer's: the others' positions sit in their saved contexts.
 static bool BodyInTile(int tx, int ty) {
   for (int p = 0; p < (g_simultaneous_coop ? g_simultaneous_players : 1); p++)
-    if (OwBodyOverlapsTile(*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), *(uint16 *)SmwPlayerCtxByte(p, &player_ypos),
+    if (SmwCoopPlayerAlive(p) && *SmwPlayerCtxByte(p, &player_current_state) != 9 &&
+        OwBodyOverlapsTile(*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), *(uint16 *)SmwPlayerCtxByte(p, &player_ypos),
                            *SmwPlayerCtxByte(p, &player_current_power_up) != 0, tx, ty))
       return true;
   return false;

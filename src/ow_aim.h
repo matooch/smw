@@ -16,7 +16,7 @@ bool OwDigAllowed(int tx, int ty);
 // Edit action latched on the first frame of an X press (stays until X is released).
 enum { kOwEditIdle = 0, kOwEditDig, kOwEditPlace, kOwEditNone };
 int OwEditLatch(bool allowed, bool solid);
-// True if a player body (16 wide from xpos; 16 tall small, 32 big; feet = ypos + 32) overlaps tile (tx, ty).
+// True if a player body (SMW clip box: x+2..x+13; y+20 small or y+6 big, down to feet = ypos + 32) overlaps tile (tx, ty).
 bool OwBodyOverlapsTile(int xpos, int ypos, int big, int tx, int ty);
 
 #endif

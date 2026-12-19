@@ -220,6 +220,10 @@ static bool CoopAlive(int p) {
   return p == 0 ? !g_coop[0].bubbled : g_coop[p].active && !g_coop[p].bubbled;
 }
 
+bool SmwCoopPlayerAlive(int p) {
+  return CoopAlive(p);
+}
+
 static int CoopAliveCount(void) {
   int n = 0;
   for (int p = 0; p < g_simultaneous_players; ++p)

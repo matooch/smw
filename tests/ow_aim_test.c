@@ -23,4 +23,9 @@ TEST_MAIN(
 	CHECK(!OwBodyOverlapsTile(256, 128, 0, 16, 10) && !OwBodyOverlapsTile(256, 128, 0, 17, 9));
 	CHECK(OwBodyOverlapsTile(256, 128, 1, 16, 8) && !OwBodyOverlapsTile(256, 128, 1, 16, 7));
 	CHECK(OwBodyOverlapsTile(263, 128, 0, 17, 9) && !OwBodyOverlapsTile(263, 128, 0, 15, 9));
+	// SMW clip box x+2..x+13: Mario 4 px short of column 16 (xpos 240) does not overlap it; 243 is the first that does.
+	CHECK(!OwBodyOverlapsTile(240, 128, 0, 16, 9) && !OwBodyOverlapsTile(242, 128, 0, 16, 9) && OwBodyOverlapsTile(243, 128, 0, 16, 9));
+	CHECK(!OwBodyOverlapsTile(270, 128, 0, 15, 9) && OwBodyOverlapsTile(270, 128, 0, 17, 9));
+	// Small Mario's head is at y+20 (row 8 is free above row 9); big Mario's is at y+6.
+	CHECK(!OwBodyOverlapsTile(256, 128, 0, 16, 8) && OwBodyOverlapsTile(256, 128, 1, 16, 8));
 )
