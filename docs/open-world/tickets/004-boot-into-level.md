@@ -49,3 +49,8 @@ Verdict: **changes** (branch `ow/004-boot-level`, commits e31cbf3, 53251c3).
   plain `./smw` still shows the normal boot.
 - For ticket 010: `g_ow_boot_done`, `g_ow_active` and `g_ow_seed` live outside `g_ram`, so outside rollback
   snapshots. Fine for now.
+
+## Re-review (Claude, 2026-12-19)
+Verdict: **accept, pending the owner's visual check** (commits 3427d56, 9b7b985). Tests now build from the pure
+modules only (`src/ow_mode.c` filtered out); the level is named "level 0x01" in code and spike note. `make -j8`:
+no compiler warnings. `make test`: ok ×3. `./smw` and `./smw --open-world 1234` both run 6 s with no output.
