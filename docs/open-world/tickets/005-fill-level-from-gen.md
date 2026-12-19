@@ -32,3 +32,23 @@ loaded, and the player starts standing on the surface near column 16.
 
 ## Out of scope
 Digging, placing, co-op, saving.
+
+## Review (Claude, 2026-12-19)
+Implemented by a Sonnet subagent on `ow/005-fill-level` (d2f0cb8), branched from `ow/phase1-int`.
+Verdict: **accept, pending the owner's visual checks.**
+- 68 lines across 5 files. Line endings are kept.
+- The fill runs from `LoadSublevel` after the level's own objects; that is right, because the end of `LoadLevel` would
+  be overwritten.
+- Sprites are skipped in `src/smw_02.c` (`LoadSpritesOnLevelLoad`, `ParseLevelSpriteList`), not in `lm.c`.
+- The screen count is set to 32.
+- Mario spawns at column 16 on the surface.
+- Trace results:
+  - The table matches the generator in all 512×27 cells.
+  - The table FNV for seed 1234 is d8affd7f in both runs; seed 99 gives ab1a6c8b.
+  - With Right held, Mario walks the whole window with no fall.
+  - There are no sprites.
+- `make -j8` gives no warnings, `make test` is ok ×3, and the self-check passes.
+- **Known limitation:** every solid tile is Map16 0x100, so the dirt and stone look like grass tops. The other
+  candidates tried were not solid. Choosing real dirt and stone tiles needs the owner's eyes; it is a follow-up
+  that only changes `OwTileToMap16`.
+- Assumes a non-Lunar-Magic ROM for the index formula.
