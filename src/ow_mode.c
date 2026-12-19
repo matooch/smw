@@ -16,10 +16,9 @@
 #include "variables.h"
 #include "assets/smw_assets.h"
 
-// The level we drop into: Donut Plains 1, the first SMW level. A plain horizontal
-// grassland level with the normal grassland tileset, few objects and no gimmicks -
-// the calmest way to prove the boot path. See docs/open-world/spikes/S1-boot-into-level.md.
-#define kOwBootLevel 1
+// The level we drop into: level 0x01 - the fixed boot level for ticket 004, named by
+// number only (the asset name decode was unreliable; see the spike note).
+#define kOwBootLevel 0x01
 
 bool g_ow_active;
 uint64_t g_ow_seed;
@@ -75,7 +74,7 @@ void OwBoot(void) {
   // misc_intro_level_flag as the level number when it is nonzero (skipping the overworld
   // tile table read, which would otherwise pick the level under the player's map position
   // and clobber ow_level_number_lo), then LmHook_LoadLevelInfo_C returns it unchanged.
-  // misc_intro_level_flag = 1 therefore loads level 1 directly - no dependence on the
+  // misc_intro_level_flag = 1 therefore loads level 0x01 directly - no dependence on the
   // overworld tables or the map position. (The stock 0xEB value is a trap: it wraps to
   // 0xEB - 0x24 = 199, the title-demo level, not a world level; and 0 would read the
   // overworld tile table. See the spike note.)
@@ -84,7 +83,7 @@ void OwBoot(void) {
   // no-Yoshi pipe cutscene (which would bounce through modes 15-17 again), and it stops
   // LoadLevel from swapping in the generic pipe-entrance screens (kEntranceData) instead of
   // the level's real start position.
-  ow_players_map[0] = 0;  // Donut Plains submap; also keeps the tileset table index in range.
+  ow_players_map[0] = 0;  // Submap 0; also keeps the tileset table index in range.
   flag_show_player_start = 1;
   misc_intro_level_flag = kOwBootLevel;
   ow_level_number_lo = kOwBootLevel;  // Downstream code (tile settings, exit handling) reads it.

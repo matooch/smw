@@ -26,11 +26,10 @@ Status: done. Final notes for the implementation in `src/ow_mode.c` (branch `ow/
 
 ## Level choice
 
-Decoded level names from the assets (throwaway script, not committed) — SMW world level numbers
-are 0x01–0x24 (Donut Plains 1 = 0x01 … Choco Island 2 = 0x14 … Bowser 3 = 0x18, plus 0x21+ castle
-sections). Picked: **level 1 — Donut Plains 1**, the first SMW level: normal grassland tileset,
-plain horizontal layout, few objects, short and forgiving — the canonical "start here" level and
-the calmest way to prove the boot path. `kOwBootLevel = 1` (`src/ow_mode.c:22`).
+Picked: **level 0x01** — the fixed boot level for ticket 004, named by number only. The asset
+name decode (throwaway script, not committed) proved unreliable: level 0x01 is probably Vanilla
+Secret 2, not what the decode claimed, so the level is identified by number alone.
+`kOwBootLevel = 0x01` (`src/ow_mode.c:22`).
 
 ## How level selection actually works (the discovery)
 
@@ -60,8 +59,9 @@ Three ways in, two traps:
   512-entry level tables, but it is the **title-demo level**, not a world level. This is exactly
   what the stock boot uses to play the demo (verified: plain `./smw` loads `r14w=199`).
 - **Intro flag = 1 (chosen):** `1 < 0x25`, `ow_players_map[0] = 0` → `r14w = 1`, and
-  `LmHook_LoadLevelInfo_C` returns it unchanged because the intro flag is nonzero. Level 1 loads
-  directly, with no dependence on the overworld tables or the map position. Verified empirically:
+  `LmHook_LoadLevelInfo_C` returns it unchanged because the intro flag is nonzero. Level 0x01
+  loads directly, with no dependence on the overworld tables or the map position. Verified
+  empirically:
   `LL: r14w=1`, mode reaches 20, Mario controllable.
 
 Supporting writes:
@@ -70,7 +70,7 @@ Supporting writes:
   from running the no-Yoshi pipe cutscene (`PlayerState0A_NoYoshiCutscene` → mode 15 → re-entry),
   and it stops `LoadLevel` (`src/smw_05.c:2481`) from swapping in the generic pipe-entrance
   screens (`kEntranceData`) instead of the level's real start position.
-- `ow_players_map[0] = 0` (Donut Plains submap) keeps the `kOwSubmapTileset_04DC02` index in
+- `ow_players_map[0] = 0` (submap 0) keeps the `kOwSubmapTileset_04DC02` index in
   range inside `LoadOverworldLayer1AndEvents` — which `0096D5` itself calls when
   `!counter_sublevels_entered && flag_show_player_start`.
 - `misc_game_mode = 17` before calling `0096D5`: the function is the body of mode 17 and ends
@@ -103,10 +103,10 @@ Direct writes in `OwBoot()` (`src/ow_mode.c`):
 | `player_luigi_score_hi` | `g_ram+0xF39` | `0` |
 | `misc_exit_level_action` | `g_ram+0xDD5` | `0` |
 | `player_current_character` | `g_ram+0xDB3` | `0` (Mario) |
-| `ow_players_map[0]` | `g_ram+0x1F11` | `0` (Donut Plains submap) |
+| `ow_players_map[0]` | `g_ram+0x1F11` | `0` (submap 0) |
 | `flag_show_player_start` | `g_ram+0x141D` | `1` |
-| `misc_intro_level_flag` | `g_ram+0x109` | `1` (level selection, see above) |
-| `ow_level_number_lo` | `g_ram+0x13BF` | `1` (downstream code reads it) |
+| `misc_intro_level_flag` | `g_ram+0x109` | `0x01` (level selection, see above) |
+| `ow_level_number_lo` | `g_ram+0x13BF` | `0x01` (downstream code reads it) |
 | `misc_game_mode` | `g_ram+0x100` | `17` (so `0096D5`'s trailing `++` lands on 18) |
 
 Via helper calls:
@@ -152,12 +152,16 @@ the player-select state had left `0x80` = mute).
 - `make -j8`: builds with no compiler warnings (`-Werror` on). The only warning is a pre-existing
   `ld: warning: reducing alignment of section __DATA,__common ...` — reproduced identically from
   the clean main-repo baseline (`/Users/bigman/Github/smw`), unrelated to this change.
+- `make test`: passes. The test target links the pure open-world modules; `src/ow_mode.c` is
+  filtered out of `OW_SRCS` because it includes game headers (`src/types.h`'s
+  `#pragma warning` fails under the tests' `-Werror`). Rule: `src/ow_mode.c` is the only
+  open-world file that may include game headers.
 - `./smw --open-world 1234` (instrumented build, trace since removed): mode 18 at frame 0,
   mode 19 (fade) frames 1–9, **mode 20 (in-level) by frame 60 (~1 s, well under the 5 s bar)**;
   modes 4/8/10/16 (title/file select/player select/overworld) never appear. With RIGHT held
   (injected through the real input path, `g_input_state` bit 7): Mario walks x 16 → 42 → 117 →
-  186, then `player_current_state = 9` (`DamagePlayer_PitFall`) — he runs into Donut Plains 1's
-  first pit, which confirms the real level geometry loaded. No crash.
+  186, then `player_current_state = 9` (`DamagePlayer_PitFall`) — he runs into the level's first
+  pit, which confirms the real level geometry loaded. No crash.
 - `./smw` (no flag): unchanged — mode 0 → 1 → 5, stock title demo plays (loads `r14w=199`),
   process stays alive, no output, no crash. `g_ow_active` is false so none of the new code runs.
 - RAM comparison: the built-in comparison (`RunOneFrameOfGame_Both`, `src/common_cpu_infra.c:315`,
@@ -170,8 +174,8 @@ the player-select state had left `0x80` = mute).
 
 ## Visual check for the owner
 
-Run `./smw --open-world 1234`: after a moment of black you should see a fade-in straight to
-Donut Plains 1 — grassland, Goombas, pipes — with Mario standing at the level start. No Nintendo
-presents, no title screen, no file select, no overworld map. Hold Right: Mario walks (and will
-eventually fall into the first pit). `./smw` without the flag must still show the normal boot:
-Nintendo presents → title → file select.
+Run `./smw --open-world 1234`: after a moment of black you should see a fade-in straight into
+level 0x01, with Mario standing at the level start. No Nintendo presents, no title screen, no
+file select, no overworld map. Hold Right: Mario walks (and will eventually fall into the first
+pit). `./smw` without the flag must still show the normal boot: Nintendo presents → title →
+file select.
