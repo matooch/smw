@@ -85,7 +85,7 @@ void OwPlayerEdit(int player) {
       if (tile)
         OwInvAdd(inv, tile);  // Full: the block is lost.
     }
-  } else if (g_ow.edit_mode[player] == kOwEditPlace && air && OwInvSelectedItem(inv)) {
+  } else if (g_ow.edit_mode[player] == kOwEditPlace && air && OwItemIsBlock(OwInvSelectedItem(inv))) {  // Only blocks place (ticket 029).
     if (BodyInTile(tx, ty)) {
       if (getenv("SMW_OW_TRACE"))
         printf("ow place blocked p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);

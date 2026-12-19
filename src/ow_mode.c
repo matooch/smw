@@ -109,10 +109,22 @@ void OwBoot(void) {
     return;
   g_ow.booted = true;
   // SMW_OW_X0=n starts in the window at world column n (rounded down to a multiple of kOwRebaseCols, at most kOwWorldW - kOwWindowW).
-  // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0. Debug, offline only: a joiner does not have the variable.
+  // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0 and one of each power-up item in
+  // bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
+  // SMW_OW_EQUIP=N: every player's equip slot starts as item N (debug, ticket 029).
   if (getenv("SMW_OW_GIVE"))
-    for (int p = 0; p < 4; p++)
+    for (int p = 0; p < 4; p++) {
       g_ow.inv[p].item[0] = kOwDirt, g_ow.inv[p].count[0] = kOwMaxStack;
+      g_ow.inv[p].item[8] = kOwItemMushroom, g_ow.inv[p].count[8] = 1;
+      g_ow.inv[p].item[9] = kOwItemCape, g_ow.inv[p].count[9] = 1;
+      g_ow.inv[p].item[10] = kOwItemFlower, g_ow.inv[p].count[10] = 1;
+    }
+  {
+    const char *equip = getenv("SMW_OW_EQUIP");
+    if (equip)
+      for (int p = 0; p < 4; p++)
+        g_ow.inv[p].equip = (uint8_t)atoi(equip);
+  }
   if (getenv("SMW_OW_X0"))
     g_ow.window_x0 = (uint16_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(kOwRebaseCols - 1)) % (kOwWorldW - kOwWindowW + 16);
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
@@ -353,6 +365,8 @@ void OwPlayerInput(int p) {
   if (p == 0)
     OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
   OwInv *v = &g_ow.inv[p];
+  if (g_ow.active && !player_current_state)  // The equip slot is the power-up, every frame (ticket 029): hits never take it away.
+    player_current_power_up = OwItemPowerUp(v->equip);
   uint8_t was = v->open, press = io_controller_press1;  // Raw pad, before the mask below: the screen's controls.
   if (v->quiet && !(io_controller_hold1 & 0x80))
     v->quiet = 0;

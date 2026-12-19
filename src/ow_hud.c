@@ -38,9 +38,27 @@ static void Number(const Canvas *c, int x, int y, int n, uint32_t color) {
   Text(c, x, y, text, color);
 }
 
-// Original icons: a flat square with a darker edge (air draws nothing).
+// Original icons (ticket 029): blocks are a flat square with a darker edge (air draws nothing);
+// power-up items are simple pictures from Fill - no ROM art.
 static void Icon(const Canvas *c, int x, int y, int item) {
   static const uint32_t body[] = {0, 0xff5fb83c, 0xff8a5a30, 0xff8c8f96}, edge[] = {0, 0xff2f6a1a, 0xff4a2d14, 0xff4b4e55};
+  switch (item) {
+    case kOwItemMushroom:  // Red cap over a white stalk.
+      Fill(c, x + 1, y, kIcon - 2, 6, 0xffd82800);
+      Fill(c, x + 3, y + 6, 6, kIcon - 6, 0xffffffff);
+      return;
+    case kOwItemCape:  // Yellow, wide at the bottom.
+      Fill(c, x + 4, y, 4, 3, 0xffffd800);
+      Fill(c, x + 2, y + 3, 8, 4, 0xffffd800);
+      Fill(c, x, y + 7, kIcon, 5, 0xffffd800);
+      return;
+    case kOwItemFlower:  // Orange bloom on a green stalk.
+      Fill(c, x + 2, y, 8, 6, 0xffff8c00);
+      Fill(c, x + 5, y + 6, 2, kIcon - 6, 0xff5fb83c);
+      return;
+    default:
+      break;
+  }
   if (item <= 0 || item >= kOwTileCount)
     return;
   Fill(c, x, y, kIcon, kIcon, edge[item]);
