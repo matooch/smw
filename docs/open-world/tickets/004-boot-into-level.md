@@ -61,3 +61,14 @@ no compiler warnings. `make test`: ok ×3. `./smw` and `./smw --open-world 1234`
 he probably exists but is off camera or not drawn. Things to check: Mario vs. the camera (`mirror_current_layer1_xpos/ypos`),
 whether player graphics/OAM are uploaded on this path, and what the stock overworld → level entry sets that
 OwBoot skips.
+
+## Fix round (Sonnet subagent, 2026-12-19)
+Qwen's session was stopped. A Sonnet subagent fixed the bug on `ow/004b-mario` (76c80b7), branched from 9b7b985.
+- **Cause:** Mario's graphics (GFX32/33) are decompressed into `g_ram+0x2000` by mode 1 (Nintendo Presents), and
+  OwBoot skips mode 1. Mario was in OAM, but his tiles were blank.
+- **Fix:** one call, `GraphicsDecompressionRoutines_DecompressGFX32And33()`, in OwBoot.
+- **Evidence from the trace:** Mario's OAM is at screen (16,160). After the fix, VRAM holds 247 nonzero player-tile words
+  (0 before). He walks right and the camera scrolls.
+Verdict: **accept, pending the owner's visual check.**
+- Merged locally with the 006 → 007 → 011 chain into `ow/phase1-int` (37228be). It auto-merged.
+- On that branch: `make -j8` has no warnings, `make test` is ok ×3, and the self-check passes.
