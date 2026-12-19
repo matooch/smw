@@ -13,4 +13,10 @@ void OwAimTarget(int xpos, int ypos, int facing_right, int up, int down, int big
 // True if the tile may be dug: inside the window, not an edge wall (columns 0-1, 510-511), not floor rows 25-26.
 bool OwDigAllowed(int tx, int ty);
 
+// Edit action latched on the first frame of an X press (stays until X is released).
+enum { kOwEditIdle = 0, kOwEditDig, kOwEditPlace, kOwEditNone };
+int OwEditLatch(bool allowed, bool solid);
+// True if a player body (16 wide from xpos; 16 tall small, 32 big; feet = ypos + 32) overlaps tile (tx, ty).
+bool OwBodyOverlapsTile(int xpos, int ypos, int big, int tx, int ty);
+
 #endif

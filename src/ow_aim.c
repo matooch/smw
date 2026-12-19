@@ -18,3 +18,12 @@ void OwAimTarget(int xpos, int ypos, int facing_right, int up, int down, int big
 bool OwDigAllowed(int tx, int ty) {
 	return tx >= 2 && tx < kOwWindowW - 2 && ty >= 0 && ty < 25;
 }
+
+int OwEditLatch(bool allowed, bool solid) {
+	return !allowed ? kOwEditNone : solid ? kOwEditDig : kOwEditPlace;
+}
+
+bool OwBodyOverlapsTile(int xpos, int ypos, int big, int tx, int ty) {
+	int top = ypos + (big ? 0 : 16), bottom = ypos + 31;
+	return xpos < tx * 16 + 16 && xpos + 15 >= tx * 16 && top < ty * 16 + 16 && bottom >= ty * 16;
+}

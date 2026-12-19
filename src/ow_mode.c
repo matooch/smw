@@ -32,7 +32,7 @@ OwState g_ow;
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(selected); X(dig_cooldown);
+  X(seed); X(active); X(booted); X(selected); X(dig_cooldown); X(edit_mode);
 #undef X
 }
 
@@ -44,7 +44,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(selected); X(dig_cooldown);
+  X(seed); X(active); X(booted); X(selected); X(dig_cooldown); X(edit_mode);
 #undef X
   return h;
 }

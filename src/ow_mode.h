@@ -16,6 +16,7 @@ typedef struct OwState {
   uint8_t booted;           // OwBoot has run. In the snapshot so a rollback to before the boot re-runs it, matching g_ram.
   uint8_t selected[4];
   uint16_t dig_cooldown[4];
+  uint8_t edit_mode[4];     // Latched X action per player (kOwEdit*), cleared on release.
 } OwState;
 extern OwState g_ow;
 struct SaveLoadInfo;
