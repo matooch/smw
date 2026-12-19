@@ -596,6 +596,8 @@ void PollJoypadInputs() {  // 008650
   io_controller_hold2 = *(&io_controller_hold2_copyp1 + v0);
   io_controller_press1 = *(&io_controller_press1_copyp1 + v0) | *(&io_controller_press2_copyp1 + v0) & OwMergeMask(0x40);
   io_controller_press2 = *(&io_controller_press2_copyp1 + v0);
+  if (g_ow.active)
+    OwPlayerInput(0);
 }
 
 void GameMode14_InLevel_0086C7() {  // 0086c7
@@ -4067,7 +4069,7 @@ void PlayerState00_HandleLRScrolling() {  // 00cddd
     } else {
       if (io_controller_hold1 | io_controller_hold2 & 0xCF)
         goto LABEL_16;
-      uint8 v2 = io_controller_hold2 & 0x30;
+      uint8 v2 = g_ow.active ? 0 : io_controller_hold2 & 0x30;  // Open world: L/R are the inventory.
       if ((io_controller_hold2 & 0x30) == 0 || v2 == 48)
         goto LABEL_16;
       uint8 v3 = v2 >> 3;

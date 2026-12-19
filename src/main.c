@@ -678,6 +678,34 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 #ifndef SMW_MOBILE  // Android and iOS start the game through SDL_main.
 #undef main
 #endif
+// SMW_OW_SCRIPT=1|2: scripted local pad (walk, dig forward, dig down, jump) for online open-world tests; one step per call.
+// SMW_OW_SCRIPT=4|5: 1|2 plus inventory buttons.
+// SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
+static bool OwScriptPad(uint32 *pad) {
+  static int script = -1;
+  if (script < 0)
+    script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
+  static unsigned tick;
+  unsigned s = tick++ / 60 % 10;
+  if (script == 3) {
+    static const unsigned t[][2] = { {200, 0x220}, {212, 0}, {260, 0x200}, {270, 0}, {300, 0x200}, {310, 0}, {340, 0x200}, {350, 0}, {380, 0x200}, {390, 0}, {440, 0x800}, {450, 0}, {480, 0xC00}, {490, 0}, {520, 0x200}, {530, 0}, {560, 0x400}, {563, 0xC00}, {570, 0} };
+    *pad = 0;
+    for (unsigned i = 0; i < sizeof(t) / sizeof(*t); i++)
+      if (tick > t[i][0])
+        *pad = t[i][1];
+    if (tick == 500 || tick == 700)
+      printf("ow slots p0: sel %d open %d | %d x%d, %d x%d\n", g_ow.inv[0].selected, g_ow.inv[0].open, g_ow.inv[0].item[0], g_ow.inv[0].count[0], g_ow.inv[0].item[1], g_ow.inv[0].count[1]), fflush(stdout);
+    return true;
+  }
+  if (script) {
+    int who = script > 3 ? script - 3 : script;  // 4|5 = 1|2 plus inventory buttons: R (host) or L (joiner) tap, then an L+R chord.
+    *pad = s < 2 ? (who == 1 ? 0x80 : 0x40) : s < 4 ? 0x200 : s < 5 ? 0x220 : s < 6 ? 0x1 : s < 7 ? 0x200 : 0;
+    if (script > 3 && tick % 60 < 10)
+      *pad |= s == 8 ? (who == 1 ? 0x800 : 0x400) : s == 9 ? 0xC00 : 0;
+  }
+  return script != 0;
+}
+
 int main(int argc, char** argv) {
 #ifdef __SWITCH__
   SwitchImpl_Init();
@@ -1084,14 +1112,10 @@ error_reading:;
           g_gamepad[0].axis_buttons = 0;
         // The local pad. Simultaneous play sends it and puts every player's input in its place.
         RtlCoopInput input = { 0x40000000u | (((uint32)g_input_state | g_gamepad[0].axis_buttons) & 0xfffu) };
-        {  // SMW_OW_SCRIPT=1|2: scripted local pad (walk, dig forward, dig down, jump) for online open-world tests.
-          static int script = -1;
-          if (script < 0)
-            script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
-          static unsigned tick;
-          unsigned s = tick++ / 60 % 10;
-          if (script)
-            input.controllers = 0x40000000u | (s < 2 ? (script == 1 ? 0x80 : 0x40) : s < 4 ? 0x200 : s < 5 ? 0x220 : s < 6 ? 0x1 : s < 7 ? 0x200 : 0);
+        {
+          uint32 pad;
+          if (OwScriptPad(&pad))
+            input.controllers = 0x40000000u | pad;
         }
         CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= coop_due);
         if (mode == kCoopFrameWait)
@@ -1186,6 +1210,9 @@ error_reading:;
       packed |= (uint64)g_gamepad[i].axis_buttons << (12 * i);
     }
     uint32 inputs = (uint32)(packed & 0xffffff);
+    uint32 script_pad;
+    if (OwScriptPad(&script_pad))
+      inputs = script_pad;
     inputs |= GetActiveControllers();
     RtlSetExtraInputs((uint32)((packed >> 24) & 0xffffff));
     bool is_replay = RtlRunFrame(inputs);

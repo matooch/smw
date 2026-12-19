@@ -845,14 +845,16 @@ static void SmwStepExtraPlayer(int p) {
 
   // Same derivation as PollJoypadInputs. Start, Select and L/R belong to the first player.
   uint16 pad = RtlLocalPlayerInput(p);
-  uint8 hold1 = SmwReverseBits(pad) & 0xCF, hold2 = SmwReverseBits(pad >> 8) & 0xC0;
+  uint8 hold1 = SmwReverseBits(pad) & 0xCF, hold2 = SmwReverseBits(pad >> 8) & (g_ow.active ? 0xF0 : 0xC0);
   uint8 press1 = hold1 & ~cp->prev_hold1, press2 = hold2 & ~cp->prev_hold2;
   cp->prev_hold1 = hold1;
   cp->prev_hold2 = hold2;
-  io_controller_hold1 = hold1 | (hold2 & OwMergeMask(0xFF));
+  io_controller_hold1 = hold1 | (hold2 & OwMergeMask(0xC0));
   io_controller_hold2 = hold2;
   io_controller_press1 = press1 | (press2 & OwMergeMask(0x40));
   io_controller_press2 = press2;
+  if (g_ow.active)
+    OwPlayerInput(p);
   if (player_current_state) {
     io_controller_hold1 &= ~4;
     io_controller_press1 &= ~0x40;

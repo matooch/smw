@@ -33,7 +33,7 @@ OwState g_ow;
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(selected); X(dig_cooldown); X(edit_mode); X(window_x0);
+  X(seed); X(active); X(booted); X(inv); X(dig_cooldown); X(edit_mode); X(window_x0);
   X(edits.count);
   sli->func(sli, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));  // Only the used entries.
 #undef X
@@ -47,7 +47,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(selected); X(dig_cooldown); X(edit_mode); X(window_x0); X(edits.count);
+  X(seed); X(active); X(booted); X(inv); X(dig_cooldown); X(edit_mode); X(window_x0); X(edits.count);
   h = HashField(h, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));
 #undef X
   return h;
@@ -104,6 +104,10 @@ void OwBoot(void) {
     return;
   g_ow.booted = true;
   // SMW_OW_X0=n starts in the window at world column n (multiple of 16, at most kOwWorldW - kOwWindowW).
+  // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0. Debug, offline only: a joiner does not have the variable.
+  if (getenv("SMW_OW_GIVE"))
+    for (int p = 0; p < 4; p++)
+      g_ow.inv[p].item[0] = kOwDirt, g_ow.inv[p].count[0] = kOwMaxStack;
   if (getenv("SMW_OW_X0"))
     g_ow.window_x0 = (uint16_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~15) % (kOwWorldW - kOwWindowW + 16);
 
@@ -190,3 +194,12 @@ void OwBootStep(void) {
 
 bool OwXPressed(void) { return (io_controller_press2 & 0x40) != 0; }
 bool OwXHeld(void) { return (io_controller_hold2 & 0x40) != 0; }
+
+void OwPlayerInput(int p) {
+  OwInv *v = &g_ow.inv[p];
+  OwInvInput(v, (io_controller_hold2 >> 5 & kOwBtnL) | (io_controller_hold2 >> 3 & kOwBtnR));  // L = 0x20, R = 0x10.
+  io_controller_hold2 &= ~0x30;  // L/R do nothing else in open-world mode.
+  io_controller_press2 &= ~0x30;
+  if (v->open)
+    io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+}

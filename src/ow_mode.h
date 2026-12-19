@@ -6,6 +6,7 @@
 // map. See src/ow_mode.c and docs/open-world/spikes/S1-boot-into-level.md.
 #include <stdint.h>
 #include <stdbool.h>
+#include "ow_inv.h"
 #include "ow_store.h"
 
 // All open-world state outside g_ram. Saved with rollback states and co-op checkpoints
@@ -15,7 +16,7 @@ typedef struct OwState {
   uint64_t seed;
   uint8_t active;           // True once --open-world was parsed.
   uint8_t booted;           // OwBoot has run. In the snapshot so a rollback to before the boot re-runs it, matching g_ram.
-  uint8_t selected[4];
+  OwInv inv[4];             // Per-player inventory and L/R chord state (ticket 015).
   uint16_t dig_cooldown[4];
   uint8_t edit_mode[4];     // Latched X action per player (kOwEdit*), cleared on release.
   uint16_t window_x0;       // First world column in the level table (ticket 020).
@@ -29,6 +30,8 @@ void OwBoot(void);            // Runs the whole boot-to-level sequence once.
 static inline uint8_t OwMergeMask(uint8_t m) { return g_ow.active ? m & ~0x40 : m; }  // Drops X from the X-into-Y merge.
 bool OwXPressed(void);        // X of the loaded player context (io_controller_press2 / hold2 bit 0x40).
 bool OwXHeld(void);
+// With player p loaded and its io_controller_* set: runs that player's L/R inventory input, and blanks the input while the inventory is open.
+void OwPlayerInput(int p);
 void OwSelfCheckFrame(uint32_t inputs);  // SMW_OW_SELFCHECK=1: after each plain frame; see ow_mode.c.
 void OwBootStep(void);        // Per-frame hook: runs OwBoot on the first frame.
 

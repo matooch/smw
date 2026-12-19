@@ -1,6 +1,7 @@
 // Open-world digging (ticket 008). Includes game headers, so the Makefile keeps it out of the unit tests.
 #include "ow_edit.h"
 #include "ow_aim.h"
+#include "ow_inv.h"
 #include "ow_level.h"
 #include "ow_mode.h"
 #include "ow_world.h"
@@ -73,11 +74,18 @@ void OwPlayerEdit(int player) {
     g_ow.edit_mode[player] = OwEditLatch(allowed, allowed && !air);
   if (g_ow.dig_cooldown[player] || !allowed)
     return;
+  OwInv *inv = &g_ow.inv[player];
   if (g_ow.edit_mode[player] == kOwEditDig && !air) {
-    if (OwSetTile(tx, ty, 0x25))
+    uint8_t tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
+    if (OwSetTile(tx, ty, 0x25)) {
       g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
-  } else if (g_ow.edit_mode[player] == kOwEditPlace && air && !BodyInTile(tx, ty)) {
-    if (OwSetTile(tx, ty, OwTileToMap16(kOwDirt)))
+      if (tile)
+        OwInvAdd(inv, tile);  // Full: the block is lost.
+    }
+  } else if (g_ow.edit_mode[player] == kOwEditPlace && air && OwInvSelectedItem(inv) && !BodyInTile(tx, ty)) {
+    if (OwSetTile(tx, ty, OwTileToMap16(OwInvSelectedItem(inv)))) {
+      OwInvTakeSelected(inv);
       g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
+    }
   }
 }
