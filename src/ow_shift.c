@@ -10,6 +10,8 @@
 // SMW_OW_SHIFT_TEST=2  same scene, no shifting loop; every 100 frames run 60 frames twice (plain, and shifted
 //                      out and back) and report every RAM byte that differs: a missed variable.
 // SMW_OW_SHIFT_TEST=3  the scene alone (baseline).
+// SMW_OW_SHIFT_TEST=4  the diff run with a shift of zero: shows what a replay alone changes.
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +24,9 @@
 #include "smw_rtl.h"
 #include "variables.h"
 #include "snes/snes.h"
+#include "snes/cpu.h"
+#include "snes/dma.h"
+#include "snes/cart.h"
 #include "snes/ppu.h"
 #include "util.h"
 #include "snes/saveload.h"
@@ -120,8 +125,12 @@ static void SwapTileHalves(void) {
   }
 }
 
+static int TestMode(void);
+
 // Shift out to the far half of the world, or back, whichever keeps the player inside the 32 screens.
 static int ShiftTestOut(void) {
+  if (TestMode() == 4)  // Control: the same replay with no shift at all.
+    return 0;
   int s = (int16)player_xpos < 16 * 256 ? 16 : -16;
   OwShiftWorld(s);
   SwapTileHalves();
@@ -129,6 +138,8 @@ static int ShiftTestOut(void) {
 }
 
 static void ShiftTestBack(int s) {
+  if (TestMode() == 4)
+    return;
   OwShiftWorld(-s);
   SwapTileHalves();
 }
@@ -228,9 +239,36 @@ void OwShiftTestStep(void) {
 enum { kDiffPeriod = 100, kDiffFrames = 60 };
 typedef struct DiffFrame { uint32_t controllers, extra; uint8_t apu_port2; } DiffFrame;
 
-static void Report(const uint8 *a, const uint8 *b, uint32 frame, bool vram_ok) {
+// SMW_OW_SHIFT_LAYOUT=1: print where each part of the rollback state starts, to read the "state offset" lines.
+typedef struct Counter { SaveLoadInfo base; size_t n; } Counter;
+static void Count(SaveLoadInfo *sli, void *d, size_t n) { ((Counter *)sli)->n += n; }
+static void PrintLayout(void) {
+  Counter c = { { &Count }, 4 };
+  Snes *snes = g_snes;
+  printf("state layout: cpu %zu", c.n);
+  cpu_saveload(snes->cpu, &c.base); printf(" dma %zu", c.n);
+  dma_saveload(snes->dma, &c.base); printf(" ppu %zu", c.n);
+  ppu_saveload(snes->ppu, &c.base); printf(" cart %zu", c.n);
+  cart_saveload(snes->cart, &c.base); printf(" snes-regs %zu", c.n);
+  c.n += offsetof(Snes, openBus) + 1 - offsetof(Snes, hPos); printf(" ram %zu", c.n);
+  c.n += 0x20000 + 4; printf(" ppu2 %zu", c.n);
+  ppu_saveload(g_my_ppu, &c.base); printf(" alt %zu", c.n);
+  SmwAlternatingSaveLoad(&c.base); printf(" simultaneous %zu", c.n);
+  SmwSimultaneousSaveLoad(&c.base); printf(" ow %zu end\n", c.n);
+}
+
+// Everything the rollback state holds besides g_ram (co-op state, the other players' contexts, the CPU and PPU).
+static int StateDiff(const ByteArray *a, const ByteArray *b) {
+  int n = a->size != b->size ? -1 : 0;
+  for (size_t i = 0; n >= 0 && i < a->size; i++)
+    if (a->data[i] != b->data[i] && n++ < 16)
+      printf("  state offset %zu plain %02x shifted %02x\n", i, a->data[i], b->data[i]);
+  return n;
+}
+
+static void Report(const uint8 *a, const uint8 *b, uint32 frame, bool vram_ok, int state_diff) {
   int n = 0;
-  printf("shift diff: frame %u, vram %s\n", frame, vram_ok ? "same" : "DIFFERENT");
+  printf("shift diff: frame %u, vram %s, rollback state bytes differ: %d\n", frame, vram_ok ? "same" : "DIFFERENT", state_diff);
   for (int i = 0; i < (int)sizeof(g_ram); i++) {
     if (a[i] == b[i])
       continue;
@@ -242,9 +280,9 @@ static void Report(const uint8 *a, const uint8 *b, uint32 frame, bool vram_ok) {
 }
 
 void OwShiftTestAfterFrame(uint32_t inputs) {
-  if (TestMode() != 2 || !g_ow.booted)
+  if ((TestMode() != 2 && TestMode() != 4) || !g_ow.booted)
     return;
-  static ByteArray state;
+  static ByteArray state, plain_state, shifted_state;
   static DiffFrame rec[kDiffFrames];
   static int tick, recorded;
   static bool saved;
@@ -262,8 +300,12 @@ void OwShiftTestAfterFrame(uint32_t inputs) {
   if (recorded < kDiffFrames)
     return;
   uint32 counter = snes_frame_counter;
+  if (getenv("SMW_OW_SHIFT_LAYOUT"))
+    PrintLayout();
   memcpy(ram_plain, g_ram, sizeof(g_ram));
   memcpy(vram_plain, g_snes->ppu->vram, sizeof(vram_plain));
+  uint16 cg_plain[8]; memcpy(cg_plain, g_my_ppu->cgram, sizeof(cg_plain));
+  RtlSaveRollbackState(&plain_state);
   RtlLoadRollbackState(&state);
   int s = ShiftTestOut();
   for (int i = 0; i < kDiffFrames; i++) {
@@ -273,6 +315,12 @@ void OwShiftTestAfterFrame(uint32_t inputs) {
   }
   bool vram_ok = memcmp(vram_plain, g_snes->ppu->vram, sizeof(vram_plain)) == 0;
   ShiftTestBack(s);
-  Report(ram_plain, g_ram, counter, vram_ok);
+  RtlSaveRollbackState(&shifted_state);
+  if (getenv("SMW_OW_SHIFT_LAYOUT")) {
+    printf("cgram plain:"); for (int i = 0; i < 8; i++) printf(" %04x", cg_plain[i]);
+    printf("\ncgram shifted:"); for (int i = 0; i < 8; i++) printf(" %04x", g_my_ppu->cgram[i]);
+    printf("\n");
+  }
+  Report(ram_plain, g_ram, counter, vram_ok, StateDiff(&plain_state, &shifted_state));
   saved = false;
 }
