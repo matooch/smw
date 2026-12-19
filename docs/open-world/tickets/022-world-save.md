@@ -30,3 +30,19 @@ position.
 
 ## Out of scope
 Several worlds per seed, or a world picker in the menu.
+
+## Review (Claude, 2026-12-19)
+A Sonnet subagent did this on `ow/022-world-save` (d934f20, 2ebc445, 63657d6), on top of `ow/phase2-int`.
+Verdict: **accept, with a protocol bump of mine (1f85bd2).**
+- File: `saves/ow_<seed>.sav`, written to a `.tmp` and then renamed. It holds the magic, version, seed, `window_x0`,
+  P1's position, the inventories, the edits and an FNV checksum. A full store is 65,832 bytes.
+- Pure parse and serialise, with tests. A refused file is kept as `.sav.bad` and never deleted.
+- Saving has no side effects: it flushes into a copy of the store.
+- It saves every 5 minutes and on quit. `SMW_OW_SAVE_SECS` sets the period for tests.
+- Online, the host puts its save into the start packet, so the joiner boots the same world. The co-op buffer is
+  1 MB, so it fits.
+- I bumped the co-op protocol from 15 to 16, because the start packet changed, and fixed the README number (it said
+  13).
+- I re-ran an online save, then a load-and-join (seed 777): both sides loaded 8 edits, with 0 divergence through
+  frame 1,800. The joiner wrote no save.
+- Note: killing the game skips the quit save, so only the periodic save survives a kill.
