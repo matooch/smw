@@ -701,6 +701,7 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 // SMW_OW_SCRIPT=8|9: host|joiner run right forever, jumping and digging down every 300|200 frames, to cross re-bases (ticket 021).
 // SMW_OW_SCRIPT=7: inventory screen check (use SMW_OW_GIVE=1): L+R open, Y pick up slot 0, down, Y drop in the bag, Y, up, right x3, Y drop in slot 3, hold B to close; prints the slots and Mario's y.
 // SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
+// SMW_OW_SCRIPT=10: equip cell check (use SMW_OW_GIVE=1): L+R open, down, Y pick the mushroom in slot 8, down x3 to the equip cell, Y drop it there, hold B to close; prints open/cursor/held/equip.
 static bool OwScriptPad(uint32 *pad) {
   static int script = -1;
   if (script < 0)
@@ -721,6 +722,19 @@ static bool OwScriptPad(uint32 *pad) {
     if (tick % 20 == 0 && tick >= 220 && tick <= 760) {
       const OwInv *v = &g_ow.inv[0];
       printf("ow inv t%u: open %d cur %d held %dx%d | s0 %dx%d s3 %dx%d s8 %dx%d | mario y %d\n", tick, v->open, v->cursor, v->hitem, v->hcount, v->item[0], v->count[0], v->item[3], v->count[3], v->item[8], v->count[8], (int)*(uint16 *)(g_ram + 0x96));
+      fflush(stdout);
+    }
+    return true;
+  }
+  if (script == 10) {  // Equip cell check: L+R open, down, Y pick the slot 8 mushroom, down x3 to the equip cell, Y drop it, B close; prints open/cursor/held/equip.
+    static const unsigned t[][2] = { {200, 0xC00}, {210, 0}, {260, 0x20}, {265, 0}, {300, 0x2}, {305, 0}, {340, 0x20}, {345, 0}, {380, 0x20}, {385, 0}, {420, 0x20}, {425, 0}, {460, 0x2}, {465, 0}, {500, 0x1}, {505, 0} };
+    *pad = 0;
+    for (unsigned i = 0; i < sizeof(t) / sizeof(*t); i++)
+      if (tick > t[i][0])
+        *pad = t[i][1];
+    if (tick % 20 == 0 && tick >= 220 && tick <= 560) {
+      const OwInv *v = &g_ow.inv[0];
+      printf("ow inv t%u: open %d cur %d held %dx%d equip %d\n", tick, v->open, v->cursor, v->hitem, v->hcount, v->equip);
       fflush(stdout);
     }
     return true;
