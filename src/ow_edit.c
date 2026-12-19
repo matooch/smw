@@ -12,6 +12,8 @@
 #include "variables.h"
 
 bool OwSetTile(int x, int y, uint16_t map16) {
+  if (!OwEditRoom())
+    return false;
   if ((map16 != 0x25 && map16 != 0x100) || x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
     return false;
   // GenerateTile kind 2 (sub_C077) writes the blank tile into the table and queues the VRAM redraw; no kind writes

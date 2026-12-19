@@ -27,34 +27,43 @@ int OwSurfaceRow(uint64_t seed, int x)
 	return a + (b - a) * frac / kOwSurfaceKnot;
 }
 
-void OwGenWindow(uint64_t seed, uint8_t out[kOwWindowH][kOwWindowW])
+// Columns x0..x0+w-1 of a world that is world_w columns wide (stone walls in its two edge columns on each side).
+static void OwGenCols(uint64_t seed, int x0, int w, int world_w, uint8_t out[kOwWindowH][kOwWindowW])
 {
 	int y;
-	int x;
-	// Zero the window first: air above the surface (rule 7: zero-initialised).
-	for (y = 0; y < kOwWindowH; ++y) {
-		for (x = 0; x < kOwWindowW; ++x) {
-			out[y][x] = (uint8_t)kOwAir;
-		}
-	}
-	for (x = 0; x < kOwWindowW; ++x) {
+	int i;
+	for (i = 0; i < w; ++i) {
+		int x = x0 + i;
 		int surface;
-		if (x < 2 || x >= kOwWindowW - 2) {
-			// Window edge walls: stone full height.
+		for (y = 0; y < kOwWindowH; ++y) {
+			out[y][i] = (uint8_t)kOwAir; // air above the surface (rule 7: zero-initialised)
+		}
+		if (x < 2 || x >= world_w - 2) {
 			for (y = 0; y < kOwWindowH; ++y) {
-				out[y][x] = (uint8_t)kOwStone;
+				out[y][i] = (uint8_t)kOwStone;
 			}
 			continue;
 		}
 		surface = OwSurfaceRow(seed, x);
 		for (y = surface; y < kOwWindowH; ++y) {
 			if (y == surface) {
-				out[y][x] = (uint8_t)kOwGrass;
+				out[y][i] = (uint8_t)kOwGrass;
 			} else if (y <= surface + kOwDirtDepth && y < kOwFloorTop) {
-				out[y][x] = (uint8_t)kOwDirt;
+				out[y][i] = (uint8_t)kOwDirt;
 			} else {
-				out[y][x] = (uint8_t)kOwStone;
+				out[y][i] = (uint8_t)kOwStone;
 			}
 		}
 	}
+}
+
+void OwGenColumns(uint64_t seed, int x0, int w, uint8_t out[kOwWindowH][kOwWindowW])
+{
+	OwGenCols(seed, x0, w, kOwWorldW, out);
+}
+
+// The phase 1 window: its own edge walls, so the old golden hashes hold.
+void OwGenWindow(uint64_t seed, uint8_t out[kOwWindowH][kOwWindowW])
+{
+	OwGenCols(seed, 0, kOwWindowW, kOwWindowW, out);
 }

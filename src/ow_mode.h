@@ -6,6 +6,7 @@
 // map. See src/ow_mode.c and docs/open-world/spikes/S1-boot-into-level.md.
 #include <stdint.h>
 #include <stdbool.h>
+#include "ow_store.h"
 
 // All open-world state outside g_ram. Saved with rollback states and co-op checkpoints
 // (OwSaveLoad) and folded into the gameplay hash (OwHash), only while active. Later
@@ -17,6 +18,8 @@ typedef struct OwState {
   uint8_t selected[4];
   uint16_t dig_cooldown[4];
   uint8_t edit_mode[4];     // Latched X action per player (kOwEdit*), cleared on release.
+  uint16_t window_x0;       // First world column in the level table (ticket 020).
+  OwWorldEdits edits;       // Stored edits per world column; the window's own edits are in g_ram until OwFlushWindow.
 } OwState;
 extern OwState g_ow;
 struct SaveLoadInfo;

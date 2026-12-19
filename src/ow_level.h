@@ -3,9 +3,14 @@
 
 // Open-world level fill (ticket 005). Called from the game's level load while g_ow.active.
 #include <stdint.h>
+#include <stdbool.h>
 
 uint16_t OwTileToMap16(uint8_t t);  // Our OwTile id -> Map16 number (tileset-dependent numbers; no ROM data here).
-void OwFillLevelTable(void);        // Replaces the level's Layer 1 tiles with OwGenWindow(g_ow.seed).
+uint8_t OwMap16ToTile(uint16_t m);  // Level table Map16 -> OwTile (solid reads as dirt until ticket 014).
+void OwLoadWindow(int x0);          // Sets g_ow.window_x0 = x0 and writes generation + stored edits into the level table.
+void OwFillLevelTable(void);        // OwLoadWindow(g_ow.window_x0), at level load.
+bool OwFlushWindow(void);           // Stores the table's differences from generation; false (nothing stored) if the store would overflow.
+bool OwEditRoom(void);              // False when the store is full: dig/place must be refused.
 void OwSpawnPlayer(void);           // Puts Mario near column 16, standing on the generated surface.
 
 #endif

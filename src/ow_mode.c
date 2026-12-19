@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "ow_world.h"
 #include "coop.h"
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
@@ -32,7 +33,9 @@ OwState g_ow;
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(selected); X(dig_cooldown); X(edit_mode);
+  X(seed); X(active); X(booted); X(selected); X(dig_cooldown); X(edit_mode); X(window_x0);
+  X(edits.count);
+  sli->func(sli, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));  // Only the used entries.
 #undef X
 }
 
@@ -44,7 +47,8 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(selected); X(dig_cooldown); X(edit_mode);
+  X(seed); X(active); X(booted); X(selected); X(dig_cooldown); X(edit_mode); X(window_x0); X(edits.count);
+  h = HashField(h, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));
 #undef X
   return h;
 }
@@ -99,6 +103,9 @@ void OwBoot(void) {
   if (g_ow.booted)
     return;
   g_ow.booted = true;
+  // SMW_OW_X0=n starts in the window at world column n (multiple of 16, at most kOwWorldW - kOwWindowW).
+  if (getenv("SMW_OW_X0"))
+    g_ow.window_x0 = (uint16_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~15) % (kOwWorldW - kOwWindowW + 16);
 
   // Same PPU state as a fresh reset: the game starts from black. This also sets
   // misc_game_mode = 0 and clears the first 8 KB of RAM.
