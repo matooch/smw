@@ -41,3 +41,6 @@ Verdict: **accept, pending the owner's play checks** (30258be).
   - With `--open-world`, holding X walks and holding Y runs.
   - Without the flag, X still runs.
   - Player 2 behaves the same with `--simultaneous-coop 2 --open-world`.
+
+## Owner check (2026-12-19)
+**Passes** for player 1 in open-world mode: X walks, Y runs. Co-op player 2 is not checked yet.

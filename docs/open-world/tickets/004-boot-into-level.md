@@ -72,3 +72,6 @@ Qwen's session was stopped. A Sonnet subagent fixed the bug on `ow/004b-mario` (
 Verdict: **accept, pending the owner's visual check.**
 - Merged locally with the 006 → 007 → 011 chain into `ow/phase1-int` (37228be). It auto-merged.
 - On that branch: `make -j8` has no warnings, `make test` is ok ×3, and the self-check passes.
+
+## Owner check (2026-12-19)
+**Passes** on `ow/phase1-int`. Mario is visible and walks. A Yoshi in the level also works (level sprites; ticket 005 removes them).
