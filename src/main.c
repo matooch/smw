@@ -26,6 +26,7 @@
 #include "coop.h"
 #include "frame_dump.h"
 #include "game_menu.h"
+#include "ow_cam.h"
 #include "ow_mode.h"
 #include "ow_hud.h"
 #include "ow_saveio.h"
@@ -1515,6 +1516,8 @@ static void HandleCommand(uint32 j, bool pressed) {
 }
 
 static void HandleInput(int keyCode, int keyMod, bool pressed) {
+  if (g_ow.active && OwCamKey(keyCode, pressed))  // SMW_OW_CAMTUNE=1: live vertical camera keys (debug).
+    return;
   if (g_simultaneous_coop) {
     // Control is Luigi's jump while Mario uses the keyboard, so it does not modify other keys. The arrows, slash and
     // Control drive Luigi unless the key map gives them to someone.

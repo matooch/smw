@@ -1,5 +1,6 @@
 #include "consts.h"
 #include "funcs.h"
+#include "ow_cam.h"
 #include "ow_mode.h"
 #include "ow_edit.h"
 #include "smw_rtl.h"
@@ -6422,18 +6423,23 @@ void HandleStandardLevelCameraScroll() {  // 00f6db
 
 void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
   uint16 v7;
+  // Open world: always vertical scroll (setting 1); the boot level only scrolls up while flying or climbing.
+  uint8 vscroll = g_ow.active ? 1 : flag_layer1_vert_scroll_level_setting;
 
-  if (flag_layer1_vert_scroll_level_setting) {
+  if (vscroll) {
     uint16 r4w = a;
     uint8 v1 = 0;
     uint16 focus_y = SmwLocalCoopCameraFocus(player_ypos, true);
     uint16 r0w = focus_y - mirror_current_layer1_ypos;
-    if (!sign16(focus_y - mirror_current_layer1_ypos - 112))
+    // Open world: the thresholds and speeds come from g_ow_cam (debug-tunable; defaults are SMW's 100/124, 3/5).
+    uint16 kUp = g_ow.active ? g_ow_cam.up : kHandleStandardLevelCameraScroll_DATA_00F69F[0];
+    uint16 kDown = g_ow.active ? g_ow_cam.down : kHandleStandardLevelCameraScroll_DATA_00F69F[1];
+    if (!sign16(focus_y - mirror_current_layer1_ypos - (kUp + kDown) / 2))
       v1 = 2;
     camera_layer1_scrolling_direction = v1;
     camera_layer2_scrolling_direction = v1;
     int v2 = v1 >> 1;
-    uint16 r2w = focus_y - mirror_current_layer1_ypos - kHandleStandardLevelCameraScroll_DATA_00F69F[v2];
+    uint16 r2w = focus_y - mirror_current_layer1_ypos - (v2 ? kDown : kUp);
     if (((kHandleStandardLevelCameraScroll_DATA_00F6A3[v2] ^ r2w) & 0x8000) == 0) {
       v1 = 2;
       r2w = 0;
@@ -6446,7 +6452,7 @@ void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
       uint8 v4 = v3;
       if (v3 || player_riding_yoshi_flag && (v4 = yoshi_yoshi_has_wings, yoshi_yoshi_has_wings >= 2) ||
           player_swimming_flag && (v4 = player_in_air_flag) != 0 ||
-          flag_layer1_vert_scroll_level_setting != 1 && (v4 = flag_enable_vert_scroll) == 0) {
+          vscroll != 1 && (v4 = flag_enable_vert_scroll) == 0) {
         flag_enable_vert_scroll = v4;
         if (!v4) {
           if (g_lunar_magic) {
@@ -6456,7 +6462,7 @@ void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
           v1 = 4;
         }
       } else if (!flag_scroll_up_to_player) {
-        if (player_in_air_flag)
+        if (player_in_air_flag && !(g_ow.active && g_ow_cam.follow_air))
           return;
         ++*(uint16 *)&flag_scroll_up_to_player;
       }
@@ -6465,9 +6471,12 @@ void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
     }
     int v5 = v1 >> 1;
     uint16 v6 = r2w;
-    uint16 t = (v6 - kHandleStandardLevelCameraScroll_DATA_00F6A7[v5]) ^ kHandleStandardLevelCameraScroll_DATA_00F6A7[v5];
+    uint16 lim = kHandleStandardLevelCameraScroll_DATA_00F6A7[v5];
+    if (g_ow.active && v5 < 2)
+      lim = v5 ? g_ow_cam.speed_down : (uint16)-g_ow_cam.speed_up;
+    uint16 t = (v6 - lim) ^ lim;
     if (!sign16(t))
-      v6 = kHandleStandardLevelCameraScroll_DATA_00F6A7[v5];
+      v6 = lim;
     v7 = mirror_current_layer1_ypos + v6;
     if ((int16)(v7 - kHandleStandardLevelCameraScroll_DATA_00F6AD[v5]) < 0)
       v7 = kHandleStandardLevelCameraScroll_DATA_00F6AD[v5];

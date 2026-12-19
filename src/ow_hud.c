@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "ow_hud.h"
+#include "ow_cam.h"
 #include "ow_hp.h"
 #include "ow_mode.h"
 #include "common_rtl.h"
@@ -131,6 +132,11 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
       }
     }
     Hearts(&c, x, y - 2 - kHeartH - 1, g_ow.hp[first + i].hp);  // Above the bar's backdrop, inside its width.
+  }
+  const char *cam = OwCamText();
+  if (cam) {  // SMW_OW_CAMTUNE: the live camera values, with lines showing the up/down thresholds.
+    Fill(&c, 0, g_ow_cam.up, 6, 1, 0xff40ff40), Fill(&c, 0, g_ow_cam.down, 6, 1, 0xffff4040);
+    Text(&c, 8, 8, cam, 0xffffffff);
   }
 }
 

@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "ow_cam.h"
 #include "ow_aim.h"
 #include "ow_level.h"
 #include "ow_world.h"
@@ -107,6 +108,7 @@ void OwSelfCheckFrame(uint32_t inputs) {
 void OwBoot(void) {
   if (g_ow.booted)
     return;
+  OwCamInit();  // SMW_OW_CAMY / SMW_OW_CAMTUNE (debug camera tuning).
   g_ow.booted = true;
   // SMW_OW_X0=n starts in the window at world column n (rounded down to a multiple of kOwRebaseCols, at most kOwWorldW - kOwWindowW).
   // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0 and one of each power-up item in
