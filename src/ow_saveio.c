@@ -2,6 +2,7 @@
 // world (g_ow) is not touched: nothing a rollback or the hash could see changes.
 #include "ow_saveio.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <SDL.h>
 #include "ow_mode.h"
@@ -142,8 +143,11 @@ void OwSaveWrite(void) {
 
 void OwSaveTick(void) {
   static uint32_t last;
+  static uint32_t period;  // SMW_OW_SAVE_SECS=n: test knob for the 5 minutes.
+  if (!period)
+    period = (getenv("SMW_OW_SAVE_SECS") ? (uint32_t)atoi(getenv("SMW_OW_SAVE_SECS")) : 300) * 1000;
   uint32_t now = SDL_GetTicks();
-  if (now - last >= 5 * 60 * 1000) {
+  if (period && now - last >= period) {
     last = now;
     OwSaveWrite();
   }
