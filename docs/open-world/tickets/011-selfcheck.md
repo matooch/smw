@@ -24,3 +24,21 @@ non-zero. Catches determinism bugs without a network (WORKFLOW §6).
 
 ## Out of scope
 CI integration.
+
+## Review (Claude, 2026-12-19)
+Implemented by a Sonnet subagent on `ow/011-selfcheck`, branched from `ow/007-x-input`.
+Verdict: **accept** (7b2b1b9).
+- How the check works:
+  - Every 300 frames it saves a rollback state, records the next 60 frames' inputs, reloads, and replays those
+    frames through `RtlRunCoopFrame` in rollback mode (no sound).
+  - It then compares `CoopGameplayHash()`. A mismatch prints the frame and exits 1.
+  - It replaces 006's one-shot snapshot test.
+  - The env var is read once, so the per-frame cost without it is one compare.
+- Results:
+  - Idle `--open-world 1234` passes every check.
+  - An injected random flip of `g_ow.selected[0]` is caught, with exit status 1.
+- Limits, acceptable for a debug aid:
+  - The live frames run through the normal frame path, while the replay uses the co-op frame path.
+  - The extra-player input and `apu_port2` are sampled after each live frame.
+  - Menu speed 2 is not handled.
+- Owner to check once dig and place exist: play 2 minutes with the check on.
