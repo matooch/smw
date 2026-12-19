@@ -1,0 +1,24 @@
+#ifndef OW_HP_H
+#define OW_HP_H
+
+// Open-world per-player HP (ticket 025). Pure: no game headers, unit-tested in tests/ow_hp_test.c.
+// Each player has HP (max kOwMaxHp, shown later as 10 hearts) and armor. Nothing calls the
+// damage rule yet; ticket 026 hooks it into the game.
+#include <stdint.h>
+#include <stdbool.h>
+
+enum { kOwMaxHp = 20, kOwHitDamage = 4 };
+
+// All uint8, no padding: saved and hashed as raw bytes.
+typedef struct OwHp {
+  uint8_t hp;     // Current HP, 0-kOwMaxHp.
+  uint8_t armor;  // Armor subtracted from every hit.
+} OwHp;
+
+// Applies `damage` after armor, at least 1. Returns true if this hit took hp to 0.
+// hp never goes below 0.
+bool OwHpDamage(OwHp *h, int damage);
+// Restores hp to kOwMaxHp (armor untouched).
+void OwHpFill(OwHp *h);
+
+#endif
