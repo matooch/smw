@@ -708,14 +708,23 @@ static const uint8 kStatusBarTilemap_TopRow[8] = { 0x3A,0x38,0x3B,0x38,0x3B,0x38
 static const uint8 kStatusBarTilemap_SomeRow[8] = { 0x3A,0xB8,0x3B,0xB8,0x3B,0xB8,0x3A,0xF8 };
 
 void InitializeStatusBarTilemap() {  // 008cff
-  SmwCopyToVram(0x502e, kStatusBarTilemap_TopRow, 8);
-  SmwCopyToVram(0x5042, kStatusBarTilemap_SecondRow, 0x38);
-  SmwCopyToVram(0x5063, kStatusBarTilemap_SecondRow + 0x38, 0x36);
-  SmwCopyToVram(0x508e, kStatusBarTilemap_SomeRow, 8);
+  uint8 second[0x6e];
+  memcpy(second, kStatusBarTilemap_SecondRow, sizeof(second));
+  if (g_ow.active) {  // Open world: no reserve item box (the same on every machine). Side tiles 0x4a become blank.
+    for (int i = 0; i < 0x6e; i += 2)
+      if (second[i] == 0x4a)
+        second[i] = 0xfc;
+  }
+  if (!g_ow.active) {
+    SmwCopyToVram(0x502e, kStatusBarTilemap_TopRow, 8);
+    SmwCopyToVram(0x508e, kStatusBarTilemap_SomeRow, 8);
+  }
+  SmwCopyToVram(0x5042, second, 0x38);
+  SmwCopyToVram(0x5063, second + 0x38, 0x36);
   int8 v4 = 54;
   uint8 v5 = 108;
   do {
-    misc_status_bar_tilemap[(uint8)v4] = kStatusBarTilemap_SecondRow[v5];
+    misc_status_bar_tilemap[(uint8)v4] = second[v5];
     v5 -= 2;
     --v4;
   } while (v4 >= 0);
@@ -877,6 +886,8 @@ void UpdateStatusBarCounters_009051(uint8 k, uint8 j, uint16 r2w) {  // 009051
 }
 
 void UpdateStatusBarCounters_DrawItemBoxItem() {  // 009079
+  if (g_ow.active)
+    return;  // Open world: the reserve item sprite is not shown (the item itself is unchanged).
   uint8 v0 = -32;
   if ((misc_nmito_use_flag & 0x40) != 0) {
     v0 = 0;

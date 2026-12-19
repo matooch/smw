@@ -1749,6 +1749,10 @@ bool CoopRequestCheckpoint(CoopSession *s) {
   return true;
 }
 
+int CoopLocalPlayer(const CoopSession *s) {
+  return s->local_player < 4 ? s->local_player : -1;
+}
+
 bool CoopLobby(const CoopSession *s, CoopLobbyInfo *info) {
   bool waiting = s->phase == kLobby || s->phase == kHello || s->phase == kConnecting ||
                  s->phase == kAwaitStartReady || s->phase == kAwaitStartGo ||

@@ -26,6 +26,7 @@
 #include "coop.h"
 #include "game_menu.h"
 #include "ow_mode.h"
+#include "ow_hud.h"
 #include "util.h"
 #include "smw_spc_player.h"
 
@@ -398,6 +399,13 @@ static void DrawPpuFrameWithPerf(bool redraw) {
   if (g_got_mismatch_count)
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_got_mismatch_count, render_scale == 4);
 
+  if (g_ow.active && g_ow.booted) {  // Display only: this machine's player online, everyone offline.
+    int local = g_coop ? CoopLocalPlayer(g_coop) : -1;
+    if (g_coop)
+      OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, local < 0 ? 0 : local, 1);
+    else
+      OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, 0, g_simultaneous_coop ? g_simultaneous_players : 1);
+  }
   CoopLobbyInfo lobby;
   if (g_menu.open) {
     GameMenuInfo info = GetGameMenuInfo();

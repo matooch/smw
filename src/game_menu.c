@@ -379,6 +379,8 @@ static const uint8 *Glyph(unsigned char ch) {
   return symbols[p ? p - symbol_names : 7];
 }
 
+const uint8 *GameMenuGlyph(unsigned char ch) { return Glyph(ch); }  // For the open-world HUD.
+
 static void Text(MenuCanvas *c, int x, int y, const char *text, int count, int scale, uint32 color) {
   for (; *text && count > 0; --count, ++text, x += 6 * scale) {
     const uint8 *glyph = Glyph((unsigned char)*text);

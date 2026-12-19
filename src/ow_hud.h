@@ -1,0 +1,10 @@
+#ifndef OW_HUD_H
+#define OW_HUD_H
+
+// Open-world hotbar HUD (ticket 016). Display only: reads g_ow, draws into the frame like the GameMenuDraw* overlays,
+// never writes game state. Draws the hotbars of players first .. first+count-1 (at most 4) along the bottom edge.
+#include <stdint.h>
+
+void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count);
+
+#endif
