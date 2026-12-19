@@ -163,6 +163,26 @@ Today the host is a player machine and the party is fixed in the lobby. Wanted: 
 - **Discovery:** Bonjour and Tailscale already exist (`coop_discovery.c`); the server advertises as a normal host.
 - **Not in scope yet:** accounts, public internet hosting, anti-cheat (peers are trusted, as today).
 
+### 2.8b Eight players and custom colors (owner, 2026-12-19)
+- **Goal: 8 players on one server, eventually.** Each machine runs the full simulation and draws its own player's view
+  (the 023/S4 view pass), so rendering scales fine. The real limits, in order:
+  1. **Spread:** the simulation holds one 512-column window and every player must be inside it. Eight explorers will not
+     stay together. Needs either per-group windows or a server-authoritative world where clients get the area near
+     them (Phase 2b design decision; settle it before building `--server`).
+  2. **Player count:** `kSmwMaxPlayers` and every `[4]` array (contexts, `g_ow.inv`, `hp`, save format, protocol).
+     Mechanical; do it once, with the save format and protocol bumped together.
+  3. **Rollback cost:** 7 remote inputs to predict; one late player makes everyone re-simulate. Fine on LAN/Tailscale,
+     worse on the open internet. A server that paces input (2.8) helps.
+  4. **SMW limits:** 12 sprite slots and the OAM budget; 8 Marios plus enemies will flicker. Players may need to be
+     drawn by the port outside OAM (like the HUD).
+- **Custom colors:** each player picks the colors of their character's outfit (Mario's hat/shirt and overalls, Toad's
+  blue parts, etc.). No shader or generated mask is needed: the port already draws each co-op player with its own
+  palette, replacing colors 6-15 (`smw_rtl.c`, the character palette code near "palette replaces colors 6-15"). The
+  palette index *is* the mask. A color picker edits named groups of those entries (e.g. "shirt" = the indices the hat
+  and shirt use, in normal and fire palettes), with shade steps generated from the picked color. Colors are cosmetic:
+  sent once in the join/lobby info, never part of the simulation or its hash. Fire/cape/star palettes and the cape's
+  remapped yellow need a rule each.
+
 ### 2.9 Saves
 - One world file per world: header (magic, version, seed, world size, play time), per-chunk edit diffs (RLE), player
   records (by slot), town/NPC/creep state. Written atomically (temp + rename, as `ReplaceCampaign` in `coop.c`).
