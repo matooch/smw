@@ -45,6 +45,9 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
   - L or R alone cycles the selected slot.
   - L+R together opens an inventory screen holding the full bag, plus more info later (map, stats).
   - Online the game keeps running while it is open: it only overlays that player's view.
+- **G6 (P1) World height.** SMW horizontal levels are 27 tiles tall (one window high). Phase 2 keeps the world
+  27 rows tall and makes it wider. Do you want deep digging (vertical re-base, a much bigger job) soon?
+  **Default:** 27 rows through Phase 2; vertical re-base is its own later phase.
 - **G3 (P1) Death.** What do you lose?
   **Default:** respawn in town with full HP, drop coins (not items); no permadeath.
 - **G4 (P1) Power-up stacking.** One equipped power-up at a time, or slots (e.g. hat + cape + flower)?

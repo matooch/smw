@@ -21,3 +21,20 @@ Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENT
 | 012 | [Phase 1 acceptance run](012-phase1-acceptance.md) | all | Claude + owner |
 
 004 is the riskiest (it answers PLAN spike S1); if it reveals a blocker, Claude revises 005–010 before they start.
+
+## Phase 2 — big world, saves, inventory
+
+| # | Ticket | Depends on | Kind |
+|---|---|---|---|
+| 013 | [Frame dump tool `SMW_SHOT`](013-frame-dump.md) | — | test tooling |
+| 014 | [Distinct grass/dirt/stone tiles](014-tile-types.md) | 013 | game hook |
+| 015 | [Per-player inventory](015-inventory.md) | 014 | gameplay |
+| 016 | [Hotbar HUD at the bottom](016-hotbar-hud.md) | 015 | UI |
+| 017 | [Inventory screen (L+R)](017-inventory-screen.md) | 016 | UI + gameplay |
+| 018 | [Kinder placing](018-placement-fixes.md) | 015 | gameplay |
+| 019 | [Spike S2: world positions in RAM](019-spike-positions.md) | — | spike |
+| 020 | [Wider world + edit store](020-world-store.md) | 014 | world |
+| 021 | [Window re-base](021-rebase.md) | 019, 020 | world + netcode |
+| 022 | [World save/load](022-world-save.md) | 021 | persistence |
+| 023 | [Spike: per-player online camera](023-spike-view-camera.md) | — | spike |
+| 024 | [Phase 2 acceptance](024-phase2-acceptance.md) | all | Claude + owner |
