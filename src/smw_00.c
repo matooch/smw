@@ -6253,6 +6253,10 @@ void PlayerState00_CheckPlayerPitFall() {  // 00f595
 
 void DamagePlayer_Hurt() {  // 00f5b7
   if (!player_current_state && !(timer_end_level | (uint8)(timer_star_power | timer_player_hurt))) {
+    if (g_ow.active) {  // Open world (ticket 026): a hit takes HP, not the power-up.
+      OwPlayerHurt();
+      return;
+    }
     counter_pink_berry_cloud_coins = 0;
     if (player_wall_walk_status)
       RunPlayerBlockCode_00EB48(player_wall_walk_status & 1);

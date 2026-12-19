@@ -247,6 +247,50 @@ bool OwWalkPad(uint32_t *pad) {
   return true;
 }
 
+// SMW_OW_LOG=1: log every open-world hit (see OwPlayerHurt).
+static bool OwHurtLog(void) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_OW_LOG") != NULL;
+  return enabled;
+}
+
+// Open-world hits (ticket 026): DamagePlayer_Hurt calls this with the hit player loaded,
+// past its guard (no hit while flashing or invulnerable). Takes kOwHitDamage HP (armor
+// first, at least 1) and keeps player_current_power_up. A hit that empties HP runs the
+// stock kill; 027 will replace the death with a respawn. Otherwise the stock hurt sound
+// and the after-hit invulnerability/flash timer. No DamagePlayer_SetHurtAnimationTimer:
+// it sets flag_sprites_locked, which would freeze the world for every player.
+void OwPlayerHurt(void) {
+  int p = SmwPlayerCtxLoaded();
+  bool dead = OwHpDamage(&g_ow.hp[p], kOwHitDamage);
+  if (OwHurtLog())
+    printf("ow hurt p%d hp=%d\n", p, g_ow.hp[p].hp), fflush(stdout);
+  if (dead)
+    DamagePlayer_Kill();
+  else {
+    io_sound_ch1 = 4;
+    timer_player_hurt = 127;
+  }
+}
+
+// SMW_OW_HURT_EVERY=N (debug): every N frames, take a hit for player 0 as an enemy hit
+// would, to exercise the ticket 026 path. Driven by snes_frame_counter, which the rollback
+// snapshot saves and restores, so the self-check replay sees the same hits. Only in-level
+// (mode 20), once the boot has run.
+static void OwHurtDebugTick(void) {
+  static int every = -1;
+  if (every < 0) {
+    const char *s = getenv("SMW_OW_HURT_EVERY");
+    every = s ? atoi(s) : 0;
+  }
+  if (every <= 0 || !g_ow.booted || misc_game_mode != 20)
+    return;
+  if (snes_frame_counter % every)
+    return;
+  DamagePlayer_Hurt();  // The stock hit path; its guard skips hits during the flash.
+}
+
 // Called every frame from InitAndMainLoop_ProcessGameMode while g_ow.active. The first
 // frame runs OwBoot (which leaves misc_game_mode at 18); later frames return at once, so
 // the stock mode dispatch runs the level load unchanged.
@@ -262,6 +306,8 @@ bool OwXPressed(void) { return (io_controller_press2 & 0x40) != 0; }
 bool OwXHeld(void) { return (io_controller_hold2 & 0x40) != 0; }
 
 void OwPlayerInput(int p) {
+  if (p == 0)
+    OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
   OwInv *v = &g_ow.inv[p];
   uint8_t was = v->open, press = io_controller_press1;  // Raw pad, before the mask below: the screen's controls.
   if (v->quiet && !(io_controller_hold1 & 0x80))
