@@ -27,3 +27,6 @@ Each local player's HP shows as 10 small hearts just above their hotbar (2 HP pe
 
 ## Out of scope
 Armor display, numbers, animations.
+
+## Review (Claude, 2026-12-19)
+Qwen (0d1b350). Verdict: **accept.** PNGs viewed: 10 hearts above the hotbar, partly empty after hits, original art from Fill calls.

@@ -47,3 +47,6 @@ it away and Y does what the power-up does (fireballs, cape spin) for free. HP an
 
 ## Out of scope
 Equipping from the screen (030), picking power-ups up from the world, armor items, crafting.
+
+## Review (Claude, 2026-12-19)
+Qwen (4 commits to 2b427bd). Verdict: **accept with fix.** Power-up items 16-18, equip slot in OwInv (saved and hashed), the power-up set from it every frame while the player state is 0, blocks-only placing, save version 2 (equip + hp, v1 still loads), kOwSaveMax updated. PNG viewed: fire Mario. Fix (mine, d70aaea on ow/030-equip-slot-ui): co-op protocol 17, since the open-world state and the start packet's save changed.

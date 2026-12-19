@@ -39,3 +39,6 @@ their power-up. Only a hit that takes HP to 0 calls the original kill.
 
 ## Out of scope
 Respawn (027), HUD (028), per-enemy damage values (Phase 4), pits (027).
+
+## Review (Claude, 2026-12-19)
+Qwen (953e48f). Verdict: **accept.** The `g_ow.active` branch sits inside SMW's own guard, so hits during the flash or star are skipped; the power-up is untouched and `flag_sprites_locked` is not set. The `SMW_OW_HURT_EVERY` debug hit runs off `snes_frame_counter` (in the snapshot), so replays agree.

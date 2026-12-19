@@ -45,3 +45,6 @@ local and online co-op.
 
 ## Out of scope
 Pit damage instead of a full death, a spawn-point block, lives, drop-on-death.
+
+## Review (Claude, 2026-12-19)
+Qwen (878ad99). Verdict: **accept.** Every death goes through `DamagePlayer_PitFall` → `OwRespawn`: the spawn column (or the nearest window column), then the first column with a solid tile, standing on its topmost solid tile, full HP, invulnerable. My checks: self-check with walk + hurts every 150 frames + cape equipped, 0 mismatches; online two-instance run (scripts 8/9, hurts, fire equipped) to frame 3,000, 0 divergence. Note: the spawn is the boot position, so after loading a save it is where the save was made; a real spawn point (bed/flag block) is a later ticket.

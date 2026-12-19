@@ -39,3 +39,6 @@ void OwHpFill(OwHp *h);   // hp = kOwMaxHp
 
 ## Out of scope
 Calling it from the game (026), drawing (028), saving HP to the save file (029).
+
+## Review (Claude, 2026-12-19)
+Qwen, unattended (a75c432, e3ba221). Verdict: **accept.** Pure `OwHpDamage`/`OwHpFill` with tests; `g_ow.hp[4]` is in OwSaveLoad and OwHash; OwBoot fills it before the save loads. Nit: the ow_mode.h comment still says nothing calls it.
