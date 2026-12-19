@@ -737,7 +737,7 @@ void UploadStatusBarTilemap() {  // 008dac
 }
 
 void UpdateStatusBarCounters() {  // 008e1a
-  if (!(flag_sprites_locked | timer_end_level) && misc_nmito_use_flag != 0xC1 && (--misc_status_bar_tilemap[55] & 0x80) != 0) {
+  if (!g_ow.active && !(flag_sprites_locked | timer_end_level) && misc_nmito_use_flag != 0xC1 && (--misc_status_bar_tilemap[55] & 0x80) != 0) {
     misc_status_bar_tilemap[55] = 40;
     if (counter_timer_ones | (uint8)(counter_timer_tens | counter_timer_hundreds)) {
       for (uint8 i = 2; (i & 0x80) == 0; --i) {
