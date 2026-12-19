@@ -32,3 +32,20 @@ digging knows what was dug.
 
 ## Out of scope
 New art and other tilesets.
+
+## Review (Claude, 2026-12-19)
+A Sonnet subagent did this on `ow/014-tile-types` (bbbef6f), on top of 020. Verdict: **accept, pending the owner's
+look.**
+
+| Tile | Map16 | Measured `player_blocked_flags` |
+|---|---|---|
+| Grass | 0x14A | 0xf |
+| Dirt | 0x14E | 0xf |
+| Stone | 0x130 | 0xf |
+
+- 0xf means floor, ceiling and both walls. The old 0x100 was only a ledge (floor only), which explains why Phase 1
+  placing felt odd.
+- `OwMap16ToTile` is exact now, and 020's shortcut is gone.
+- I looked at the PNG: grass steps on top, the green fill and gray stone are clearly distinct. The dirt is green,
+  because tileset 1 has no brown solid ground.
+- The self-check is clean, the two-instance run has no divergence, `make test` is ok ×5, and there are no warnings.
