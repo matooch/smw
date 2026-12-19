@@ -32,3 +32,20 @@ horizontal SMW level. The seed is stored for later tickets. This is PLAN Phase 0
 
 ## Out of scope
 Generated tiles, co-op, menus.
+
+## Review (Claude, 2026-12-19)
+Verdict: **changes** (branch `ow/004-boot-level`, commits e31cbf3, 53251c3).
+- Scope is right: one game-file hook (`src/smw_00.c`, 7 lines), flag parse in `src/main.c`, logic in
+  `src/ow_mode.c`. `make -j8` has no compiler warnings. `./smw` and `./smw --open-world 1234` both run 7 s with
+  no output or crash. Spike note is thorough.
+- **1 (blocking).** `make test` fails: the test target links every `src/ow_*.c`, which now includes `src/ow_mode.c`.
+  That file pulls in game headers (`src/types.h` has `#pragma warning`, an error under `-Werror`). Fix in the
+  Makefile: build tests from the pure modules only, e.g. `OW_SRCS = $(filter-out src/ow_mode.c,$(wildcard src/ow_*.c))`.
+  Rule from now on: `src/ow_mode.c` is the only open-world file that may include game headers.
+- **2.** Level 0x01 is probably **Vanilla Secret 2**, not Donut Plains 1 (Donut Plains 1 is usually 0x15). Do not
+  change the level; fix the name in `src/ow_mode.c` and the spike note to "level 0x01" unless the owner's visual
+  check says otherwise.
+- **Owner check (pending):** `./smw --open-world 1234` goes black → straight into a level with Mario controllable;
+  plain `./smw` still shows the normal boot.
+- For ticket 010: `g_ow_boot_done`, `g_ow_active` and `g_ow_seed` live outside `g_ram`, so outside rollback
+  snapshots. Fine for now.
