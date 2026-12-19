@@ -179,3 +179,18 @@ level 0x01, with Mario standing at the level start. No Nintendo presents, no tit
 file select, no overworld map. Hold Right: Mario walks (and will eventually fall into the first
 pit). `./smw` without the flag must still show the normal boot: Nintendo presents → title →
 file select.
+
+## Bug: no Mario on screen (fixed on `ow/004b-mario`)
+
+Symptom: `./smw --open-world 1234` showed the level and two winged Koopas but no Mario.
+
+Cause: Mario was fine in position (x=16, y=352, camera y=192, so screen y=160; grounded, `player_current_state` 0) and
+his OAM entries were on screen (x=16, y=160/176, tiles 00/02). His tile graphics were blank: the stock boot
+decompresses GFX32/33 (Mario's graphics) into `g_ram+0x2000` in mode 1 (`GameMode01_ShowNintendoPresents` ->
+`GraphicsDecompressionRoutines_DecompressGFX32And33`), which `OwBoot` skips. `UploadPlayerGFX` then copied zeros to
+sprite VRAM 0x6000 (checked: 0 nonzero words before, 247 after).
+
+Fix: `OwBoot` calls `GraphicsDecompressionRoutines_DecompressGFX32And33()` after `SmwVectorReset()`.
+
+Trace (temporary, removed): with the fix and RIGHT injected from frame 100, x 16 -> 29 -> 54 -> 78 -> 103 -> 128 -> 153,
+y constant at 352, camera x scrolls from 24, then pit fall (state 9) at x~159 as before.
