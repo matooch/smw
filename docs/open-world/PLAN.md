@@ -86,6 +86,32 @@ Chunk store (new code, e.g. `src/ow_world.c`):
 - Layering: surface height noise → biome bands along X → caves (cellular automata or worm carving) → ores by depth →
   structures (houses, ghost house, castle) from templates.
 
+### 2.2b Generation v2: deep, noisy, mixed (owner, 2026-12-19)
+Today (Phase 1-2): one 1D surface line (`OwSurfaceRow`, linear knots), grass/dirt/stone bands, 2048 x 27 tiles. The
+owner wants Terraria/Minecraft-style sprawl, which needs:
+- **Depth.** 27 rows is two screens: no room for caverns. The world becomes e.g. 4096 x 512 tiles (tunable), and the
+  27-row SMW level table becomes a window in Y too: a **vertical re-base** shifting every Y position by whole rows, the
+  mirror of 021 (QUESTIONS G6 is now answered: deep world). Spike first (S5): which Y positions exist (S2 covered X),
+  whether SMW's camera/clip code tolerates Y shifts, and the shift size (the screen is 14 rows; window 27).
+- **Noise library** (pure, integer, tested): hashed value noise and gradient noise in 1D/2D, fractal sums (octaves),
+  domain warp, cellular/Worley for veins. Fixed-point only, identical on every platform.
+- **Chunked generator:** `OwGenChunk(seed, cx, cy, out[32][32])`, layered:
+  1. Surface height: fractal 1D noise, amplitude set by biome.
+  2. Biome map: low-frequency noise along X (surface biomes) and depth bands (underground biomes), with blended edges.
+  3. Material mix: per-biome base block plus 2D noise patches of secondary blocks (gravel, clay, sand, mud, ice…).
+  4. Caves: two shapes — noodle tunnels (|noise| near 0, Minecraft) and big caverns (thresholded fractal noise,
+     Terraria), density rising with depth; worm tunnels from the surface for entrances.
+  5. Ores: per-ore depth range, rarity and vein size (thresholded 2D noise or Worley cells), rarer = deeper.
+  6. Liquids, trees, structures (ghost house, castle, sky islands) from templates — later.
+- **Edit store must scale.** `g_ow.edits` (16,384 edits, ~64 KB) is inside every rollback snapshot; a big world cannot
+  work that way. Move to per-chunk diffs outside the snapshot plus a small per-frame undo journal that rollback replays,
+  and save chunk diffs. Needed before the world grows.
+- **Graphics budget.** Every new block needs a tile: SMW's one-tileset-per-level VRAM and 8 BG palettes cap how many
+  kinds can be on screen. The open-world tileset (2.4, option a) becomes a hard dependency; budget ~40 block kinds on
+  screen, palettes shared by biome. Ore = base-rock tile with colored flecks (one shared tile shape, palette per ore).
+- **Block registry:** one data table (id, name, tile, palette, hardness/dig time, drop item, placeable) used by
+  generation, digging, the HUD and crafting; the 3-tile enum goes away.
+
 ### 2.3 Camera, scroll and co-op spread
 - Positions and the camera are 16-bit pixels (`0x1A` etc.), i.e. ≤ 4,096 tiles; the window keeps everything inside
   that range, so no widening of the original code is needed.
@@ -246,12 +272,24 @@ HP/armor HUD, damage intercept, respawn at spawn point, power-ups as equipped it
 **Accept:** a Goomba-class hit removes set HP, not the power-up; 0 HP respawns; equipment survives save/load and
 rollback; hash test.
 
+### Phase 3b — Deep world and generation v2 (owner, 2026-12-19)
+Spike S5 (vertical positions), vertical re-base, chunked edit store outside the snapshot, noise library, block
+registry, open-world tileset with original block art, `OwGenChunk` layers 1-5 (surface, biome map with 3 starter
+biomes — grassland, forest, cave — material mix, caves, ores).
+**Accept:** walk/dig from the surface to the bottom and across 3 biomes with the self-check clean; same seed → same
+chunks on two machines (hash test over 1,000 chunks); a cave and an ore vein appear for >= 3 test seeds; online run
+across vertical and horizontal re-bases with no divergence; 60 fps on iPhone.
+
 ### Phase 4 — Enemies with HP and deterministic spawning
 Spawn table per biome (start with grassland), enemy HP, damage values.
 **Accept:** same seed + same inputs → same spawns on two instances; a 3-HP enemy needs 3 stomps; online hash test.
 
 ### Phase 5 — Crafting and resources
 Ores by depth, a crafting station block, recipes (data file), crafting power-up items.
+Item registry (blocks, ores, bars, tools, power-ups); recipes in a data file (inputs -> output, station needed);
+a crafting bench block and a furnace (ore -> bar); a crafting screen in the L+R menu; tools with dig speed tiers
+(harder blocks need a better pick); crafted blocks (bricks, planks, glass) and crafted power-ups.
+Ores by depth come from Phase 3b; this phase gives them a use.
 **Accept:** recipe table unit test; craft a power-up from mined ore in a scripted run.
 
 ### Phase 6 — Town building

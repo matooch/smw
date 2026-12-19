@@ -38,6 +38,13 @@ new graphics where needed, played alone or with the existing 2–4 player simult
   "mining depth" is a progression axis as well as a biome.
 - **(suggestion)** The seed is shown on the world-create screen and in the pause menu so players can share worlds.
 
+## A sprawling world (owner, 2026-12-19)
+
+- A sprawling world with different caverns and biomes, generated from the seed.
+- Different noise calculations generate mixed types of blocks and resources.
+- Resources are used to craft items and other blocks.
+- Think Terraria and Minecraft.
+
 ## Interacting with the world
 
 - Break blocks and place blocks.

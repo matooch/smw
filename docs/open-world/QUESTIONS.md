@@ -48,6 +48,8 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **G6 (P1) World height.** SMW horizontal levels are 27 tiles tall (one window high). Phase 2 keeps the world
   27 rows tall and makes it wider. Do you want deep digging (vertical re-base, a much bigger job) soon?
   **Default:** 27 rows through Phase 2; vertical re-base is its own later phase.
+  **Answer (owner, 2026-12-19):** deep. A sprawling world with caverns and biomes; vertical re-base is in Phase 3b
+  (PLAN 2.2b).
 - **G3 (P1) Death.** What do you lose?
   **Default:** respawn in town with full HP, drop coins (not items); no permadeath.
 - **G4 (P1) Power-up stacking.** One equipped power-up at a time, or slots (e.g. hat + cape + flower)?
@@ -90,6 +92,11 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
   **Default:** yes, versioned binary, atomic write.
 - **T4 (P1) Protocol.** Bump `kProtocolVersion` and reject old builds in open-world mode only?
   **Default:** yes.
+
+- **G9 (P1) World size.** **Default:** 4096 x 512 tiles (about 256 x 36 screens), tunable per world later
+  (small/medium/large like Terraria).
+- **G10 (P1) Block art.** Original pixel art for every new block (committed), or SMW tiles from the ROM where one
+  exists (stays in smw_assets.dat)? **Default:** SMW tiles where they exist, original art for ores and new blocks.
 
 ## Process
 
