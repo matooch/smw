@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "ow_inv.h"
+#include "ow_hp.h"
 #include "ow_store.h"
 
 // All open-world state outside g_ram. Saved with rollback states and co-op checkpoints
@@ -17,6 +18,7 @@ typedef struct OwState {
   uint8_t active;           // True once --open-world was parsed.
   uint8_t booted;           // OwBoot has run. In the snapshot so a rollback to before the boot re-runs it, matching g_ram.
   OwInv inv[4];             // Per-player inventory and L/R chord state (ticket 015).
+  OwHp hp[4];               // Per-player HP and armor (ticket 025). Filled by OwBoot; nothing calls it yet (026).
   uint16_t dig_cooldown[4];
   uint8_t edit_mode[4];     // Latched X action per player (kOwEdit*), cleared on release.
   uint16_t window_x0;       // First world column in the level table (ticket 020).
