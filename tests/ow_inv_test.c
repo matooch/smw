@@ -67,4 +67,17 @@ TEST_MAIN(
 	// Returning the held stack: merges into a matching slot, else the first empty one.
 	OwInvReturnHeld(&v); CHECK(v.hcount == 0 && v.item[0] == 3 && v.count[0] == 2);
 
+	// Ticket 029: power-up items and the equip slot.
+	CHECK(OwItemPowerUp(kOwItemMushroom) == 1 && OwItemPowerUp(kOwItemCape) == 2 && OwItemPowerUp(kOwItemFlower) == 3);
+	CHECK(!OwItemPowerUp(0) && !OwItemPowerUp(1) && !OwItemPowerUp(3) && !OwItemPowerUp(4) && !OwItemPowerUp(15) && !OwItemPowerUp(19) && !OwItemPowerUp(255));
+	CHECK(OwItemIsBlock(1) && OwItemIsBlock(2) && OwItemIsBlock(kOwTileCount - 1));
+	CHECK(!OwItemIsBlock(0) && !OwItemIsBlock(kOwTileCount) && !OwItemIsBlock(kOwItemMushroom) && !OwItemIsBlock(255));
+	memset(&v, 0, sizeof(v));  // Power-ups do not stack: each takes its own slot, count 1.
+	CHECK(OwInvAdd(&v, kOwItemMushroom) && v.item[0] == kOwItemMushroom && v.count[0] == 1);
+	CHECK(OwInvAdd(&v, kOwItemMushroom) && v.item[1] == kOwItemMushroom && v.count[1] == 1);
+	CHECK(OwInvAdd(&v, kOwItemCape) && v.item[2] == kOwItemCape && v.count[2] == 1);
+	CHECK(OwInvAdd(&v, kOwItemFlower) && v.item[3] == kOwItemFlower && v.count[3] == 1);
+	v.equip = kOwItemFlower;
+	CHECK(v.item[3] == kOwItemFlower && OwItemPowerUp(v.equip) == 3 && v.equip == 18);
+
 )

@@ -1,12 +1,19 @@
 // Open-world inventory (ticket 015). Pure; see ow_inv.h.
 #include "ow_inv.h"
 
+uint8_t OwItemPowerUp(uint8_t item) {
+  return item == kOwItemMushroom ? 1 : item == kOwItemCape ? 2 : item == kOwItemFlower ? 3 : 0;
+}
+
+bool OwItemIsBlock(uint8_t item) { return item >= 1 && item < kOwTileCount; }
+
 bool OwInvAdd(OwInv *v, uint8_t item) {
-  for (int i = 0; i < kOwSlots; i++)
-    if (v->item[i] == item && v->count[i] < kOwMaxStack) {
-      v->count[i]++;
-      return true;
-    }
+  if (!OwItemPowerUp(item))  // Power-up items never stack (ticket 029): each takes its own slot.
+    for (int i = 0; i < kOwSlots; i++)
+      if (v->item[i] == item && v->count[i] < kOwMaxStack) {
+        v->count[i]++;
+        return true;
+      }
   for (int i = 0; i < kOwSlots; i++)
     if (!v->item[i]) {
       v->item[i] = item;

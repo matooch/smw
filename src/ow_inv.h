@@ -2,12 +2,16 @@
 #define OW_INV_H
 
 // Open-world inventory (ticket 015). Pure: no game headers, unit-tested in tests/ow_inv_test.c.
-// 32 slots per player: 0-7 hotbar, 8-31 bag. Item ids are OwTile ids (0 = empty).
+// 32 slots per player: 0-7 hotbar, 8-31 bag. Item ids are OwTile ids (0 = empty) plus the
+// power-up items below (ticket 029).
 #include <stdint.h>
 #include <stdbool.h>
+#include "ow_world.h"
 
 enum { kOwHotbar = 8, kOwSlots = 32, kOwMaxStack = 99, kOwChordFrames = 4 };
 enum { kOwBtnL = 1, kOwBtnR = 2 };
+// Power-up items (ticket 029): the SMW power-up each gives, through OwItemPowerUp. They never stack.
+enum { kOwItemMushroom = 16, kOwItemCape, kOwItemFlower };
 
 // All uint8, no padding: saved and hashed as raw bytes.
 typedef struct OwInv {
@@ -21,7 +25,13 @@ typedef struct OwInv {
   uint8_t cursor;      // Inventory screen cursor, slot 0-31 (row = cursor / 8; row 0 is the hotbar).
   uint8_t hitem, hcount;  // Stack held by the screen's Y pick-up (hcount 0 = nothing held).
   uint8_t quiet;       // B closed the screen: the game gets no input until B is released (no jump).
+  uint8_t equip;       // Equip slot (ticket 029): an item id, 0 = none. Its power-up is worn every frame.
 } OwInv;
+
+// The SMW power-up an item gives: 1 mushroom (big), 2 cape, 3 fire flower; 0 (small) for anything else.
+uint8_t OwItemPowerUp(uint8_t item);
+// True for placeable block items (OwTile ids 1..kOwTileCount-1).
+bool OwItemIsBlock(uint8_t item);
 
 // One block of `item` into a matching non-full stack (hotbar first), else the first empty slot (hotbar first).
 // False if everything is full (the block is lost).
