@@ -14,10 +14,10 @@
 bool OwSetTile(int x, int y, uint16_t map16) {
   if (!OwEditRoom())
     return false;
-  if ((map16 != 0x25 && map16 != 0x100) || x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
+  if ((map16 != 0x25 && OwTileToMap16(OwMap16ToTile(map16)) != map16) || x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
     return false;
   // GenerateTile kind 2 (sub_C077) writes the blank tile into the table and queues the VRAM redraw; no kind writes
-  // 0x100, so for that we patch the table and the four Map16 words of the stripe it just queued.
+  // a solid, so for that we patch the table and the four Map16 words of the stripe it just queued.
   uint16 sx = blocks_xpos, sy = blocks_ypos, queued = stripe_image_upload;
   uint8 sk = blocks_map16_to_generate, sl = misc_current_layer_being_processed;
   blocks_xpos = x * 16;

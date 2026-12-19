@@ -13,21 +13,28 @@
 #include "smw_rtl.h"
 #include "variables.h"
 
-// Tileset 0 numbers. Collision: of the dirt-looking tiles only 0x100 is solid (0x1E6, 0x1F0, 0x1EB and the
-// level's 0x03F fill are not: Mario falls through them), so every solid tile is 0x100 for now.
+// Tileset 1 (the boot level) numbers. Each is a page-1 Map16 with acts-like low byte 0x11..0x6D: the player block code
+// treats those as flat solid on every side (0x100..0x10F are ledges, solid from above only, so not used), and none is a
+// hurt, hit or special block. Grass 0x14A is a ledge-top piece, dirt 0x14E the ground fill with a bottom band, stone 0x130
+// the gray cement block. (0x1E6, 0x1F0, 0x1EB and the level's 0x03F fill are not solid: Mario falls through them.)
 uint16_t OwTileToMap16(uint8_t t) {
   switch (t) {
-  case kOwGrass: return 0x100;
-  case kOwDirt: return 0x100;
-  case kOwStone: return 0x100;
+  case kOwGrass: return 0x14A;
+  case kOwDirt: return 0x14E;
+  case kOwStone: return 0x130;
   default: return 0x25;  // The level's blank tile.
   }
 }
 
-// Reverse of OwTileToMap16 for the level table.
-// shortcut: every solid tile is 0x100 today, so it reads back as dirt and flush compares by solid/air only;
-// ticket 014 gives each tile its own Map16 number and makes this exact.
-uint8_t OwMap16ToTile(uint16_t m) { return m == 0x100 ? kOwDirt : kOwAir; }
+// Reverse of OwTileToMap16 for the level table; anything else reads as air.
+uint8_t OwMap16ToTile(uint16_t m) {
+  switch (m) {
+  case 0x14A: return kOwGrass;
+  case 0x14E: return kOwDirt;
+  case 0x130: return kOwStone;
+  default: return kOwAir;
+  }
+}
 
 static int TableOffset(int x, int y) { return (x >> 4) * 0x1b0 + y * 16 + (x & 15); }
 
@@ -50,17 +57,13 @@ void OwLoadWindow(int x0) {
 
 void OwFillLevelTable(void) { OwLoadWindow(g_ow.window_x0); }
 
-// The level table as tiles; where it agrees with generation about solid/air, the generated tile (see OwMap16ToTile).
+// The level table as tiles.
 static void TableToWindow(uint8_t win[kOwWindowH][kOwWindowW]) {
-  static uint8_t gen[kOwWindowH][kOwWindowW];
-  OwGenColumns(g_ow.seed, g_ow.window_x0, kOwWindowW, gen);
-  for (int x = 0; x < kOwWindowW; x++) {
+  for (int x = 0; x < kOwWindowW; x++)
     for (int y = 0; y < kOwWindowH; y++) {
       int o = TableOffset(x, y);
-      uint8_t t = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
-      win[y][x] = (t == kOwAir) == (gen[y][x] == kOwAir) ? gen[y][x] : t;
+      win[y][x] = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
     }
-  }
 }
 
 bool OwFlushWindow(void) {

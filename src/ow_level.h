@@ -6,7 +6,7 @@
 #include <stdbool.h>
 
 uint16_t OwTileToMap16(uint8_t t);  // Our OwTile id -> Map16 number (tileset-dependent numbers; no ROM data here).
-uint8_t OwMap16ToTile(uint16_t m);  // Level table Map16 -> OwTile (solid reads as dirt until ticket 014).
+uint8_t OwMap16ToTile(uint16_t m);  // Level table Map16 -> OwTile (anything not one of the three solids reads as air).
 void OwLoadWindow(int x0);          // Sets g_ow.window_x0 = x0 and writes generation + stored edits into the level table.
 void OwFillLevelTable(void);        // OwLoadWindow(g_ow.window_x0), at level load.
 bool OwFlushWindow(void);           // Stores the table's differences from generation; false (nothing stored) if the store would overflow.
