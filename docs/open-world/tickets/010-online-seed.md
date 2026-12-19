@@ -29,3 +29,18 @@ generated world together; digging/placing stays in sync.
 
 ## Out of scope
 Headless server and drop-in join (Phase 2b).
+
+## Review (Claude, 2026-12-19)
+Implemented by a Sonnet subagent on `ow/010-online-seed` (32898ec), branched from `ow/009-place`.
+Verdict: **accept, pending the owner's two-machine check.**
+- Protocol 15. The welcome packet carries the open-world flag (byte 7) and the 8-byte seed. The joiner sets `g_ow`
+  before any checkpoint loads.
+- `--open-world SEED` works inside the `--coop-host` option list. `SMW_OW_SCRIPT=1|2` is a 9-line scripted pad in
+  main.c, active only with the env var.
+- Results from two instances on one Mac, with a plain joiner:
+  - Tile writes were identical on both.
+  - 4,800 frames passed with no divergence and 0 waits.
+  - Rejoin with `--campaign` resumed from the frame-1800 checkpoint with the edits present.
+  - Plain simultaneous and alternating online co-op still connect.
+- `make -j8` gives no warnings and `make test` is ok ×4.
+- Rejoin without `--campaign` ends the session; that was already the behaviour before 010.
