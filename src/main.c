@@ -28,6 +28,7 @@
 #include "game_menu.h"
 #include "ow_mode.h"
 #include "ow_hud.h"
+#include "ow_saveio.h"
 #include "util.h"
 #include "smw_spc_player.h"
 
@@ -421,8 +422,10 @@ static void DrawPpuFrameWithPerf(bool redraw) {
     GameMenuDrawJoinHint(pixel_buffer, pitch, g_snes_width, render_scale, g_found_name);
   }
   // Frame dump (ticket 013): after the port overlays, so it shows what the player sees.
-  if (FrameDumpOnDraw(pixel_buffer, (size_t)pitch, g_snes_width, g_snes_height, render_scale))
-    exit(0);  // SMW_SHOT ...:quit: exit with code 0 right after writing.
+  if (FrameDumpOnDraw(pixel_buffer, (size_t)pitch, g_snes_width, g_snes_height, render_scale)) {
+    OwSaveWrite();  // The :quit path skips the normal exit.
+    exit(0);
+  }  // SMW_SHOT ...:quit: exit with code 0 right after writing.
   g_renderer_funcs.EndDraw();
 }
 
@@ -801,6 +804,7 @@ int main(int argc, char** argv) {
   bool coop_host = argc && strcmp(argv[0], "--coop-host") == 0;
   bool coop_join = argc && strcmp(argv[0], "--coop-join") == 0;
   g_coop_enabled = coop_host || coop_join;
+  OwSaveSetJoiner(coop_join);
   const char *coop_address = NULL, *coop_port = NULL, *campaign = NULL;
   if (g_coop_enabled) {
 #ifdef __SWITCH__
@@ -1139,6 +1143,8 @@ error_reading:;
 
     if (!running)
       break;
+    if (g_ow.active)
+      OwSaveTick();  // Every 5 minutes; the quit save is after the loop.
 
     if (g_coop) {
       CoopPoll(g_coop);
@@ -1305,6 +1311,7 @@ error_reading:;
 
   if (!g_coop && g_config.autosave)
     HandleCommand(kKeys_Save + 0, true);
+  OwSaveWrite();
   CoopClose(g_coop);
   ByteArray_Destroy(&g_offline_state);
 

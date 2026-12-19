@@ -36,6 +36,7 @@
 
 #include "coop.h"
 #include "ow_mode.h"
+#include "ow_saveio.h"
 #include "smw_rtl.h"
 #include "util.h"
 #include "assets/smw_assets.h"
@@ -845,6 +846,21 @@ static bool QueueTurn(CoopSession *s, CoopPacket kind) {
   return true;
 }
 
+// The start packet of a game without a campaign: the turn and frame, then (open world) the host's loaded save, so every
+// machine boots the same world (ticket 022).
+static bool QueueStart(CoopSession *s) {
+  size_t blob_size = 0;
+  const uint8 *blob = g_ow.active ? OwSaveStartBlob(&blob_size) : NULL;
+  uint8 *message = Queue(s, kStartPacket, 8 + (blob ? blob_size : 0));
+  if (!message)
+    return false;
+  Write32(message, s->turn);
+  Write32(message + 4, s->frame);
+  if (blob)
+    memcpy(message + 8, blob, blob_size);
+  return true;
+}
+
 static bool OwnsTurn(const CoopSession *s) {
   return SmwOnlinePlayingMember() == s->local_player;
 }
@@ -956,7 +972,7 @@ static void TryStart(CoopSession *s) {
       s->campaign_id = NewCampaignId();
     if (!RestoreAndSaveCampaign(s) || !QueueCampaign(s, kStartPacket))
       return;
-  } else if (!QueueTurn(s, kStartPacket)) {
+  } else if (!QueueStart(s)) {
     return;
   }
   for (int i = 0; i < kMaxLinks; i++)
@@ -1079,8 +1095,11 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       AdoptCampaign(s, &peer, s->local_player);
       if (!RestoreAndSaveCampaign(s))
         return false;
-    } else if (size != 8 || Read32(data) != 0 || Read32(data + 4) != 0) {
+    } else if (size < 8 || Read32(data) != 0 || Read32(data + 4) != 0 || (size > 8 && !g_ow.active)) {
       Fail(s, "Unexpected co-op start position");
+      return false;
+    } else if (!OwSaveSetStartBlob(data + 8, size - 8)) {
+      Fail(s, "The host's open-world save is invalid");
       return false;
     }
     if (!QueueTurn(s, kStartReadyPacket))

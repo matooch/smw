@@ -5,6 +5,7 @@
 #include "ow_level.h"
 #include "ow_mode.h"
 #include "ow_rebase.h"
+#include "ow_saveio.h"
 #include "ow_store.h"
 #include "ow_world.h"
 #include <stdio.h>
@@ -76,6 +77,13 @@ bool OwFlushWindow(void) {
   return OwStoreFlush(&g_ow.edits, g_ow.seed, g_ow.window_x0, win);
 }
 
+bool OwEditsSnapshot(OwWorldEdits *out) {
+  static uint8_t win[kOwWindowH][kOwWindowW];
+  TableToWindow(win);
+  *out = g_ow.edits;
+  return OwStoreFlush(out, g_ow.seed, g_ow.window_x0, win);
+}
+
 bool OwEditRoom(void) {
   static uint8_t win[kOwWindowH][kOwWindowW];
   TableToWindow(win);
@@ -83,6 +91,11 @@ bool OwEditRoom(void) {
 }
 
 void OwSpawnPlayer(void) {
+  uint16_t x, y;
+  if (OwSaveSpawn(&x, &y)) {  // A loaded save (inside OwBoot only).
+    player_xpos = x, player_ypos = y;
+    return;
+  }
   player_xpos = 16 * 16;
   player_ypos = OwSurfaceRow(g_ow.seed, g_ow.window_x0 + 16) * 16 - 32;  // Small Mario's ypos is 32 above his feet.
 }

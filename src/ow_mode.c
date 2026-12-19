@@ -16,6 +16,7 @@
 #include "ow_level.h"
 #include "ow_world.h"
 #include "ow_rebase.h"
+#include "ow_saveio.h"
 #include "coop.h"
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
@@ -114,6 +115,7 @@ void OwBoot(void) {
       g_ow.inv[p].item[0] = kOwDirt, g_ow.inv[p].count[0] = kOwMaxStack;
   if (getenv("SMW_OW_X0"))
     g_ow.window_x0 = (uint16_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(kOwRebaseCols - 1)) % (kOwWorldW - kOwWindowW + 16);
+  OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position).
 
   // Same PPU state as a fresh reset: the game starts from black. This also sets
   // misc_game_mode = 0 and clears the first 8 KB of RAM.
@@ -186,6 +188,7 @@ void OwBoot(void) {
   // the mode at 0). 0096D5 then continues into 18 PrepareLevel -> 19 fade -> 20 in-level.
   misc_game_mode = 17;
   GameMode11_LoadSublevel_0096D5();
+  OwSaveBootDone();
 }
 
 // SMW_OW_WALK=1 (one player, offline): the local pad is scripted to walk right to world column 2000, then back to
