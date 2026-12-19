@@ -29,3 +29,19 @@ all when the window is re-based.
 
 ## Out of scope
 Moving tiles (021).
+
+## Review (Claude, 2026-12-19)
+A Sonnet subagent did this on `ow/019-spike-positions` (415720b, 111a570, 14bb531). Verdict: **accept.**
+- The note `spikes/S2-positions.md` lists every world X position. `OwShiftWorld(screens)` in `src/ow_shift.c`
+  shifts them, and `SmwShiftCoopState` shifts the co-op state outside `g_ram`.
+- Proof:
+  - 37 shifts of ±16 screens, across 3 scenes (shell, Yoshi, 11 sprite kinds), with the self-check clean.
+  - The diff runs compare all of RAM, VRAM and the rollback state: 0 bytes differ in 1P, 2P and 4P. Only 5 bytes
+    differ, and nobody reads them.
+  - Leaving variables out on purpose shows up in the diff, so the test can catch a miss.
+- `make -j8` gives no warnings, `make test` passes, and line endings are kept.
+- Rules for 021:
+  - Re-base by a multiple of 4 screens: layer 1 VRAM is a 512 px ring, and layer 2 moves at half speed. 8 screens
+    is fine.
+  - Item memory and subscreen exits are per-screen tables that must move with the tiles.
+  - A full layer 1/2 redraw path cheaper than `InitializeLevelLayer1And2Tilemaps` is needed.
