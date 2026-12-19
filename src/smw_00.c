@@ -1,6 +1,7 @@
 #include "consts.h"
 #include "funcs.h"
 #include "ow_mode.h"
+#include "ow_edit.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include "assets/smw_assets.h"
@@ -3505,6 +3506,8 @@ LABEL_11:
       SmwPlayerCtxSelfTest();
       if ((io_controller_press1 & 0x20) != 0)
         DropReservedItem();
+      if (g_ow.active)
+        OwPlayerEdit(0);
     }
     if (g_simultaneous_coop)
       SmwRunExtraPlayers();

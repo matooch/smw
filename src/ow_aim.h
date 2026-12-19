@@ -1,0 +1,16 @@
+#ifndef OW_AIM_H
+#define OW_AIM_H
+
+// Pure dig-aim rules (ticket 008): no game headers, unit-tested in tests/ow_aim_test.c.
+#include <stdint.h>
+#include <stdbool.h>
+
+enum { kOwDigCooldownFrames = 12 };
+
+// Target tile (column tx, row ty) from the player's pixel position. ypos is the game's player_ypos
+// (feet = ypos + 32); big = power-up != 0 (small Mario's head is 16 lower). Up beats Down; neither = in front.
+void OwAimTarget(int xpos, int ypos, int facing_right, int up, int down, int big, int *tx, int *ty);
+// True if the tile may be dug: inside the window, not an edge wall (columns 0-1, 510-511), not floor rows 25-26.
+bool OwDigAllowed(int tx, int ty);
+
+#endif

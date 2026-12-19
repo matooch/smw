@@ -1,5 +1,6 @@
 #include "smw_rtl.h"
 #include "ow_mode.h"
+#include "ow_edit.h"
 #include "variables.h"
 #include <limits.h>
 #include <time.h>
@@ -872,6 +873,8 @@ static void SmwStepExtraPlayer(int p) {
   UpdateCurrentPlayerPositionRAM();
   SmwUpdatePlayerOnScreenPos();
   GameMode14_InLevel_HandlePlayerState();
+  if (g_ow.active)
+    OwPlayerEdit(p);
   PlayerDraw();  // Collects the tiles, and moves this player's Yoshi along.
   // Pipes and doors are caught where they start. This catches whatever else got through.
   misc_game_mode = mode;
