@@ -1,0 +1,51 @@
+#include "test.h"
+#include "ow_inv.h"
+#include <string.h>
+
+// Feeds `n` frames of the same held bits.
+static void Hold(OwInv *v, uint8_t lr, int n) { while (n--) OwInvInput(v, lr); }
+
+TEST_MAIN(
+	OwInv v; memset(&v, 0, sizeof(v));
+	// Stacking: same item fills slot 0 up to 99, then the next empty hotbar slot; other items take the next empty slot.
+	for (int i = 0; i < 99; i++) CHECK(OwInvAdd(&v, 2));
+	CHECK(v.item[0] == 2 && v.count[0] == 99 && v.item[1] == 0);
+	CHECK(OwInvAdd(&v, 2) && v.item[1] == 2 && v.count[1] == 1);
+	CHECK(OwInvAdd(&v, 3) && v.item[2] == 3);
+	// Selected slot take: empty -> false; last block clears the slot.
+	v.selected = 5; CHECK(OwInvSelectedItem(&v) == 0 && !OwInvTakeSelected(&v));
+	v.selected = 2; CHECK(OwInvSelectedItem(&v) == 3 && OwInvTakeSelected(&v) && v.item[2] == 0 && v.count[2] == 0);
+	v.selected = 0; CHECK(OwInvTakeSelected(&v) && v.count[0] == 98);
+	// Overflow: fill all 32 slots with 99, the next block is lost and nothing changes.
+	for (int i = 0; i < kOwSlots; i++) { v.item[i] = 1; v.count[i] = 99; }
+	CHECK(!OwInvAdd(&v, 1) && !OwInvAdd(&v, 2) && v.count[31] == 99);
+	// Bag fill: hotbar full of other items, new item goes to the first bag slot; matching stack in the bag is used first.
+	memset(&v, 0, sizeof(v));
+	for (int i = 0; i < kOwHotbar; i++) { v.item[i] = 3; v.count[i] = 99; }
+	v.item[9] = 2; v.count[9] = 5;
+	CHECK(OwInvAdd(&v, 2) && v.count[9] == 6 && v.item[8] == 0);
+	CHECK(OwInvAdd(&v, 1) && v.item[8] == 1);
+
+	// Chord timing.
+	memset(&v, 0, sizeof(v));
+	Hold(&v, kOwBtnR, 3); CHECK(v.selected == 0);            // Held: nothing yet.
+	Hold(&v, 0, 1); CHECK(v.selected == 1 && !v.open);       // Lone R moves right on release.
+	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1); CHECK(v.selected == 0);
+	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1); CHECK(v.selected == 7);  // Wraps.
+	// L then R 3 frames later: chord, opens, releases move nothing.
+	Hold(&v, kOwBtnL, 3); Hold(&v, kOwBtnL | kOwBtnR, 2);
+	CHECK(v.open == 1);
+	Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1); CHECK(v.selected == 7 && v.open == 1);
+	// Both on the same frame: toggles closed.
+	Hold(&v, kOwBtnL | kOwBtnR, 1); Hold(&v, 0, 1);
+	CHECK(v.open == 0 && v.selected == 7);
+	// Exactly 4 frames apart still counts; 5 does not.
+	Hold(&v, kOwBtnL, 4); Hold(&v, kOwBtnL | kOwBtnR, 1); CHECK(v.open == 1);
+	Hold(&v, 0, 1);
+	Hold(&v, kOwBtnL, 5); Hold(&v, kOwBtnL | kOwBtnR, 1); CHECK(v.open == 1);  // Unchanged: too late.
+	Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1);                    // L moved (-1), then R moved (+1).
+	CHECK(v.selected == 7 && v.open == 1);
+	// L released before R goes down is two lone presses, not a chord.
+	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1); Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1);
+	CHECK(v.open == 1 && v.selected == 7);
+)
