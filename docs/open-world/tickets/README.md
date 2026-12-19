@@ -50,3 +50,17 @@ Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENT
 | 029 | [Power-ups as equipment + save v2](029-equipment.md) | 027 | gameplay + persistence |
 | 030 | [Equip slot in the screen](030-equip-slot-ui.md) | 029 | UI |
 | 031 | [Phase 3 acceptance](031-phase3-acceptance.md) | all | Claude + owner |
+
+## Phase 3b — deep world and generation v2
+
+| # | Ticket | Depends on | Kind |
+|---|---|---|---|
+| 032 | [Integer noise library](032-noise.md) | — | pure |
+| 033 | [Spike S5: vertical positions](033-spike-vertical.md) | — | spike |
+| 034 | [Chunk generator v2](034-gen-chunk.md) | 032 | pure |
+| 035 | [World preview image tool](035-gen-preview.md) | 034 | tooling |
+| — | Block registry (replaces the 3-tile enum) | Phase 3 merged | to write |
+| — | Chunked edit store outside the rollback snapshot | — | to write (netcode, Claude/Sonnet) |
+| — | Vertical re-base | 033 | to write |
+| — | Open-world tileset and block art | registry | to write (QUESTIONS G10) |
+| — | Generator v2 in the game (deep world) | all above | to write |
