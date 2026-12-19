@@ -31,3 +31,10 @@ The game can write its rendered frame to an image file, so agents and Claude can
 
 ## Out of scope
 Video capture and the menu.
+
+## Review (Claude, 2026-12-19)
+Qwen did this unattended through `tools/ow-night.sh` (the first runner trial) on `ow/013-frame-dump` (3ccc0ef), in
+36 minutes. The runner's checks all passed. Verdict: **accept.**
+- `src/frame_dump.c/.h` holds a plain BMP writer. `main.c` gets 5 lines, after the overlays, and stays CRLF.
+- I ran it myself: two `SMW_SHOT=300:…:quit` runs gave byte-identical 172,086-byte BMPs, which is the 012 same-seed
+  check. The PNG shows the level with Mario.
