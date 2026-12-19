@@ -680,6 +680,7 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 #endif
 // SMW_OW_SCRIPT=1|2: scripted local pad (walk, dig forward, dig down, jump) for online open-world tests; one step per call.
 // SMW_OW_SCRIPT=4|5: 1|2 plus inventory buttons.
+// SMW_OW_SCRIPT=6: placing check (see below).
 // SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
 static bool OwScriptPad(uint32 *pad) {
   static int script = -1;
@@ -687,6 +688,11 @@ static bool OwScriptPad(uint32 *pad) {
     script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
   static unsigned tick;
   unsigned s = tick++ / 60 % 10;
+  if (script == 6) {  // Placing check: every 60 frames nudge left 2-6 frames, tap right once, release, then tap X (place or dig). Use SMW_OW_GIVE=1 SMW_OW_TRACE=1.
+    unsigned t = tick > 120 ? (tick - 120) % 60 : 99, n = tick > 120 ? (tick - 120) / 60 % 3 + 1 : 0;
+    *pad = t < n * 2 ? 0x40 : t >= 10 && t < 12 ? 0x80 : t >= 30 && t < 33 ? 0x200 : 0;
+    return true;
+  }
   if (script == 3) {
     static const unsigned t[][2] = { {200, 0x220}, {212, 0}, {260, 0x200}, {270, 0}, {300, 0x200}, {310, 0}, {340, 0x200}, {350, 0}, {380, 0x200}, {390, 0}, {440, 0x800}, {450, 0}, {480, 0xC00}, {490, 0}, {520, 0x200}, {530, 0}, {560, 0x400}, {563, 0xC00}, {570, 0} };
     *pad = 0;

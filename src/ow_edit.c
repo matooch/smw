@@ -1,4 +1,6 @@
 // Open-world digging (ticket 008). Includes game headers, so the Makefile keeps it out of the unit tests.
+#include <stdio.h>
+#include <stdlib.h>
 #include "ow_edit.h"
 #include "ow_aim.h"
 #include "ow_inv.h"
@@ -83,7 +85,14 @@ void OwPlayerEdit(int player) {
       if (tile)
         OwInvAdd(inv, tile);  // Full: the block is lost.
     }
-  } else if (g_ow.edit_mode[player] == kOwEditPlace && air && OwInvSelectedItem(inv) && !BodyInTile(tx, ty)) {
+  } else if (g_ow.edit_mode[player] == kOwEditPlace && air && OwInvSelectedItem(inv)) {
+    if (BodyInTile(tx, ty)) {
+      if (getenv("SMW_OW_TRACE"))
+        printf("ow place blocked p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
+      return;
+    }
+    if (getenv("SMW_OW_TRACE"))
+      printf("ow place p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
     if (OwSetTile(tx, ty, OwTileToMap16(OwInvSelectedItem(inv)))) {
       OwInvTakeSelected(inv);
       g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
