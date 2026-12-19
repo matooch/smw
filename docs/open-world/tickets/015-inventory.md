@@ -40,3 +40,16 @@ Phase: 2 · Depends on: 014 · Branch: ow/015-inventory · Status: todo
 
 ## Out of scope
 Drawing (016 and 017) and item drops as sprites.
+
+## Review (Claude, 2026-12-19)
+A Sonnet subagent did this on `ow/015-inventory` (8fee19a, bfd7848), on top of 014. Verdict: **accept.**
+- Pure rules and tests are in `src/ow_inv.c` (stacking, overflow, chord timing). `g_ow.inv[4]` replaces `selected`,
+  and is saved and hashed.
+- Dig adds the dug type to the inventory. Placing spends from the selected slot, and only after a successful write.
+- L/R are read per player, then cleared from the pad bytes, so SMW's L/R scroll and the L+A debug counter never see
+  them. The scroll is also gated.
+- While the inventory is open, that player's input is masked inside the simulation.
+- The scripted pad moved to `OwScriptPad()`, so it works offline too. Scripts 3–5 are new.
+- `make test` is ok ×6, there are no warnings, and line endings are kept. The self-check is clean, and both
+  two-instance runs (with and without L/R chords) have no divergence.
+- Not checked: the extra-player L/R path, and `SMW_OW_GIVE`. Both machines must set `SMW_OW_GIVE` online.
