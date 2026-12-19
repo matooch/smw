@@ -1023,7 +1023,7 @@ void InitAndMainLoop_ProcessGameMode() {  // 009322
   // The first frame runs the boot sequence (src/ow_mode.c); the stock level load
   // (mode 11 -> 12 -> fade -> 20) then runs unchanged. This is the only game-file
   // edit; everything else lives in src/ow_mode.c.
-  if (g_ow_active)
+  if (g_ow.active)
     OwBootStep();
   kInitAndMainLoop_GameModePtrs[misc_game_mode]();
 }

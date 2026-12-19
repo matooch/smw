@@ -7,8 +7,20 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-extern bool g_ow_active;      // True once --open-world was parsed.
-extern uint64_t g_ow_seed;    // The seed for later tickets; not used yet.
+// All open-world state outside g_ram. Saved with rollback states and co-op checkpoints
+// (OwSaveLoad) and folded into the gameplay hash (OwHash), only while active. Later
+// tickets add fields here. Fixed-size fields only; zero-initialised.
+typedef struct OwState {
+  uint64_t seed;
+  uint8_t active;           // True once --open-world was parsed.
+  uint8_t booted;           // OwBoot has run. In the snapshot so a rollback to before the boot re-runs it, matching g_ram.
+  uint8_t selected[4];
+  uint16_t dig_cooldown[4];
+} OwState;
+extern OwState g_ow;
+struct SaveLoadInfo;
+void OwSaveLoad(struct SaveLoadInfo *sli);
+uint32_t OwHash(uint32_t h);  // FNV-1a continuation of h over the state.
 void OwBoot(void);            // Runs the whole boot-to-level sequence once.
 void OwBootStep(void);        // Per-frame hook: runs OwBoot on the first frame.
 

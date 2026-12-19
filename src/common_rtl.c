@@ -6,6 +6,7 @@
 #include "snes/snes.h"
 #include "snes/cpu.h"
 #include "variables.h"
+#include "ow_mode.h"
 
 struct StateRecorder;
 
@@ -524,6 +525,8 @@ static void TransferCoopState(SaveLoadInfo *sli) {
   SmwAlternatingSaveLoad(sli);
   if (g_simultaneous_coop)
     SmwSimultaneousSaveLoad(sli);
+  if (g_ow.active)
+    OwSaveLoad(sli);
 }
 
 static void TransferRollbackState(SaveLoadInfo *sli) {
@@ -540,6 +543,8 @@ static void TransferRollbackState(SaveLoadInfo *sli) {
   ppu_saveload(g_my_ppu, sli);
   SmwAlternatingSaveLoad(sli);
   SmwSimultaneousSaveLoad(sli);
+  if (g_ow.active)
+    OwSaveLoad(sli);
 }
 
 void RtlSaveRollbackState(ByteArray *state) {

@@ -35,6 +35,7 @@
 #include <SDL_timer.h>
 
 #include "coop.h"
+#include "ow_mode.h"
 #include "smw_rtl.h"
 #include "util.h"
 #include "assets/smw_assets.h"
@@ -209,7 +210,8 @@ static uint32 AssetHash(void) {
 
 static uint32 GameplayHash(void) {
   uint32 hash = HashBytes(2166136261u, g_ram, sizeof(g_ram));
-  return HashBytes(hash, g_sram, g_sram_size);
+  hash = HashBytes(hash, g_sram, g_sram_size);
+  return g_ow.active ? OwHash(hash) : hash;
 }
 
 static void CloseConnection(CoopSocket *socket) {

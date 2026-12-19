@@ -7,29 +7,68 @@
 // overworld map ever runs. The seed is stored for later tickets; the level is fixed.
 //
 // One game file is edited (src/smw_00.c): InitAndMainLoop_ProcessGameMode checks
-// g_ow_active and runs the boot sequence once before the mode dispatch. Everything
+// g_ow.active and runs the boot sequence once before the mode dispatch. Everything
 // else lives in this file.
+#include <stdio.h>
+#include <stdlib.h>
+#include "ow_mode.h"
 #include "common_rtl.h"
 #include "consts.h"
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include "assets/smw_assets.h"
+#include "snes/saveload.h"
+#include "util.h"
 
 // The level we drop into: level 0x01 - the fixed boot level for ticket 004, named by
 // number only (the asset name decode was unreliable; see the spike note).
 #define kOwBootLevel 0x01
 
-bool g_ow_active;
-uint64_t g_ow_seed;
+OwState g_ow;
 
-// True until the boot sequence has run (set at the end of OwBoot).
-static bool g_ow_boot_done;
+void OwSaveLoad(SaveLoadInfo *sli) {
+  // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
+#define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
+  X(seed); X(active); X(booted); X(selected); X(dig_cooldown);
+#undef X
+}
+
+static uint32_t HashField(uint32_t h, const void *data, size_t size) {
+  for (size_t i = 0; i < size; i++)
+    h = (h ^ ((const uint8_t *)data)[i]) * 16777619u;
+  return h;
+}
+
+uint32_t OwHash(uint32_t h) {
+#define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
+  X(seed); X(active); X(booted); X(selected); X(dig_cooldown);
+#undef X
+  return h;
+}
+
+// SMW_OW_SELFCHECK=1: once, a while after boot, save the state, change a field, load it back
+// and check the field and the hash returned. Debug only; never runs without the variable.
+static void OwSelfCheck(void) {
+  static int frames;
+  if (++frames != 60)
+    return;
+  ByteArray state = {0};
+  uint32_t before = OwHash(0);
+  RtlSaveRollbackState(&state);
+  g_ow.selected[0] ^= 5;
+  g_ow.dig_cooldown[3] += 7;
+  RtlLoadRollbackState(&state);
+  bool ok = g_ow.selected[0] == 0 && g_ow.dig_cooldown[3] == 0 && OwHash(0) == before;
+  printf(ok ? "ow selfcheck: snapshot ok\n" : "ow selfcheck: snapshot FAILED\n");
+  fflush(stdout);
+  ByteArray_Destroy(&state);
+}
 
 void OwBoot(void) {
-  if (g_ow_boot_done)
+  if (g_ow.booted)
     return;
-  g_ow_boot_done = true;
+  g_ow.booted = true;
 
   // Same PPU state as a fresh reset: the game starts from black. This also sets
   // misc_game_mode = 0 and clears the first 8 KB of RAM.
@@ -100,10 +139,12 @@ void OwBoot(void) {
   GameMode11_LoadSublevel_0096D5();
 }
 
-// Called every frame from InitAndMainLoop_ProcessGameMode while g_ow_active. The first
+// Called every frame from InitAndMainLoop_ProcessGameMode while g_ow.active. The first
 // frame runs OwBoot (which leaves misc_game_mode at 18); later frames return at once, so
 // the stock mode dispatch runs the level load unchanged.
 void OwBootStep(void) {
-  if (!g_ow_boot_done)
+  if (!g_ow.booted)
     OwBoot();
+  else if (getenv("SMW_OW_SELFCHECK"))
+    OwSelfCheck();
 }

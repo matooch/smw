@@ -712,8 +712,8 @@ int main(int argc, char** argv) {
   // later tickets; the level is fixed. OwBoot runs from the first game frame via the
   // hook in InitAndMainLoop_ProcessGameMode (src/smw_00.c), once the game is initialized.
   if (argc >= 2 && strcmp(argv[0], "--open-world") == 0) {
-    g_ow_active = true;
-    g_ow_seed = strtoull(argv[1], NULL, 10);
+    g_ow.active = true;
+    g_ow.seed = strtoull(argv[1], NULL, 10);
     argc -= 2, argv += 2;
   }
   if (argc && strcmp(argv[0], "--simultaneous-coop") == 0) {
