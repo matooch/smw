@@ -22,3 +22,17 @@ placing.
 
 ## Out of scope
 Placing reach beyond adjacent tiles.
+
+## Review (Claude, 2026-12-19)
+A Sonnet subagent did this on `ow/018-placement-fixes` (c240501, b9025c6), on top of 015. Verdict: **accept, with
+one fix of mine.**
+- The body box is now SMW's real Mario clip box (`smw_03.c:3414`, 272–273): x+2..x+13, with the height by power-up.
+  Bubbled, dead and dying players are skipped.
+- On its own that gained only 2 px, because the front aim (`(x+8)>>4 ± 1`) still pointed into the body in 5 of 16
+  positions.
+- My commit aims at the first tile fully past the clip box: `((x+13)>>4)+1` facing right, `((x+2)>>4)-1` facing
+  left. A new test checks every x from 32 to 1023, both facings: the target is never in the body and is always the
+  adjacent tile.
+- `make test` passes, there are no warnings, and the self-check is clean. Sonnet's two-instance run had no
+  divergence.
+- Owner: check whether digging into a wall still feels right with the new aim.
