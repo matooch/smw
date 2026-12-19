@@ -4,6 +4,8 @@
 #include "variables.h"
 #include "assets/smw_assets.h"
 #include "snes/snes.h"
+#include "ow_mode.h"
+#include "ow_level.h"
 void (*kBufferScrollingTiles_Layer1_Main_PtrsLong058823[32])(void) = {
     &BufferScrollingTiles_Layer1,
     &BufferScrollingTiles_Layer1,
@@ -338,6 +340,8 @@ void LoadSublevel() {  // 05801e
   }
   blocks_screen_to_place_current_object = 0;
   BeginLoadingLevelData();
+  if (g_ow.active)
+    OwFillLevelTable();  // After the level's own objects, before sprites.
   if (sign8(misc_game_mode - 34))
     LoadSublevel_02A751();
 }
@@ -2504,7 +2508,8 @@ bool LoadLevel() {  // 05d796
 LABEL_47:
   if (counter_sublevels_entered && !flag_active_bonus_game && ow_level_number_lo == 36)
     LoadLevel_HandleChocolateIsland2Gimmick();
-
+  if (g_ow.active)
+    OwSpawnPlayer();
   return false;
 }
 

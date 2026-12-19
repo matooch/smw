@@ -4,6 +4,7 @@
 #include "smw_rtl.h"
 #include "snes/ppu.h"
 #include "variables.h"
+#include "ow_mode.h"
 
 void (*kProcessMinorExtendedSprites_MinorExtendedSpritesPtrs[12])(uint8 k) = {
     &ProcessMinorExtendedSprites_Return, &MExtSpr01_BrickPiece,  &MExtSpr02_SmallStar,   &MExtSpr03_EggShell,
@@ -3058,6 +3059,8 @@ static void LoadWideLevelSprites(void) {
 }
 
 void ParseLevelSpriteList() {  // 02a7fc
+  if (g_ow.active)
+    return;
   if (counter_global_frames & 1)
     return;
   ParseLevelSpriteList_Entry2();
@@ -3390,6 +3393,8 @@ void InitializeAllSpritesOnLevelLoad() {  // 02abf2
 }
 
 void LoadSpritesOnLevelLoad() {  // 02ac5c
+  if (g_ow.active)
+    return;  // Open world: no level sprites.
   if (misc_level_layout_flags & 1) {
     uint8 v5 = camera_layer1_scrolling_direction;
     camera_layer1_scrolling_direction = 1;

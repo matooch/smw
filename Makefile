@@ -23,7 +23,7 @@ endif
 # src/ow_mode.c is excluded: it is the only open-world file that may include game headers
 # (src/types.h's #pragma warning fails under the tests' -Werror).
 TESTS:=$(wildcard tests/*_test.c)
-OW_SRCS:=$(filter-out src/ow_mode.c,$(wildcard src/ow_*.c))
+OW_SRCS:=$(filter-out src/ow_mode.c src/ow_level.c,$(wildcard src/ow_*.c))
 
 all: $(TARGET_EXEC) smw_assets.dat
 $(TARGET_EXEC): $(OBJS) $(RES)
