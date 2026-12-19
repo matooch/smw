@@ -27,6 +27,9 @@ static inline uint8_t OwMergeMask(uint8_t m) { return g_ow.active ? m & ~0x40 : 
 bool OwXPressed(void);        // X of the loaded player context (io_controller_press2 / hold2 bit 0x40).
 bool OwXHeld(void);
 void OwSelfCheckFrame(uint32_t inputs);  // SMW_OW_SELFCHECK=1: after each plain frame; see ow_mode.c.
+void OwShiftWorld(int screens);        // Spike S2: shift every world X by whole screens (src/ow_shift.c).
+void OwShiftTestStep(void);            // SMW_OW_SHIFT_TEST: scene and shifts, once per frame.
+void OwShiftTestAfterFrame(uint32_t inputs);  // SMW_OW_SHIFT_TEST=2: the diff run.
 void OwBootStep(void);        // Per-frame hook: runs OwBoot on the first frame.
 
 #endif

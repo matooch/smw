@@ -2083,3 +2083,17 @@ int SmwLevelPauseState(void) {
   // The same test the level's pause code uses before Select exits.
   return (ow_level_tile_settings[ow_level_number_lo] & 0x80) && (int8)misc_exit_level_action <= 0 ? 2 : 1;
 }
+
+// Spike S2 (docs/open-world/spikes/S2-positions.md): move the co-op state kept outside g_ram by whole screens.
+void SmwShiftCoopState(int screens) {
+  for (int p = 0; p < kSmwMaxPlayers; ++p) {
+    g_coop[p].bubble_x += screens * 256 * kLocalActorScale;
+    if (p > 0 && g_coop[p].active) {
+      CTX16(p, player_xpos) += screens * 256;
+      CTX16(p, player_current_xpos) += screens * 256;
+      CTX16(p, player_cape_hitbox_x) += screens * 256;
+      CTX16(p, yoshi_xpos) += screens * 256;
+    }
+  }
+  g_coop_focus[0].focus += screens * 256;
+}

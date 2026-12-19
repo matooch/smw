@@ -57,6 +57,7 @@ uint32_t OwHash(uint32_t h) {
 typedef struct SelfCheckFrame { uint32_t controllers, extra; uint8_t apu_port2; } SelfCheckFrame;
 
 void OwSelfCheckFrame(uint32_t inputs) {
+  OwShiftTestAfterFrame(inputs);
   static int enabled = -1;  // Read the environment once; later frames cost one compare.
   if (enabled < 0)
     enabled = getenv("SMW_OW_SELFCHECK") != NULL && g_ow.active;
@@ -179,6 +180,7 @@ void OwBoot(void) {
 void OwBootStep(void) {
   if (!g_ow.booted)
     OwBoot();
+  OwShiftTestStep();
 }
 
 bool OwXPressed(void) { return (io_controller_press2 & 0x40) != 0; }
