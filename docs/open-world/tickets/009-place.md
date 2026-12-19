@@ -25,3 +25,22 @@ X aimed at an air tile places one block type (dirt) there, unless a player's bod
 
 ## Out of scope
 Inventory counts, other block types.
+
+## Review (Claude, 2026-12-19)
+Implemented by a Sonnet subagent on `ow/009-place` (1148cfe), branched from `ow/008-dig`.
+Verdict: **accept, pending the owner's play checks.**
+- `OwSetTile` writes 0x100 by running GenerateTile kind 2, then patching the table and the queued stripe's 4 Map16 words.
+- Dig or place is latched on the first frame of a press and kept in `g_ow.edit_mode[4]`, which is snapshotted and hashed.
+- The body-overlap check covers all simultaneous players. It is pure and unit-tested.
+- Trace results:
+  - A 5-step staircase was built and climbed.
+  - Placing into your own body or player 2's body is blocked.
+  - Holding X never alternates between dig and place.
+  - VRAM updates.
+  - The self-check with 30 edits passed 7 windows.
+- `make -j8` gives no warnings and `make test` is ok ×4.
+- Follow-ups for the owner to decide:
+  - The full 16-px body box blocks placing in front unless Mario is flush with the tile.
+  - Dead or bubbled players still block placement.
+- Seen in passing: host and joiner both started with `--open-world 1234` ran 4,200 frames with no divergence, but no
+  edits went through the netplay input path. Ticket 010 covers this.
