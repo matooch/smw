@@ -1914,6 +1914,8 @@ static void SmwDrawCoopHud(void) {
   HudTile(kHudStarX + (stars >= 10 ? 16 : 8), kHudRow1Y, stars % 10, digit);
 
   // The reserve, one slot per player: frames always, the selection in gold with a chevron above, the hold meter below.
+  if (g_ow.active)
+    return;  // Open world: the hotbar HUD replaces the reserve slots (draw side only).
   int slots_x = kHudSlotsCenter - (n * kHudSlotPitch - 1) / 2;
   for (int s = 0; s < n; ++s)
     HudSlot(slots_x + s * kHudSlotPitch, kHudSlotY, g_reserve[s], s == g_reserve_sel);
@@ -1936,7 +1938,7 @@ void SmwDrawPpuFrame(void) {
   // From the level's fade-in to its fade-out, so the classic status bar never shows first.
   bool coop_hud = g_simultaneous_coop && g_ppu->drawStatusBar && !SmwCoopBossRoom();
   g_ppu->hudCapture = coop_hud ? g_coop_hud[0] : NULL;
-  g_ppu->hudSpriteIndex = player_current_item_box ? (misc_nmito_use_flag & 0x40 ? 0 : 0xe0) / 2 : -1;
+  g_ppu->hudSpriteIndex = player_current_item_box && !g_ow.active ? (misc_nmito_use_flag & 0x40 ? 0 : 0xe0) / 2 : -1;
   SimpleHdma hdma_chans[3];
 
   Dma *dma = g_dma;
