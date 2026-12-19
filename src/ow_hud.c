@@ -144,22 +144,30 @@ static void Stack(const Canvas *c, int x, int y, int item, int count) {
   Number(c, nx, y + kCell - 8, count, 0xffffffff);
 }
 
-// Inventory screen (ticket 017) of player p: 4 rows x 8, hotbar on top, cursor, held stack, info strip below.
+// Inventory screen (ticket 017) of player p: 4 rows x 8, hotbar on top, cursor, held stack, info strip below,
+// and the equip cell (ticket 030) under the grid.
 void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) {
   const OwInv *v = &g_ow.inv[p];
   if (!v->open)
     return;
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   int x0 = (256 - kBarW) / 2, y0 = 40;
-  Fill(&c, x0 - 6, y0 - 6, kBarW + 12, 4 * kCell + 12 + 14, 0xff10141c);
+  int ex = x0, ey = y0 + 4 * kCell + 6;  // Equip cell: one cell below the grid, left-aligned.
+  int info_y = ey + kCell + 5;
+  Fill(&c, x0 - 6, y0 - 6, kBarW + 12, info_y + 13 - (y0 - 6), 0xff10141c);
   for (int i = 0; i < kOwSlots; i++) {
     int sx = x0 + i % 8 * kCell, sy = y0 + i / 8 * kCell + (i >= 8) * 3;  // A gap under the hotbar row.
     Fill(&c, sx, sy, kCell, kCell, i == v->cursor ? 0xffffd23f : 0xff3a4150);
     Fill(&c, sx + 1, sy + 1, kCell - 2, kCell - 2, i == v->selected ? 0xff4a4220 : 0xff1e222c);
     Stack(&c, sx, sy, v->item[i], v->count[i]);
   }
+  Fill(&c, ex, ey, kCell, kCell, v->cursor == 32 ? 0xffffd23f : 0xff3a4150);  // The equip cell, with its label.
+  Fill(&c, ex + 1, ey + 1, kCell - 2, kCell - 2, 0xff1e222c);
+  Icon(&c, ex + 1, ey + 1, v->equip);
+  Text(&c, ex + kCell + 4, ey + 3, "EQUIP", 0xffffffff);
   if (v->hcount) {  // The held stack rides on the cursor, offset so the slot underneath stays visible.
-    int sx = x0 + v->cursor % 8 * kCell + 5, sy = y0 + v->cursor / 8 * kCell + (v->cursor >= 8) * 3 + 5;
+    int sx = v->cursor == 32 ? ex + 5 : x0 + v->cursor % 8 * kCell + 5;
+    int sy = v->cursor == 32 ? ey + 5 : y0 + v->cursor / 8 * kCell + (v->cursor >= 8) * 3 + 5;
     Fill(&c, sx, sy, kCell, kCell, 0xffffd23f);
     Fill(&c, sx + 1, sy + 1, kCell - 2, kCell - 2, 0xff2c3040);
     Stack(&c, sx, sy, v->hitem, v->hcount);
@@ -167,5 +175,5 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
   char info[48];  // World tile of the player, from the saved player context (p is a game player).
   int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8) / 16, ty = (*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16) / 16;
   snprintf(info, sizeof(info), "SEED %llu  X %d Y %d", (unsigned long long)g_ow.seed, tx, ty);
-  Text(&c, x0, y0 + 4 * kCell + 7, info, 0xffffffff);
+  Text(&c, x0, info_y, info, 0xffffffff);
 }
