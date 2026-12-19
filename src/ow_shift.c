@@ -1,5 +1,5 @@
 // Spike S2 (ticket 019): shift every world X position in the game by whole screens.
-// The list is the proof for docs/open-world/spikes/S2-positions.md; ticket 021 reuses OwShiftWorld.
+// The list is the proof for docs/open-world/spikes/S2-positions.md; OwRebaseStep (ow_level.c) calls OwShiftWorld.
 //
 // SMW stores a world X as a 16-bit value, or as a low byte plus a high byte (the screen number). A shift of
 // N screens (N * 256 px) leaves every low byte alone, so only 16-bit values and high bytes change.
@@ -98,8 +98,8 @@ void OwShiftWorld(int screens) {
   // Boo ring centres (two rings).
   Hi(&cluster_spr04_boo_ring1_center_xpos_hi, 2, screens);
 
-  // Per-screen tables, indexed by screen number: rotate by the shift (the test shifts by half the table).
-  // See SwapTileHalves; shifts other than +-16 screens are not supported for these.
+  // Per-screen tables (item memory, subscreen exits) are the caller's job, like the tile table: OwRebaseStep moves
+  // them, SwapTileHalves swaps them.
 
   // Co-op state kept outside g_ram, and the other players' saved contexts.
   if (!(Omit() & 16)) SmwShiftCoopState(screens);

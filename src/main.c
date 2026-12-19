@@ -1084,13 +1084,15 @@ error_reading:;
           g_gamepad[0].axis_buttons = 0;
         // The local pad. Simultaneous play sends it and puts every player's input in its place.
         RtlCoopInput input = { 0x40000000u | (((uint32)g_input_state | g_gamepad[0].axis_buttons) & 0xfffu) };
-        {  // SMW_OW_SCRIPT=1|2: scripted local pad (walk, dig forward, dig down, jump) for online open-world tests.
+        {  // SMW_OW_SCRIPT=1|2: scripted local pad (walk, dig forward, dig down, jump) for online open-world tests; 3|4: host|joiner run right forever, jumping and digging down (every 300 | 200 frames), to cross re-bases.
           static int script = -1;
           if (script < 0)
             script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
           static unsigned tick;
-          unsigned s = tick++ / 60 % 10;
-          if (script)
+          unsigned s = tick++ / 60 % 10, t = tick;
+          if (script >= 3)  // Run right; B in bursts; stop and dig the tile under the feet for 6 frames now and then.
+            input.controllers = 0x40000000u | ((t % (script == 3 ? 300 : 200)) < 6 ? 0x220 : 0x82 | (t % 40 < 16 ? 1 : 0));
+          else if (script)
             input.controllers = 0x40000000u | (s < 2 ? (script == 1 ? 0x80 : 0x40) : s < 4 ? 0x200 : s < 5 ? 0x220 : s < 6 ? 0x1 : s < 7 ? 0x200 : 0);
         }
         CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= coop_due);
@@ -1187,6 +1189,7 @@ error_reading:;
     }
     uint32 inputs = (uint32)(packed & 0xffffff);
     inputs |= GetActiveControllers();
+    OwWalkPad(&inputs);
     RtlSetExtraInputs((uint32)((packed >> 24) & 0xffffff));
     bool is_replay = RtlRunFrame(inputs);
     if (g_menu.speed == 2) {
