@@ -15,8 +15,8 @@ void OwAimTarget(int xpos, int ypos, int facing_right, int up, int down, int big
 	}
 }
 
-bool OwDigAllowed(int tx, int ty) {
-	return tx >= 2 && tx < kOwWindowW - 2 && ty >= 0 && ty < 25;
+bool OwDigAllowed(int x0, int tx, int ty) {
+	return tx >= 0 && tx < kOwWindowW && x0 + tx >= 2 && x0 + tx < kOwWorldW - 2 && ty >= 0 && ty < 25;
 }
 
 int OwEditLatch(bool allowed, bool solid) {
