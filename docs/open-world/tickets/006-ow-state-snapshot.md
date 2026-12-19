@@ -28,3 +28,17 @@ checkpoints and included in the gameplay hash, so later tickets only add fields.
 
 ## Out of scope
 Network transfer of the seed (ticket 009).
+
+## Review (Claude, 2026-12-19)
+Implemented by a Sonnet subagent on `ow/006-ow-state`, branched from 004's tip 9b7b985 while 004 is still being fixed.
+Verdict: **accept** (a78e030 + review fix b428c1f).
+- The agent converted `src/common_rtl.c`, `src/main.c` and `src/smw_00.c` from CRLF to LF (a 9,700-line diff).
+  Claude restored CRLF in b428c1f; the real change is 75 lines across 6 files. **Rule for all tickets: keep each
+  file's line endings.**
+- `OwSaveLoad` and the `OwHash` fold run only when `g_ow.active`, so normal saves, checkpoints and hashes are
+  unchanged. The fields are serialized one by one, so padding never enters the bytes. `booted` joined the struct;
+  that's reasonable.
+- `make -j8` has no warnings. `make test` ok ×3. `SMW_OW_SELFCHECK=1 ./smw --open-world 1` prints
+  `ow selfcheck: snapshot ok`. Plain `./smw` runs cleanly.
+- Not tested: a real online co-op link.
+- Expect a text conflict with 004's fix in `src/ow_mode.c` when merging.
