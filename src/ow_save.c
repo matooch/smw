@@ -1,10 +1,11 @@
 #include "ow_save.h"
 #include <string.h>
+#include "ow_hp.h"
 #include "ow_rebase.h"
 #include "ow_world.h"
 
 static const uint8_t kMagic[5] = { 'S', 'M', 'W', 'O', 'W' };
-enum { kHead = 5 + 1 + 8 + 6, kInvBytes = 2 * kOwSlots + 1 };
+enum { kHead = 5 + 1 + 8 + 6, kInvBytes = 2 * kOwSlots + 3 };  // Version 2: selected, equip and hp.
 
 static uint32_t Fnv(const uint8_t *p, size_t n) {
   uint32_t h = 2166136261u;
@@ -24,6 +25,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   Put(p, d->seed, 8), Put(p + 8, d->window_x0, 2), Put(p + 10, d->xpos, 2), Put(p + 12, d->ypos, 2), p += 14;
   for (int i = 0; i < 4; i++) {
     memcpy(p, d->inv[i].item, kOwSlots), memcpy(p + kOwSlots, d->inv[i].count, kOwSlots), p[2 * kOwSlots] = d->inv[i].selected;
+    p[2 * kOwSlots + 1] = d->inv[i].equip, p[2 * kOwSlots + 2] = d->hp[i];
     p += kInvBytes;
   }
   Put(p, d->edits.count, 4), p += 4;
@@ -34,12 +36,16 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
 }
 
 const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out) {
-  if (n < kHead + 4 * kInvBytes + 4 + 4 || memcmp(in, kMagic, 5))
+  if (n < 5 + 1 || memcmp(in, kMagic, 5))  // The size check below rejects anything shorter than the header.
     return "not an open-world save (or truncated)";
-  if (in[5] != kOwSaveVersion)
+  int ver = in[5];
+  if (ver != 1 && ver != kOwSaveVersion)
     return "unknown save version";
-  uint32_t count = (uint32_t)Get(in + kHead + 4 * kInvBytes, 4);
-  if (count > kOwMaxEdits || n != kHead + 4 * kInvBytes + 4 + (size_t)count * 4 + 4)
+  size_t ib = 2 * kOwSlots + (ver == 1 ? 1 : 3);  // Version 1 has no equip/hp bytes.
+  if (n < kHead + 4 * ib + 4 + 4)
+    return "not an open-world save (or truncated)";
+  uint32_t count = (uint32_t)Get(in + kHead + 4 * ib, 4);
+  if (count > kOwMaxEdits || n != kHead + 4 * ib + 4 + (size_t)count * 4 + 4)
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
     return "checksum mismatch";
@@ -53,13 +59,22 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (out->window_x0 % kOwRebaseCols || out->window_x0 > kOwWorldW - kOwWindowW)
     return "bad window position";
   const uint8_t *p = in + kHead;
-  for (int i = 0; i < 4; i++, p += kInvBytes) {
+  for (int i = 0; i < 4; i++, p += ib) {
     memcpy(out->inv[i].item, p, kOwSlots), memcpy(out->inv[i].count, p + kOwSlots, kOwSlots), out->inv[i].selected = p[2 * kOwSlots];
     for (int s = 0; s < kOwSlots; s++)
-      if (p[s] >= kOwTileCount || p[kOwSlots + s] > kOwMaxStack || (p[s] == 0) != (p[kOwSlots + s] == 0))
+      if ((p[s] >= kOwTileCount && !OwItemPowerUp(p[s])) || p[kOwSlots + s] > kOwMaxStack ||
+          (OwItemPowerUp(p[s]) && p[kOwSlots + s] > 1) || (p[s] == 0) != (p[kOwSlots + s] == 0))
         return "bad inventory";
     if (out->inv[i].selected >= kOwHotbar)
       return "bad inventory";
+    if (ver == 1)
+      out->hp[i] = kOwMaxHp;  // Version 1: nothing was equipped and HP was not saved; start full.
+    else {
+      out->inv[i].equip = p[2 * kOwSlots + 1];
+      out->hp[i] = p[2 * kOwSlots + 2];
+      if ((out->inv[i].equip >= kOwTileCount && !OwItemPowerUp(out->inv[i].equip)) || out->hp[i] > kOwMaxHp)
+        return "bad equip or hp";
+    }
   }
   p += 4;
   out->edits.count = count;

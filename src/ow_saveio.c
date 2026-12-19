@@ -87,9 +87,11 @@ void OwSaveBoot(void) {
   g_ow.window_x0 = g_loaded.window_x0;
   g_ow.edits = g_loaded.edits;
   memcpy(g_ow.inv, g_loaded.inv, sizeof(g_ow.inv));
+  for (int p = 0; p < 4; p++)
+    g_ow.hp[p].hp = g_loaded.hp[p];  // Ticket 029: HP comes back with the world (armor does not save).
   g_spawn = true;
-  fprintf(stderr, "Open world: loaded %u edits, window %d, p0 slots %dx%d %dx%d\n", (unsigned)g_loaded.edits.count, g_loaded.window_x0,
-          g_ow.inv[0].item[0], g_ow.inv[0].count[0], g_ow.inv[0].item[1], g_ow.inv[0].count[1]);
+  fprintf(stderr, "Open world: loaded %u edits, window %d, p0 slots %dx%d %dx%d equip %d hp %d\n", (unsigned)g_loaded.edits.count, g_loaded.window_x0,
+          g_ow.inv[0].item[0], g_ow.inv[0].count[0], g_ow.inv[0].item[1], g_ow.inv[0].count[1], g_ow.inv[0].equip, g_ow.hp[0].hp);
 }
 
 void OwSaveBootDone(void) { g_spawn = false; }
@@ -112,8 +114,10 @@ void OwSaveWrite(void) {
   d.xpos = *(uint16 *)SmwPlayerCtxByte(0, &player_xpos);
   d.ypos = *(uint16 *)SmwPlayerCtxByte(0, &player_ypos);
   memcpy(d.inv, g_ow.inv, sizeof(d.inv));
-  for (int p = 0; p < 4; p++)
-    OwInvReturnHeld(&d.inv[p]);  // A stack held by the inventory screen goes back in its slots.
+  for (int p = 0; p < 4; p++) {
+    d.hp[p] = g_ow.hp[p].hp;         // Ticket 029: HP saves with the world.
+    OwInvReturnHeld(&d.inv[p]);      // A stack held by the inventory screen goes back in its slots.
+  }
   if (!OwEditsSnapshot(&d.edits)) {
     fprintf(stderr, "Open world: world too full to save\n");
     return;
