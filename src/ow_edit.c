@@ -70,7 +70,7 @@ void OwPlayerEdit(int player) {
   int tx, ty;
   OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, (io_controller_hold1 & 8) != 0,
               (io_controller_hold1 & 4) != 0, player_current_power_up != 0, &tx, &ty);
-  bool allowed = OwDigAllowed(tx, ty);
+  bool allowed = OwDigAllowed(g_ow.window_x0, tx, ty);
   int o = (tx >> 4) * 0x1b0 + ty * 16 + (tx & 15);
   bool air = allowed && blocks_map16_table_lo[o] == 0x25 && blocks_map16_table_hi[o] == 0;
   if (g_ow.edit_mode[player] == kOwEditIdle)

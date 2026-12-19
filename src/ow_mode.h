@@ -33,6 +33,10 @@ bool OwXHeld(void);
 // With player p loaded and its io_controller_* set: runs that player's L/R inventory input, and blanks the input while the inventory is open.
 void OwPlayerInput(int p);
 void OwSelfCheckFrame(uint32_t inputs);  // SMW_OW_SELFCHECK=1: after each plain frame; see ow_mode.c.
+void OwShiftWorld(int screens);        // Shift every world X by whole screens (src/ow_shift.c); the re-base and the S2 test use it.
+void OwShiftTestStep(void);            // SMW_OW_SHIFT_TEST: scene and shifts, once per frame.
+void OwShiftTestAfterFrame(uint32_t inputs);  // SMW_OW_SHIFT_TEST=2: the diff run.
+bool OwWalkPad(uint32_t *pad);  // SMW_OW_WALK=1: scripted pad for a long walk; false when not enabled.
 void OwBootStep(void);        // Per-frame hook: runs OwBoot on the first frame.
 
 #endif

@@ -76,6 +76,7 @@ bool SmwCoopStoreReserve(uint8 item);
 // The co-op HUD's groups, for spreading them to the edges of a wide screen: left of the first, right from the second.
 enum { kCoopHudLeftEnd = 78, kCoopHudRightStart = 156 };
 uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical);
+void SmwShiftCoopState(int screens);
 bool SmwCoopLevelEdges(uint16 *left, uint16 *right);
 int SmwCoopLowestCameraY(void);
 int SmwLocalCoopZoomRows(void);

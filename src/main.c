@@ -695,6 +695,7 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 // SMW_OW_SCRIPT=1|2: scripted local pad (walk, dig forward, dig down, jump) for online open-world tests; one step per call.
 // SMW_OW_SCRIPT=4|5: 1|2 plus inventory buttons.
 // SMW_OW_SCRIPT=6: placing check (see below).
+// SMW_OW_SCRIPT=8|9: host|joiner run right forever, jumping and digging down every 300|200 frames, to cross re-bases (ticket 021).
 // SMW_OW_SCRIPT=7: inventory screen check (use SMW_OW_GIVE=1): L+R open, Y pick up slot 0, down, Y drop in the bag, Y, up, right x3, Y drop in slot 3, hold B to close; prints the slots and Mario's y.
 // SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
 static bool OwScriptPad(uint32 *pad) {
@@ -719,6 +720,11 @@ static bool OwScriptPad(uint32 *pad) {
       printf("ow inv t%u: open %d cur %d held %dx%d | s0 %dx%d s3 %dx%d s8 %dx%d | mario y %d\n", tick, v->open, v->cursor, v->hitem, v->hcount, v->item[0], v->count[0], v->item[3], v->count[3], v->item[8], v->count[8], (int)*(uint16 *)(g_ram + 0x96));
       fflush(stdout);
     }
+    return true;
+  }
+  if (script == 8 || script == 9) {  // Run right; B in bursts; stop and dig the tile under the feet for 6 frames now and then.
+    unsigned t = tick;
+    *pad = (t % (script == 8 ? 300 : 200)) < 6 ? 0x220 : 0x82 | (t % 40 < 16 ? 1 : 0);
     return true;
   }
   if (script == 3) {
@@ -1249,6 +1255,7 @@ error_reading:;
     if (OwScriptPad(&script_pad))
       inputs = script_pad;
     inputs |= GetActiveControllers();
+    OwWalkPad(&inputs);
     RtlSetExtraInputs((uint32)((packed >> 24) & 0xffffff));
     bool is_replay = RtlRunFrame(inputs);
     if (g_menu.speed == 2) {

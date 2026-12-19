@@ -12,7 +12,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "ow_aim.h"
+#include "ow_level.h"
 #include "ow_world.h"
+#include "ow_rebase.h"
 #include "coop.h"
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
@@ -61,6 +64,7 @@ uint32_t OwHash(uint32_t h) {
 typedef struct SelfCheckFrame { uint32_t controllers, extra; uint8_t apu_port2; } SelfCheckFrame;
 
 void OwSelfCheckFrame(uint32_t inputs) {
+  OwShiftTestAfterFrame(inputs);
   static int enabled = -1;  // Read the environment once; later frames cost one compare.
   if (enabled < 0)
     enabled = getenv("SMW_OW_SELFCHECK") != NULL && g_ow.active;
@@ -103,13 +107,13 @@ void OwBoot(void) {
   if (g_ow.booted)
     return;
   g_ow.booted = true;
-  // SMW_OW_X0=n starts in the window at world column n (multiple of 16, at most kOwWorldW - kOwWindowW).
+  // SMW_OW_X0=n starts in the window at world column n (rounded down to a multiple of kOwRebaseCols, at most kOwWorldW - kOwWindowW).
   // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0. Debug, offline only: a joiner does not have the variable.
   if (getenv("SMW_OW_GIVE"))
     for (int p = 0; p < 4; p++)
       g_ow.inv[p].item[0] = kOwDirt, g_ow.inv[p].count[0] = kOwMaxStack;
   if (getenv("SMW_OW_X0"))
-    g_ow.window_x0 = (uint16_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~15) % (kOwWorldW - kOwWindowW + 16);
+    g_ow.window_x0 = (uint16_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(kOwRebaseCols - 1)) % (kOwWorldW - kOwWindowW + 16);
 
   // Same PPU state as a fresh reset: the game starts from black. This also sets
   // misc_game_mode = 0 and clears the first 8 KB of RAM.
@@ -184,12 +188,69 @@ void OwBoot(void) {
   GameMode11_LoadSublevel_0096D5();
 }
 
+// SMW_OW_WALK=1 (one player, offline): the local pad is scripted to walk right to world column 2000, then back to
+// column 16, digging down at columns 100, 700 and 1500 on the way out. It prints whether each hole is still there when
+// it passes it again and at the end, then exits. It only reads game state and returns pad bits, like a player would,
+// so the self-check and rollback replay the pad it produced.
+bool OwWalkPad(uint32_t *pad) {
+  static const int kHoles[3] = {100, 700, 1500};
+  static int enabled = -1, dir = 1, dig, hole = -1, hx[3], hy[3], dug[3], seen[3];
+  static uint32_t tick;
+  if (enabled < 0)
+    enabled = getenv("SMW_OW_WALK") != NULL;
+  if (!enabled)
+    return false;
+  *pad = 0;
+  if (!g_ow.booted || misc_game_mode != 20)
+    return true;
+  uint32_t f = tick++;
+  int wx = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
+  if (f % 1200 == 0)
+    printf("ow walk: tick %u column %d x0 %d\n", f, wx, g_ow.window_x0);
+  if (dir > 0 && wx >= 2000)
+    dir = -1;
+  for (int i = 0; i < 3; i++) {
+    if (dir > 0 && !dug[i] && !dig && wx >= kHoles[i] && !player_in_air_flag) {
+      dig = 30;  // Stand still for 24 frames, then dig for 6.
+      hole = i;
+    }
+    if (dir < 0 && dug[i] && !seen[i] && wx <= hx[i] + 4) {
+      seen[i] = 1;
+      printf("ow walk: tick %u hole %d (column %d, row %d) on the way back: %s\n", f, i, hx[i], hy[i], OwTileAt(hx[i], hy[i]) == kOwAir ? "there" : "MISSING");
+    }
+  }
+  *pad = (dir > 0 ? 0x80 : 0x40) | 0x2 | (f % 40 < 16 ? 0x1 : 0);  // Walk, run, jump in bursts.
+  if (dig) {
+    *pad = dig > 6 ? 0 : 0x20 | 0x200;  // Down and X: dig the tile under the feet.
+    if (dig == 6) {
+      hx[hole] = wx;
+      hy[hole] = ((int16)player_ypos + 32) >> 4;
+    }
+    if (!--dig) {
+      dug[hole] = 1;
+      printf("ow walk: tick %u dug hole %d (column %d, row %d): %s now\n", f, hole, hx[hole], hy[hole], OwTileAt(hx[hole], hy[hole]) == kOwAir ? "air" : "solid");
+    }
+  }
+  if (dir < 0 && wx <= 18) {
+    printf("ow walk: done, tick %u\n", f);
+    for (int i = 0; i < 3; i++)
+      printf("ow walk: hole %d (column %d, row %d): %s\n", i, hx[i], hy[i], OwTileAt(hx[i], hy[i]) == kOwAir ? "there" : "MISSING");
+    fflush(stdout);
+    exit(0);
+  }
+  fflush(stdout);
+  return true;
+}
+
 // Called every frame from InitAndMainLoop_ProcessGameMode while g_ow.active. The first
 // frame runs OwBoot (which leaves misc_game_mode at 18); later frames return at once, so
 // the stock mode dispatch runs the level load unchanged.
 void OwBootStep(void) {
   if (!g_ow.booted)
     OwBoot();
+  OwShiftTestStep();
+  if (misc_game_mode == 20)
+    OwRebaseStep();
 }
 
 bool OwXPressed(void) { return (io_controller_press2 & 0x40) != 0; }
