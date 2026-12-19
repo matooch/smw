@@ -25,3 +25,19 @@ In open-world mode X no longer acts as run/fire; a per-player helper reports X h
 
 ## Out of scope
 Doing anything on X.
+
+## Review (Claude, 2026-12-19)
+Implemented by a Sonnet subagent on `ow/007-x-input`, branched from `ow/006-ow-state`.
+Verdict: **accept, pending the owner's play checks** (30258be).
+- X is masked out of the X-into-Y merge on all three input paths:
+  - the stock `PollJoypadInputs` (`src/smw_00.c`)
+  - `SmwAlternatingReadController` (`src/smw_player_setup.c`; 3–4 local players and online)
+  - `SmwStepExtraPlayer` (`src/smw_rtl.c`; simultaneous players 2–4)
+- Each path uses `OwMergeMask`. It is the identity when `g_ow.active` is off, so the normal game is unchanged.
+- A still merges as before. `OwXHeld` and `OwXPressed` read the raw hold2/press2 bit.
+- 14 insertions, 6 deletions. Line endings are kept.
+- `make -j8` gives no warnings; `make test` is ok ×3.
+- Owner to check:
+  - With `--open-world`, holding X walks and holding Y runs.
+  - Without the flag, X still runs.
+  - Player 2 behaves the same with `--simultaneous-coop 2 --open-world`.
