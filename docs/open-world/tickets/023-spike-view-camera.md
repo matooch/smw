@@ -31,3 +31,22 @@ camera? What would it cost, and in which steps?
 
 ## Out of scope
 Building it.
+
+## Review (Claude, 2026-12-19)
+A Sonnet subagent wrote the note on `ow/023-spike-view-camera` (88f3b62: `spikes/S4-view-camera.md`). The
+experiment is in 530350e: a `SMW_VIEWDX` re-render, which stays on the branch and is not merged.
+Verdict: **accept the note.**
+
+Recommendation: option A+.
+- One shared simulation camera.
+- A render-only view pass per client on a scratch PPU. Layer 1 is already drawn from the level table in co-op rooms,
+  so VRAM is not a limit.
+- The "near the camera" alive/cull/OAM tests become "near any player's view".
+
+I looked at the experiment PNG: the terrain shifts exactly 128 px, and the sprites don't re-project, as the note
+says.
+
+The largest piece is the sprite and player re-projection, ticket 5 of the note's breakdown. A leash of about 384 px
+is the fallback.
+
+Build tickets are to be cut after 021 lands, since re-base changes the same positions.
