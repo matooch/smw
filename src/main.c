@@ -1188,6 +1188,7 @@ error_reading:;
 
     if (!g_snes->disableRender)
       DrawPpuFrameWithPerf(true);
+    OwSelfCheckFrame(inputs);
 
     bool want_bug_in_title = (g_got_mismatch_count != 0);
     if (want_bug_in_title != has_bug_in_title) {

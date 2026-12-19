@@ -214,6 +214,8 @@ static uint32 GameplayHash(void) {
   return g_ow.active ? OwHash(hash) : hash;
 }
 
+uint32 CoopGameplayHash(void) { return GameplayHash(); }
+
 static void CloseConnection(CoopSocket *socket) {
   if (*socket != kInvalidSocket) {
     CloseSocket(*socket);

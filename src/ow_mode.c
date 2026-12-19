@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "coop.h"
+#include "common_cpu_infra.h"
 #include "common_rtl.h"
 #include "consts.h"
 #include "funcs.h"
@@ -47,22 +49,50 @@ uint32_t OwHash(uint32_t h) {
   return h;
 }
 
-// SMW_OW_SELFCHECK=1: once, a while after boot, save the state, change a field, load it back
-// and check the field and the hash returned. Debug only; never runs without the variable.
-static void OwSelfCheck(void) {
-  static int frames;
-  if (++frames != 60)
+// SMW_OW_SELFCHECK=1 (replaces ticket 006's one-shot snapshot test): every 300 frames save a rollback state,
+// let the game run 60 frames while recording the inputs it was fed, load the state, run the same 60 frames again
+// with those inputs the way a simultaneous-play rollback does (no sound), and compare the gameplay hashes.
+#define kSelfCheckPeriod 300
+#define kSelfCheckFrames 60
+typedef struct SelfCheckFrame { uint32_t controllers, extra; uint8_t apu_port2; } SelfCheckFrame;
+
+void OwSelfCheckFrame(uint32_t inputs) {
+  static int enabled = -1;  // Read the environment once; later frames cost one compare.
+  if (enabled < 0)
+    enabled = getenv("SMW_OW_SELFCHECK") != NULL && g_ow.active;
+  if (!enabled || !g_ow.booted)
     return;
-  ByteArray state = {0};
-  uint32_t before = OwHash(0);
-  RtlSaveRollbackState(&state);
-  g_ow.selected[0] ^= 5;
-  g_ow.dig_cooldown[3] += 7;
+  static ByteArray state;
+  static SelfCheckFrame rec[kSelfCheckFrames];
+  static int tick, recorded;
+  static bool saved;
+  if (!saved) {
+    if (++tick < kSelfCheckPeriod)
+      return;
+    tick = recorded = 0;
+    RtlSaveRollbackState(&state);
+    saved = true;
+    return;
+  }
+  rec[recorded++] = (SelfCheckFrame){ inputs, RtlLocalPlayerInput(2) | (uint32_t)RtlLocalPlayerInput(3) << 12, g_ram[kSmwRam_APUI02] };
+  if (recorded < kSelfCheckFrames)
+    return;
+  uint32_t live = CoopGameplayHash(), counter = snes_frame_counter;
   RtlLoadRollbackState(&state);
-  bool ok = g_ow.selected[0] == 0 && g_ow.dig_cooldown[3] == 0 && OwHash(0) == before;
-  printf(ok ? "ow selfcheck: snapshot ok\n" : "ow selfcheck: snapshot FAILED\n");
+  for (int i = 0; i < kSelfCheckFrames; i++) {
+    RtlCoopInput in = { rec[i].controllers, rec[i].apu_port2, rec[i].extra, true };
+    RtlRunCoopFrame(&in, true);
+    g_rtl_game_info->draw_ppu_frame();
+  }
+  uint32_t again = CoopGameplayHash();
+  saved = false;
+  if (live != again) {
+    printf("ow selfcheck: MISMATCH frame %u (live %08x, replay %08x)\n", (unsigned)counter, live, again);
+    fflush(stdout);
+    exit(1);
+  }
+  printf("ow selfcheck: frame %u ok\n", (unsigned)counter);
   fflush(stdout);
-  ByteArray_Destroy(&state);
 }
 
 void OwBoot(void) {
@@ -145,8 +175,6 @@ void OwBoot(void) {
 void OwBootStep(void) {
   if (!g_ow.booted)
     OwBoot();
-  else if (getenv("SMW_OW_SELFCHECK"))
-    OwSelfCheck();
 }
 
 bool OwXPressed(void) { return (io_controller_press2 & 0x40) != 0; }

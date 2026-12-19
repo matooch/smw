@@ -25,6 +25,7 @@ void OwBoot(void);            // Runs the whole boot-to-level sequence once.
 static inline uint8_t OwMergeMask(uint8_t m) { return g_ow.active ? m & ~0x40 : m; }  // Drops X from the X-into-Y merge.
 bool OwXPressed(void);        // X of the loaded player context (io_controller_press2 / hold2 bit 0x40).
 bool OwXHeld(void);
+void OwSelfCheckFrame(uint32_t inputs);  // SMW_OW_SELFCHECK=1: after each plain frame; see ow_mode.c.
 void OwBootStep(void);        // Per-frame hook: runs OwBoot on the first frame.
 
 #endif

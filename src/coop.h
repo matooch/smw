@@ -27,6 +27,7 @@ void CoopSetMenuOpen(CoopSession *session, bool open);
 bool CoopPaused(const CoopSession *session);  // Paused by this machine's menu, or by the playing peer.
 unsigned CoopProtocolVersion(void);
 void CoopSavedPosition(const CoopSession *session, unsigned *frame, unsigned *turn);
+uint32 CoopGameplayHash(void);  // g_ram + SRAM + open-world state, as the simultaneous-play hash packets use.
 bool CoopRequestCheckpoint(CoopSession *session);
 const char *CoopStatus(const CoopSession *session);
 // Before the game starts (and while everybody reconnects): who is in the host's lobby.
