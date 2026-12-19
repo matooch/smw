@@ -71,7 +71,7 @@ Rules:
 7. Run every acceptance command you can. Nobody can answer questions tonight: if stuck, commit what works and write the report.
 8. Finish by writing your report to $NIGHT/logs/$T.report.md: Branch, Commits, Acceptance (each with the command and real output), Notes."
   cd "$W"
-  for ATTEMPT in 1 2; do  # a second attempt only when the model connection dropped
+  for ATTEMPT in 1 2; do
     # A dead push URL for every git the agent runs; the local repo config is untouched.
     GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=/dev/null/no-push-tonight \
       perl -e 'setpgrp; exec @ARGV' opencode run --auto --archived --title "ow $T" ${MODEL:+--model "$MODEL"} "$PROMPT" \
@@ -87,9 +87,9 @@ Rules:
     done
     wait $PID 2>/dev/null
     [ "$(git -C "$W" rev-list --count "$BASE"..HEAD)" -gt 0 ] && break
-    tail -c 3000 "$NIGHT/logs/$T.opencode.log" | grep -qE 'ECONNRESET|Transport|socket' || break
-    [ $ATTEMPT = 1 ] && { log "$T: model connection dropped, retrying once"; wait_server
-      PROMPT="An earlier attempt at this ticket was cut off by a dropped connection; check git log and git status in the worktree first and continue from there.
+    # No commits: a dropped connection or a truncated reply (12-19, 030 and 032); one more go from where it stopped.
+    [ $ATTEMPT = 1 ] && { log "$T: no commits ($(tail -c 3000 "$NIGHT/logs/$T.opencode.log" | grep -oE 'ECONNRESET|truncated|Error: [^.]*' | tail -1)), retrying once"; wait_server
+      PROMPT="An earlier attempt at this ticket was cut off (dropped connection or a too-long reply). Check git log and git status in the worktree first and continue from there; write files in smaller edits.
 $PROMPT"; }
   done
   if R=$(check "$W" "$BASE"); then
