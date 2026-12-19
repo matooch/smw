@@ -748,11 +748,13 @@ int main(int argc, char** argv) {
         players = atoi(argv[i + 1]);
       else if (coop_host && strcmp(argv[i], "--simultaneous") == 0)
         simultaneous = true, i--;
+      else if (i + 1 < argc && coop_host && strcmp(argv[i], "--open-world") == 0)
+        g_ow.active = true, g_ow.seed = strtoull(argv[i + 1], NULL, 10);  // Joiners learn it from the host.
       else
         usage = true;
     }
     if (usage || players < 2 || players > 4) {
-      fprintf(stderr, "Usage: smw --coop-host BIND_IP PORT [--campaign FILE] [--players 2-4] [--simultaneous] |"
+      fprintf(stderr, "Usage: smw --coop-host BIND_IP PORT [--campaign FILE] [--players 2-4] [--simultaneous] [--open-world SEED] |"
                       " smw --coop-join HOST PORT [--campaign FILE]\n");
       return 1;
     }
@@ -1082,6 +1084,15 @@ error_reading:;
           g_gamepad[0].axis_buttons = 0;
         // The local pad. Simultaneous play sends it and puts every player's input in its place.
         RtlCoopInput input = { 0x40000000u | (((uint32)g_input_state | g_gamepad[0].axis_buttons) & 0xfffu) };
+        {  // SMW_OW_SCRIPT=1|2: scripted local pad (walk, dig forward, dig down, jump) for online open-world tests.
+          static int script = -1;
+          if (script < 0)
+            script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
+          static unsigned tick;
+          unsigned s = tick++ / 60 % 10;
+          if (script)
+            input.controllers = 0x40000000u | (s < 2 ? (script == 1 ? 0x80 : 0x40) : s < 4 ? 0x200 : s < 5 ? 0x220 : s < 6 ? 0x1 : s < 7 ? 0x200 : 0);
+        }
         CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= coop_due);
         if (mode == kCoopFrameWait)
           break;

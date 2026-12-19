@@ -54,14 +54,14 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 14,
+  kProtocolVersion = 15,
   kMaxLinks = 3,  // The host's connections: four players.
   kNoPlayer = 0xff,
   kBufferSize = 1024 * 1024,
   kIoChunk = 64 * 1024,
   kHeaderSize = 5,
   kHelloSize = 16,
-  kWelcomeSize = 7,
+  kWelcomeSize = 16,
   kFramePacketSize = 14,
   kHashInterval = 120,
   kCatchupFrames = 12,
@@ -1003,6 +1003,9 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       welcome[1] = s->players;
       memcpy(welcome + 2, s->chars, 4);
       welcome[6] = s->simultaneous;
+      welcome[7] = g_ow.active;  // Open-world mode and its seed come from the host.
+      for (int i = 0; i < 8; i++)
+        welcome[8 + i] = (uint8)(g_ow.seed >> (8 * i));
       fprintf(stderr, "Co-op: player %d joined\n", player + 1);
       QueueLobby(s);
       return s->phase != kFailed;
@@ -1040,11 +1043,15 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     return false;
   }
   if (kind == kWelcomePacket && s->phase == kHello && size == kWelcomeSize &&
-      data[1] >= 2 && data[1] <= 4 && data[0] < data[1] && data[6] <= 1) {
+      data[1] >= 2 && data[1] <= 4 && data[0] < data[1] && data[6] <= 1 && data[7] <= 1) {
     s->local_player = data[0];
     s->players = data[1];
     memcpy(s->chars, data + 2, 4);
     s->simultaneous = data[6];
+    g_ow.active = data[7];  // Before any checkpoint loads: its layout depends on it.
+    g_ow.seed = 0;
+    for (int i = 0; i < 8; i++)
+      g_ow.seed |= (uint64)data[8 + i] << (8 * i);
     RememberPeer(s->links[0].socket);
     SmwOnlineSetParty(s->players, s->chars, s->simultaneous);
     if (!QueueCampaign(s, kCampaignPacket))
