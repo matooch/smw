@@ -68,8 +68,8 @@ Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENT
 | 042 | [Selector outline on the target tile](042-selector.md) | 041 | UI |
 | 043 | Mouse aiming (aim offset in the online input stream) | 042 | to write (netcode, Claude/Sonnet) |
 | 044 | [Autotile rules](044-autotile-rules.md) | — | pure |
-| 045 | Spike: SMW ground edge pieces (Map16 numbers, solidity) | — | to write (needs eyes: Claude/Sonnet) |
-| 046 | Autotiling in the game (window load and on every edit) | 044, 045 | to write |
+| 045 | Spike: SMW ground edge pieces → [note S6](../spikes/S6-ground-pieces.md) | — | done (Claude) |
+| 046 | [Autotiled ground in the game](046-autotile-game.md) | 044, 045 | game hook |
 | — | Chunked edit store outside the rollback snapshot | — | to write (netcode, Claude/Sonnet) |
 | — | Vertical re-base | 033 | to write |
 | — | Open-world tileset and block art | registry | to write (QUESTIONS G10) |
