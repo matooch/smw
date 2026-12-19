@@ -24,6 +24,7 @@
 #include "common_cpu_infra.h"
 #include "config.h"
 #include "coop.h"
+#include "frame_dump.h"
 #include "game_menu.h"
 #include "ow_mode.h"
 #include "util.h"
@@ -409,6 +410,9 @@ static void DrawPpuFrameWithPerf(bool redraw) {
   } else if (g_found_name && !g_coop && SmwAtTitleScreens()) {
     GameMenuDrawJoinHint(pixel_buffer, pitch, g_snes_width, render_scale, g_found_name);
   }
+  // Frame dump (ticket 013): after the port overlays, so it shows what the player sees.
+  if (FrameDumpOnDraw(pixel_buffer, (size_t)pitch, g_snes_width, g_snes_height, render_scale))
+    exit(0);  // SMW_SHOT ...:quit: exit with code 0 right after writing.
   g_renderer_funcs.EndDraw();
 }
 
@@ -952,6 +956,7 @@ error_reading:;
   bool report_coop_stats = coop_stats && strcmp(coop_stats, "1") == 0;
   GamepadInfo *gi;
   uint32 last_menu_frame = 0;
+  FrameDumpInit();  // SMW_SHOT / SMW_SHOT_EVERY, read once (ticket 013).
 
   while (running) {
     bool menu_dirty = false;
