@@ -79,5 +79,12 @@ TEST_MAIN(
 	CHECK(OwInvAdd(&v, kOwItemFlower) && v.item[3] == kOwItemFlower && v.count[3] == 1);
 	v.equip = kOwItemFlower;
 	CHECK(v.item[3] == kOwItemFlower && OwItemPowerUp(v.equip) == 3 && v.equip == 18);
+	// Power-ups do not stack through the screen either: picking a power-up onto a held power-up swaps.
+	memset(&v, 0, sizeof(v));
+	OwInvAdd(&v, kOwItemMushroom);          // slot 0
+	v.cursor = 0; OwInvPick(&v);            // held mushroom x1
+	OwInvAdd(&v, kOwItemMushroom);          // slot 0 mushroom x1
+	v.cursor = 0; OwInvPick(&v);            // swap, not merge
+	CHECK(v.hcount == 1 && v.item[0] == kOwItemMushroom && v.count[0] == 1);
 
 )

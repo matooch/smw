@@ -58,7 +58,8 @@ void OwInvCursor(OwInv *v, int dx, int dy) {
 
 void OwInvPick(OwInv *v) {
   int s = v->cursor;
-  if (v->hcount && v->item[s] == v->hitem) {  // Same item: top the stack up.
+  // Same item: top the stack up - except power-up items, which never stack (ticket 029).
+  if (v->hcount && v->item[s] == v->hitem && !OwItemPowerUp(v->hitem)) {
     int n = kOwMaxStack - v->count[s] < v->hcount ? kOwMaxStack - v->count[s] : v->hcount;
     v->count[s] += n;
     v->hcount -= n;
