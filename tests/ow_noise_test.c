@@ -28,7 +28,7 @@ static int32_t LatticeVal(uint64_t seed, int32_t x, int32_t y)
 
 // Golden FNV-1a of OwFractal2(seed=1, 256x256 grid at origin, scale 16, 4 octaves).
 // Pasted from the first passing run; any change to the noise math breaks it on purpose.
-static const uint32_t kFractal2Golden = 0xd3720324u;
+static const uint32_t kFractal2Golden = 0x67935ad0u;
 
 TEST_MAIN(
 	// OwSmooth: clamped ends, midpoint, monotone.
@@ -65,6 +65,9 @@ TEST_MAIN(
 					CHECK(f1 >= -kOwOne && f1 <= kOwOne);
 					CHECK(f2 >= -kOwOne && f2 <= kOwOne);
 					CHECK(w2 >= 0);  // a distance: never negative
+					// Continuity (review fix): neighbouring tiles of OwGrad2 differ by at most ~3*kOwOne/scale.
+					if (x > -256)
+						CHECK(abs(g2 - OwGrad2(kSeeds[si], x - 1, y, scale)) <= 3 * kOwOne / scale + 2);
 				}
 		}
 	}

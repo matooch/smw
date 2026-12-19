@@ -85,21 +85,24 @@ int32_t OwGrad2(uint64_t seed, int32_t x, int32_t y, int32_t scale)
 	if (scale < 1)
 		scale = 1;
 	int32_t cx = FloorDiv(x, scale), cy = FloorDiv(y, scale);
-	int32_t dx = x - cx * scale, dy = y - cy * scale;  // 0..scale-1
-	int32_t r = 0;
+	// Offset inside the cell as a fraction 0..kOwOne, then the classic Perlin blend: each corner's
+	// gradient dotted with the offset from that corner, mixed with smoothstep weights so the noise is
+	// continuous across cell edges (0 at every lattice point).
+	int64_t fx = (int64_t)(x - cx * scale) * kOwOne / scale, fy = (int64_t)(y - cy * scale) * kOwOne / scale;
+	int64_t n[2][2];
 	for (int j = 0; j <= 1; j++)
 		for (int i = 0; i <= 1; i++) {
 			int32_t gx, gy;
 			GradDir(seed, cx + i, cy + j, &gx, &gy);
-			// dot(g, d) / scale, exact: d is integral, g is fixed point.
-			// (dx - i) is in -(scale-1)..1, so each corner dot is >= -kOwOne*scale.
-			int64_t d = ((int64_t)gx * (dx - i) + (int64_t)gy * (dy - j)) / scale;
-			r += (int32_t)d;
+			n[j][i] = ((int64_t)gx * (fx - i * kOwOne) + (int64_t)gy * (fy - j * kOwOne)) >> 16;  // |n| <= sqrt(2)*kOwOne
 		}
-	// Corner (0,0) always has dot 0; the other three are each < 2*kOwOne before
-	// the /scale, so |r| < 4*kOwOne. Rescale by 6 (the classic Perlin divisor:
-	// 4*sqrt(2) ~ 5.66) so the worst case lands inside -kOwOne..kOwOne.
-	return r / 6;
+	int64_t sx = OwSmooth((int32_t)fx), sy = OwSmooth((int32_t)fy);
+	int64_t top = n[0][0] + (((n[0][1] - n[0][0]) * sx) >> 16);
+	int64_t bot = n[1][0] + (((n[1][1] - n[1][0]) * sx) >> 16);
+	int64_t r = top + (((bot - top) * sy) >> 16);
+	// 2D Perlin with unit gradients stays within about +-0.71; scale by sqrt(2) so it fills the range.
+	r = r * 92682 >> 16;
+	return (int32_t)(r > kOwOne ? kOwOne : r < -kOwOne ? -kOwOne : r);
 }
 
 // Amplitude-weighted average of `octaves` layers; each layer halves the scale
@@ -171,9 +174,9 @@ int32_t OwWorley2(uint64_t seed, int32_t x, int32_t y, int32_t scale)
 		}
 	if (best == 0)
 		return 0;
-	// Integer square root of best * kOwOne (distance in fixed point): seed the
+	// Integer square root of best * kOwOne^2 (distance in fixed point): seed the
 	// Newton iteration at 2^ceil(log2/2) so it converges monotonically from above.
-	int64_t n = best * (int64_t)kOwOne;
+	int64_t n = best * (int64_t)kOwOne * kOwOne;  // sqrt(d2 * 2^32) = distance * kOwOne
 	int64_t r = 1;
 	while (r * r < n)
 		r <<= 1;
