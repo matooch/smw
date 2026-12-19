@@ -130,6 +130,10 @@ void OwBoot(void) {
   player_current_character = 0;
   SmwAlternatingNewGame();
 
+  // Mario's graphics: the stock boot decompresses GFX32/33 into g_ram+0x2000 at mode 1
+  // (Nintendo presents), which we skip. Without it Mario is in OAM but his tiles are blank.
+  GraphicsDecompressionRoutines_DecompressGFX32And33();
+
   // Save-file data the stock path gets from the title's InitializeSaveData and the file
   // select's copy into ow_level_tile_settings. LoadLevel reads ow_level_tile_settings;
   // without it the level's tile settings are garbage.
