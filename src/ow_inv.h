@@ -22,7 +22,7 @@ typedef struct OwInv {
   uint8_t prev;        // L/R held last frame (kOwBtn*).
   uint8_t age[2];      // Frames since L / R went down (saturating).
   uint8_t chorded;     // This L/R gesture was a chord: releases move nothing.
-  uint8_t cursor;      // Inventory screen cursor, slot 0-31 (row = cursor / 8; row 0 is the hotbar).
+  uint8_t cursor;      // Inventory screen cursor, slot 0-31 (row = cursor / 8; row 0 is the hotbar) or 32 = the equip cell.
   uint8_t hitem, hcount;  // Stack held by the screen's Y pick-up (hcount 0 = nothing held).
   uint8_t quiet;       // B closed the screen: the game gets no input until B is released (no jump).
   uint8_t equip;       // Equip slot (ticket 029): an item id, 0 = none. Its power-up is worn every frame.
@@ -44,10 +44,13 @@ bool OwInvTakeSelected(OwInv *v);
 // frame the second goes down); a lone L / R moves the selection left / right (wrapping) when released.
 void OwInvInput(OwInv *v, uint8_t lr);
 
-// Inventory screen (ticket 017). Cursor moves with wrap over 8 columns x 4 rows.
+// Inventory screen (ticket 017). Cursor moves with wrap over 8 columns x 4 rows; down from row 3 goes to the equip
+// cell (32), down from it wraps to row 0, up from it goes to row 3; left/right on it do nothing (ticket 030).
 void OwInvCursor(OwInv *v, int dx, int dy);
 // Y: pick up the cursor's stack, or drop the held stack there: into an empty slot, merged into the same item (the
-// remainder stays held), else swapped.
+// remainder stays held), else swapped. On the equip cell (32, ticket 030): nothing held and equip set -> unequip to
+// held; holding a power-up and equip empty -> equip it (held count - 1); holding a power-up of count 1 with equip set
+// -> swap; holding anything else -> nothing.
 void OwInvPick(OwInv *v);
 // Puts a still-held stack back (first slots that take it; blocks that find no room are lost).
 void OwInvReturnHeld(OwInv *v);

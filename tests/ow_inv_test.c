@@ -49,12 +49,17 @@ TEST_MAIN(
 	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1); Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1);
 	CHECK(v.open == 1 && v.selected == 7);
 
-	// Inventory screen: cursor wraps over 8x4.
+	// Inventory screen: cursor wraps over 8x4; cursor 32 is the equip cell (ticket 030).
 	memset(&v, 0, sizeof(v));
 	OwInvCursor(&v, -1, 0); CHECK(v.cursor == 7);
 	OwInvCursor(&v, 1, 0); CHECK(v.cursor == 0);
 	OwInvCursor(&v, 0, -1); CHECK(v.cursor == 24);
-	OwInvCursor(&v, 1, 1); CHECK(v.cursor == 1);
+	OwInvCursor(&v, 1, 0); CHECK(v.cursor == 25);
+	OwInvCursor(&v, 0, 1); CHECK(v.cursor == 32);  // Down from row 3 goes to the equip cell.
+	OwInvCursor(&v, -1, 0); OwInvCursor(&v, 1, 0); CHECK(v.cursor == 32);  // Left/right on it do nothing.
+	OwInvCursor(&v, 0, -1); CHECK(v.cursor == 24);  // Up from it goes to row 3 (column 0).
+	OwInvCursor(&v, 0, 1); CHECK(v.cursor == 32);
+	OwInvCursor(&v, 0, 1); CHECK(v.cursor == 0);    // Down from it wraps to row 0.
 	// Pick up, drop in an empty slot, empty-on-empty does nothing.
 	memset(&v, 0, sizeof(v)); v.item[0] = 2; v.count[0] = 99;
 	OwInvPick(&v); CHECK(v.item[0] == 0 && v.hitem == 2 && v.hcount == 99);
@@ -86,5 +91,29 @@ TEST_MAIN(
 	OwInvAdd(&v, kOwItemMushroom);          // slot 0 mushroom x1
 	v.cursor = 0; OwInvPick(&v);            // swap, not merge
 	CHECK(v.hcount == 1 && v.item[0] == kOwItemMushroom && v.count[0] == 1);
+
+	// Ticket 030: the equip cell (cursor 32) in OwInvPick.
+	memset(&v, 0, sizeof(v));
+	v.cursor = 32; OwInvPick(&v);           // Nothing held, equip empty: nothing happens.
+	CHECK(v.hcount == 0 && v.hitem == 0 && v.equip == 0);
+	v.equip = kOwItemMushroom;
+	OwInvPick(&v);                          // Nothing held, equip set: unequip into the hand.
+	CHECK(v.hitem == kOwItemMushroom && v.hcount == 1 && v.equip == 0);
+	OwInvPick(&v);                          // Holding a power-up, equip empty: equip it.
+	CHECK(v.equip == kOwItemMushroom && v.hcount == 0 && v.hitem == 0);
+	OwInvAdd(&v, kOwItemCape);              // slot 0: cape x1
+	v.cursor = 0; OwInvPick(&v);            // held cape x1
+	CHECK(v.hitem == kOwItemCape && v.hcount == 1);
+	v.cursor = 32; OwInvPick(&v);           // Holding a power-up of count 1, equip set: swap.
+	CHECK(v.hitem == kOwItemMushroom && v.hcount == 1 && v.equip == kOwItemCape);
+	OwInvPick(&v);                          // And back again.
+	CHECK(v.hitem == kOwItemCape && v.hcount == 1 && v.equip == kOwItemMushroom);
+	// Holding anything else: nothing happens, on either side.
+	memset(&v, 0, sizeof(v));
+	v.item[0] = 2; v.count[0] = 5; v.cursor = 0; OwInvPick(&v);  // held dirt x5
+	v.cursor = 32; v.equip = kOwItemFlower; OwInvPick(&v);
+	CHECK(v.hitem == 2 && v.hcount == 5 && v.equip == kOwItemFlower && v.item[0] == 0);
+	v.equip = 0; OwInvPick(&v);
+	CHECK(v.hitem == 2 && v.hcount == 5 && v.equip == 0);
 
 )
