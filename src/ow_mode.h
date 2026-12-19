@@ -22,6 +22,7 @@ typedef struct OwState {
   uint16_t dig_cooldown[4];
   uint8_t edit_mode[4];     // Latched X action per player (kOwEdit*), cleared on release.
   uint16_t window_x0;       // First world column in the level table (ticket 020).
+  uint16_t spawn_x;         // World column of the start position (ticket 027); deaths respawn there.
   OwWorldEdits edits;       // Stored edits per world column; the window's own edits are in g_ram until OwFlushWindow.
 } OwState;
 extern OwState g_ow;
@@ -35,6 +36,7 @@ bool OwXHeld(void);
 // With player p loaded and its io_controller_* set: runs that player's L/R inventory input, and blanks the input while the inventory is open.
 void OwPlayerInput(int p);
 void OwPlayerHurt(void);    // Open-world hit (ticket 026): with the hit player loaded, takes kOwHitDamage HP or calls the stock kill.
+void OwRespawn(void);       // Open-world death (ticket 027): with the dying player loaded, puts it back at the spawn point, full HP and invulnerable.
 void OwSelfCheckFrame(uint32_t inputs);  // SMW_OW_SELFCHECK=1: after each plain frame; see ow_mode.c.
 void OwShiftWorld(int screens);        // Shift every world X by whole screens (src/ow_shift.c); the re-base and the S2 test use it.
 void OwShiftTestStep(void);            // SMW_OW_SHIFT_TEST: scene and shifts, once per frame.

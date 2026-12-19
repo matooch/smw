@@ -6285,6 +6285,10 @@ void DamagePlayer_Kill() {  // 00f606
 }
 
 void DamagePlayer_PitFall() {  // 00f60a
+  if (g_ow.active) {  // Open world (ticket 027): no death - the player respawns at the spawn point.
+    OwRespawn();
+    return;
+  }
   if (SmwTryBubbleCurrentPlayer())
     return;
   io_music_ch1 = 9;
