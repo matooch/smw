@@ -44,3 +44,7 @@ Verdict: **accept, pending the owner's play checks.**
   - Dead or bubbled players still block placement.
 - Seen in passing: host and joiner both started with `--open-world 1234` ran 4,200 frames with no divergence, but no
   edits went through the netplay input path. Ticket 010 covers this.
+
+## Owner check (2026-12-19)
+
+Passed on ow/010-online-seed, seed 1234: terrain shows with no enemies, X digs, X places, placed blocks can be climbed. Placing/collecting UX still to be designed.

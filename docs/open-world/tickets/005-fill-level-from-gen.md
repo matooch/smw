@@ -52,3 +52,7 @@ Verdict: **accept, pending the owner's visual checks.**
   candidates tried were not solid. Choosing real dirt and stone tiles needs the owner's eyes; it is a follow-up
   that only changes `OwTileToMap16`.
 - Assumes a non-Lunar-Magic ROM for the index formula.
+
+## Owner check (2026-12-19)
+
+Passed on ow/010-online-seed, seed 1234: terrain shows with no enemies, X digs, X places, placed blocks can be climbed. Placing/collecting UX still to be designed.
