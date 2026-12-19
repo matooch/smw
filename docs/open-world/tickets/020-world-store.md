@@ -39,3 +39,16 @@ Phase: 2 · Depends on: 014 · Branch: ow/020-world-store · Status: todo
 
 ## Out of scope
 Moving the window during play (021).
+
+## Review (Claude, 2026-12-19)
+Implemented by a Sonnet subagent on `ow/020-world-store` (ad2a69a). Verdict: **accept.**
+- `make -j8` gives no warnings, `make test` is ok ×5, and line endings are kept.
+- The world is 2,048 columns, built with `OwGenColumns`; the old gen hashes are unchanged.
+- The store is pure (`ow_store.c`) and tested: round trip and cap.
+- `window_x0` and the used edit entries are saved and hashed.
+- Self-check is clean at x0=0 and x0=512, and the two-instance run has no divergence.
+- Follow-ups:
+  - `OwEditRoom` regenerates and diffs the whole window on every edit. That's fine at the 12-frame cadence, but 021
+    should keep a cheaper count.
+  - `SMW_OW_X0` is host-only debug: the joiner doesn't receive it.
+  - The window's own walls at 510–511 are gone until 021.
