@@ -49,3 +49,6 @@ int32_t OwWorley2(uint64_t seed, int32_t x, int32_t y, int32_t scale);
 
 ## Out of scope
 Using it in the generator (034), any game code.
+
+## Review (Claude, 2026-12-20)
+Qwen (310a608; first attempt cut off at the output token limit, the runner retry finished it). Verdict: **accept with fix** (dae2e84 on ow/032-noise). Value noise, fractal sums, floor division and the tests are good. Two bugs fixed: `OwGrad2` summed the four corner dot products without interpolating, so it jumped at every cell edge (not Perlin); it now blends them with smoothstep and fills the range. `OwWorley2` returned distance * 256 instead of distance * kOwOne. Added a continuity test; new golden hash 67935ad0. **034/035 were started from 310a608**, before the fix: merge ow/032-noise into that chain when reviewing 034, and expect its golden hashes to change.
