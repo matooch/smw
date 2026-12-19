@@ -10,7 +10,8 @@ void OwAimTarget(int xpos, int ypos, int facing_right, int up, int down, int big
 		*tx = col;
 		*ty = (ypos + 32) >> 4;
 	} else {
-		*tx = col + (facing_right ? 1 : -1);
+		// The first tile fully past SMW's clip box (x+2..x+13), so a place in front never lands in Mario's body.
+		*tx = facing_right ? ((xpos + 13) >> 4) + 1 : ((xpos + 2) >> 4) - 1;
 		*ty = (ypos + 24) >> 4;
 	}
 }
@@ -24,6 +25,8 @@ int OwEditLatch(bool allowed, bool solid) {
 }
 
 bool OwBodyOverlapsTile(int xpos, int ypos, int big, int tx, int ty) {
-	int top = ypos + (big ? 0 : 16), bottom = ypos + 31;
-	return xpos < tx * 16 + 16 && xpos + 15 >= tx * 16 && top < ty * 16 + 16 && bottom >= ty * 16;
+	// SMW's own Mario clip box (StandardSpriteToSpriteCollisionChecks_GetMarioClipping, smw_03.c:3414): x+2, 12 wide;
+	// y+6 and 26 tall when big (standing), y+20 and 12 tall when small (tables at smw_03.c:272-273).
+	int left = xpos + 2, right = xpos + 13, top = ypos + (big ? 6 : 20), bottom = ypos + 31;
+	return left < tx * 16 + 16 && right >= tx * 16 && top < ty * 16 + 16 && bottom >= ty * 16;
 }

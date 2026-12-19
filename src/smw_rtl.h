@@ -21,6 +21,8 @@ uint8 SmwWalkFrameDuration(uint8 speed, uint8 speed_index);
 int SmwWalkBob(uint8 power, uint8 pose, uint8 frame);
 bool SmwMarioCanMountYoshi(uint8 slot);
 bool SmwLocalCoopBlockAlreadyHit(void);
+// False for a bubbled or absent co-op player (player 0 is always present).
+bool SmwCoopPlayerAlive(int p);
 // A pipe, door or bonus exit used by an extra player takes the whole group along.
 bool SmwCoopExtraEntered(void);
 bool SmwCoopExtraLeavesBonus(void);
