@@ -98,6 +98,11 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **G10 (P1) Block art.** Original pixel art for every new block (committed), or SMW tiles from the ROM where one
   exists (stays in smw_assets.dat)? **Default:** SMW tiles where they exist, original art for ores and new blocks.
 
+- **G11 (P1) Vertical camera (owner, 2026-12-20).** The camera should follow Mario more tightly in Y. Built
+  (1e9e0fe): open-world mode always scrolls vertically, and `SMW_OW_CAMTUNE=1` gives live keys to tune the up/down
+  thresholds, speeds and follow-in-air (`SMW_OW_CAMY=up,down,speed_up,speed_down,air` sets them).
+  **Waiting for:** the owner's preferred values, which become the defaults.
+
 ## Process
 
 - **W1 (P0) Local model.** Which model and setup (e.g. Qwen in Claude Code via a local endpoint), and does it have
