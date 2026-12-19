@@ -71,19 +71,27 @@ Rules:
 7. Run every acceptance command you can. Nobody can answer questions tonight: if stuck, commit what works and write the report.
 8. Finish by writing your report to $NIGHT/logs/$T.report.md: Branch, Commits, Acceptance (each with the command and real output), Notes."
   cd "$W"
-  # A dead push URL for every git the agent runs; the local repo config is untouched.
-  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=/dev/null/no-push-tonight \
-    perl -e 'setpgrp; exec @ARGV' opencode run --auto --archived --title "ow $T" ${MODEL:+--model "$MODEL"} "$PROMPT" \
-    > "$NIGHT/logs/$T.opencode.log" 2>&1 &
-  PID=$!; START=$(date +%s)
-  while kill -0 $PID 2>/dev/null; do
-    if [ $(( $(date +%s) - START )) -gt "$LIMIT" ]; then
-      kill -TERM -- -$PID 2>/dev/null; sleep 5; kill -KILL -- -$PID 2>/dev/null
-      log "$T: time limit hit, process group $PID stopped"; break
-    fi
-    sleep 20
+  for ATTEMPT in 1 2; do  # a second attempt only when the model connection dropped
+    # A dead push URL for every git the agent runs; the local repo config is untouched.
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=/dev/null/no-push-tonight \
+      perl -e 'setpgrp; exec @ARGV' opencode run --auto --archived --title "ow $T" ${MODEL:+--model "$MODEL"} "$PROMPT" \
+      >> "$NIGHT/logs/$T.opencode.log" 2>&1 &
+    PID=$!; START=$(date +%s)
+    # Waits for the whole process group: on 12-19 the client died (ECONNRESET) while its agent kept working.
+    while kill -0 $PID 2>/dev/null || pgrep -g $PID >/dev/null; do
+      if [ $(( $(date +%s) - START )) -gt "$LIMIT" ]; then
+        kill -TERM -- -$PID 2>/dev/null; sleep 5; kill -KILL -- -$PID 2>/dev/null
+        log "$T: time limit hit, process group $PID stopped"; break
+      fi
+      sleep 20
+    done
+    wait $PID 2>/dev/null
+    [ "$(git -C "$W" rev-list --count "$BASE"..HEAD)" -gt 0 ] && break
+    tail -c 3000 "$NIGHT/logs/$T.opencode.log" | grep -qE 'ECONNRESET|Transport|socket' || break
+    [ $ATTEMPT = 1 ] && { log "$T: model connection dropped, retrying once"; wait_server
+      PROMPT="An earlier attempt at this ticket was cut off by a dropped connection; check git log and git status in the worktree first and continue from there.
+$PROMPT"; }
   done
-  wait $PID 2>/dev/null
   if R=$(check "$W" "$BASE"); then
     log "$T: PASS checks ($(git -C "$W" rev-list --count "$BASE"..HEAD) commits) — needs Claude review"
     echo "$T" >> "$NIGHT/done.txt"; PREV=ow/$T
