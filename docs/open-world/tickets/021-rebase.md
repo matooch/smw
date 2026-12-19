@@ -34,3 +34,21 @@ columns) in one frame, with no visible jump, and edits persist.
 
 ## Out of scope
 Saves (022) and vertical re-base.
+
+## Review (Claude, 2026-12-19)
+A Sonnet subagent did this on `ow/021-rebase` (6b5cacc, b80e6d4), on top of 020+019. Verdict: **accept.**
+- `OwRebaseDir` is the pure rule, tested with no ping-pong. `OwRebaseStep` runs per frame in level mode and does:
+  flush, load ±128 columns, `OwShiftWorld(∓8)`, then move item memory and exits.
+- No redraw is needed: the shift is a multiple of 4 screens, so VRAM already matches. Frame dumps across a re-base
+  are pixel-identical to a run with the re-base turned off.
+- `OwDigAllowed` uses world coordinates now.
+- I merged it into the UI chain as `ow/phase2-int` (79a0524). There were three small conflicts; its scripts 3|4 are
+  now `SMW_OW_SCRIPT=8|9`.
+- On the merged branch I ran these myself:
+  - `SMW_OW_WALK=1` with the self-check: 55 windows ok, 0 mismatches, holes at columns 111, 703 and 1,502 dug, and
+    re-bases out to x0=1536 and back.
+  - The online run with scripts 8/9: 19,200 frames, 21 re-bases, 0 divergence, 0 waits.
+- Found by the agent: the level timer killed Mario at about 12,000 frames. It is fixed in f165aea: the timer is
+  gated on `!g_ow.active`.
+- Follow-ups: players more than 384 columns apart have no wall at the window edge; item memory and exits aren't
+  exercised.
