@@ -34,3 +34,18 @@ the hotbar. The game keeps running.
 
 ## Out of scope
 The map, crafting and stats.
+
+## Review (Claude, 2026-12-19)
+A Sonnet subagent did this on `ow/017-inventory-screen` (c8fc3b7). The base is 016 merged with 013 and 018
+(3f43488). Verdict: **accept, pending the owner's feel check.**
+- Controls are read in `OwPlayerInput` from the raw pad, before 015's mask: D-pad moves the cursor, Y picks up,
+  drops or swaps, and B (or A) closes.
+- The cursor, the held stack and the jump-quiet flag are in `g_ow.inv`, so they are saved and hashed. The pure logic
+  is tested.
+- The close masks input until jump is released: script 7 shows Mario's y unchanged.
+- A held stack returns to the bag when the screen closes.
+- I looked at the PNG: a 4×8 grid over the level, the held 99 dirt on the cursor, the "SEED 1234 X 16 Y 13" strip,
+  and the hotbar below.
+- The self-check with the screen controls (script 7) is clean. The two-instance run (open/close only) has no
+  divergence. `make test` is ok ×6, there are no warnings, and line endings are kept.
+- Follow-ups: no D-pad key repeat; the online run didn't use the D-pad or Y in the screen.
