@@ -29,3 +29,10 @@ by whole rows, like 021 does sideways) must change, and whether SMW's code toler
 
 ## Out of scope
 Building the real vertical re-base (a later ticket from this note).
+
+## Review (Claude, 2026-12-20)
+Qwen (bbfe514 note, bbdeb70 experiment). Verdict: **accept.** The note (copied to `spikes/S5-vertical.md`) lists every Y position with file:line.
+- **Key lesson:** the tile table is not periodic in Y, so a vertical re-base must regenerate the window's rows, not move them. The experiment shows the footing kept until the surface leaves the table, then a pit respawn.
+- **Risks flagged:** the co-op pit check fires at a fixed world height, the camera clamp is 0xC0, there is no `window_y0`, `camera_last_screen_vert` is stale, and VRAM must be redrawn on a shift.
+- Small error: it says the frame dump was not available (it was).
+- The experiment code is throwaway and must not be merged.

@@ -55,3 +55,8 @@ Blocks without a map16 yet can be held and crafted but not placed (placing them 
 
 ## Out of scope
 Using hardness (037), recipes (038), new game tiles/art.
+
+## Review (Claude, 2026-12-20)
+Qwen (cc75fa8, b61ca5b). Verdict: **accept with fix.** The registry table, `OwItem` (never NULL) and its test are good. Map16, icons, stacking and the power-up/block helpers all read the table, and the frame shows the same hotbar as before.
+- **Fix (1bf692b on ow/036-item-registry):** the save file's checker still accepted only the 3 blocks and the power-ups, so any crafted bar or pick (039) would make the save unloadable. It now accepts any registry item up to its stack size, and the save test round-trips a bar and a pick.
+- **037 started from b61ca5b, before the fix:** merge ow/036-item-registry into the chain when reviewing 037.
