@@ -51,3 +51,13 @@ or placed, and they are solid on every side.
 - Other biomes' tilesets.
 - Slopes.
 - Stone and ore edges.
+
+## Review (Claude, 2026-12-20)
+Qwen (02c8f59), committed on the retry before the time limit. Verdict: **accept.** I discarded its uncommitted TEMP grid and script-14 debug code.
+- Ground now draws with SMW's own pieces: grass tops with dark edges, top corners, side walls, fill, and the bottom band over stone. The pieces collide as cement through the `lm.c` remap.
+- Edits re-tile their 3×3 neighbourhood, and grass/dirt is read back from the piece (top pieces read as grass).
+- Frames viewed: seeds 1234 and 77 look like SMW ground, and a dug step re-tiled its walls.
+- No spurious edits: 0 saved edits after loading three seeds.
+- Self-check walk: 8 ok, 0 mismatches, hole dug. Online scripts 8/9 to frame 2,400: no divergence. `make test` ×10.
+- **Not verified:** the inner-corner pieces 0x14D/0x14F (no inner corners appeared in these frames).
+- **Merge note:** this chain (044→046) starts from feat/open-world, not the 036→042 chain. Both edit `ow_edit.c` and `ow_level.c` (registry map16 vs pieces), so expect a hand merge when the two chains are joined.
