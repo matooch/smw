@@ -69,6 +69,14 @@ Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENT
 | 055 | [Biome map: surface regions and pockets](055-biome-map.md) | 054 | generation (pure) |
 | 056 | [Set-dressing pass](056-set-dressing.md) | 055 | generation (pure) |
 | 057 | [Spike: biome graphics in one world](057-spike-biome-gfx.md) | — | spike (Claude/Sonnet) |
+| 058 | [Ground family table (pure)](058-family-table.md) | 057 | pure (Qwen) |
+| 059 | [Extract the open-world ground tileset](059-family-extract.md) | 058 | assets (Sonnet) |
+| 060 | [Family loader: VRAM and CGRAM](060-family-loader.md) | 059 | game hook (Sonnet) |
+| 061 | [Collision and mapping by family range](061-family-collision.md) | 058 | game hook (Qwen) |
+| 062 | [Biome decides the family per column](062-family-per-column.md) | 055, 060, 061 | game (Sonnet, after merges) |
+| 063 | [Spike: slopes for grassland and cave](063-spike-slopes.md) | 057 | spike (Sonnet) |
+| 064 | [Original art encoder: PNG to 3bpp](064-gfx-encode.md) | — | tooling (Qwen) |
+| 065 | [Per-view palette and tile copies](065-per-view-family.md) | 060, S4 | later |
 | 036 | [Item and block registry](036-item-registry.md) | 030 | data + refactor |
 | 037 | [Break with a held Y: mining time, hardness, picks](037-dig-hardness.md) | 036 | gameplay |
 | 038 | [Recipes and pure crafting](038-recipes.md) | 036 | pure |
