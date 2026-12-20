@@ -14,6 +14,10 @@ void OwAimTarget(int xpos, int ypos, int facing_right, int up, int down, int big
 // edge wall (world columns 0-1, 2046-2047), not floor rows 25-26.
 bool OwDigAllowed(int x0, int tx, int ty);
 
+// Ticket 041: a place is allowed only where the new block touches an existing solid tile (Minecraft/Terraria).
+// True when at least one of the four neighbours (left, right, above, below) is solid.
+bool OwHasSolidNeighbour(bool l, bool r, bool u, bool d);
+
 // Edit action latched on the first frame of an X press (stays until X is released).
 enum { kOwEditIdle = 0, kOwEditDig, kOwEditPlace, kOwEditNone };
 int OwEditLatch(bool allowed, bool solid);
