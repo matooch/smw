@@ -65,6 +65,10 @@ Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENT
 | 051 | [HUD nits from review](051-hud-nits.md) | 042 | HUD |
 | 052 | [Generator shapes: ore veins, tunnels, entrances](052-gen-shapes.md) | 048 | tuning (pure) |
 | 053 | [Enemy HP: Goomba and Koopa](053-enemy-hp.md) | 050 | game hook |
+| 054 | [Generator: unbounded width](054-gen-unbounded.md) | 052 | generation (pure) |
+| 055 | [Biome map: surface regions and pockets](055-biome-map.md) | 054 | generation (pure) |
+| 056 | [Set-dressing pass](056-set-dressing.md) | 055 | generation (pure) |
+| 057 | [Spike: biome graphics in one world](057-spike-biome-gfx.md) | — | spike (Claude/Sonnet) |
 | 036 | [Item and block registry](036-item-registry.md) | 030 | data + refactor |
 | 037 | [Break with a held Y: mining time, hardness, picks](037-dig-hardness.md) | 036 | gameplay |
 | 038 | [Recipes and pure crafting](038-recipes.md) | 036 | pure |

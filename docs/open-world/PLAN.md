@@ -89,6 +89,9 @@ Chunk store (new code, e.g. `src/ow_world.c`):
 ### 2.2b Generation v2: deep, noisy, mixed (owner, 2026-12-19)
 Today (Phase 1-2): one 1D surface line (`OwSurfaceRow`, linear knots), grass/dirt/stone bands, 2048 x 27 tiles. The
 owner wants Terraria/Minecraft-style sprawl, which needs:
+- **Size (owner, 2026-12-20): near-infinite across, fixed depth.** X is unbounded in practice (`int32` chunk columns,
+  border at about ±1,000,000 columns, generated on demand, only edited chunks saved); depth stays fixed (512 rows,
+  tunable). Biome regions, underground pockets and set dressing: [BIOMES.md](BIOMES.md).
 - **Depth.** 27 rows is two screens: no room for caverns. The world becomes e.g. 4096 x 512 tiles (tunable), and the
   27-row SMW level table becomes a window in Y too: a **vertical re-base** shifting every Y position by whole rows, the
   mirror of 021 (QUESTIONS G6 is now answered: deep world). Spike first (S5): which Y positions exist (S2 covered X),
@@ -305,6 +308,8 @@ Enemy stronghold region, creep spreading on a deterministic tick, pushback mecha
 **Accept:** creep advance is identical on two instances; converted tiles save and load.
 
 ### Phase 9 — Biomes
+Rules from the SMW reference study: [BIOMES.md](BIOMES.md) (surface regions of 300-900 columns, underground pocket
+biomes in Worley cells, a set-dressing pass with anchors, and the one-tileset-in-VRAM constraint, spike 057).
 One ticket set per biome: grassland, forest, ghost house, cave, castle, sky, desert/cheese, ice, Star Road — tiles,
 generation rules, enemy table.
 **Accept per biome:** appears for ≥ 3 test seeds; its enemies spawn only there.

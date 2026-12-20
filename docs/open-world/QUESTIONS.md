@@ -93,8 +93,12 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **T4 (P1) Protocol.** Bump `kProtocolVersion` and reject old builds in open-world mode only?
   **Default:** yes.
 
-- **G9 (P1) World size.** **Default:** 4096 x 512 tiles (about 256 x 36 screens), tunable per world later
-  (small/medium/large like Terraria).
+- **G9 (P1) World size.** **Answered (owner, 2026-12-20): very large, feels almost infinite.**
+  - Width is unbounded in practice: about ±1,000,000 columns, generated on demand, with only edited chunks saved.
+  - Depth is fixed at 512 rows.
+  - Players' spread is a separate limit: one 512-column window holds everyone (PLAN 2.8b), so the world needs
+    regroup tools (warp to a friend, a home pipe, a leash) until per-group windows exist. See
+    [BIOMES.md](BIOMES.md).
 - **G10 (P1) Block art.** Original pixel art for every new block (committed), or SMW tiles from the ROM where one
   exists (stays in smw_assets.dat)? **Default:** SMW tiles where they exist, original art for ores and new blocks.
 
