@@ -36,3 +36,9 @@ they can make, and crafts one with Y.
 
 ## Out of scope
 Station blocks, crafting several at once, recipe discovery.
+
+## Review (Claude, 2026-12-20)
+Qwen (59c0db2, 1302361, 95f7fe4). Verdict: **accept.** `page`/`rcursor` live in `OwInv`, which is already saved and hashed. A lone L/R release flips the page; Up/Down/Y pick and craft.
+- Script 12 crafted a bench (stone 30→22, dirt 99→95), and the frame shows 8 rows with unaffordable ones dimmed.
+- `shortcut:` every station counts as present until station blocks exist; that is fine for now.
+- Nit: the CRAFTING title is drawn over the top edge of the panel.

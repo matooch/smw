@@ -30,3 +30,9 @@ Terraria. No more blocks floating in the air.
 
 ## Out of scope
 Changing the aim.
+
+## Review (Claude, 2026-12-20)
+Qwen (9286505, 79da865). Verdict: **accept.** Pure `OwHasSolidNeighbour` with tests. Script 13 places next to the ground and refuses a place mid-jump with no neighbour.
+- I merged ow/037-dig-hardness (my 037 fixes and 036's save fix) into ow/041-place-adjacent (08edc55) and resolved the script conflict in main.c (CRLF kept).
+- Whole chain checked: self-check walk 8 ok/0 mismatches; online scripts 8/9 to frame 2,400 with no divergence; `make test` ×11.
+- **042 started from 79da865, before this merge:** merge ow/041-place-adjacent into it when reviewing 042.

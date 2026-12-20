@@ -38,3 +38,6 @@ Recipes (tune freely, keep these):
 
 ## Out of scope
 The crafting screen (039), station blocks in the world.
+
+## Review (Claude, 2026-12-20)
+Qwen (29b2da2). Verdict: **accept.** The recipe table and pure `OwCanCraft`/`OwCraft` are table-driven with station masks, and tests cover missing inputs, stations, a full inventory and the pick chain. `make test` passes.
