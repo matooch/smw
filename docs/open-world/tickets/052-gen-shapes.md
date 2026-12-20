@@ -36,3 +36,6 @@ After 048 the proportions are right, but the shapes are not. Fix three things:
       tunnel connectivity and entrances, for seeds 1-3.
 - [ ] Update the golden hash. Whole-world generation still takes under 2 s.
 - [ ] Report: the before and after numbers.
+
+## Resume note (2026-12-20)
+Two attempts ran out of time. Uncommitted work is in the worktree (`git status`, `git diff`): entrances work, and 24 asserts were still failing (vein size and tunnel connectivity). Start from that work: run `make test`, fix the failing asserts one at a time, and commit after each group that passes.
