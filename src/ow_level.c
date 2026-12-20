@@ -43,6 +43,7 @@ uint16_t OwTileToMap16(uint8_t t) {
 // ground pieces as dirt (a block whose cover is dug away then reads as grass, like Minecraft's grass spread). Stone
 // stays stone; anything else, the blank tile included, reads as air.
 uint8_t OwMap16ToTile(uint16_t m) {
+  m = OwBiomeBase(m);
   switch (m) {
   case kMap16PieceTop:  // Also the single: kMap16PieceSingle is this number.
   case kMap16PieceTopLeft:
@@ -59,6 +60,83 @@ uint8_t OwMap16ToTile(uint16_t m) {
 }
 
 static int TableOffset(int x, int y) { return (x >> 4) * 0x1b0 + y * 16 + (x & 15); }
+
+// ---- Ticket 057 prototype (SMW_OW_BIOMEGFX=1): cave-rock ground next to grassland in one frame. ----
+// The ground pieces' tiles all sit in FG4 (tile numbers 0x180..0x1FF) with palette row 2, and the pieces are the same
+// Map16 numbers in every tileset, so a second family needs only: its ground tiles in free FG4 tile positions (VRAM has no
+// free tile space past FG4: 0x2000..0x3FFF are the BG1/BG2 tilemaps, S7), a palette row, and Map16 numbers that point
+// there. A family's Map16 is the base piece's own tile words with the FG4 tiles 0x180..0x19F moved +0x40 and row 2
+// swapped for the family row (OwBiomeMap16Words, from Lm_GetMap16RomAddr). Custom number =
+// 0x200 + (piece & 0xFF); 0x03F (fill) and 0x13F share 0x23F, which is fine: 0x13F is a pipe and is never ground.
+// Looks only: nothing here changes what the simulation reads except the number ranges the collision hook accepts.
+static int BiomeEnv(const char *name, int def) {
+  const char *s = getenv(name);
+  return s ? atoi(s) : def;
+}
+
+bool OwBiomeGfx(void) {
+  static int on = -1;
+  if (on < 0)
+    on = getenv("SMW_OW_BIOMEGFX") != NULL;
+  return on && g_ow.active;
+}
+
+int OwBiomePalRow(void) {
+  static int row = -1;
+  if (row < 0)
+    row = BiomeEnv("SMW_OW_BIOMEROW", 3) & 7;
+  return row;
+}
+
+static bool BiomeIsGround(uint16_t m) { return m == 0x03F || m == 0x100 || (m >= 0x145 && m <= 0x14F); }
+
+uint16_t OwBiomeBase(uint16_t m) {
+  if (m < 0x200 || m >= 0x300)
+    return m;
+  return (m & 0xFF) == 0x3F ? 0x03F : 0x100 | (m & 0xFF);
+}
+
+// The Map16 for window column x: the cave family from column BIOMECOL (default 40) on.
+static uint16_t BiomeAt(int x, uint16_t m) {
+  static int col = -1;
+  if (col < 0)
+    col = BiomeEnv("SMW_OW_BIOMECOL", 40);
+  return OwBiomeGfx() && x >= col && BiomeIsGround(m) ? 0x200 + (m & 0xFF) : m;
+}
+
+const uint16_t *OwBiomeMap16Words(uint16_t m) {
+  static uint16_t ring[8][4];
+  static int n;
+  uint16_t *w = ring[n++ & 7];
+  const uint16_t *base = Lm_GetMap16RomAddr(OwBiomeBase(m));
+  for (int i = 0; i < 4; i++) {
+    uint16_t t = base[i], tile = t & 0x3FF;
+    if (tile >= 0x180 && tile < 0x1A0) {  // Core pieces only; the slopes (0x1A0+) are not copied in the prototype.
+      t = (t & 0xE000) | (tile + 0x40);
+      t |= (base[i] >> 10 & 7) == 2 ? OwBiomePalRow() << 10 : base[i] & 0x1C00;
+    }
+    w[i] = t;
+  }
+  return w;
+}
+
+// Called after the level's graphics upload: the cave's FG4 file (GFX 1A) is decompressed into the unused VRAM at 0x4000
+// (BG3's character area; the old contents are put back), and its core ground tiles 0x180..0x19F are copied to 0x1C0..0x1DF.
+void OwBiomeGfxUpload(void) {
+  if (!OwBiomeGfx())
+    return;
+  uint16_t *v = RtlGetVramAddr(), save[0x800];
+  memcpy(save, v + 0x4000, sizeof(save));
+  UploadGraphicsFiles_UploadGFXFile(0x4000, 0x1A, 5);
+  memcpy(v + 0x1C00, v + 0x4000, 32 * 16 * sizeof(uint16_t));
+  memcpy(v + 0x4000, save, sizeof(save));
+}
+
+// Called after the level palette load with the cave's foreground palette (6 colors, entries 2..7 of its row 2).
+void OwBiomeGfxPalette(const uint16_t *cave_fg_row2) {
+  if (OwBiomeGfx())
+    memcpy(&palettes_palette_mirror[OwBiomePalRow() * 16 + 2], cave_fg_row2, 6 * sizeof(uint16_t));
+}
 
 uint16_t OwAutotileMap16(uint8_t t, uint8_t n) {
   switch (OwAutotile(n)) {
@@ -114,7 +192,7 @@ bool OwRetileAround(int x, int y) {
       int xx = x + dx, yy = y + dy;
       if (xx < 0 || xx >= kOwWindowW || yy < 0 || yy >= kOwWindowH)
         continue;
-      uint16_t m = OwAutotileAt(xx, yy);
+      uint16_t m = BiomeAt(xx, OwAutotileAt(xx, yy));
       int o = TableOffset(xx, yy);
       if ((blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8) != m) {
         blocks_map16_table_lo[o] = m & 0xff;
@@ -141,7 +219,7 @@ void OwLoadWindow(int x0) {
   for (int x = 0; x < kOwWindowW; x++)
     for (int y = 0; y < kOwWindowH; y++)
       if (win[y][x] == kOwGrass || win[y][x] == kOwDirt) {
-        uint16_t m = OwAutotileAt(x, y);
+        uint16_t m = BiomeAt(x, OwAutotileAt(x, y));
         int o = TableOffset(x, y);
         blocks_map16_table_lo[o] = m & 0xff;
         blocks_map16_table_hi[o] = m >> 8;

@@ -3,6 +3,7 @@
 #include "ow_cam.h"
 #include "ow_mode.h"
 #include "ow_edit.h"
+#include "ow_level.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include "assets/smw_assets.h"
@@ -2733,6 +2734,7 @@ void UploadGraphicsFiles() {  // 00a9da
     memcpy(&misc_currently_loaded_sprite_graphics_files[4], arr, 4);
     if (lunar_magic_upload_hack)
       LmHook_UploadGraphicsFiles();
+    OwBiomeGfxUpload();  // Ticket 057 prototype (SMW_OW_BIOMEGFX): a second ground family in VRAM tiles 0x200+.
   }
 }
 
@@ -2839,6 +2841,7 @@ void BufferPalettesRoutines_Levels() {  // 00abed
   BufferPalettesRoutines_LoadColors((kBufferPalettesRoutines_DATA_00ABD3[misc_bgpalette_setting & 0xF] >> 1) + kGlobalPalettes_Background, 4, 5, 1);
   BufferPalettesRoutines_LoadColors(kGlobalPalettes_YoshiBerry, 82, 6, 2);
   BufferPalettesRoutines_LoadColors(kGlobalPalettes_YoshiBerry, 306, 6, 2);
+  OwBiomeGfxPalette((kBufferPalettesRoutines_DATA_00ABD3[2] >> 1) + kGlobalPalettes_Foreground);  // Ticket 057 prototype: the cave's.
 }
 
 void BufferPalettesRoutines_LoadColorInVerticalStrip(uint16 k, uint16 r4) {  // 00aced

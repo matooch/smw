@@ -36,6 +36,13 @@ bool OwEditsSnapshot(OwWorldEdits *out);  // A copy of the store with the window
 bool OwEditRoom(void);              // False when the store is full: dig/place must be refused.
 uint8_t OwTileAt(int wx, int y);     // The OwTile at world column wx, row y, from the table or the store.
 void OwRebaseStep(void);            // Per frame: moves the window and every position when the players are near its edge.
-void OwSpawnPlayer(void);           // Puts Mario near column 16, standing on the generated surface.
+void OwSpawnPlayer(void);
+// Ticket 057 prototype, SMW_OW_BIOMEGFX=1 (see ow_level.c): a second ground family drawn from VRAM tiles 0x200+.
+bool OwBiomeGfx(void);                          // The env var is set and the open world is active.
+uint16_t OwBiomeBase(uint16_t m);               // A family Map16 (0x200..0x2FF) -> the base piece number; others unchanged.
+const uint16_t *OwBiomeMap16Words(uint16_t m);  // The 4 tile words of a family Map16 (a ring of 8 buffers).
+void OwBiomeGfxUpload(void);                    // After UploadGraphicsFiles: the family's tiles into VRAM.
+void OwBiomeGfxPalette(const uint16_t *fg6);    // After the level palette load: the family's 6 colors into its row.
+int OwBiomePalRow(void);           // Puts Mario near column 16, standing on the generated surface.
 
 #endif
