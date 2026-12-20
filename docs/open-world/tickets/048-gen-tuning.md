@@ -48,3 +48,13 @@ All are measured below the surface, as a share of all non-air underground tiles,
 
 ## Out of scope
 New materials, structures, game hookup.
+
+## Review (Claude, 2026-12-20)
+Qwen (fcdbf93, a6a57bb, bddf765). Verdict: **accept.** Every target is asserted and met for seeds 1-3:
+- stone about 81%, caves about 10%, gravel/clay/mud/ice 2-6% in patches (mean run 7-9);
+- ores in strict order within their bands, gems about 0.09%;
+- surface range 27-29 rows, with plains flatter than snow;
+- a 3-row dirt band everywhere.
+
+Preview viewed: patches and caverns now look right. Two values sit at the edge of their range (iron 1.005%, ice 2.05%).
+**Shapes are left for 052:** ore and noodle tunnels are scattered single tiles, so the tunnel metric is met by specks, not passages, and no entrance shafts reach the surface.

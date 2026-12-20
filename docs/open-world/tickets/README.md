@@ -63,6 +63,7 @@ Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENT
 | 049 | [Day/night clock](049-day-night.md) | 040 | state + HUD |
 | 050 | [Spawn enemies in the game](050-spawn-hook.md) | 040, 049 | game hook |
 | 051 | [HUD nits from review](051-hud-nits.md) | 042 | HUD |
+| 052 | [Generator shapes: ore veins, tunnels, entrances](052-gen-shapes.md) | 048 | tuning (pure) |
 | 036 | [Item and block registry](036-item-registry.md) | 030 | data + refactor |
 | 037 | [Break with a held Y: mining time, hardness, picks](037-dig-hardness.md) | 036 | gameplay |
 | 038 | [Recipes and pure crafting](038-recipes.md) | 036 | pure |
