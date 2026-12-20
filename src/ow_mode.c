@@ -129,14 +129,15 @@ void OwBoot(void) {
   }
   if (getenv("SMW_OW_X0"))
     g_ow.window_x0 = (uint16_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(kOwRebaseCols - 1)) % (kOwWorldW - kOwWindowW + 16);
-  // SMW_OW_CLOCK=N starts the day/night clock at frame N (debug, ticket 049), so night can be
-  // tested without waiting 6 minutes. A joiner does not have the variable; online runs set it
-  // the same on both machines or not at all.
-  if (getenv("SMW_OW_CLOCK"))
-    g_ow.clock = (uint32_t)strtol(getenv("SMW_OW_CLOCK"), NULL, 10);
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
-  OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position).
+  OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
+  // SMW_OW_CLOCK=N starts the day/night clock at frame N (debug, ticket 049), so night can be
+  // tested without waiting 6 minutes; it wins over a saved clock, like the other debug
+  // variables. A joiner does not have the variable; online runs set it the same on both
+  // machines or not at all.
+  if (getenv("SMW_OW_CLOCK"))
+    g_ow.clock = (uint32_t)strtol(getenv("SMW_OW_CLOCK"), NULL, 10);
 
   // Same PPU state as a fresh reset: the game starts from black. This also sets
   // misc_game_mode = 0 and clears the first 8 KB of RAM.
