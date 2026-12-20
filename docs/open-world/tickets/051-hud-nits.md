@@ -21,3 +21,9 @@ Fix two small drawing issues found in review.
   - `SMW_OW_GIVE=1 SMW_OW_SCRIPT=12` at frame 400 (crafting page): the title is clear of the border.
   - `SMW_OW_SCRIPT=11` at frame 104 (mining): the gold outline is clearly visible under Mario.
 - [ ] CRLF kept.
+
+## Review (Claude, 2026-12-20)
+Qwen (8837b8c). Verdict: **accept.**
+- The selector is now 2 px with a dark edge and clearly visible on grass (frame viewed).
+- The CRAFTING title sits above the panel with clearance.
+- Nit: the title is white on the light sky, so contrast is low. A dark backing strip would fix it.

@@ -49,3 +49,15 @@ spawns the same enemies at the same frames.
 
 ## Out of scope
 Enemy HP and damage (next ticket), biomes other than plains, despawning far enemies.
+
+## Review (Claude, 2026-12-20)
+Qwen (276c97d, 79c36ee). It finished on the retry after the first try timed out. Verdict: **accept with fix.** The hook follows the stock spawn pattern: free slot, position, status 1, id, RAM tables. It counts alive enemies via `OwEnemyBySprite` and keeps `g_ow.spawns` in `OwSaveLoad` and `OwHash`.
+- **Fixes (45741bc):**
+  - The decision was keyed on `snes_frame_counter`, a native counter outside the rollback state. It now uses `g_ow.clock`.
+  - Spawns now land 6-8 columns past the camera edge instead of 2-4. The widescreen margin shows about 4.5 columns each side, so enemies were popping in on screen.
+- **Checked after the fix:**
+  - self-check walk, 60 s: 10 ok, 0 mismatches;
+  - online scripts 8/9 to frame 3,000: no divergence;
+  - `make test` ×11.
+- Note: the spawn lines printed in host and joiner logs differ (8 vs 6). Lines from predicted frames print and are later rolled back, so the logs aren't a state check; the hash is, and it agrees.
+- Not checked: a frame of a spawned enemy standing on the ground. Only 1 spawn in the 60 s walk, which is below the ticket's 3; the 1/120 chance per step is on the low side.
