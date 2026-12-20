@@ -218,8 +218,9 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
       start = 0;
     if (start > n - rows)
       start = n - rows;
-    Text(&c, px, py - 11, "CRAFTING", 0xffffffff);
     Fill(&c, px - 5, py - 4, pw + 10, 8 + rows * (kCell + 2), 0xff10141c);
+    // Ticket 051: the title above the panel, its last row 2 px clear of the panel's top edge.
+    Text(&c, px, py - 13, "CRAFTING", 0xffffffff);
     for (int row = 0; row < rows; row++) {
       int i = start + row, y = py + row * (kCell + 2);
       const OwRecipe *r = &kOwRecipes[i];
@@ -274,19 +275,23 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
 // Light blue: the air tile X could place on (ticket 041: a solid neighbour, and a block item selected).
 // Nothing otherwise, and nothing while the inventory screen is open.
 
-// A 1 px border of the 16x16 box at canvas (x, y), clipped to the 256x224 native area.
-static void Outline(const Canvas *c, int x, int y, uint32_t color) {
-  int x0 = IntMax(x, 0), x1 = IntMin(x + 16, 256), y0 = IntMax(y, 0), y1 = IntMin(y + 16, 224);
+// A `thick` px border of the `size`x`size` box at canvas (x, y), clipped to the 256x224 native
+// area. Ticket 051: the selector's outline is drawn with it twice - a 1 px dark outer edge plus
+// the 2 px colour border - so it reads on any tile.
+static void Border(const Canvas *c, int x, int y, int size, int thick, uint32_t color) {
+  int x0 = IntMax(x, 0), x1 = IntMin(x + size, 256), y0 = IntMax(y, 0), y1 = IntMin(y + size, 224);
   if (x0 >= x1 || y0 >= y1)
     return;
   for (int ry = y0; ry < y1; ry++) {
-    if (ry == y || ry == y + 15) {  // The box's own top/bottom row: the full visible width.
+    if (ry - y < thick || y + size - 1 - ry < thick) {  // The box's own top/bottom band: the full visible width.
       Fill(c, x0, ry, x1 - x0, 1, color);
     } else {
-      if (x >= x0)
-        Fill(c, x, ry, 1, 1, color);  // Left border.
-      if (x + 15 < x1)
-        Fill(c, x + 15, ry, 1, 1, color);  // Right border.
+      for (int t = 0; t < thick; t++) {  // Left/right border columns, `thick` px in from each edge.
+        if (x + t >= x0)
+          Fill(c, x + t, ry, 1, 1, color);
+        if (x + size - 1 - t < x1)
+          Fill(c, x + size - 1 - t, ry, 1, 1, color);
+      }
     }
   }
 }
@@ -337,5 +342,8 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
   int sx = tx * 16 - (int16)mirror_current_layer1_xpos;  // Review 042: tx and the scroll are both window-relative.
   int sy = ty * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
-  Outline(&c, sx, sy, color);
+  // Ticket 051: 2 px wide, with a 1 px dark outer edge so it reads on any tile (it was a hard-to-
+  // see 1 px line on grass). Dark gray, as the ticket allows for "0xff000000 at 50%".
+  Border(&c, sx, sy, 16, 1, 0xff303030);
+  Border(&c, sx + 1, sy + 1, 14, 2, color);
 }
