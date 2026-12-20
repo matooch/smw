@@ -69,14 +69,14 @@ static int OwSurfaceAirRow(int wx) {
 void OwSpawnGameStep(void) {
   if (!SpawnEnabled())
     return;
-  uint32_t frame = (uint32_t)snes_frame_counter;
+  uint32_t frame = g_ow.clock;  // Review 050: in the snapshot; snes_frame_counter is native and not rolled back.
   if (frame % 8)
     return;
   // The candidate column: 2 to 4 tiles past the left or right edge of the camera, alternating
   // sides by frame; the distance comes from the frame number and OwHash3, no libc random.
   int side = (int)((frame >> 3) & 1);  // 0: past the left edge, 1: past the right edge.
   uint32_t h = OwHash3(g_ow.seed, (int32_t)frame, (int32_t)side);
-  int dist = 2 + (int)(h % 3);
+  int dist = 6 + (int)(h % 3);  // Review 050: past the widescreen margin (about 4.5 columns each side).
   int camcol = mirror_current_layer1_xpos >> 4;  // The camera's left edge, in level columns.
   int wx = g_ow.window_x0 + camcol + (side ? 16 + dist : -dist);
   if (wx < g_ow.window_x0 || wx >= g_ow.window_x0 + kOwWindowW)
