@@ -1,5 +1,7 @@
 #include "test.h"
 #include "ow_items.h"
+#include "ow_inv.h"
+#include "ow_world.h"
 #include <string.h>
 
 TEST_MAIN(
@@ -49,6 +51,20 @@ TEST_MAIN(
 	CHECK(OwItem(28)->kind == kKindNone && OwItem(31)->kind == kKindNone && OwItem(36)->kind == kKindNone);
 	CHECK(OwItem(47)->kind == kKindNone && OwItem(52)->kind == kKindNone && OwItem(255)->kind == kKindNone);
 	CHECK(OwItem(255) != NULL);
+	// OwDigFrames (ticket 037): -1 when undiggable, otherwise hardness / (1 + pick tier), at least 2.
+	CHECK(OwDigFrames(kOwDirt, 0) == 8);          // Dirt, bare hands.
+	CHECK(OwDigFrames(kOwStone, 48) == 10);       // Stone (20) with a copper pick (tier 1).
+	CHECK(OwDigFrames(kOwItemIronOre, 0) == -1);  // Iron ore (tier 1), bare hands.
+	CHECK(OwDigFrames(kOwItemIronOre, 48) == 20);  // Iron ore (40) with a copper pick (tier 1).
+	CHECK(OwDigFrames(kOwBedrock, 0) == -1);      // Bedrock: hardness 0.
+	CHECK(OwDigFrames(kOwBedrock, 51) == -1);
+	CHECK(OwDigFrames(kOwItemGem, 48) == -1);     // Gem (tier 4) with a copper pick.
+	CHECK(OwDigFrames(kOwItemGem, 51) == 16);     // Gem (80) with a gold pick (tier 4): 80 / 5.
+	CHECK(OwDigFrames(kOwGrass, 0) == 8 && OwDigFrames(kOwStone, 0) == 20);
+	CHECK(OwDigFrames(kOwItemMushroom, 0) == -1);  // Power-up: hardness 0, undiggable.
+	CHECK(OwDigFrames(kOwBench, 0) == 15);
+	CHECK(OwDigFrames(0, 0) == -1);               // Unknown block: kKindNone, hardness 0.
+	CHECK(OwDigFrames(kOwDirt, 52) == 8);         // Unknown "tool": bare hands.
 	// Every name fits the HUD font: <= 12 chars.
 	for (int id = 0; id <= 255; id++) {
 		const char *name = OwItem(id)->name;

@@ -23,4 +23,9 @@ enum { kOwItemIdMax = 51 };  // The highest id with a row; above it OwItem retur
 
 const OwItemDef *OwItem(uint8_t id);  // Never NULL: unknown ids return a kKindNone row.
 
+// Ticket 037: frames to dig `block` with the selected hotbar item `selected_item`, or -1 when it cannot be
+// dug at all (hardness 0, or the block's tool_tier is above the selected tool's tier; bare hands are tier 0).
+// Otherwise the hardness divided by (1 + pick tier), at least 2.
+int OwDigFrames(uint8_t block, uint8_t selected_item);
+
 #endif

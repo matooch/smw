@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include "ow_mode.h"
 #include "ow_aim.h"
+#include "ow_edit.h"
 #include "ow_level.h"
 #include "ow_world.h"
 #include "ow_rebase.h"
@@ -37,7 +38,7 @@ OwState g_ow;
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(window_x0); X(spawn_x);
   X(edits.count);
   sli->func(sli, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));  // Only the used entries.
 #undef X
@@ -51,7 +52,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(edits.count);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(window_x0); X(spawn_x); X(edits.count);
   h = HashField(h, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));
 #undef X
   return h;
@@ -209,12 +210,13 @@ void OwBoot(void) {
 }
 
 // SMW_OW_WALK=1 (one player, offline): the local pad is scripted to walk right to world column 2000, then back to
-// column 16, digging down at columns 100, 700 and 1500 on the way out. It prints whether each hole is still there when
+// column 16, digging down at columns 100, 700 and 1500 on the way out with a fresh Y press and hold (ticket 037).
+// It prints whether each hole is still there when
 // it passes it again and at the end, then exits. It only reads game state and returns pad bits, like a player would,
 // so the self-check and rollback replay the pad it produced.
 bool OwWalkPad(uint32_t *pad) {
   static const int kHoles[3] = {100, 700, 1500};
-  static int enabled = -1, dir = 1, dig, hole = -1, hx[3], hy[3], dug[3], seen[3];
+  static int enabled = -1, dir = 1, dig, hole = -1, hx[3], hy[3], dug[3], seen[3], ypress = 0;
   static uint32_t tick;
   if (enabled < 0)
     enabled = getenv("SMW_OW_WALK") != NULL;
@@ -231,8 +233,9 @@ bool OwWalkPad(uint32_t *pad) {
     dir = -1;
   for (int i = 0; i < 3; i++) {
     if (dir > 0 && !dug[i] && !dig && wx >= kHoles[i] && !player_in_air_flag) {
-      dig = 30;  // Stand still for 24 frames, then dig for 6.
+      dig = 30;  // Stand still for 24 frames, then press Y for the mine.
       hole = i;
+      ypress = 0;
     }
     if (dir < 0 && dug[i] && !seen[i] && wx <= hx[i] + 4) {
       seen[i] = 1;
@@ -241,7 +244,14 @@ bool OwWalkPad(uint32_t *pad) {
   }
   *pad = (dir > 0 ? 0x80 : 0x40) | 0x2 | (f % 40 < 16 ? 0x1 : 0);  // Walk, run, jump in bursts.
   if (dig) {
-    *pad = dig > 6 ? 0 : 0x20 | 0x200;  // Down and X: dig the tile under the feet.
+    *pad = 0;
+    if (dig > 24)
+      *pad = 0x2;  // Stand still.
+    else if (dig > 6) {
+      *pad = 0x20 | (ypress++ < 2 ? 0x200 : 0);  // Down, then a fresh Y press (2 frames) - the mine starts here.
+    } else {
+      *pad = 0x20 | 0x200;  // Y held: the mine runs to its end.
+    }
     if (dig == 6) {
       hx[hole] = wx;
       hy[hole] = ((int16)player_ypos + 32) >> 4;
@@ -275,9 +285,11 @@ static bool OwHurtLog(void) {
 // first, at least 1) and keeps player_current_power_up. A hit that empties HP runs the
 // stock kill; 027 will replace the death with a respawn. Otherwise the stock hurt sound
 // and the after-hit invulnerability/flash timer. No DamagePlayer_SetHurtAnimationTimer:
-// it sets flag_sprites_locked, which would freeze the world for every player.
+// it sets flag_sprites_locked, which would freeze the world for every player. A hit also
+// cancels the mining (ticket 037).
 void OwPlayerHurt(void) {
   int p = SmwPlayerCtxLoaded();
+  OwMineCancel(p);
   bool dead = OwHpDamage(&g_ow.hp[p], kOwHitDamage);
   if (OwHurtLog())
     printf("ow hurt p%d hp=%d\n", p, g_ow.hp[p].hp), fflush(stdout);
@@ -297,6 +309,7 @@ void OwPlayerHurt(void) {
 // invulnerability. Called from DamagePlayer_PitFall, so every death (HP 0, pit, crush) lands here.
 void OwRespawn(void) {
   int p = SmwPlayerCtxLoaded();
+  OwMineCancel(p);
   int t;
   if (g_ow.spawn_x >= g_ow.window_x0 && g_ow.spawn_x < g_ow.window_x0 + kOwWindowW)
     t = g_ow.spawn_x - g_ow.window_x0;

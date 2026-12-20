@@ -12,6 +12,8 @@ enum { kOwHotbar = 8, kOwSlots = 32, kOwMaxStack = 99, kOwChordFrames = 4 };
 enum { kOwBtnL = 1, kOwBtnR = 2 };
 // Power-up items (ticket 029): the SMW power-up each gives, through OwItemPowerUp. They never stack.
 enum { kOwItemMushroom = 16, kOwItemCape, kOwItemFlower };
+// Materials and tools used by tests and the dig code (ticket 037); ids from src/ow_items.c.
+enum { kOwItemIronOre = 11, kOwItemGem = 14, kOwBedrock = 15, kOwBench = 24, kOwItemCopperPick = 48, kOwItemGoldPick = 51 };
 
 // All uint8, no padding: saved and hashed as raw bytes.
 typedef struct OwInv {

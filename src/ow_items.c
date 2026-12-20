@@ -66,3 +66,15 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
 const OwItemDef *OwItem(uint8_t id) {
   return id <= kOwItemIdMax ? &kTable[id] : &kNone;
 }
+
+// Ticket 037: bare hands are tool tier 0; only kKindTool items carry a tier.
+int OwDigFrames(uint8_t block, uint8_t selected_item) {
+  const OwItemDef *b = OwItem(block);
+  if (!b->hardness)
+    return -1;
+  uint8_t tier = OwItem(selected_item)->kind == kKindTool ? OwItem(selected_item)->tool_tier : 0;
+  if (b->tool_tier > tier)
+    return -1;
+  int frames = b->hardness / (1 + tier);
+  return frames < 2 ? 2 : frames;
+}
