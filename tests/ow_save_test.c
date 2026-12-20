@@ -11,6 +11,7 @@ int main(void) {
 	a.seed = 1234, a.window_x0 = 256, a.xpos = 300, a.ypos = 0x1c0;
 	a.inv[0].item[0] = 2, a.inv[0].count[0] = 99, a.inv[0].selected = 3, a.inv[3].item[31] = 1, a.inv[3].count[31] = 7;
 	a.inv[1].open = 1, a.inv[1].cursor = 9;  // Transient: not saved.
+	a.inv[2].item[4] = 32, a.inv[2].count[4] = 5, a.inv[2].item[5] = 48, a.inv[2].count[5] = 1;  // Review 036: crafted items save.
 	a.inv[0].equip = kOwItemFlower, a.hp[1] = 13, a.hp[2] = kOwMaxHp;  // Ticket 029: equip and hp are saved.
 	a.edits.count = 3;
 	a.edits.e[0] = (OwEdit){ 5, 10, 0 }, a.edits.e[1] = (OwEdit){ 5, 11, 3 }, a.edits.e[2] = (OwEdit){ 2000, 26, 2 };
