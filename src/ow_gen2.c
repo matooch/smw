@@ -8,11 +8,13 @@
 //   1. Biomes: OwFractal1 at ~600-column scale, value split into 4 bands.
 //   2. Surface: around row 120, OwFractal1 hills, amplitude per biome;
 //      the first/last 4 columns and last 4 rows are bedrock.
-//   3. Materials: biome top tile, 3-6 dirt rows, stone below; gravel/clay
-//      (snow: ice) patches in stone; mud patches below row 300.
-//   4. Caves: noodle tunnels (|OwFractal2| < threshold) plus caverns (a second,
-//      larger-scale OwFractal2 above a threshold that lowers with depth);
-//      1-2 winding shafts per biome band as surface entrances.
+//   3. Materials: biome top tile, 3-6 dirt rows (sand in desert), stone below;
+//      gravel/clay patches in stone everywhere; mud below the mud row; ice in
+//      snow columns. Patch scales are large (ticket 048) so materials form
+//      blobs, not speckle.
+//   4. Caves: noodle tunnels (thin, winding) plus caverns (a larger-scale
+//      OwFractal2 above a threshold that lowers with depth, and only well
+//      below the surface); 1-2 winding shafts per biome band as entrances.
 //   5. Ores: per-ore depth range, its own seeded Worley/Fractal threshold,
 //      stone-only, rarer = deeper (thresholds move away from the ore as y grows).
 
@@ -72,18 +74,19 @@ enum {
 	kGenDirtMin = 3,        // Dirt band rows below the top tile (hash picks 3..6)
 	kGenDirtMax = 6,
 	kGenMudRow = 300,       // Mud patches start at this row
-	kGenCaveTop = 8,        // Caves start this many rows below the surface
+	kGenCaveTop = 20,       // No cave within this many rows of the surface (048)
 	kGenNoodleScale = 14,   // Noodle tunnel noise scale
-	kGenNoodleTh = 600,     // |noise| below this carves a tunnel (of kOwOne)
+	kGenNoodleTh = 350,     // |noise| below this carves a tunnel (of kOwOne)
 	kGenCavernScale = 48,   // Cavern noise scale
 	kGenCavernOctaves = 3,
-	kGenCavernTopTh = 12000,  // Cavern threshold at the cave start depth
-	kGenCavernMinTh = 6000,   // Cavern threshold at/below kGenCaveDeepRow
+	kGenCavernTopTh = 21000,  // Cavern threshold at the cave start depth (048)
+	kGenCavernMinTh = 15000,  // Cavern threshold at/below kGenCaveDeepRow
 	kGenCaveStartRow = 140,   // Depth where the cavern threshold starts falling
 	kGenCaveDeepRow = 420,    // Depth where the cavern threshold bottoms out
 	kGenShaftLen = 60,      // Surface entrance shaft length (rows)
 	kGenShaftSpread = 6,    // Max horizontal drift of a shaft (columns)
-	kGenBand = 1024         // Columns per biome band (one entrance group per band)
+	kGenBand = 1024,        // Columns per biome band (one entrance group per band)
+	kGenPatchScale = 32     // Gravel/clay/mud/ice patch scale (048: 24-64 blobs)
 };
 
 // Per-ore vein shape (ticket spec). `worley` 1: Worley cells (distance from
@@ -98,16 +101,24 @@ typedef struct GenOre {
 } GenOre;
 
 // Table order matches the material enum: kMatCopper .. kMatGem.
-// Thresholds chosen from measured noise distributions (see report 034):
-// fractal patches need th ~8k-14k for a few percent of stone; Worley distances
-// at scale 6 are quantised (2% of tiles below 254, 13% below 258), so the
-// worley thresholds straddle that jump to get a real depth gradient.
+// 048 targets: share of stone in the ore's own depth band, copper 1.5-3%,
+// iron 1-2%, silver 0.5-1.2%, gold 0.3-0.8%, gem 0.05-0.2%, with a strict
+// count order copper > iron > silver > gold > gem. All thresholds come from
+// the measured distributions in report 048:
+//   fractal (scale 5/4, 2 octaves), coverage of the band's stone region:
+//     copper 32768->28672 (~1.1% -> ~2.5%), silver 40000->33000 (~0.14% ->
+//     ~1.0%), gem 44000->40000 (~0.05% -> ~0.12%);
+//   worley (distance in fixed point): the distribution has a hard step where
+//     coverage jumps (measured per scale): scale 8 -> 1.56% below the step,
+//     scale 12 -> 0.69%, scale 14 -> 0.51%. Iron uses scale 8 (1.56%, in
+//     1-2%), gold scale 12 (0.69%, in 0.3-0.8%); both thresholds sit below
+//     the step, and the depth ramp lowers the count a little more.
 static const GenOre kOres[] = {
-	{ 130, 250, 0,  5,  8000, 11000 },  // copper: small fractal patches
-	{ 180, 350, 1,  6,   258,   252 },  // iron: worley cells (distance < th)
-	{ 250, 450, 0,  5, 10000, 14000 },  // silver: fractal, th rises with depth
-	{ 330, 500, 1,  6,   256,   250 },  // gold: worley, shrinks with depth
-	{ 420, 500, 0,  4, 11000, 13000 }   // gems: rare tight clusters
+	{ 130, 250, 0,  5, 32768, 28672 },  // copper: small fractal patches
+	{ 180, 350, 1,  8, 60000, 55000 },  // iron: worley cells (distance < th)
+	{ 250, 450, 0,  5, 40000, 33000 },  // silver: fractal, th rises with depth
+	{ 330, 500, 1, 12, 40000, 36000 },  // gold: worley, shrinks with depth
+	{ 420, 500, 0,  4, 44000, 40000 }   // gems: rare tight clusters
 };
 enum { kOreCount = (int)(sizeof(kOres) / sizeof(kOres[0])) };
 
@@ -120,8 +131,9 @@ static const uint64_t kOreSeeds[kOreCount] = {
 // ---------------------------------------------------------------------------
 // Biomes and surface
 
-// Hill amplitude per biome (rows): plains 6, forest 12, desert 8, snow 16.
-static const int32_t kBiomeAmp[kBiomeCount] = { 6, 12, 8, 16 };
+// Hill amplitude per biome (rows): plains 6, forest 20, desert 8, snow 32.
+// 048: real hills (surface varies >= 20 rows), plains flatter than snow.
+static const int32_t kBiomeAmp[kBiomeCount] = { 6, 20, 8, 32 };
 
 OwBiome OwBiomeAt(uint64_t seed, int x)
 {
@@ -167,21 +179,25 @@ static OwMat GenBaseMat(uint64_t seed, int x, int y, int surf, OwBiome biome)
 }
 
 // Stone patches: gravel and clay everywhere, ice in snow columns, mud below
-// row 300. Each is a GenFractal2 threshold with its own seed offset (the
-// thresholds are tuned so patches cover a few percent of the stone).
+// the mud row. Each is a GenFractal2 threshold with its own seed offset and a
+// large common scale (ticket 048) so they form blobs of a dozen tiles or so
+// instead of speckle. Thresholds from the measured distribution (report 048):
+// scale 32, 2 octaves, coverage of the stone region: gravel 23424 (~3.3%
+// before caves, ~5.5% of the final underground), clay 23424, mud 22400
+// (~4% of the rows below the mud row), ice 21376 (~5% of the snow columns).
 static OwMat GenStonePatch(uint64_t seed, int x, int y, OwBiome biome)
 {
-	int32_t g = GenFractal2(seed + 0x6A09E667u, x, y, 9, 2);
-	if (g > 10000) return kMatGravel;
-	int32_t c = GenFractal2(seed + 0xBB67AE85u, x, y, 11, 2);
-	if (c > 11000) return kMatClay;
+	int32_t g = GenFractal2(seed + 0x6A09E667u, x, y, kGenPatchScale, 2);
+	if (g > 23424) return kMatGravel;
+	int32_t c = GenFractal2(seed + 0xBB67AE85u, x, y, kGenPatchScale, 2);
+	if (c > 23424) return kMatClay;
 	if (y > kGenMudRow) {
-		int32_t m = GenFractal2(seed + 0x3C6EF372u, x, y, 10, 2);
-		if (m > 11000) return kMatMud;
+		int32_t m = GenFractal2(seed + 0x3C6EF372u, x, y, kGenPatchScale, 2);
+		if (m > 22400) return kMatMud;
 	}
 	if (biome == kBiomeSnow) {
-		int32_t i = GenFractal2(seed + 0xA54FF53Au, x, y, 8, 2);
-		if (i > 11000) return kMatIce;
+		int32_t i = GenFractal2(seed + 0xA54FF53Au, x, y, kGenPatchScale, 2);
+		if (i > 21376) return kMatIce;
 	}
 	return kMatStone;
 }
@@ -189,6 +205,9 @@ static OwMat GenStonePatch(uint64_t seed, int x, int y, OwBiome biome)
 // ---------------------------------------------------------------------------
 // Caves
 
+// Caves: no cavern within kGenCaveTop rows of the surface (only the entrance
+// shafts reach up), and the cavern threshold is high enough that cave air
+// stays 8-15% of the underground (ticket 048).
 static int GenIsCave(uint64_t seed, int x, int y, int surf)
 {
 	if (y <= surf + kGenCaveTop)
