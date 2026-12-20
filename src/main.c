@@ -404,11 +404,14 @@ static void DrawPpuFrameWithPerf(bool redraw) {
 
   if (g_ow.active && g_ow.booted) {  // Display only: this machine's player online, everyone offline.
     int local = g_coop ? CoopLocalPlayer(g_coop) : -1;
+    int first = local < 0 ? 0 : local, count = g_coop ? 1 : g_simultaneous_coop ? g_simultaneous_players : 1;
+    for (int p = first; p < first + count; p++)  // Ticket 042: the aim selector, under the hotbar.
+      OwSelectorDraw(pixel_buffer, pitch, g_snes_width, render_scale, p);
     if (g_coop)
-      OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, local < 0 ? 0 : local, 1);
+      OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, first, count);
     else
-      OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, 0, g_simultaneous_coop ? g_simultaneous_players : 1);
-    for (int p = g_coop ? (local < 0 ? 0 : local) : 0; p < (g_coop ? (local < 0 ? 0 : local) + 1 : g_simultaneous_coop ? g_simultaneous_players : 1); p++)
+      OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, 0, count);
+    for (int p = first; p < first + count; p++)
       OwInvUiDraw(pixel_buffer, pitch, g_snes_width, render_scale, p);
   }
   CoopLobbyInfo lobby;
