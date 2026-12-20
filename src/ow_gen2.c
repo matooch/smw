@@ -109,14 +109,16 @@ typedef struct GenOre {
 //     copper 32768->28672 (~1.1% -> ~2.5%), silver 40000->33000 (~0.14% ->
 //     ~1.0%), gem 44000->40000 (~0.05% -> ~0.12%);
 //   worley (distance in fixed point): the distribution has a hard step where
-//     coverage jumps (measured per scale): scale 8 -> 1.56% below the step,
-//     scale 12 -> 0.69%, scale 14 -> 0.51%. Iron uses scale 8 (1.56%, in
-//     1-2%), gold scale 12 (0.69%, in 0.3-0.8%); both thresholds sit below
-//     the step, and the depth ramp lowers the count a little more.
+//     coverage jumps (measured per scale): scale 10 -> 1.00% below the step,
+//     scale 12 -> 0.70%. Iron uses scale 10 (1.0%, in 1-2%), gold scale 12
+//     (0.70%, in 0.3-0.8%); thresholds sit below the step. The strict count
+//     order copper > iron > silver > gold > gem then follows from the shares
+//     above times the band sizes (copper 1.7% x 380k > iron 1.0% x 530k >
+//     silver 0.75% x 600k > gold 0.70% x 500k > gem 0.09% x 250k).
 static const GenOre kOres[] = {
 	{ 130, 250, 0,  5, 32768, 28672 },  // copper: small fractal patches
-	{ 180, 350, 1,  8, 60000, 55000 },  // iron: worley cells (distance < th)
-	{ 250, 450, 0,  5, 40000, 33000 },  // silver: fractal, th rises with depth
+	{ 180, 350, 1, 10, 60000, 55000 },  // iron: worley cells (distance < th)
+	{ 250, 450, 0,  5, 37000, 32000 },  // silver: fractal, th rises with depth
 	{ 330, 500, 1, 12, 40000, 36000 },  // gold: worley, shrinks with depth
 	{ 420, 500, 0,  4, 44000, 40000 }   // gems: rare tight clusters
 };
@@ -184,7 +186,8 @@ static OwMat GenBaseMat(uint64_t seed, int x, int y, int surf, OwBiome biome)
 // instead of speckle. Thresholds from the measured distribution (report 048):
 // scale 32, 2 octaves, coverage of the stone region: gravel 23424 (~3.3%
 // before caves, ~5.5% of the final underground), clay 23424, mud 22400
-// (~4% of the rows below the mud row), ice 21376 (~5% of the snow columns).
+// (~4% of the rows below the mud row), ice 14500 (~17% of the snow columns,
+// ~2-3.5% of the whole underground since snow is only ~16-27% of columns).
 static OwMat GenStonePatch(uint64_t seed, int x, int y, OwBiome biome)
 {
 	int32_t g = GenFractal2(seed + 0x6A09E667u, x, y, kGenPatchScale, 2);
@@ -197,7 +200,7 @@ static OwMat GenStonePatch(uint64_t seed, int x, int y, OwBiome biome)
 	}
 	if (biome == kBiomeSnow) {
 		int32_t i = GenFractal2(seed + 0xA54FF53Au, x, y, kGenPatchScale, 2);
-		if (i > 21376) return kMatIce;
+		if (i > 14500) return kMatIce;
 	}
 	return kMatStone;
 }
