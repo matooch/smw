@@ -334,7 +334,7 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
   // The tile's screen position: world pixels minus the layer 1 scroll the frame was drawn with. The NMI copies
   // the mirror variables to BG1HOFS/BG1VOFS after the mode body and before the draw, so they are exactly this
   // frame's camera (and the shake offsets BG1VOFS, exactly as it offsets the frame).
-  int sx = (g_ow.window_x0 + tx) * 16 - (int16)mirror_current_layer1_xpos;
+  int sx = tx * 16 - (int16)mirror_current_layer1_xpos;  // Review 042: tx and the scroll are both window-relative.
   int sy = ty * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   Outline(&c, sx, sy, color);
