@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "ow_hud.h"
+#include "ow_craft.h"
 #include "ow_hp.h"
 #include "ow_items.h"
 #include "ow_mode.h"
@@ -159,14 +160,87 @@ static void Stack(const Canvas *c, int x, int y, int item, int count) {
   Number(c, nx, y + kCell - 8, count, 0xffffffff);
 }
 
-// Inventory screen (ticket 017) of player p: 4 rows x 8, hotbar on top, cursor, held stack, info strip below,
-// and the equip cell (ticket 030) under the grid.
+// Ticket 039: the same colors at 40 % brightness, and Icon drawn with them, for crafting
+// rows that cannot be made yet (the row is dimmed).
+static uint32_t DimColor(uint32_t col) {
+  return 0xff000000u | (uint32_t)(((col >> 16) & 0xff) * 40 / 100) << 16 |
+         (uint32_t)(((col >> 8) & 0xff) * 40 / 100) << 8 | (uint32_t)((col & 0xff) * 40 / 100);
+}
+
+static void IconDim(const Canvas *c, int x, int y, int item) {
+  switch (item) {
+    case kOwItemMushroom:
+      Fill(c, x + 1, y, kIcon - 2, 6, DimColor(0xffd82800));
+      Fill(c, x + 3, y + 6, 6, kIcon - 6, DimColor(0xffffffff));
+      return;
+    case kOwItemCape:
+      Fill(c, x + 4, y, 4, 3, DimColor(0xffffd800));
+      Fill(c, x + 2, y + 3, 8, 4, DimColor(0xffffd800));
+      Fill(c, x, y + 7, kIcon, 5, DimColor(0xffffd800));
+      return;
+    case kOwItemFlower:
+      Fill(c, x + 2, y, 8, 6, DimColor(0xffff8c00));
+      Fill(c, x + 5, y + 6, 2, kIcon - 6, DimColor(0xff5fb83c));
+      return;
+    default:
+      break;
+  }
+  const OwItemDef *def = OwItem(item);
+  if (def->kind == kKindNone)
+    return;
+  Fill(c, x, y, kIcon, kIcon, DimColor(def->edge));
+  Fill(c, x + 1, y + 1, kIcon - 2, kIcon - 2, DimColor(def->body));
+  if (item == kOwGrass)
+    Fill(c, x + 1, y + 6, kIcon - 2, kIcon - 7, DimColor(OwItem(kOwDirt)->body));
+}
+
+// Inventory screen (tickets 017, 030) of player p, with its two pages (ticket 039): Inventory
+// is 4 rows x 8, hotbar on top, cursor, held stack, info strip below, and the equip cell under
+// the grid. Crafting lists the recipes (8 visible rows around the recipe cursor): output icon +
+// name, inputs as icon + count, dimmed when they cannot be made yet, the cursor row highlighted.
 void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) {
   const OwInv *v = &g_ow.inv[p];
   if (!v->open)
     return;
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   int x0 = (256 - kBarW) / 2, y0 = 40;
+  char info[48];  // World tile of the player, from the saved player context (p is a game player).
+  int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8) / 16, ty = (*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16) / 16;
+  snprintf(info, sizeof(info), "SEED %llu  X %d Y %d", (unsigned long long)g_ow.seed, tx, ty);
+  if (v->page) {  // Ticket 039: the crafting page.
+    int pw = 200, px = (256 - pw) / 2, py = 26;
+    int n = kOwRecipeCount, rows = n < 8 ? n : 8;
+    int start = n > 8 ? v->rcursor - 3 : 0;  // 8 visible rows around the cursor, clamped to the list.
+    if (start < 0)
+      start = 0;
+    if (start > n - rows)
+      start = n - rows;
+    Text(&c, px, py - 11, "CRAFTING", 0xffffffff);
+    Fill(&c, px - 5, py - 4, pw + 10, 8 + rows * (kCell + 2), 0xff10141c);
+    for (int row = 0; row < rows; row++) {
+      int i = start + row, y = py + row * (kCell + 2);
+      const OwRecipe *r = &kOwRecipes[i];
+      bool can = OwCanCraft(v, r, 0xff);  // shortcut: every station counts as available, as in OwInvCraftPick.
+      Fill(&c, px, y, pw, kCell, i == v->rcursor ? 0xffffd23f : 0xff3a4150);
+      Fill(&c, px + 1, y + 1, pw - 2, kCell - 2, can ? 0xff1e222c : 0xff14161c);
+      if (can)
+        Icon(&c, px + 2, y + 1, r->out);
+      else
+        IconDim(&c, px + 2, y + 1, r->out);
+      Text(&c, px + 16, y + 4, OwItem(r->out)->name, can ? 0xffffffff : 0xff6a6e78);
+      for (int j = 0; j < 3 && r->in[j]; j++) {  // Inputs, right to left: icon + count.
+        int ix = px + pw - 27 * (j + 1) + 2;
+        if (can)
+          Icon(&c, ix, y + 1, r->in[j]);
+        else
+          IconDim(&c, ix, y + 1, r->in[j]);
+        Number(&c, ix + 13, y + 4, r->in_count[j], can ? 0xffffffff : 0xff6a6e78);
+      }
+    }
+    Text(&c, px, py + 8 + rows * (kCell + 2), info, 0xffffffff);
+    return;
+  }
+  Text(&c, x0, y0 - 16, "INVENTORY", 0xffffffff);  // Ticket 039: the page title at the top.
   int ex = x0, ey = y0 + 4 * kCell + 6;  // Equip cell: one cell below the grid, left-aligned.
   int info_y = ey + kCell + 5;
   Fill(&c, x0 - 6, y0 - 6, kBarW + 12, info_y + 13 - (y0 - 6), 0xff10141c);
@@ -187,8 +261,5 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
     Fill(&c, sx + 1, sy + 1, kCell - 2, kCell - 2, 0xff2c3040);
     Stack(&c, sx, sy, v->hitem, v->hcount);
   }
-  char info[48];  // World tile of the player, from the saved player context (p is a game player).
-  int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8) / 16, ty = (*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16) / 16;
-  snprintf(info, sizeof(info), "SEED %llu  X %d Y %d", (unsigned long long)g_ow.seed, tx, ty);
   Text(&c, x0, info_y, info, 0xffffffff);
 }
