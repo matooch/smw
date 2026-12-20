@@ -68,4 +68,4 @@ Phase: 5 · Depends on: 036 · Branch: ow/037-dig-hardness · Status: todo
 ## Review (Claude, 2026-12-20)
 Qwen (b293906, 6f7679f). It hit the 90-minute limit with a fix still uncommitted. Verdict: **accept with fix.** The fix was right: a running mine masks Y in `OwPlayerInput` before SMW's player code, with a new `mine_held` field that is saved and hashed. I tested it and committed it (b1a6e86 on ow/037-dig-hardness), changing script 11 to stand still for 40 frames; with only 4, Mario's slide moved the aim off the block.
 Checked: grass breaks in 8 frames and the item is added, and the progress bar shows above the hotbar (frame viewed). Self-check walk: 8 ok, 0 mismatches, hole dug. Online scripts 8/9 to frame 2,400: no divergence. `make test` ×10.
-**038 started from 6f7679f, before this commit:** merge ow/037-dig-hardness into it (and ow/036's save fix) when reviewing 038.
+**038 started from 6f7679f, before this commit:** merge ow/037-dig-hardness into it when reviewing 038 (it now includes the 036 save fix).
