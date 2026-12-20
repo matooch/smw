@@ -38,7 +38,7 @@ OwState g_ow;
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(clock);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(clock); X(spawns);
   X(edits.count);
   sli->func(sli, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));  // Only the used entries.
 #undef X
@@ -52,7 +52,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(clock); X(edits.count);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(clock); X(spawns); X(edits.count);
   h = HashField(h, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));
 #undef X
   return h;
@@ -365,8 +365,10 @@ void OwBootStep(void) {
                  // the same frames through the same hook, and the clock is in the snapshot, so
                  // a replay advances it identically.
   OwShiftTestStep();
-  if (misc_game_mode == 20)
+  if (misc_game_mode == 20) {
     OwRebaseStep();
+    OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
+  }
 }
 
 bool OwXPressed(void) { return (io_controller_press2 & 0x40) != 0; }

@@ -24,6 +24,7 @@ typedef struct OwState {
   uint16_t window_x0;       // First world column in the level table (ticket 020).
   uint16_t spawn_x;         // World column of the start position (ticket 027); deaths respawn there.
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
+  uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.
   OwWorldEdits edits;       // Stored edits per world column; the window's own edits are in g_ram until OwFlushWindow.
 } OwState;
 extern OwState g_ow;
@@ -44,5 +45,6 @@ void OwShiftTestStep(void);            // SMW_OW_SHIFT_TEST: scene and shifts, o
 void OwShiftTestAfterFrame(uint32_t inputs);  // SMW_OW_SHIFT_TEST=2: the diff run.
 bool OwWalkPad(uint32_t *pad);  // SMW_OW_WALK=1: scripted pad for a long walk; false when not enabled.
 void OwBootStep(void);        // Per-frame hook: runs OwBoot on the first frame.
+void OwSpawnGameStep(void);   // Per-frame hook (ticket 050): spawns enemies every 8 frames while in-level; see ow_spawn_game.c.
 
 #endif
