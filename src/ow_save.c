@@ -5,7 +5,7 @@
 #include "ow_world.h"
 
 static const uint8_t kMagic[5] = { 'S', 'M', 'W', 'O', 'W' };
-enum { kHead = 5 + 1 + 8 + 6, kInvBytes = 2 * kOwSlots + 3 };  // Version 2: selected, equip and hp.
+enum { kHead = 5 + 1 + 8 + 6, kHead3 = kHead + 4, kInvBytes = 2 * kOwSlots + 3 };  // Version 2: selected, equip and hp; version 3 adds the clock (ticket 049).
 
 static uint32_t Fnv(const uint8_t *p, size_t n) {
   uint32_t h = 2166136261u;
@@ -17,12 +17,12 @@ static void Put(uint8_t *p, uint64_t v, int n) { for (int i = 0; i < n; i++) p[i
 static uint64_t Get(const uint8_t *p, int n) { uint64_t v = 0; for (int i = 0; i < n; i++) v |= (uint64_t)p[i] << 8 * i; return v; }
 
 size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
-  size_t n = kHead + 4 * kInvBytes + 4 + (size_t)d->edits.count * 4 + 4;
+  size_t n = kHead3 + 4 * kInvBytes + 4 + (size_t)d->edits.count * 4 + 4;
   if (cap < n || d->edits.count > kOwMaxEdits)
     return 0;
   uint8_t *p = out;
   memcpy(p, kMagic, 5), p[5] = kOwSaveVersion, p += 6;
-  Put(p, d->seed, 8), Put(p + 8, d->window_x0, 2), Put(p + 10, d->xpos, 2), Put(p + 12, d->ypos, 2), p += 14;
+  Put(p, d->seed, 8), Put(p + 8, d->window_x0, 2), Put(p + 10, d->xpos, 2), Put(p + 12, d->ypos, 2), Put(p + 14, d->clock, 4), p += 18;
   for (int i = 0; i < 4; i++) {
     memcpy(p, d->inv[i].item, kOwSlots), memcpy(p + kOwSlots, d->inv[i].count, kOwSlots), p[2 * kOwSlots] = d->inv[i].selected;
     p[2 * kOwSlots + 1] = d->inv[i].equip, p[2 * kOwSlots + 2] = d->hp[i];
@@ -39,13 +39,14 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (n < 5 + 1 || memcmp(in, kMagic, 5))  // The size check below rejects anything shorter than the header.
     return "not an open-world save (or truncated)";
   int ver = in[5];
-  if (ver != 1 && ver != kOwSaveVersion)
+  if (ver != 1 && ver != 2 && ver != kOwSaveVersion)
     return "unknown save version";
   size_t ib = 2 * kOwSlots + (ver == 1 ? 1 : 3);  // Version 1 has no equip/hp bytes.
-  if (n < kHead + 4 * ib + 4 + 4)
+  size_t head = ver == kOwSaveVersion ? kHead3 : kHead;  // Version 3 adds the clock after ypos.
+  if (n < head + 4 * ib + 4 + 4)
     return "not an open-world save (or truncated)";
-  uint32_t count = (uint32_t)Get(in + kHead + 4 * ib, 4);
-  if (count > kOwMaxEdits || n != kHead + 4 * ib + 4 + (size_t)count * 4 + 4)
+  uint32_t count = (uint32_t)Get(in + head + 4 * ib, 4);
+  if (count > kOwMaxEdits || n != head + 4 * ib + 4 + (size_t)count * 4 + 4)
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
     return "checksum mismatch";
@@ -54,11 +55,12 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   out->window_x0 = (uint16_t)Get(in + 14, 2);
   out->xpos = (uint16_t)Get(in + 16, 2);
   out->ypos = (uint16_t)Get(in + 18, 2);
+  out->clock = ver == kOwSaveVersion ? (uint32_t)Get(in + kHead, 4) : 0;  // Versions 1 and 2: no clock, loads as 0.
   if (out->seed != seed)
     return "saved for a different seed";
   if (out->window_x0 % kOwRebaseCols || out->window_x0 > kOwWorldW - kOwWindowW)
     return "bad window position";
-  const uint8_t *p = in + kHead;
+  const uint8_t *p = in + head;
   for (int i = 0; i < 4; i++, p += ib) {
     memcpy(out->inv[i].item, p, kOwSlots), memcpy(out->inv[i].count, p + kOwSlots, kOwSlots), out->inv[i].selected = p[2 * kOwSlots];
     for (int s = 0; s < kOwSlots; s++)
