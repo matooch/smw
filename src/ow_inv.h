@@ -2,8 +2,8 @@
 #define OW_INV_H
 
 // Open-world inventory (ticket 015). Pure: no game headers, unit-tested in tests/ow_inv_test.c.
-// 32 slots per player: 0-7 hotbar, 8-31 bag. Item ids are OwTile ids (0 = empty) plus the
-// power-up items below (ticket 029).
+// 32 slots per player: 0-7 hotbar, 8-31 bag. Item ids are the registry's (src/ow_items.h,
+// ticket 036): 1-3 the original tiles, 16-18 the power-up items (ticket 029), 0 = empty.
 #include <stdint.h>
 #include <stdbool.h>
 #include "ow_world.h"

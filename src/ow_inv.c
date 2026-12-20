@@ -1,19 +1,23 @@
 // Open-world inventory (ticket 015). Pure; see ow_inv.h.
 #include "ow_inv.h"
+#include "ow_items.h"
 
-uint8_t OwItemPowerUp(uint8_t item) {
-  return item == kOwItemMushroom ? 1 : item == kOwItemCape ? 2 : item == kOwItemFlower ? 3 : 0;
+uint8_t OwItemPowerUp(uint8_t item) { return OwItem(item)->power_up; }
+
+// True for placeable block items: a block kind with a game tile (ticket 036: blocks
+// without one can be held and crafted but placing them does nothing).
+bool OwItemIsBlock(uint8_t item) {
+  const OwItemDef *d = OwItem(item);
+  return d->kind == kKindBlock && d->map16 != 0;
 }
 
-bool OwItemIsBlock(uint8_t item) { return item >= 1 && item < kOwTileCount; }
-
 bool OwInvAdd(OwInv *v, uint8_t item) {
-  if (!OwItemPowerUp(item))  // Power-up items never stack (ticket 029): each takes its own slot.
-    for (int i = 0; i < kOwSlots; i++)
-      if (v->item[i] == item && v->count[i] < kOwMaxStack) {
-        v->count[i]++;
-        return true;
-      }
+  uint8_t max = OwItem(item)->max_stack;  // Ticket 036: the table's stack size; max 1 (power-ups, picks) never merges.
+  for (int i = 0; i < kOwSlots; i++)
+    if (v->item[i] == item && v->count[i] < max) {
+      v->count[i]++;
+      return true;
+    }
   for (int i = 0; i < kOwSlots; i++)
     if (!v->item[i]) {
       v->item[i] = item;
@@ -84,9 +88,10 @@ void OwInvPick(OwInv *v) {
     return;
   }
   int s = v->cursor;
-  // Same item: top the stack up - except power-up items, which never stack (ticket 029).
-  if (v->hcount && v->item[s] == v->hitem && !OwItemPowerUp(v->hitem)) {
-    int n = kOwMaxStack - v->count[s] < v->hcount ? kOwMaxStack - v->count[s] : v->hcount;
+  // Same item: top the stack up to its max_stack - except items that never stack (max 1, ticket 029/036).
+  uint8_t max = OwItem(v->hitem)->max_stack;
+  if (v->hcount && v->item[s] == v->hitem && max > 1) {
+    int n = max - v->count[s] < v->hcount ? max - v->count[s] : v->hcount;
     v->count[s] += n;
     v->hcount -= n;
     if (!v->hcount)

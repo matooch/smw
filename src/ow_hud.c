@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include "ow_hud.h"
 #include "ow_hp.h"
+#include "ow_items.h"
 #include "ow_mode.h"
 #include "common_rtl.h"
 #include "smw_rtl.h"
@@ -38,10 +39,10 @@ static void Number(const Canvas *c, int x, int y, int n, uint32_t color) {
   Text(c, x, y, text, color);
 }
 
-// Original icons (ticket 029): blocks are a flat square with a darker edge (air draws nothing);
-// power-up items are simple pictures from Fill - no ROM art.
+// Original icons (ticket 029; ticket 036): blocks and other flat items are a square in the
+// registry's body/edge colors (air draws nothing); power-up items are simple pictures from
+// Fill - no ROM art.
 static void Icon(const Canvas *c, int x, int y, int item) {
-  static const uint32_t body[] = {0, 0xff5fb83c, 0xff8a5a30, 0xff8c8f96}, edge[] = {0, 0xff2f6a1a, 0xff4a2d14, 0xff4b4e55};
   switch (item) {
     case kOwItemMushroom:  // Red cap over a white stalk.
       Fill(c, x + 1, y, kIcon - 2, 6, 0xffd82800);
@@ -59,12 +60,13 @@ static void Icon(const Canvas *c, int x, int y, int item) {
     default:
       break;
   }
-  if (item <= 0 || item >= kOwTileCount)
+  const OwItemDef *def = OwItem(item);
+  if (def->kind == kKindNone)
     return;
-  Fill(c, x, y, kIcon, kIcon, edge[item]);
-  Fill(c, x + 1, y + 1, kIcon - 2, kIcon - 2, body[item]);
+  Fill(c, x, y, kIcon, kIcon, def->edge);
+  Fill(c, x + 1, y + 1, kIcon - 2, kIcon - 2, def->body);
   if (item == kOwGrass)
-    Fill(c, x + 1, y + 6, kIcon - 2, kIcon - 7, 0xff8a5a30);  // Grass on a dirt body.
+    Fill(c, x + 1, y + 6, kIcon - 2, kIcon - 7, OwItem(kOwDirt)->body);  // Grass on a dirt body.
 }
 
 // Ticket 028: HP hearts above the hotbar. Original pixel art from rectangles: a 7x6 heart,
