@@ -1,3 +1,4 @@
+#include "ow_mode.h"
 #include "consts.h"
 #include "funcs.h"
 #include "smw_rtl.h"
@@ -198,6 +199,15 @@ uint8 LmFunc18_GetFF200(uint8 a, uint8 k) {
 }
 
 uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a) {
+  // Ticket 046: in the open world the ground pieces look like SMW's ground but collide as the solid cement block,
+  // as in the stock level's tileset where 100 is only a ledge and 03F is not solid (S6 note).
+  if (g_ow.active) {
+    uint16 t = blocks_currently_processed_map16_tile_lo | a << 8;
+    if (t == 0x03F || t == 0x100 || (t >= 0x145 && t <= 0x14F)) {
+      blocks_currently_processed_map16_tile_lo = 0x30;
+      a = 1;
+    }
+  }
   if (g_lunar_magic)
     a = LmFunc20_ModifyMap16IDForSpecialBlocks(a);
   return ModifyMap16IDForSpecialBlocks(a);
