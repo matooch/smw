@@ -28,6 +28,8 @@ typedef struct OwInv {
   uint8_t hitem, hcount;  // Stack held by the screen's Y pick-up (hcount 0 = nothing held).
   uint8_t quiet;       // B closed the screen: the game gets no input until B is released (no jump).
   uint8_t equip;       // Equip slot (ticket 029): an item id, 0 = none. Its power-up is worn every frame.
+  uint8_t page;        // Screen page (ticket 039): 0 inventory, 1 crafting.
+  uint8_t rcursor;     // Crafting page (ticket 039): recipe index into kOwRecipes, wrapping.
 } OwInv;
 
 // The SMW power-up an item gives: 1 mushroom (big), 2 cape, 3 fire flower; 0 (small) for anything else.
@@ -56,5 +58,11 @@ void OwInvCursor(OwInv *v, int dx, int dy);
 void OwInvPick(OwInv *v);
 // Puts a still-held stack back (first slots that take it; blocks that find no room are lost).
 void OwInvReturnHeld(OwInv *v);
+// Ticket 039: a lone L / R release while the screen is open flips `page` (the held stack is returned first).
+void OwInvPageFlip(OwInv *v);
+// Ticket 039: Up / Down on the crafting page move `rcursor`, wrapping over the recipe count.
+void OwInvRecipeMove(OwInv *v, int dy);
+// Ticket 039: Y on the crafting page crafts the recipe at `rcursor` (see OwCraft).
+void OwInvCraftPick(OwInv *v);
 
 #endif

@@ -1,5 +1,6 @@
 // Open-world inventory (ticket 015). Pure; see ow_inv.h.
 #include "ow_inv.h"
+#include "ow_craft.h"  // Ticket 039: the recipe table for the crafting page.
 #include "ow_items.h"
 
 uint8_t OwItemPowerUp(uint8_t item) { return OwItem(item)->power_up; }
@@ -49,8 +50,12 @@ void OwInvInput(OwInv *v, uint8_t lr) {
   }
   if (!v->chorded)  // A release after a chord moves nothing; the gesture ends when both are up.
     for (int b = 0; b < 2; b++)
-      if (up >> b & 1)
-        v->selected = (v->selected + (b ? 1 : kOwHotbar - 1)) % kOwHotbar;
+      if (up >> b & 1) {
+        if (v->open)
+          OwInvPageFlip(v);  // Ticket 039: while the screen is open a lone L / R release flips the page.
+        else
+          v->selected = (v->selected + (b ? 1 : kOwHotbar - 1)) % kOwHotbar;
+      }
   if (!lr)
     v->chorded = 0;
   v->prev = lr;
@@ -107,4 +112,21 @@ void OwInvReturnHeld(OwInv *v) {
   while (v->hcount && OwInvAdd(v, v->hitem))
     v->hcount--;
   v->hitem = v->hcount = 0;
+}
+
+void OwInvPageFlip(OwInv *v) {
+  if (v->hcount)
+    OwInvReturnHeld(v);  // Ticket 039: a held stack goes back before the page changes.
+  v->page ^= 1;
+}
+
+void OwInvRecipeMove(OwInv *v, int dy) {
+  if (dy)
+    v->rcursor = (uint8_t)((v->rcursor + dy + kOwRecipeCount) % kOwRecipeCount);  // Wraps both ways.
+}
+
+void OwInvCraftPick(OwInv *v) {
+  // shortcut: every station counts as available (0xff); station proximity comes with station blocks.
+  if (v->rcursor < (uint8_t)kOwRecipeCount)
+    OwCraft(v, &kOwRecipes[v->rcursor], 0xff);
 }

@@ -1,4 +1,5 @@
 #include "test.h"
+#include "ow_craft.h"
 #include "ow_inv.h"
 #include <string.h>
 
@@ -35,7 +36,7 @@ TEST_MAIN(
 	// L then R 3 frames later: chord, opens, releases move nothing.
 	Hold(&v, kOwBtnL, 3); Hold(&v, kOwBtnL | kOwBtnR, 2);
 	CHECK(v.open == 1);
-	Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1); CHECK(v.selected == 7 && v.open == 1);
+	Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1); CHECK(v.selected == 7 && v.open == 1);  // Chorded: the release moves nothing.
 	// Both on the same frame: toggles closed.
 	Hold(&v, kOwBtnL | kOwBtnR, 1); Hold(&v, 0, 1);
 	CHECK(v.open == 0 && v.selected == 7);
@@ -43,11 +44,11 @@ TEST_MAIN(
 	Hold(&v, kOwBtnL, 4); Hold(&v, kOwBtnL | kOwBtnR, 1); CHECK(v.open == 1);
 	Hold(&v, 0, 1);
 	Hold(&v, kOwBtnL, 5); Hold(&v, kOwBtnL | kOwBtnR, 1); CHECK(v.open == 1);  // Unchanged: too late.
-	Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1);                    // L moved (-1), then R moved (+1).
-	CHECK(v.selected == 7 && v.open == 1);
-	// L released before R goes down is two lone presses, not a chord.
+	Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1);                    // L then R released: the page flips twice, net zero.
+	CHECK(v.selected == 7 && v.open == 1 && v.page == 0);
+	// L released before R goes down is two lone presses, not a chord: each flips the page once (two, net zero).
 	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1); Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1);
-	CHECK(v.open == 1 && v.selected == 7);
+	CHECK(v.open == 1 && v.selected == 7 && v.page == 0);
 
 	// Inventory screen: cursor wraps over 8x4; cursor 32 is the equip cell (ticket 030).
 	memset(&v, 0, sizeof(v));
@@ -115,5 +116,38 @@ TEST_MAIN(
 	CHECK(v.hitem == 2 && v.hcount == 5 && v.equip == kOwItemFlower && v.item[0] == 0);
 	v.equip = 0; OwInvPick(&v);
 	CHECK(v.hitem == 2 && v.hcount == 5 && v.equip == 0);
+
+	// Ticket 039: the crafting page. A lone L / R release while open flips the page (the hotbar
+	// selection stays put) and returns a held stack first; the recipe cursor wraps; Y crafts.
+	memset(&v, 0, sizeof(v));
+	v.item[0] = 3; v.count[0] = 8;  // 8 stone, 4 dirt: enough for the bench (recipe 0).
+	v.item[1] = 2; v.count[1] = 4;
+	Hold(&v, kOwBtnL, 2); Hold(&v, kOwBtnL | kOwBtnR, 1); Hold(&v, 0, 1);
+	CHECK(v.open == 1 && v.page == 0 && v.selected == 0);
+	Hold(&v, kOwBtnR, 2); Hold(&v, 0, 1);
+	CHECK(v.page == 1 && v.selected == 0);  // A lone R release flipped the page, not the selection.
+	v.cursor = 0; OwInvPick(&v);            // Hold the 8 stone ...
+	CHECK(v.hitem == 3 && v.hcount == 8);
+	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1);   // ... and a lone L release returns it before flipping back.
+	CHECK(v.page == 0 && v.hcount == 0 && v.item[0] == 3 && v.count[0] == 8);
+	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1);   // One more flip: back on crafting.
+	CHECK(v.page == 1);
+	// The recipe cursor wraps over the recipe count, both ways.
+	OwInvRecipeMove(&v, 1); CHECK(v.rcursor == 1);
+	v.rcursor = (uint8_t)kOwRecipeCount - 1;
+	OwInvRecipeMove(&v, 1); CHECK(v.rcursor == 0);
+	OwInvRecipeMove(&v, -1); CHECK(v.rcursor == (uint8_t)kOwRecipeCount - 1);
+	// Y crafts the recipe under the cursor: the bench needs 8 stone + 4 dirt and no station.
+	v.rcursor = 0;
+	OwInvCraftPick(&v);
+	CHECK(OwInvCount(&v, kOwBench) == 1 && OwInvCount(&v, 3) == 0 && OwInvCount(&v, 2) == 0);
+	OwInvCraftPick(&v);  // Nothing left: no craft, no change.
+	CHECK(OwInvCount(&v, kOwBench) == 1);
+	// A recipe that needs a station crafts too: every station counts as available (0xff).
+	for (int i = 0; i < kOwSlots; i++) { v.item[i] = 0; v.count[i] = 0; }
+	v.item[0] = 3; v.count[0] = 20;  // 20 stone: recipe 1 is the furnace, which needs a bench.
+	v.rcursor = 1;
+	OwInvCraftPick(&v);
+	CHECK(OwInvCount(&v, 25) == 1);
 
 )
