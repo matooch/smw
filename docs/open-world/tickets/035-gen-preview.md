@@ -32,3 +32,6 @@ by eye without playing.
 
 ## Out of scope
 Game changes, interactive viewers.
+
+## Review (Claude, 2026-12-20)
+Qwen (b90ba3c). Verdict: **accept.** `make ow_preview` builds only the pure generator files. Whole-world and crop images work, with biome bands on top, and the counts print. Nit: the crop image has an unused black margin on the right and bottom.

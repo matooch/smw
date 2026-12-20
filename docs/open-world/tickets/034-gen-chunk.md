@@ -52,3 +52,12 @@ Layers, in order (tune the numbers; write them as named constants):
 
 ## Out of scope
 Game hookup, the block registry, art, structures, liquids, trees.
+
+## Review (Claude, 2026-12-20)
+Qwen (0b54f6b). Verdict: **accept, tuning follows in 048.** Pure, integer-only and seamless, with every value a named constant; tests check determinism, seams, bedrock and ore depth ranges. I merged the 032 noise fix into the chain (1b22a9d on ow/035-gen-preview); the tests still pass and the hash changed as expected. The proportions are wrong, though:
+- caves are about half the underground;
+- gravel and clay are speckle and outnumber stone;
+- silver is more common than copper, and gems are common;
+- hills are low.
+
+Seen in the preview images (viewed locally; not committed). Ticket 048 tunes it against numeric targets.
