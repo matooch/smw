@@ -36,3 +36,10 @@ where X would place. It helps a lot with a controller.
 
 ## Out of scope
 Mouse aiming (later; it needs the aim to travel in the online input stream).
+
+## Review (Claude, 2026-12-20)
+Qwen (69894ba, 8e3238c), on the retry after the first try timed out. Verdict: **accept with fix.** The colours follow the rules: white for breakable, gold while mining, light blue only where X can place. It is drawn per local player and skipped while the screen is open or the player is dying.
+- I merged ow/041 into it (477be47).
+- **Fix (21f93f6):** x added `window_x0` to a window-relative tile, so after a re-base the outline was drawn off screen. Checked at x0=512: it now draws under Mario.
+- The frame at x0=0 shows the gold outline exactly on the mined grass tile.
+- Nit: a 1 px outline is hard to see; ticket 051 makes it 2 px.

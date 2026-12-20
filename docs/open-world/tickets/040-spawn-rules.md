@@ -41,3 +41,6 @@ uint8_t OwSpawnPick(uint64_t seed, uint32_t frame, int x, int y, int biome, bool
 
 ## Out of scope
 Spawning sprites in the game, enemy HP in the game (later Phase 4 tickets).
+
+## Review (Claude, 2026-12-20)
+Qwen (1b5ba01, 2804a3f). Verdict: **accept.** Pure, integer-only spawn picks from `OwHash3`, with caps (4 by day, 6 at night or underground), weighted tables per biome plus a cave table, and HP/damage per enemy. The tests cover determinism, caps, weights, the night rate and the cave table. The sprite ids check against the port's `Spr<id>_` names. Nothing calls it yet; that is 050.
