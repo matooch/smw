@@ -134,6 +134,10 @@ own camera) needs one of:
 
 This needs a spike before any biome other than grassland is shown in the game. Ticket 057.
 
+A local graphics atlas (every GFX file, the Map16 blocks per tileset and the palettes; ROM-derived, never committed)
+is in `smw-work/out/graphics-atlas/` (ATLAS.md). It is the reference for 057 and for picking the set-dressing tiles
+per family.
+
 ## Tickets
 - 054: generator X unbounded (pure).
 - 055: biome map with surface regions and underground pockets (pure).

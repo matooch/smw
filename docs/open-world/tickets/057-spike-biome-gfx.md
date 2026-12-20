@@ -7,6 +7,12 @@ SMW loads one tileset (four FG graphics files and their palettes) per level. Gra
 same ground piece numbers and differ only in tileset. How does the open world show several biomes, with each
 player's own camera possibly in a different one?
 
+## Reference
+A local graphics atlas (ROM-derived: never commit or copy into the repo) is at
+`/Users/bigman/Github/smw-work/out/graphics-atlas/`; start with ATLAS.md. It holds every GFX file, all 512 Map16
+blocks rendered per FG tileset, the palettes, the FG and sprite GFX tables, and the common vs tileset-specific Map16
+ranges. Regenerate it with `tools/atlas/dump_atlas.py` in smw-work.
+
 ## Answer with
 1. The VRAM layout of a level: which graphics files fill FG1-FG4 and BG for tilesets 0, 3, 9, 12, 8, 6, 5 and 1;
    where the port uploads them; and the palette rows each uses.
