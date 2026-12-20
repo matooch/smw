@@ -38,7 +38,7 @@ OwState g_ow;
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(clock);
   X(edits.count);
   sli->func(sli, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));  // Only the used entries.
 #undef X
@@ -52,7 +52,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(edits.count);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(clock); X(edits.count);
   h = HashField(h, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));
 #undef X
   return h;
@@ -129,6 +129,11 @@ void OwBoot(void) {
   }
   if (getenv("SMW_OW_X0"))
     g_ow.window_x0 = (uint16_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(kOwRebaseCols - 1)) % (kOwWorldW - kOwWindowW + 16);
+  // SMW_OW_CLOCK=N starts the day/night clock at frame N (debug, ticket 049), so night can be
+  // tested without waiting 6 minutes. A joiner does not have the variable; online runs set it
+  // the same on both machines or not at all.
+  if (getenv("SMW_OW_CLOCK"))
+    g_ow.clock = (uint32_t)strtol(getenv("SMW_OW_CLOCK"), NULL, 10);
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position).
@@ -355,6 +360,9 @@ static void OwHurtDebugTick(void) {
 void OwBootStep(void) {
   if (!g_ow.booted)
     OwBoot();
+  g_ow.clock++;  // Day/night clock (ticket 049): one step per simulated frame. Rollback replays
+                 // the same frames through the same hook, and the clock is in the snapshot, so
+                 // a replay advances it identically.
   OwShiftTestStep();
   if (misc_game_mode == 20)
     OwRebaseStep();

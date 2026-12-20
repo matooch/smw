@@ -23,6 +23,7 @@ typedef struct OwState {
   uint8_t edit_mode[4];     // Latched X action per player (kOwEdit*), cleared on release.
   uint16_t window_x0;       // First world column in the level table (ticket 020).
   uint16_t spawn_x;         // World column of the start position (ticket 027); deaths respawn there.
+  uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   OwWorldEdits edits;       // Stored edits per world column; the window's own edits are in g_ram until OwFlushWindow.
 } OwState;
 extern OwState g_ow;
