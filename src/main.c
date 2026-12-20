@@ -28,6 +28,7 @@
 #include "game_menu.h"
 #include "ow_mode.h"
 #include "ow_hud.h"
+#include "ow_level.h"
 #include "ow_saveio.h"
 #include "util.h"
 #include "smw_spc_player.h"
@@ -702,6 +703,9 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 // SMW_OW_SCRIPT=7: inventory screen check (use SMW_OW_GIVE=1): L+R open, Y pick up slot 0, down, Y drop in the bag, Y, up, right x3, Y drop in slot 3, hold B to close; prints the slots and Mario's y.
 // SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
 // SMW_OW_SCRIPT=10: equip cell check (use SMW_OW_GIVE=1): L+R open, down, Y pick the mushroom in slot 8, down x3 to the equip cell, Y drop it there, hold B to close; prints open/cursor/held/equip.
+// SMW_OW_SCRIPT=11: dig check (ticket 037): walk right holding Y for 60 frames (a held Y never mines), stop, then a
+//   fresh Y press with down held mines the tile under the feet; prints the mine state and the tile every 20 frames.
+// SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
 static bool OwScriptPad(uint32 *pad) {
   static int script = -1;
   if (script < 0)
@@ -735,6 +739,16 @@ static bool OwScriptPad(uint32 *pad) {
     if (tick % 20 == 0 && tick >= 220 && tick <= 560) {
       const OwInv *v = &g_ow.inv[0];
       printf("ow inv t%u: open %d cur %d held %dx%d equip %d\n", tick, v->open, v->cursor, v->hitem, v->hcount, v->equip);
+      fflush(stdout);
+    }
+    return true;
+  }
+  if (script == 11) {  // Dig check (ticket 037): walk right holding Y for 60 frames (never mines), stop, then press Y (down held) to mine the tile under the feet.
+    unsigned t = tick;
+    *pad = t < 60 ? 0x82 | 0x200 : t < 120 ? 0x220 : 0;  // Walk + run + Y held, stop, down + fresh Y press, release.
+    if (t % 20 == 0 && t >= 40) {
+      printf("ow dig t%u: mine_left %d mine %d,%d tile %d\n", tick, g_ow.mine_left[0], g_ow.mine_x[0], g_ow.mine_y[0],
+             OwTileAt(g_ow.mine_x[0], g_ow.mine_y[0]));
       fflush(stdout);
     }
     return true;

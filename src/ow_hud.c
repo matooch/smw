@@ -133,6 +133,19 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
       }
     }
     Hearts(&c, x, y - 2 - kHeartH - 1, g_ow.hp[first + i].hp);  // Above the bar's backdrop, inside its width.
+    // Ticket 037: the mining progress bar, above the hearts: 24 x 3, fills as the mine goes on.
+    int p = first + i;
+    if (g_ow.mine_left[p]) {
+      int bx = x + (kBarW - 24) / 2, by = y - 2 - kHeartH - 1 - 3 - 2;
+      Fill(&c, bx - 1, by - 1, 26, 5, 0xff10141c);
+      Fill(&c, bx, by, 24, 3, 0xff3a4150);
+      int done = (int)g_ow.mine_total[p] - (int)g_ow.mine_left[p];
+      int fill = done * 24 / (g_ow.mine_total[p] ? g_ow.mine_total[p] : 1);
+      if (fill > 24)
+        fill = 24;
+      if (fill > 0)
+        Fill(&c, bx, by, fill, 3, 0xffffd23f);
+    }
   }
 }
 

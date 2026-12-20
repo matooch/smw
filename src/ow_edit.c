@@ -1,9 +1,17 @@
-// Open-world digging (ticket 008). Includes game headers, so the Makefile keeps it out of the unit tests.
+// Open-world digging (ticket 008) and breaking with a held Y (ticket 037). Includes game headers, so the
+// Makefile keeps it out of the unit tests.
+//
+// Frame order (player 0): PollJoypadInputs (NMI, right after the previous frame's mode body) ->
+// OwPlayerInput -> ... -> OwPlayerEdit, which runs after GameMode14_InLevel_HandlePlayerState. So a
+// press/held Y that starts a mine is masked from the *next* frame's NMI poll, one frame after the game
+// state ran with the unmasked Y (the press frame itself). Extra players mask inside SmwStepExtraPlayer,
+// before GameMode14_InLevel_HandlePlayerState, so their run/fire stops the same frame.
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_edit.h"
 #include "ow_aim.h"
 #include "ow_inv.h"
+#include "ow_items.h"
 #include "ow_level.h"
 #include "ow_mode.h"
 #include "ow_world.h"
@@ -58,44 +66,140 @@ static bool BodyInTile(int tx, int ty) {
   return false;
 }
 
+// SMW_OW_LOG=1 (ticket 037): one line per mine start/break/cancel.
+static bool OwMineLog(void) {
+  static int enabled = -1;
+  if (enabled < 0)
+    enabled = getenv("SMW_OW_LOG") != NULL;
+  return enabled;
+}
+
+// Tile (tx, ty) in window columns, or -1 when the aim is not inside the world.
+static int AimTile(int tx, int ty) {
+  if (!OwDigAllowed(g_ow.window_x0, tx, ty))
+    return -1;
+  return (tx >> 4) * 0x1b0 + ty * 16 + (tx & 15);
+}
+
+// True when the aim tile is solid (anything but the blank tile 0x25).
+static bool AimSolid(int o) {
+  return o >= 0 && (blocks_map16_table_lo[o] != 0x25 || blocks_map16_table_hi[o] != 0);
+}
+
+// Ticket 037: a fresh Y press (press1 bit 0x40) while aiming at a solid, diggable block starts the mine and
+// masks Y, so the next frame's player code sees no Y. Returns true when a mine is running (or just started).
+static bool OwMineStart(int player, int tx, int ty) {
+  if (player_current_state || g_ow.inv[player].open)
+    return false;
+  int o = AimTile(tx, ty);
+  if (!AimSolid(o))
+    return false;  // Air or an unaimable tile: the press goes to the game as before (run, grab, fireball, cape).
+  uint8_t tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
+  int frames = OwDigFrames(tile, OwInvSelectedItem(&g_ow.inv[player]));
+  if (frames < 0)
+    return false;  // Undiggable (hardness 0 or the tier is too low): the press goes to the game.
+  g_ow.mine_x[player] = (uint16)(g_ow.window_x0 + tx);
+  g_ow.mine_y[player] = (uint8)ty;
+  g_ow.mine_left[player] = (uint8_t)frames;
+  g_ow.mine_total[player] = (uint8_t)frames;
+  io_controller_hold1 &= ~0x40;
+  io_controller_press1 &= ~0x40;
+  if (OwMineLog())
+    printf("ow mine start p%d x %d tile %d,%d item %d frames %d\n", player, player_xpos, tx, ty, tile, frames), fflush(stdout);
+  return true;
+}
+
+// Ticket 037: Y held and the aim still the same tile: count down. At 0 the tile breaks and the item is added.
+// Releasing Y, aiming elsewhere, the tile vanishing or a hurt cancel the mine.
+static void OwMineContinue(int player, int tx, int ty) {
+  int wx = g_ow.window_x0 + tx, wy = ty;
+  if (!(io_controller_hold1 & 0x40) || player_current_state || g_ow.inv[player].open ||
+      wx != (int)g_ow.mine_x[player] || wy != (int)g_ow.mine_y[player]) {
+    if (OwMineLog() && (io_controller_hold1 & 0x40) == 0)
+      printf("ow mine cancel p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
+    g_ow.mine_left[player] = 0;
+    return;
+  }
+  int o = AimTile(tx, ty);
+  if (!AimSolid(o) || OwDigFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8),
+                                  OwInvSelectedItem(&g_ow.inv[player])) < 0) {
+    if (OwMineLog())
+      printf("ow mine cancel p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
+    g_ow.mine_left[player] = 0;
+    return;
+  }
+  if (--g_ow.mine_left[player]) {  // Keep Y masked while the mine runs.
+    io_controller_hold1 &= ~0x40;
+    io_controller_press1 &= ~0x40;
+    return;
+  }
+  uint8_t tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
+  if (OwSetTile(tx, ty, 0x25)) {
+    g_ow.mine_left[player] = 0;
+    if (OwMineLog())
+      printf("ow mine break p%d x %d tile %d,%d item %d\n", player, player_xpos, tx, ty, tile), fflush(stdout);
+    if (tile)
+      OwInvAdd(&g_ow.inv[player], tile);  // Full: the block is lost.
+  }
+}
+
+// Ticket 037: X only places (adjacency rules come in 041), with today's latch and cooldown. X toward a
+// solid tile does nothing; a place needs air.
+static void OwPlace(int player, int tx, int ty) {
+  int o = AimTile(tx, ty);
+  if (o < 0 || g_ow.dig_cooldown[player])
+    return;
+  OwInv *inv = &g_ow.inv[player];
+  if (g_ow.edit_mode[player] != kOwEditPlace)
+    return;
+  if (AimSolid(o) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029); X toward a solid does nothing.
+    return;
+  if (BodyInTile(tx, ty)) {
+    if (getenv("SMW_OW_TRACE"))
+      printf("ow place blocked p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
+    return;
+  }
+  if (getenv("SMW_OW_TRACE"))
+    printf("ow place p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
+  if (OwSetTile(tx, ty, OwTileToMap16(OwInvSelectedItem(inv)))) {
+    OwInvTakeSelected(inv);
+    g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
+  }
+}
+
 void OwPlayerEdit(int player) {
   if (g_ow.dig_cooldown[player])
     g_ow.dig_cooldown[player]--;
-  if (!OwXHeld()) {
+  if (player_current_state) {  // Hurt or dying: the mine is cancelled (the hurt path also clears it).
+    g_ow.mine_left[player] = 0;
     g_ow.edit_mode[player] = kOwEditIdle;
     return;
   }
-  if (player_current_state)
-    return;
   int tx, ty;
   OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, (io_controller_hold1 & 8) != 0,
               (io_controller_hold1 & 4) != 0, player_current_power_up != 0, &tx, &ty);
-  bool allowed = OwDigAllowed(g_ow.window_x0, tx, ty);
-  int o = (tx >> 4) * 0x1b0 + ty * 16 + (tx & 15);
-  bool air = allowed && blocks_map16_table_lo[o] == 0x25 && blocks_map16_table_hi[o] == 0;
-  if (g_ow.edit_mode[player] == kOwEditIdle)
-    g_ow.edit_mode[player] = OwEditLatch(allowed, allowed && !air);
-  if (g_ow.dig_cooldown[player] || !allowed)
-    return;
-  OwInv *inv = &g_ow.inv[player];
-  if (g_ow.edit_mode[player] == kOwEditDig && !air) {
-    uint8_t tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
-    if (OwSetTile(tx, ty, 0x25)) {
-      g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
-      if (tile)
-        OwInvAdd(inv, tile);  // Full: the block is lost.
-    }
-  } else if (g_ow.edit_mode[player] == kOwEditPlace && air && OwItemIsBlock(OwInvSelectedItem(inv))) {  // Only blocks place (ticket 029).
-    if (BodyInTile(tx, ty)) {
-      if (getenv("SMW_OW_TRACE"))
-        printf("ow place blocked p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
+  // A mine in progress keeps running on Y held, even when Y is no longer in the pad bits.
+  if (g_ow.mine_left[player] || (io_controller_press1 & 0x40) != 0) {
+    if (OwMineStart(player, tx, ty))
       return;
-    }
-    if (getenv("SMW_OW_TRACE"))
-      printf("ow place p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
-    if (OwSetTile(tx, ty, OwTileToMap16(OwInvSelectedItem(inv)))) {
-      OwInvTakeSelected(inv);
-      g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
-    }
+    OwMineContinue(player, tx, ty);
+    if (!g_ow.mine_left[player])
+      g_ow.mine_left[player] = 0;
+  } else if (g_ow.mine_left[player]) {
+    g_ow.mine_left[player] = 0;  // Y was released between frames: cancel.
   }
+  if (OwXHeld()) {
+    if (g_ow.edit_mode[player] == kOwEditIdle) {
+      bool allowed = OwDigAllowed(g_ow.window_x0, tx, ty);
+      g_ow.edit_mode[player] = OwEditLatch(allowed, allowed && AimSolid(AimTile(tx, ty)));
+    }
+    OwPlace(player, tx, ty);
+  } else {
+    g_ow.edit_mode[player] = kOwEditIdle;
+  }
+}
+
+// Ticket 037: a hit cancels the mining of the hit player (loaded context, as in OwPlayerHurt).
+void OwMineCancel(int player) {
+  g_ow.mine_left[player] = 0;
 }
