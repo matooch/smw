@@ -747,9 +747,10 @@ static bool OwScriptPad(uint32 *pad) {
     }
     return true;
   }
-  if (script == 11) {  // Dig check (ticket 037): walk right holding Y for 60 frames (never mines), stop, then press Y (down held) to mine the tile under the feet.
+  if (script == 11) {  // Dig check (ticket 037): walk right holding Y (never mines), stop and release Y, then a fresh Y
+    // press with Down held mines the tile under the feet.
     unsigned t = tick;
-    *pad = t < 60 ? 0x82 | 0x200 : t < 120 ? 0x220 : 0;  // Walk + run + Y held, stop, down + fresh Y press, release.
+    *pad = t < 60 ? 0x80 : t < 100 ? 0 : t < 160 ? 0x22 : 0;  // 40 still frames: Mario must stop sliding or the aim moves.
     if (t % 20 == 0 && t >= 40) {
       printf("ow dig t%u: mine_left %d mine %d,%d tile %d\n", tick, g_ow.mine_left[0], g_ow.mine_x[0], g_ow.mine_y[0],
              OwTileAt(g_ow.mine_x[0], g_ow.mine_y[0]));
@@ -788,13 +789,17 @@ static bool OwScriptPad(uint32 *pad) {
       printf("ow adj t%u: mario x %d y %d\n", t, *(uint16 *)(g_ram + 0x94), *(uint16 *)(g_ram + 0x96));
     return true;
   }
-  if (script == 8 || script == 9) {  // Run right; B in bursts; stop and dig the tile under the feet for 6 frames now and then.
+  if (script == 8 || script == 9) {  // Run right; B in bursts; stop and mine the tile under the feet now and then.
+    // Ticket 037: the dig uses a fresh Y press (raw 0x2), so the run phase must not hold Y (0x82 held it,
+    // which gave no edge). Run is Right (0x80) with B bursts; the mine is Down+Y (0x22) held for the block's time.
     unsigned t = tick;
-    *pad = (t % (script == 8 ? 300 : 200)) < 6 ? 0x220 : 0x82 | (t % 40 < 16 ? 1 : 0);
+    *pad = (t % (script == 8 ? 300 : 200)) < 24 ? 0x22 : 0x80 | (t % 40 < 16 ? 1 : 0);
     return true;
   }
   if (script == 3) {
-    static const unsigned t[][2] = { {200, 0x220}, {212, 0}, {260, 0x200}, {270, 0}, {300, 0x200}, {310, 0}, {340, 0x200}, {350, 0}, {380, 0x200}, {390, 0}, {440, 0x800}, {450, 0}, {480, 0xC00}, {490, 0}, {520, 0x200}, {530, 0}, {560, 0x400}, {563, 0xC00}, {570, 0} };
+    // Ticket 037: X only places, so the dig steps use a fresh Y press (raw 0x2/0x22). Each burst is short,
+    // with the pad 0 between them, so every burst is a fresh press edge that starts a mine.
+    static const unsigned t[][2] = { {200, 0x22}, {212, 0}, {260, 0x2}, {270, 0}, {300, 0x2}, {310, 0}, {340, 0x2}, {350, 0}, {380, 0x2}, {390, 0}, {440, 0x800}, {450, 0}, {480, 0xC00}, {490, 0}, {520, 0x2}, {530, 0}, {560, 0x400}, {563, 0xC00}, {570, 0} };
     *pad = 0;
     for (unsigned i = 0; i < sizeof(t) / sizeof(*t); i++)
       if (tick > t[i][0])
@@ -805,7 +810,9 @@ static bool OwScriptPad(uint32 *pad) {
   }
   if (script) {
     int who = script > 3 ? script - 3 : script;  // 4|5 = 1|2 plus inventory buttons: R (host) or L (joiner) tap, then an L+R chord.
-    *pad = s < 2 ? (who == 1 ? 0x80 : 0x40) : s < 4 ? 0x200 : s < 5 ? 0x220 : s < 6 ? 0x1 : s < 7 ? 0x200 : 0;
+    // Ticket 037: X only places, so the dig steps use a fresh Y press (raw 0x2) and hold. The walk phase
+    // (s<2) has no Y, so entering a dig phase is a fresh press edge that starts the mine.
+    *pad = s < 2 ? (who == 1 ? 0x80 : 0x40) : s < 4 ? 0x2 : s < 5 ? 0x22 : s < 6 ? 0x1 : s < 7 ? 0x22 : 0;
     if (script > 3 && tick % 60 < 10)
       *pad |= s == 8 ? (who == 1 ? 0x800 : 0x400) : s == 9 ? 0xC00 : 0;
   }

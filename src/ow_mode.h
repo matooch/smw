@@ -25,6 +25,7 @@ typedef struct OwState {
   uint8_t mine_y[4];        // Row of the tile being mined (ticket 037).
   uint8_t mine_left[4];     // Frames left to mine it; 0 = not mining.
   uint8_t mine_total[4];    // Frames the mine started with (ticket 037): the progress bar's denominator.
+  uint8_t mine_held[4];     // Y was held this frame (ticket 037), saved before the mask removes it from the pad.
   uint16_t window_x0;       // First world column in the level table (ticket 020).
   uint16_t spawn_x;         // World column of the start position (ticket 027); deaths respawn there.
   OwWorldEdits edits;       // Stored edits per world column; the window's own edits are in g_ram until OwFlushWindow.

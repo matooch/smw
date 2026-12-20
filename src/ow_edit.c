@@ -86,8 +86,9 @@ static bool AimSolid(int o) {
   return o >= 0 && (blocks_map16_table_lo[o] != 0x25 || blocks_map16_table_hi[o] != 0);
 }
 
-// Ticket 037: a fresh Y press (press1 bit 0x40) while aiming at a solid, diggable block starts the mine and
-// masks Y, so the next frame's player code sees no Y. Returns true when a mine is running (or just started).
+// Ticket 037: a fresh Y press (press1 bit 0x40) while aiming at a solid, diggable block starts the mine.
+// The Y mask for a running mine is applied in OwPlayerInput, before SMW's player code. Returns true when a
+// mine is running (or just started).
 static bool OwMineStart(int player, int tx, int ty) {
   if (player_current_state || g_ow.inv[player].open)
     return false;
@@ -102,8 +103,6 @@ static bool OwMineStart(int player, int tx, int ty) {
   g_ow.mine_y[player] = (uint8)ty;
   g_ow.mine_left[player] = (uint8_t)frames;
   g_ow.mine_total[player] = (uint8_t)frames;
-  io_controller_hold1 &= ~0x40;
-  io_controller_press1 &= ~0x40;
   if (OwMineLog())
     printf("ow mine start p%d x %d tile %d,%d item %d frames %d\n", player, player_xpos, tx, ty, tile, frames), fflush(stdout);
   return true;
@@ -113,9 +112,9 @@ static bool OwMineStart(int player, int tx, int ty) {
 // Releasing Y, aiming elsewhere, the tile vanishing or a hurt cancel the mine.
 static void OwMineContinue(int player, int tx, int ty) {
   int wx = g_ow.window_x0 + tx, wy = ty;
-  if (!(io_controller_hold1 & 0x40) || player_current_state || g_ow.inv[player].open ||
+  if (!g_ow.mine_held[player] || player_current_state || g_ow.inv[player].open ||
       wx != (int)g_ow.mine_x[player] || wy != (int)g_ow.mine_y[player]) {
-    if (OwMineLog() && (io_controller_hold1 & 0x40) == 0)
+    if (OwMineLog() && !g_ow.mine_held[player])
       printf("ow mine cancel p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
     g_ow.mine_left[player] = 0;
     return;
@@ -128,11 +127,8 @@ static void OwMineContinue(int player, int tx, int ty) {
     g_ow.mine_left[player] = 0;
     return;
   }
-  if (--g_ow.mine_left[player]) {  // Keep Y masked while the mine runs.
-    io_controller_hold1 &= ~0x40;
-    io_controller_press1 &= ~0x40;
+  if (--g_ow.mine_left[player])
     return;
-  }
   uint8_t tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
   if (OwSetTile(tx, ty, 0x25)) {
     g_ow.mine_left[player] = 0;
@@ -185,15 +181,13 @@ void OwPlayerEdit(int player) {
   int tx, ty;
   OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, (io_controller_hold1 & 8) != 0,
               (io_controller_hold1 & 4) != 0, player_current_power_up != 0, &tx, &ty);
-  // A mine in progress keeps running on Y held, even when Y is no longer in the pad bits.
-  if (g_ow.mine_left[player] || (io_controller_press1 & 0x40) != 0) {
+  // A fresh Y press starts the mine; a running mine only continues (no restart on a re-run frame).
+  if (io_controller_press1 & 0x40) {
     if (OwMineStart(player, tx, ty))
       return;
-    OwMineContinue(player, tx, ty);
-    if (!g_ow.mine_left[player])
-      g_ow.mine_left[player] = 0;
+    OwMineContinue(player, tx, ty);  // A press that cannot mine (air, undiggable) keeps the game's press.
   } else if (g_ow.mine_left[player]) {
-    g_ow.mine_left[player] = 0;  // Y was released between frames: cancel.
+    OwMineContinue(player, tx, ty);
   }
   if (OwXHeld()) {
     if (g_ow.edit_mode[player] == kOwEditIdle) {
