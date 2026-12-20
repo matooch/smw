@@ -1,0 +1,132 @@
+#include "test.h"
+#include "ow_craft.h"
+#include "ow_items.h"
+#include <string.h>
+
+// The recipe producing `out`, or 0 when the table has none.
+static const OwRecipe *Recipe(uint8_t out) {
+	for (int i = 0; i < kOwRecipeCount; i++)
+		if (kOwRecipes[i].out == out)
+			return &kOwRecipes[i];
+	return 0;
+}
+
+#define BENCH_MASK ((uint8_t)(1 << kStationBench))
+#define FURNACE_MASK ((uint8_t)(1 << kStationFurnace))
+
+TEST_MAIN(
+	OwInv v; OwInv saved;
+	// Every recipe's ids exist in the registry.
+	CHECK(kOwRecipeCount > 0);
+	for (int i = 0; i < kOwRecipeCount; i++) {
+		const OwRecipe *r = &kOwRecipes[i];
+		CHECK(r->out && OwItem(r->out)->kind != kKindNone);
+		for (int j = 0; j < 3 && r->in[j]; j++)
+			CHECK(OwItem(r->in[j])->kind != kKindNone);
+	}
+
+	// OwInvCount counts over all 32 slots, hotbar and bag together.
+	memset(&v, 0, sizeof(v));
+	v.item[0] = 3; v.count[0] = 5;
+	v.item[20] = 3; v.count[20] = 3;
+	CHECK(OwInvCount(&v, 3) == 8);
+	CHECK(OwInvCount(&v, 2) == 0 && OwInvCount(&v, 0) == 0);
+
+	const OwRecipe *bench = Recipe(24);
+	const OwRecipe *furnace = Recipe(25);
+	CHECK(bench && furnace);
+
+	// Can / can't with missing inputs; a failed craft changes nothing.
+	memset(&v, 0, sizeof(v));
+	CHECK(!OwCanCraft(&v, bench, 0));  // No station needed, but no inputs.
+	CHECK(!OwCraft(&v, bench, 0));
+	v.item[0] = 3; v.count[0] = 8; v.item[1] = 2; v.count[1] = 3;
+	CHECK(!OwCanCraft(&v, bench, 0));  // One dirt short.
+	v.count[1] = 4; v.count[0] = 7;
+	CHECK(!OwCanCraft(&v, bench, 0));  // One stone short.
+	v.count[0] = 8;
+	CHECK(OwCanCraft(&v, bench, 0));
+	memcpy(&saved, &v, sizeof(v));
+	CHECK(OwCraft(&v, bench, 0));
+	CHECK(v.item[0] == 24 && v.count[0] == 1);  // Inputs gone exactly; the bench took the freed slot.
+	CHECK(v.item[1] == 0 && v.count[1] == 0);
+
+	// Station mask respected: the furnace needs the bench bit, a bar the furnace bit.
+	memset(&v, 0, sizeof(v));
+	v.item[0] = 3; v.count[0] = 20;
+	CHECK(!OwCanCraft(&v, furnace, 0));
+	CHECK(!OwCanCraft(&v, furnace, FURNACE_MASK));  // Wrong station.
+	CHECK(OwCanCraft(&v, furnace, BENCH_MASK));
+	CHECK(!OwCraft(&v, furnace, 0));
+	CHECK(v.item[0] == 3 && v.count[0] == 20);     // No change on a failed craft.
+	CHECK(OwCraft(&v, furnace, BENCH_MASK));
+	CHECK(v.item[0] == 25 && v.count[0] == 1);
+
+	const OwRecipe *cu_bar = Recipe(32);
+	CHECK(cu_bar);
+	memset(&v, 0, sizeof(v));
+	v.item[0] = 10; v.count[0] = 3;
+	CHECK(!OwCanCraft(&v, cu_bar, BENCH_MASK));
+	CHECK(OwCanCraft(&v, cu_bar, FURNACE_MASK));
+	CHECK(OwCraft(&v, cu_bar, (uint8_t)(BENCH_MASK | FURNACE_MASK)));
+	CHECK(v.item[0] == 32 && v.count[0] == 1);
+
+	// Inputs come out of the bag first, then the hotbar, last slots first.
+	memset(&v, 0, sizeof(v));
+	v.item[31] = 3; v.count[31] = 4;  // Bag, last slot: 4 of the 8 stone.
+	v.item[7] = 3; v.count[7] = 4;    // Hotbar, last slot: the other 4.
+	v.item[2] = 2; v.count[2] = 4;
+	CHECK(OwCraft(&v, bench, 0));
+	CHECK(v.item[31] == 0 && v.item[7] == 0 && v.item[2] == 0);
+	CHECK(v.item[0] == 24 && v.count[0] == 1);  // First empty slot from the top.
+	memset(&v, 0, sizeof(v));
+	v.item[31] = 3; v.count[31] = 8; v.item[8] = 2; v.count[8] = 4;
+	CHECK(OwCraft(&v, bench, 0));
+	CHECK(v.item[31] == 0 && v.item[8] == 0 && v.item[0] == 24);
+
+	// Full inventory: the output has no room, false and nothing changes (inputs kept).
+	memset(&v, 0, sizeof(v));
+	for (int i = 0; i < kOwSlots; i++) { v.item[i] = 15; v.count[i] = 99; }
+	v.item[30] = 3; v.count[30] = 8;
+	v.item[31] = 2; v.count[31] = 4;
+	memcpy(&saved, &v, sizeof(v));
+	CHECK(OwCanCraft(&v, bench, 0));  // The inputs are there...
+	CHECK(!OwCraft(&v, bench, 0));    // ...but the bench has no room.
+	CHECK(memcmp(&saved, &v, sizeof(v)) == 0);
+
+	// Output room counts partial stacks: 2 bricks need 2 free, a 98/99 stack has 1.
+	// With no empty slot left, only the brick stack's free space counts.
+	const OwRecipe *brick = Recipe(26);
+	CHECK(brick);
+	memset(&v, 0, sizeof(v));
+	for (int i = 2; i < kOwSlots; i++) { v.item[i] = 15; v.count[i] = 99; }  // No empty slots.
+	v.item[0] = 6; v.count[0] = 2;    // 2 clay.
+	v.item[1] = 26; v.count[1] = 98;  // 98/99 bricks: 1 free.
+	CHECK(OwCanCraft(&v, brick, FURNACE_MASK));
+	CHECK(!OwCraft(&v, brick, FURNACE_MASK));  // No room for 2 bricks, nothing changes.
+	v.count[1] = 97;                     // 2 free now.
+	CHECK(OwCraft(&v, brick, FURNACE_MASK));
+	CHECK(v.item[0] == 0 && v.item[1] == 26 && v.count[1] == 99);
+
+	// Next-tier pick: the recipe consumes the previous pick.
+	const OwRecipe *iron_pick = Recipe(49);
+	CHECK(iron_pick);
+	memset(&v, 0, sizeof(v));
+	v.item[0] = 33; v.count[0] = 6;  // 6 iron bars, no copper pick.
+	CHECK(!OwCanCraft(&v, iron_pick, BENCH_MASK));
+	v.item[1] = 48; v.count[1] = 1;
+	CHECK(OwCanCraft(&v, iron_pick, BENCH_MASK));
+	CHECK(OwCraft(&v, iron_pick, BENCH_MASK));
+	CHECK(v.item[1] == 0 && v.count[1] == 0);   // The copper pick's slot is empty.
+	CHECK(v.item[0] == 49 && v.count[0] == 1);  // The iron pick took the freed slot.
+
+	// Mushroom: 2 copper bars + 1 mud at the bench (power-ups do not stack).
+	const OwRecipe *shroom = Recipe(16);
+	CHECK(shroom);
+	memset(&v, 0, sizeof(v));
+	v.item[0] = 32; v.count[0] = 2; v.item[1] = 7; v.count[1] = 1;
+	CHECK(!OwCanCraft(&v, shroom, 0));
+	CHECK(OwCraft(&v, shroom, BENCH_MASK));
+	CHECK(v.item[0] == 16 && v.count[0] == 1 && v.item[1] == 0);
+
+)
