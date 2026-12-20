@@ -2,9 +2,12 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "ow_hud.h"
+#include "ow_aim.h"
 #include "ow_craft.h"
 #include "ow_hp.h"
+#include "ow_inv.h"
 #include "ow_items.h"
+#include "ow_level.h"
 #include "ow_mode.h"
 #include "common_rtl.h"
 #include "smw_rtl.h"
@@ -262,4 +265,77 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
     Stack(&c, sx, sy, v->hitem, v->hcount);
   }
   Text(&c, x0, info_y, info, 0xffffffff);
+}
+
+// Ticket 042: the selector - the outline on the tile a player's next action hits. Read-only, like the rest of
+// this file: it recomputes the pure OwAimTarget from the player's saved context (as OwInvUiDraw reads the
+// position) and reads the level table directly, so no simulation state and no self-check hash changes.
+// White: the solid block Y would break with the selected item. Yellow: while that player is mining.
+// Light blue: the air tile X could place on (ticket 041: a solid neighbour, and a block item selected).
+// Nothing otherwise, and nothing while the inventory screen is open.
+
+// A 1 px border of the 16x16 box at canvas (x, y), clipped to the 256x224 native area.
+static void Outline(const Canvas *c, int x, int y, uint32_t color) {
+  int x0 = IntMax(x, 0), x1 = IntMin(x + 16, 256), y0 = IntMax(y, 0), y1 = IntMin(y + 16, 224);
+  if (x0 >= x1 || y0 >= y1)
+    return;
+  for (int ry = y0; ry < y1; ry++) {
+    if (ry == y || ry == y + 15) {  // The box's own top/bottom row: the full visible width.
+      Fill(c, x0, ry, x1 - x0, 1, color);
+    } else {
+      if (x >= x0)
+        Fill(c, x, ry, 1, 1, color);  // Left border.
+      if (x + 15 < x1)
+        Fill(c, x + 15, ry, 1, 1, color);  // Right border.
+    }
+  }
+}
+
+// The level table index of window tile (tx, ty), or -1 outside the world: the dig code's AimTile.
+static int SelTile(int tx, int ty) {
+  if (!OwDigAllowed(g_ow.window_x0, tx, ty))
+    return -1;
+  return (tx >> 4) * 0x1b0 + ty * 16 + (tx & 15);
+}
+
+// True when the table entry is solid: anything but the blank tile 0x25, as in the dig code's AimSolid.
+static bool SelSolid(int o) {
+  return o >= 0 && (blocks_map16_table_lo[o] != 0x25 || blocks_map16_table_hi[o] != 0);
+}
+
+void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) {
+  const OwInv *v = &g_ow.inv[p];
+  if (v->open || !SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9)
+    return;  // The inventory screen is open, or the player is bubbled or dying.
+  int tx, ty;
+  OwAimTarget(*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), *(uint16 *)SmwPlayerCtxByte(p, &player_ypos),
+              (*SmwPlayerCtxByte(p, &player_facing_direction) & 1), (*SmwPlayerCtxByte(p, &io_controller_hold1) & 8) != 0,
+              (*SmwPlayerCtxByte(p, &io_controller_hold1) & 4) != 0, *SmwPlayerCtxByte(p, &player_current_power_up) != 0,
+              &tx, &ty);
+  int o = SelTile(tx, ty);
+  uint32_t color;
+  if (SelSolid(o)) {
+    if (g_ow.mine_left[p])
+      color = 0xffffd23f;  // The mine's own gold, as the progress bar.
+    else if (OwDigFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8),
+                         OwInvSelectedItem(v)) >= 0)
+      color = 0xffffffff;
+    else
+      return;  // Solid, but Y cannot break it with the selected item.
+  } else {
+    // Air: light blue only where X could place (ticket 041). A neighbour outside the level table reads
+    // as not solid, as in OwPlace.
+    if (!OwItemIsBlock(OwInvSelectedItem(v)) ||
+        !OwHasSolidNeighbour(SelSolid(SelTile(tx - 1, ty)), SelSolid(SelTile(tx + 1, ty)),
+                             SelSolid(SelTile(tx, ty - 1)), SelSolid(SelTile(tx, ty + 1))))
+      return;
+    color = 0xffa8d8f0;
+  }
+  // The tile's screen position: world pixels minus the layer 1 scroll the frame was drawn with. The NMI copies
+  // the mirror variables to BG1HOFS/BG1VOFS after the mode body and before the draw, so they are exactly this
+  // frame's camera (and the shake offsets BG1VOFS, exactly as it offsets the frame).
+  int sx = (g_ow.window_x0 + tx) * 16 - (int16)mirror_current_layer1_xpos;
+  int sy = ty * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  Outline(&c, sx, sy, color);
 }
