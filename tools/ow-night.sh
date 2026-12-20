@@ -14,6 +14,10 @@ QUEUE=${1:-$NIGHT/queue.txt}
 LIMIT=${OW_NIGHT_LIMIT:-5400}          # seconds per ticket
 MODEL=${OW_NIGHT_MODEL:-}              # e.g. atomic/Qwen4-35B-A3B-AD-IQ4_XS; empty = OpenCode's default
 SERVER=${OW_NIGHT_SERVER:-http://localhost:1337/v1/models}
+# A model server on another machine: OPENCODE_CONFIG names a config with that provider, and --standalone makes
+# opencode read it (the shared background service ignores it), e.g. OW_NIGHT_STANDALONE=1
+# OPENCODE_CONFIG=$NIGHT/opencode-remote.jsonc OW_NIGHT_MODEL=atomicr/... OW_NIGHT_SERVER=http://HOST:1337/v1/models
+STANDALONE=${OW_NIGHT_STANDALONE:+--standalone}
 mkdir -p "$NIGHT/logs"; touch "$NIGHT/done.txt"
 STATUS=$NIGHT/status.md
 log() { echo "- $(date '+%m-%d %H:%M') $*" | tee -a "$STATUS"; }
@@ -80,7 +84,7 @@ Rules:
   for ATTEMPT in 1 2; do
     # A dead push URL for every git the agent runs; the local repo config is untouched.
     GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=/dev/null/no-push-tonight \
-      perl -e 'setpgrp; exec @ARGV' opencode run --auto --archived --title "ow $T" ${MODEL:+--model "$MODEL"} "$PROMPT" \
+      perl -e 'setpgrp; exec @ARGV' opencode run $STANDALONE --auto --archived --title "ow $T" ${MODEL:+--model "$MODEL"} "$PROMPT" \
       >> "$NIGHT/logs/$T.opencode.log" 2>&1 &
     PID=$!; START=$(date +%s)
     # Waits for the whole process group: on 12-19 the client died (ECONNRESET) while its agent kept working.
