@@ -38,3 +38,10 @@ and the HUD.
 
 ## Out of scope
 Palette darkening, spawning (050).
+
+## Review (Claude, 2026-12-20)
+Qwen (5741680 … 4f12eb6, 6 commits). Verdict: **accept.**
+- The pure clock and its tests are good. `g_ow.clock` steps once per simulated frame and is in `OwSaveLoad` and `OwHash`.
+- Save v3 stores the clock right after ypos; v1 and v2 load with clock 0. `SMW_OW_CLOCK` overrides a saved clock, as the other debug variables do.
+- Frames viewed: a sun by day (clock 1000) and a crescent moon at night (30000), left of the hearts.
+- Self-check started at 21590, so it crossed into night: 7 ok, 0 mismatches. Online scripts 8/9 to frame 2,400: no divergence. `make test` ×11.
