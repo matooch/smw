@@ -46,6 +46,12 @@ check() {  # $1 worktree, $2 base ref; prints failures, returns 1 on any
 
 PREV=feat/open-world
 log "runner start, queue $QUEUE"
+# Stops games still running in a ticket's worktree (the time limit stops the agent, not the games it started with &).
+reap() {
+  for p in $(pgrep -x smw); do
+    [ "$(lsof -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" = "$1" ] && kill "$p" 2>/dev/null && log "$T: stopped leftover game $p"
+  done
+}
 while read -r T BASE; do
   [ -z "${T:-}" ] || [ "${T:0:1}" = "#" ] && continue
   grep -qx "$T" "$NIGHT/done.txt" && { PREV=ow/$T; continue; }
@@ -92,6 +98,7 @@ Rules:
       PROMPT="An earlier attempt at this ticket was cut off (dropped connection or a too-long reply). Check git log and git status in the worktree first and continue from there; write files in smaller edits.
 $PROMPT"; }
   done
+  reap "$W"
   if R=$(check "$W" "$BASE"); then
     log "$T: PASS checks ($(git -C "$W" rev-list --count "$BASE"..HEAD) commits) — needs Claude review"
     echo "$T" >> "$NIGHT/done.txt"; PREV=ow/$T
