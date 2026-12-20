@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include "ow_hud.h"
 #include "ow_cam.h"
+#include "ow_clock.h"
 #include "ow_hp.h"
 #include "ow_mode.h"
 #include "common_rtl.h"
@@ -92,6 +93,27 @@ static void HeartHalf(const Canvas *c, int x, int y) {
   Fill(c, x + 3, y + 5, 1, 1, kHeartFull);
 }
 
+// Ticket 049: the day/night icon left of the hearts - original pixel art from Fill, like the
+// icons above. Sun by day (phase 0..59%), pale crescent moon by night (phase 60..99%).
+enum { kDayIcon = 8 };
+static void DayIcon(const Canvas *c, int x, int y) {
+  if (OwIsNight(g_ow.clock)) {
+    const uint32_t col = 0xffdcdcf0;  // Pale moon: a crescent open to the right.
+    Fill(c, x + 3, y, 4, 1, col);
+    Fill(c, x + 2, y + 1, 2, 1, col);
+    Fill(c, x + 1, y + 2, 2, 4, col);
+    Fill(c, x + 2, y + 6, 2, 1, col);
+    Fill(c, x + 3, y + 7, 4, 1, col);
+    return;
+  }
+  const uint32_t col = 0xffffd800;  // Sun: a yellow core with rays.
+  Fill(c, x + 2, y + 2, 4, 4, col);
+  Fill(c, x + 3, y, 2, 1, col), Fill(c, x + 3, y + 7, 2, 1, col);
+  Fill(c, x, y + 3, 1, 2, col), Fill(c, x + 7, y + 3, 1, 2, col);
+  Fill(c, x + 1, y + 1, 1, 1, col), Fill(c, x + 6, y + 1, 1, 1, col);
+  Fill(c, x + 1, y + 6, 1, 1, col), Fill(c, x + 6, y + 6, 1, 1, col);
+}
+
 // kOwMaxHp/2 hearts for hp points, left to right, centred inside the kBarW-wide bar at (x, y).
 static void Hearts(const Canvas *c, int x, int y, int hp) {
   if (hp < 0)
@@ -131,7 +153,11 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
         Number(&c, sx + 1 + (kIcon - 6 * (v->count[s] > 9 ? 2 : 1) + 1), y + kCell - 8, v->count[s], 0xffffffff);
       }
     }
-    Hearts(&c, x, y - 2 - kHeartH - 1, g_ow.hp[first + i].hp);  // Above the bar's backdrop, inside its width.
+    int hy = y - 2 - kHeartH - 1;  // Above the bar's backdrop, inside its width.
+    Hearts(&c, x, hy, g_ow.hp[first + i].hp);
+    // Ticket 049: the sun or moon left of the heart row, which is centred in the bar: its
+    // first heart sits at x + 3, so the 8 px icon goes at x - 6, one pixel clear of it.
+    DayIcon(&c, x + (kBarW - (kOwMaxHp / 2 * (kHeartW + kHeartGap) - kHeartGap)) / 2 - kDayIcon - 1, hy - 1);
   }
   const char *cam = OwCamText();
   if (cam) {  // SMW_OW_CAMTUNE: the live camera values, with lines showing the up/down thresholds.
