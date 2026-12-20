@@ -40,3 +40,7 @@ OwPiece OwAutotile(uint8_t neighbours);
 
 ## Out of scope
 Map16 numbers (045), game hookup (046).
+
+## Review (Claude, 2026-12-20)
+Qwen (2c3c915, e832f90). Verdict: **accept.** `OwAutotile` follows the ticket's rule order exactly, and the tests cover all 256 masks, hand-picked cases per piece, and that unread bits don't change the result.
+- Nit: several 3×3 sketches in `ow_autotile.h` draw the centre row mirrored or with the centre missing. The code and the rule list are correct; fix the sketches whenever the header is next touched (not done now: 046 is running on this branch).
