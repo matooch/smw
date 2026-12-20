@@ -143,8 +143,9 @@ static void OwMineContinue(int player, int tx, int ty) {
   }
 }
 
-// Ticket 037: X only places (adjacency rules come in 041), with today's latch and cooldown. X toward a
-// solid tile does nothing; a place needs air.
+// Ticket 037: X only places, with today's latch and cooldown. X toward a solid tile does nothing; a place
+// needs air. Ticket 041: and at least one of the four neighbours solid (a neighbour outside the level
+// table, as at the window edges, counts as not solid), so no block floats in mid-air.
 static void OwPlace(int player, int tx, int ty) {
   int o = AimTile(tx, ty);
   if (o < 0 || g_ow.dig_cooldown[player])
@@ -154,6 +155,12 @@ static void OwPlace(int player, int tx, int ty) {
     return;
   if (AimSolid(o) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029); X toward a solid does nothing.
     return;
+  if (!OwHasSolidNeighbour(AimSolid(AimTile(tx - 1, ty)), AimSolid(AimTile(tx + 1, ty)),
+                           AimSolid(AimTile(tx, ty - 1)), AimSolid(AimTile(tx, ty + 1)))) {
+    if (getenv("SMW_OW_TRACE"))
+      printf("ow place refused (no neighbour) p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
+    return;
+  }
   if (BodyInTile(tx, ty)) {
     if (getenv("SMW_OW_TRACE"))
       printf("ow place blocked p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);

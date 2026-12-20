@@ -707,6 +707,8 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 //   fresh Y press with down held mines the tile under the feet; prints the mine state and the tile every 20 frames.
 // SMW_OW_SCRIPT=12: crafting page check (ticket 039, use SMW_OW_GIVE=1): L+R open, lone R flips to crafting, Down/Up
 //   move the recipe cursor, Y crafts the bench; prints page/rcursor and the inventory every 20 frames.
+// SMW_OW_SCRIPT=13: place-adjacent check (ticket 041): an X tap next to the ground places, then a jump and an X tap
+//   in mid-air is refused (no neighbour); prints Mario's position at both taps.
 // SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
 static bool OwScriptPad(uint32 *pad) {
   static int script = -1;
@@ -776,6 +778,14 @@ static bool OwScriptPad(uint32 *pad) {
       printf("ow craft t%u: open %d page %d rcursor %d | bench %d stone %d dirt %d\n", tick, v->open, v->page, v->rcursor, bench, stone, dirt);
       fflush(stdout);
     }
+    return true;
+  }
+  if (script == 13) {  // Place-adjacent check (ticket 041, use SMW_OW_GIVE=1 SMW_OW_TRACE=1): an X tap at the spawn
+    //   ground places next to it; then a jump (B held) and an X tap near the apex is refused (no neighbour).
+    unsigned t = tick;
+    *pad = t >= 100 && t < 103 ? 0x200 : t >= 120 && t < 150 ? 1 : t >= 150 && t < 153 ? 0x200 : 0;
+    if (t == 101 || t == 151)
+      printf("ow adj t%u: mario x %d y %d\n", t, *(uint16 *)(g_ram + 0x94), *(uint16 *)(g_ram + 0x96));
     return true;
   }
   if (script == 8 || script == 9) {  // Run right; B in bursts; stop and dig the tile under the feet for 6 frames now and then.
