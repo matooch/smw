@@ -110,12 +110,13 @@ void OwBoot(void) {
     return;
   g_ow.booted = true;
   // SMW_OW_X0=n starts in the window at world column n (rounded down to a multiple of kOwRebaseCols, at most kOwWorldW - kOwWindowW).
-  // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0 and one of each power-up item in
-  // bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
+  // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0, 30 stone in slot 1 (ticket 039: enough for a bench)
+  // and one of each power-up item in bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
   // SMW_OW_EQUIP=N: every player's equip slot starts as item N (debug, ticket 029).
   if (getenv("SMW_OW_GIVE"))
     for (int p = 0; p < 4; p++) {
       g_ow.inv[p].item[0] = kOwDirt, g_ow.inv[p].count[0] = kOwMaxStack;
+      g_ow.inv[p].item[1] = kOwStone, g_ow.inv[p].count[1] = 30;
       g_ow.inv[p].item[8] = kOwItemMushroom, g_ow.inv[p].count[8] = 1;
       g_ow.inv[p].item[9] = kOwItemCape, g_ow.inv[p].count[9] = 1;
       g_ow.inv[p].item[10] = kOwItemFlower, g_ow.inv[p].count[10] = 1;
@@ -391,9 +392,15 @@ void OwPlayerInput(int p) {
       if (q != p && g_ow.inv[q].open)
         v->open = 0;
   if (was && v->open) {  // D-pad right 1, left 2, down 4, up 8; Y 0x40; B 0x80 (A too: the game merges them).
-    OwInvCursor(v, (press & 1) - (press >> 1 & 1), (press >> 2 & 1) - (press >> 3 & 1));
-    if (press & 0x40)
-      OwInvPick(v);
+    if (v->page) {  // Crafting page (ticket 039): Up / Down move the recipe cursor, Y crafts it.
+      OwInvRecipeMove(v, (press >> 2 & 1) - (press >> 3 & 1));
+      if (press & 0x40)
+        OwInvCraftPick(v);
+    } else {
+      OwInvCursor(v, (press & 1) - (press >> 1 & 1), (press >> 2 & 1) - (press >> 3 & 1));
+      if (press & 0x40)
+        OwInvPick(v);
+    }
     if (press & 0x80)
       v->open = 0, v->quiet = 1;
   }
