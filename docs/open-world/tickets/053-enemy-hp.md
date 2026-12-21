@@ -54,3 +54,14 @@ bounce Mario (stomp) or remove the fireball, and the enemy flashes. This is PLAN
 
 ## Out of scope
 Other enemies (separate tickets per family), cape and spin-jump hits, HP bars.
+
+## Review (Claude, 2026-12-21)
+Qwen wrote this over four runs, all of which hit the time limit with nothing committed. Claude finished and committed it (716f63f). Verdict: **accept with fix.**
+- **Fix:** Qwen put the stomp hook in the branch where Mario gets hurt from the side, so it would have absorbed side hits. It now sits on the plain-stomp path, just before the bounce (`CheckPlayerToNormalSpriteColl_01A8D8`). Spin-jump and Yoshi stomps run unchanged, as the ticket's scope says.
+- **Also:** Qwen's `make clean` deleted the `smw_assets.dat` link in the worktree; I restored it.
+- **Checked:**
+  - `SMW_OW_SCRIPT=15 SMW_OW_ENEMY_HP=3` logs hp 2, then hp 1, then SMW's own stomp (the Goomba is stunned, as stock);
+  - self-check walk: 10 ok, 0 mismatches;
+  - online scripts 8/9 to frame 3,600: no divergence;
+  - `make test` ×11; CRLF kept; the normal game starts.
+- **Not checked:** the fireball hit (code read only), and stomping a Goomba in the normal game by hand.
