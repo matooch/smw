@@ -407,6 +407,8 @@ static void OwRebaseStepY(void) {
   }
   int lo = 0x7fff, hi = -0x8000;
   for (int p = 0; p < (g_simultaneous_coop ? g_simultaneous_players : 1); p++) {
+    if (g_ow_zones && !SmwCoopSlotActive(p))  // Spike 106: a player who left for another zone is not here.
+      continue;
     int row = ((int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16) >> 4;
     lo = lo < row ? lo : row;
     hi = hi > row ? hi : row;
@@ -428,6 +430,8 @@ static void OwRebaseStepY(void) {
 void OwRebaseStep(void) {
   int lo = 0x7fff, hi = -0x8000;
   for (int p = 0; p < (g_simultaneous_coop ? g_simultaneous_players : 1); p++) {
+    if (g_ow_zones && !SmwCoopSlotActive(p))  // Spike 106: a player who left for another zone is not here.
+      continue;
     int col = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) >> 4;
     lo = lo < col ? lo : col;
     hi = hi > col ? hi : col;

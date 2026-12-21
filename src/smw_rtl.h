@@ -119,6 +119,13 @@ int SmwPlayerCtxLoaded(void);
 struct SaveLoadInfo;
 void SmwPlayerCtxSaveLoad(struct SaveLoadInfo *sli);
 void SmwPlayerCtxSelfTest(void);
+void SmwPlayerCtxSwap(int a, int b);  // Spike 106: zones.
+void SmwPlayerCtxGet(int p, uint8 *dst);  // dst: 0x2000 bytes.
+void SmwPlayerCtxPut(int p, const uint8 *src);
+bool SmwCoopSlotActive(int p);
+void SmwCoopSwapSlots(int a, int b);
+void SmwCoopDeactivateSlot(int p);
+void SmwCoopActivateSlot(int p);
 static inline bool SmwExtraPlayerRunning(void) { return SmwPlayerCtxLoaded() != 0; }
 extern int g_dbg_ctr_mine;
 
