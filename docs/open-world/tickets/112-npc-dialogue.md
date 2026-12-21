@@ -1,6 +1,6 @@
 # 112 — Talking to NPCs: text box and line tables
 
-Phase: villages · Depends on: 111 · Branch: ow/112-npc-dialogue (from ow/111-npc-actor) · Status: todo · Owner: Codex
+Phase: villages · Depends on: 111 · Branch: ow/112-npc-dialogue (from ow/111-npc-actor) · Status: done · Owner: Codex
 
 ## Goal
 `VILLAGES.md` §2 "Dialogue": walk up to a townsfolk NPC and press Up to talk. A text box shows lines from a small
@@ -34,3 +34,19 @@ per-village counter of talks.
       line. Frames by day and at night are viewed and listed, never committed.
 - [ ] Self-check during a conversation: 0 mismatches. Online 8/9 with the **same** env on both machines: 0
       "diverged" by frame 3,600.
+
+## Done (Codex, 2026-12-21)
+Committed by Claude from Codex's uncommitted work:
+- a9ffd62: line tables and line choice, with a test.
+- 433f737: talking in the game: per-player conversation state (saved, hashed, per zone), the player frozen while
+  talking (a guard in `smw_00.c`, CRLF kept), the text box, the `Trade?` stub, and script 17.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- **Codex's checks:**
+  - 31 test programs pass.
+  - Script 17 talks, advances to "Trade?" and closes, by day and at night.
+  - Self-check during a conversation: 0 mismatches.
+- **My checks:**
+  - I viewed the trade frame: the "P1 Trade? A/B" box at the top and the NPC beside Mario.
+  - Online 8/9 at a village (same env on both machines) to frame 3,600: 0 divergences.
