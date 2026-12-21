@@ -18,11 +18,13 @@ int main(void) {
 	a.inv[2].item[4] = 32, a.inv[2].count[4] = 5, a.inv[2].item[5] = 48, a.inv[2].count[5] = 1;  // Review 036: crafted items save.
 	a.inv[0].equip = kOwItemFlower, a.hp[1] = 13, a.hp[2] = kOwMaxHp;  // Ticket 029: equip and hp are saved.
 	a.clock = 30000;
+	a.player[1] = (OwPlayerRecord){ 3, 4, -1024, 88, 123, 234 };
 	a.nregions = 2, a.regions = regs;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * 67 + 4 + 16 + 4);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 12) + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
+	CHECK(b.player[1].zone == 3 && b.player[1].lives == 4 && b.player[1].x0 == -1024 && b.player[1].y == 234);
 	CHECK(b.seed == 1234 && b.window_x0 == -999936 && b.window_y0 == 105 && b.xpos == 300 && b.ypos == 0x1c0 && b.clock == 30000);
 	CHECK(b.inv[0].item[0] == 2 && b.inv[0].count[0] == 99 && b.inv[0].selected == 3 && b.inv[3].count[31] == 7 && !b.inv[1].open && !b.inv[1].cursor);
 	CHECK(b.inv[0].equip == kOwItemFlower && b.hp[0] == 0 && b.hp[1] == 13 && b.hp[2] == kOwMaxHp && b.hp[3] == 0);
@@ -36,7 +38,7 @@ int main(void) {
 	CHECK(OwSaveParse(buf, n + 1, 1234, &b) != NULL);
 	for (size_t i = 0; i < n; i++) { buf[i] ^= 0x40; CHECK(OwSaveParse(buf, n, 1234, &b) != NULL); buf[i] ^= 0x40; }
 	CHECK(OwSaveParse(NULL, 0, 1234, &b) != NULL);
-	// Versions 1-3 are refused with their own reason, 6 is unknown; a window row past the world's last is refused.
+	// Versions 1-3 are refused with their own reason, 7 is unknown; a window row past the world's last is refused.
 	{
 		uint8_t old[sizeof(buf)];
 		memcpy(old, buf, n);
@@ -45,7 +47,7 @@ int main(void) {
 			const char *why = OwSaveParse(old, n, 1234, &b);
 			CHECK(why && strstr(why, "older version"));
 		}
-		old[5] = 6;
+		old[5] = 7;
 		CHECK(OwSaveParse(old, n, 1234, &b) && strstr(OwSaveParse(old, n, 1234, &b), "unknown"));
 		a.window_y0 = 600;
 		n = OwSaveSerialise(&a, buf, sizeof(buf));
@@ -79,6 +81,7 @@ int main(void) {
 		static uint8_t bundle[1 << 16], r1[4096], r2[4096];
 		static OwWorldEdits s;
 		a.window_x0 = 0, a.window_y0 = 105;
+		regs[0][1] = 0;  // First piece is region (-3, 0).
 		n = OwSaveSerialise(&a, buf, sizeof(buf));
 		OwEdit e1[2] = { { -768, 10, 3, { 0, 0, 0 } }, { -768, 11, 4, { 0, 0, 0 } } }, e2[1] = { { 3900 * 256 + 255, 255, 13, { 0, 0, 0 } } };
 		size_t n1 = OwRegionSerialise(1234, -3, 0, e1, 2, r1, sizeof(r1)), n2 = OwRegionSerialise(1234, 3900, 0, e2, 1, r2, sizeof(r2));
@@ -88,7 +91,7 @@ int main(void) {
 		uint8_t t;
 		CHECK(OwStoreFind(&s, -768, 11, &t) && t == 4 && OwStoreFind(&s, 3900 * 256 + 255, 255, &t) && t == 13 && !OwStoreFind(&s, 0, 0, &t));
 		OwSaveFree(&b), OwStoreFree(&s);
-		for (size_t cut = 0; cut < used; cut += 13) {
+		for (size_t cut = 0; cut < used; cut++) {
 			CHECK(OwBundleParse(bundle, cut, 1234, &b, &s) != NULL);
 			OwStoreFree(&s);
 		}
