@@ -200,20 +200,14 @@ static void TableToWindow(uint8_t win[kOwWindowH][kOwWindowW]) {
 bool OwFlushWindow(void) {
   static uint8_t win[kOwWindowH][kOwWindowW];
   TableToWindow(win);
-  return OwStoreFlush(&g_ow.edits, g_ow.seed, g_ow.window_x0, g_ow.window_y0, win);
+  OwStoreFlush(&g_ow.edits, g_ow.seed, g_ow.window_x0, g_ow.window_y0, win);  // Journalled: a rollback undoes it.
+  return true;
 }
 
-bool OwEditsSnapshot(OwWorldEdits *out) {
+uint32_t OwWindowPending(OwPend *out) {
   static uint8_t win[kOwWindowH][kOwWindowW];
   TableToWindow(win);
-  *out = g_ow.edits;
-  return OwStoreFlush(out, g_ow.seed, g_ow.window_x0, g_ow.window_y0, win);
-}
-
-bool OwEditRoom(void) {
-  static uint8_t win[kOwWindowH][kOwWindowW];
-  TableToWindow(win);
-  return OwStoreCountAfterFlush(&g_ow.edits, g_ow.seed, g_ow.window_x0, g_ow.window_y0, win) < kOwMaxEdits;
+  return OwStoreDiff(&g_ow.edits, g_ow.seed, g_ow.window_x0, g_ow.window_y0, win, out);
 }
 
 // True if window column c has a solid tile on window row r with air above it. Read from the world, not the table: the

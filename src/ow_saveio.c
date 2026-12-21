@@ -12,34 +12,104 @@
 #include "smw_rtl.h"
 #include "variables.h"
 
+enum { kOwMaxPendRegions = 4096 };  // Regions one save pass handles; more dirty ones wait for the next save.
+
 void MkDir(const char *s);  // main.c
 
-static bool g_joiner, g_tried, g_have, g_spawn;
+static bool g_joiner, g_tried, g_have, g_spawn, g_installed;
 static OwSaveData g_loaded;
-static uint8_t g_blob[kOwSaveMax];
+static OwWorldEdits g_loaded_store;  // The parsed save's edits; moved into g_ow.edits at the first OwSaveBoot.
+static uint8_t *g_blob;              // The bundle (ticket 107): world.dat and every region file, what a joiner is sent.
 static size_t g_blob_size;
+static int32_t (*g_files)[2];        // Regions that have a file now (and in world.dat's list).
+static uint32_t g_nfiles, g_capfiles;
+static int32_t g_prev_pend[kOwMaxPendRegions][2];  // Regions the last save wrote with unflushed window edits in them.
+static uint32_t g_nprev;
 
 void OwSaveSetJoiner(bool joiner) { g_joiner = joiner; }
 
-static void Path(char *p, size_t n, const char *suffix) {
-  snprintf(p, n, "saves/ow_%llu.sav%s", (unsigned long long)g_ow.seed, suffix);
+static void Dir(char *p, size_t n) { snprintf(p, n, "saves/ow_%llu", (unsigned long long)g_ow.seed); }
+static void WorldPath(char *p, size_t n) { Dir(p, n); size_t l = strlen(p); snprintf(p + l, n - l, "/world.dat"); }
+static void RegionPath(char *p, size_t n, int rx, int ry) { Dir(p, n); size_t l = strlen(p); snprintf(p + l, n - l, "/r_%d_%d.dat", rx, ry); }
+
+// The whole file in a malloc'd buffer, or NULL (n = 0 if it does not exist, n = 1 if it could not be read).
+static uint8_t *ReadFile(const char *path, size_t *n) {
+  FILE *f = fopen(path, "rb");
+  *n = 0;
+  if (!f)
+    return NULL;
+  fseek(f, 0, SEEK_END);
+  long size = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  uint8_t *buf = size >= 0 ? malloc((size_t)size + 1) : NULL;
+  if (!buf || fread(buf, 1, (size_t)size, f) != (size_t)size) {
+    free(buf), fclose(f), *n = 1;
+    return NULL;
+  }
+  fclose(f);
+  *n = (size_t)size;
+  return buf;
+}
+
+// Writes via a temp file and a rename: a crash leaves the old file or the new one, never half.
+static bool WriteFile(const char *path, const uint8_t *p, size_t n) {
+  char tmp[160];
+  snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+  FILE *f = fopen(tmp, "wb");
+  if (!f)
+    return false;
+  bool ok = fwrite(p, 1, n, f) == n && fflush(f) == 0;
+  ok = fclose(f) == 0 && ok;
+#ifdef _WIN32
+  if (ok)
+    remove(path);  // Windows rename does not replace; the gap is the only non-atomic moment.
+#endif
+  if (!ok || rename(tmp, path) != 0) {
+    remove(tmp);
+    return false;
+  }
+  return true;
+}
+
+static void SetHaveFile(int rx, int ry, bool have) {
+  for (uint32_t i = 0; i < g_nfiles; i++)
+    if (g_files[i][0] == rx && g_files[i][1] == ry) {
+      if (!have)
+        g_files[i][0] = g_files[g_nfiles - 1][0], g_files[i][1] = g_files[g_nfiles - 1][1], g_nfiles--;
+      return;
+    }
+  if (!have)
+    return;
+  if (g_nfiles == g_capfiles) {
+    g_capfiles = g_capfiles ? g_capfiles * 2 : 64;
+    g_files = realloc(g_files, g_capfiles * sizeof(*g_files));
+    if (!g_files)
+      exit(1);
+  }
+  g_files[g_nfiles][0] = rx, g_files[g_nfiles][1] = ry, g_nfiles++;
 }
 
 static bool Accept(const uint8_t *p, size_t n, const char *from) {
-  const char *why = OwSaveParse(p, n, g_ow.seed, &g_loaded);
+  OwStoreFree(&g_loaded_store);
+  const char *why = OwBundleParse(p, n, g_ow.seed, &g_loaded, &g_loaded_store);
   if (why) {
     fprintf(stderr, "Open world: ignoring %s: %s (starting a fresh world)\n", from, why);
+    OwStoreFree(&g_loaded_store);
     return false;
   }
+  free(g_blob);
+  g_blob = malloc(n);
+  if (!g_blob)
+    exit(1);
   memcpy(g_blob, p, n);
   g_blob_size = n;
   g_have = true;
   return true;
 }
 
-// A file we refuse is kept as .bad (or .bad1 ...): the fresh world's save would otherwise overwrite it.
+// A file or folder we refuse is kept as .bad (or .bad1 ...): the fresh world's save would otherwise overwrite it.
 static void MoveAside(const char *path) {
-  char to[80];
+  char to[180];
   for (int i = 0; i < 10; i++) {
     snprintf(to, sizeof(to), i ? "%s.bad%d" : "%s.bad", path, i);
     FILE *f = fopen(to, "rb");
@@ -53,23 +123,144 @@ static void MoveAside(const char *path) {
   fprintf(stderr, "Open world: could not set %s aside; the next save will replace it\n", path);
 }
 
+// Writes the region (rx, ry) as the store holds it plus pend; removes the file when it has no edits.
+static bool WriteRegion(int rx, int ry, const OwPend *pend, uint32_t npend) {
+  static OwEdit ed[kOwRegionMaxEdits];
+  static uint8_t buf[kOwRegionFileMax];
+  char path[160];
+  RegionPath(path, sizeof(path), rx, ry);
+  uint32_t n = OwStoreRegionEdits(&g_ow.edits, pend, npend, rx, ry, ed);
+  if (!n) {
+    remove(path);
+    SetHaveFile(rx, ry, false);
+    return true;
+  }
+  if (!WriteFile(path, buf, OwRegionSerialise(g_ow.seed, rx, ry, ed, n, buf, sizeof(buf)))) {
+    fprintf(stderr, "Open world: could not save %s\n", path);
+    return false;
+  }
+  SetHaveFile(rx, ry, true);
+  return true;
+}
+
+static bool WriteWorld(const OwSaveData *d) {
+  size_t cap = kOwWorldFileMax + (size_t)d->nregions * 8;
+  uint8_t *buf = malloc(cap);
+  char path[160];
+  WorldPath(path, sizeof(path));
+  bool ok = buf && WriteFile(path, buf, OwSaveSerialise(d, buf, cap));
+  free(buf);
+  if (!ok)
+    fprintf(stderr, "Open world: could not save %s\n", path);
+  return ok;
+}
+
+// Version 4 saves (one file) become the folder format, then load the normal way; the old file is kept as .v4.
+static void ConvertV4(void) {
+  char old[80];
+  snprintf(old, sizeof(old), "saves/ow_%llu.sav", (unsigned long long)g_ow.seed);
+  size_t n;
+  uint8_t *buf = ReadFile(old, &n);
+  if (!buf)
+    return;
+  static OwEdit edits[kOwV4MaxEdits];
+  OwSaveData d;
+  uint32_t count;
+  const char *why = OwSaveParseV4(buf, n, g_ow.seed, &d, edits, &count);
+  free(buf);
+  if (why) {
+    fprintf(stderr, "Open world: ignoring %s: %s (starting a fresh world)\n", old, why);
+    MoveAside(old);
+    return;
+  }
+  char dir[64], to[90];
+  Dir(dir, sizeof(dir));
+  MkDir("saves"), MkDir(dir);
+  for (int ry = 0; ry < kOwWorldRows / kOwRegionTiles; ry++)
+    for (int rx = 0; rx < 2048 / kOwRegionTiles; rx++) {
+      static OwEdit part[kOwV4MaxEdits];
+      static uint8_t out[5 + 1 + 8 + 4 + 4 + 4 + kOwV4MaxEdits * 3 + 4];
+      uint32_t k = 0;
+      for (uint32_t i = 0; i < count; i++)
+        if (OwRegionOf(edits[i].x) == rx && OwRegionOf(edits[i].y) == ry)
+          part[k++] = edits[i];
+      if (!k)
+        continue;
+      char path[160];
+      RegionPath(path, sizeof(path), rx, ry);
+      if (!WriteFile(path, out, OwRegionSerialise(g_ow.seed, rx, ry, part, k, out, sizeof(out))))
+        return fprintf(stderr, "Open world: could not convert %s\n", old), (void)0;
+      SetHaveFile(rx, ry, true);
+    }
+  d.regions = g_files, d.nregions = g_nfiles;
+  if (!WriteWorld(&d))
+    return;
+  snprintf(to, sizeof(to), "%s.v4", old);
+  rename(old, to);
+  g_nfiles = 0;
+  fprintf(stderr, "Open world: converted %s (%u edits) to %s/, the old file is kept as %s\n", old, (unsigned)count, dir, to);
+}
+
+// Reads the folder into a bundle; NULL if there is none or it is refused (then it is set aside).
+static uint8_t *ReadFolder(size_t *size) {
+  char path[160], dir[64];
+  Dir(dir, sizeof(dir));
+  WorldPath(path, sizeof(path));
+  size_t n;
+  uint8_t *world = ReadFile(path, &n);
+  if (!world) {
+    if (n)
+      fprintf(stderr, "Open world: could not read %s (starting a fresh world)\n", path);
+    return NULL;
+  }
+  OwSaveData d;
+  const char *why = OwSaveParse(world, n, g_ow.seed, &d);
+  if (why) {
+    fprintf(stderr, "Open world: ignoring %s: %s (starting a fresh world)\n", path, why);
+    free(world);
+    MoveAside(dir);
+    return NULL;
+  }
+  size_t cap = 5 + 4 + n, used;
+  uint8_t *bundle = malloc(cap);
+  used = OwBundleStart(bundle);
+  used = OwBundleAdd(bundle, used, world, n);
+  free(world);
+  for (uint32_t i = 0; i < d.nregions; i++) {
+    RegionPath(path, sizeof(path), d.regions[i][0], d.regions[i][1]);
+    size_t m;
+    uint8_t *r = ReadFile(path, &m);
+    if (!r) {
+      fprintf(stderr, "Open world: %s is missing or unreadable (starting a fresh world)\n", path);
+      free(bundle);
+      OwSaveFree(&d);
+      MoveAside(dir);
+      return NULL;
+    }
+    bundle = realloc(bundle, used + 4 + m);
+    used = OwBundleAdd(bundle, used, r, m);
+    free(r);
+  }
+  OwSaveFree(&d);
+  *size = used;
+  return bundle;
+}
+
 const uint8_t *OwSaveStartBlob(size_t *size) {
   if (g_joiner || !g_ow.active)
     return NULL;
   if (!g_tried) {
     g_tried = true;
-    char path[64];
-    Path(path, sizeof(path), "");
-    FILE *f = fopen(path, "rb");
-    if (f) {
-      static uint8_t buf[kOwSaveMax + 1];  // One byte more than the largest save: longer files are refused by size.
-      size_t n = fread(buf, 1, sizeof(buf), f);
-      bool bad = ferror(f);
-      fclose(f);
-      if (bad)
-        fprintf(stderr, "Open world: could not read %s (starting a fresh world)\n", path);
-      else if (!Accept(buf, n, path))
-        MoveAside(path);
+    ConvertV4();
+    size_t n;
+    uint8_t *bundle = ReadFolder(&n);
+    if (bundle) {
+      if (!Accept(bundle, n, "the saved world")) {
+        char dir[64];
+        Dir(dir, sizeof(dir));
+        MoveAside(dir);
+      }
+      free(bundle);
     }
   }
   *size = g_blob_size;
@@ -88,13 +279,20 @@ void OwSaveBoot(void) {
     return;
   g_ow.window_x0 = g_loaded.window_x0;
   g_ow.window_y0 = g_loaded.window_y0;
-  g_ow.edits = g_loaded.edits;
+  if (!g_installed) {  // Once: a rollback to before the boot runs this again, and the store then already holds the world.
+    g_installed = true;
+    g_ow.edits = g_loaded_store;
+    memset(&g_loaded_store, 0, sizeof(g_loaded_store));
+    g_nfiles = 0;
+    for (uint32_t i = 0; i < g_loaded.nregions; i++)
+      SetHaveFile(g_loaded.regions[i][0], g_loaded.regions[i][1], true);
+  }
   memcpy(g_ow.inv, g_loaded.inv, sizeof(g_ow.inv));
   for (int p = 0; p < 4; p++)
     g_ow.hp[p].hp = g_loaded.hp[p];  // Ticket 029: HP comes back with the world (armor does not save).
   g_ow.clock = g_loaded.clock;       // Ticket 049: the day/night clock comes back with the world (0 from a v1/v2 save).
   g_spawn = true;
-  fprintf(stderr, "Open world: loaded %u edits, window %d,%d, pos %d,%d, p0 slots %dx%d %dx%d equip %d hp %d\n", (unsigned)g_loaded.edits.count, g_loaded.window_x0, g_loaded.window_y0, g_loaded.xpos, g_loaded.ypos,
+  fprintf(stderr, "Open world: loaded %llu edits in %u regions, window %d,%d, pos %d,%d, p0 slots %dx%d %dx%d equip %d hp %d\n", (unsigned long long)g_ow.edits.count, (unsigned)g_loaded.nregions, g_loaded.window_x0, g_loaded.window_y0, g_loaded.xpos, g_loaded.ypos,
           g_ow.inv[0].item[0], g_ow.inv[0].count[0], g_ow.inv[0].item[1], g_ow.inv[0].count[1], g_ow.inv[0].equip, g_ow.hp[0].hp);
 }
 
@@ -111,7 +309,8 @@ void OwSaveWrite(void) {
   if (g_joiner || !g_ow.active || !g_ow.booted || misc_game_mode != 20)
     return;
   static OwSaveData d;
-  static uint8_t buf[kOwSaveMax];
+  static OwPend pend[kOwMaxPend];
+  static int32_t reg[kOwMaxPendRegions][2];
   memset(&d, 0, sizeof(d));
   d.seed = g_ow.seed;
   d.window_x0 = g_ow.window_x0;
@@ -124,31 +323,39 @@ void OwSaveWrite(void) {
     d.hp[p] = g_ow.hp[p].hp;         // Ticket 029: HP saves with the world.
     OwInvReturnHeld(&d.inv[p]);      // A stack held by the inventory screen goes back in its slots.
   }
-  if (!OwEditsSnapshot(&d.edits)) {
-    fprintf(stderr, "Open world: world too full to save\n");
-    return;
+  // Ticket 107: the window's unflushed edits are written without touching the store (nothing a rollback or the hash sees
+  // changes). Candidates: regions the store marked dirty, regions with unflushed edits, and those the last save wrote with some.
+  uint32_t np = OwWindowPending(pend), nr = OwStoreDirtyRegions(&g_ow.edits, reg, kOwMaxPendRegions);
+  static int32_t now_pend[kOwMaxPendRegions][2];
+  uint32_t nnow = 0;
+  for (uint32_t i = 0; i < np + g_nprev; i++) {
+    int32_t r[2] = { i < np ? OwRegionOf(pend[i].x) : g_prev_pend[i - np][0], i < np ? OwRegionOf(pend[i].y) : g_prev_pend[i - np][1] };
+    uint32_t k = 0;
+    while (k < nr && !(reg[k][0] == r[0] && reg[k][1] == r[1]))
+      k++;
+    if (k == nr && nr < kOwMaxPendRegions)
+      reg[nr][0] = r[0], reg[nr][1] = r[1], nr++;
+    if (i < np) {
+      for (k = 0; k < nnow && !(now_pend[k][0] == r[0] && now_pend[k][1] == r[1]); k++) {}
+      if (k == nnow && nnow < kOwMaxPendRegions)
+        now_pend[nnow][0] = r[0], now_pend[nnow][1] = r[1], nnow++;
+    }
   }
-  size_t n = OwSaveSerialise(&d, buf, sizeof(buf));
-  char path[64], tmp[72];
-  Path(path, sizeof(path), ""), Path(tmp, sizeof(tmp), ".tmp");
-  MkDir("saves");  // Ticket 102: the folder may have been removed since the start (a failed write lost the quit save).
-  FILE *f = fopen(tmp, "wb");
-  if (!f) {
-    fprintf(stderr, "Open world: could not write %s\n", tmp);
-    return;
+  char dir[64];
+  Dir(dir, sizeof(dir));
+  MkDir("saves"), MkDir(dir);  // The folders may have been removed since the start.
+  uint32_t written = 0;
+  for (uint32_t i = 0; i < nr; i++) {
+    if (!WriteRegion(reg[i][0], reg[i][1], pend, np))
+      return;
+    OwStoreClearDirty(&g_ow.edits, reg[i][0], reg[i][1]);
+    written++;
   }
-  bool ok = n && fwrite(buf, 1, n, f) == n && fflush(f) == 0;
-  ok = fclose(f) == 0 && ok;
-#ifdef _WIN32
-  if (ok)
-    remove(path);  // Windows rename does not replace; the gap is the only non-atomic moment.
-#endif
-  if (!ok || rename(tmp, path) != 0) {  // Rename over the old file: a crash leaves the old one or the new one, never half.
-    fprintf(stderr, "Open world: could not save %s\n", path);
-    remove(tmp);
+  memcpy(g_prev_pend, now_pend, nnow * sizeof(*g_prev_pend)), g_nprev = nnow;
+  d.regions = g_files, d.nregions = g_nfiles;
+  if (!WriteWorld(&d))
     return;
-  }
-  fprintf(stderr, "Open world: saved %u edits to %s, window %d,%d, pos %d,%d, p0 slots %dx%d %dx%d\n", (unsigned)d.edits.count, path,
+  fprintf(stderr, "Open world: saved %llu stored edits + %u in the window (%u regions written, %u have files) to %s/, window %d,%d, pos %d,%d, p0 slots %dx%d %dx%d\n", (unsigned long long)g_ow.edits.count, (unsigned)np, (unsigned)written, (unsigned)g_nfiles, dir,
           d.window_x0, d.window_y0, d.xpos, d.ypos,
           d.inv[0].item[0], d.inv[0].count[0], d.inv[0].item[1], d.inv[0].count[1]);
 }

@@ -42,8 +42,14 @@ void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(spawns); X(spr_hp);
-  X(edits.count);
-  sli->func(sli, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));  // Only the used entries.
+  // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
+  // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
+  g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
+  X(snap_head);
+  if (g_ow.snap_head != OwStoreHead(&g_ow.edits) && !OwStoreSeek(&g_ow.edits, g_ow.snap_head)) {
+    fprintf(stderr, "Open world: rollback is older than the edit journal keeps (head %u -> %u)\n", (unsigned)OwStoreHead(&g_ow.edits), (unsigned)g_ow.snap_head);
+    exit(1);
+  }
 #undef X
 }
 
@@ -55,8 +61,9 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(spawns); X(spr_hp); X(edits.count);
-  h = HashField(h, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(spawns); X(spr_hp);
+  uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
+  h = HashField(h, &store, sizeof(store));
 #undef X
   return h;
 }
@@ -104,7 +111,7 @@ void OwSelfCheckFrame(uint32_t inputs) {
     fflush(stdout);
     exit(1);
   }
-  printf("ow selfcheck: frame %u ok\n", (unsigned)counter);
+  printf("ow selfcheck: frame %u ok (snapshot %u bytes, %llu stored edits, journal head %u)\n", (unsigned)counter, (unsigned)state.size, (unsigned long long)g_ow.edits.count, (unsigned)OwStoreHead(&g_ow.edits));
   fflush(stdout);
 }
 
@@ -113,7 +120,7 @@ void OwBoot(void) {
     return;
   OwCamInit();  // SMW_OW_CAMY / SMW_OW_CAMTUNE (debug camera tuning).
   g_ow.booted = true;
-  // SMW_OW_X0=n starts in the window at world column n (rounded down to a multiple of kOwRebaseCols, at most kOwWorldW - kOwWindowW).
+  // SMW_OW_X0=n starts in the window at world column n (rounded down to a multiple of kOwRebaseCols; any int32, ticket 107).
   // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0, 30 stone in slot 1 (ticket 039: enough for a bench)
   // and one of each power-up item in bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
   // SMW_OW_EQUIP=N: every player's equip slot starts as item N (debug, ticket 029).
@@ -133,8 +140,13 @@ void OwBoot(void) {
       for (int p = 0; p < 4; p++)
         g_ow.inv[p].equip = (uint8_t)atoi(equip);
   }
+  // SMW_OW_SPAM=n (debug, offline): n stone edits in far columns (ticket 107), made through the journal like a window flush;
+  // the self-check then shows the snapshot size does not grow with the number of edits.
+  if (getenv("SMW_OW_SPAM"))
+    for (int i = 0; i < atoi(getenv("SMW_OW_SPAM")); i++)
+      OwStoreSet(&g_ow.edits, 500000 + i / 100, 300 + i % 100, kOwStone);
   if (getenv("SMW_OW_X0"))
-    g_ow.window_x0 = (uint16_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(kOwRebaseCols - 1)) % (kOwWorldW - kOwWindowW + 16);
+    g_ow.window_x0 = (int32_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(long)(kOwRebaseCols - 1));
   g_ow.window_y0 = (uint16_t)OwStartY0(g_ow.seed, g_ow.window_x0 + 16);  // Ticket 102: the surface lands on table row 16.
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
@@ -229,7 +241,7 @@ void OwBoot(void) {
   GameMode11_LoadSublevel_0096D5();
   // The start position is set by the load above (OwSpawnPlayer: the save's position, or column 16 of the
   // window). Remember its world column as the respawn point (ticket 027).
-  g_ow.spawn_x = g_ow.window_x0 + (uint16)(player_xpos >> 4);
+  g_ow.spawn_x = g_ow.window_x0 + (player_xpos >> 4);
   OwSaveBootDone();
 }
 
