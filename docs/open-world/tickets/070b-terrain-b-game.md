@@ -1,6 +1,6 @@
 # 070b — Terrain path B in the game (the original terrain art replaces the SMW stand-ins)
 
-Phase: 9 · Depends on: 066 (S9), 068, 067, 069, 102 · Branch: ow/070b-terrain-b-game (from ow/deep-zoom-int) · Status: todo · Owner: Codex
+Phase: 9 · Depends on: 066 (S9), 068, 067, 069, 102 · Branch: ow/070b-terrain-b-game (from ow/deep-zoom-int) · Status: done · Owner: Codex
 
 ## Goal
 The world draws with the original terrain packs (`assets/ow_terrain.dat`) through spike 066's path B: an extended
@@ -43,3 +43,21 @@ These are in this docs folder, on the planning checkout:
 - [ ] Self-check walk and dig script 16 with B on: 0 mismatches.
 - [ ] Online 8/9 with B on: 0 "diverged".
 - [ ] Frame time at 100% and 50% is in the report.
+
+## Done (Codex, 2026-12-21)
+Work done by Codex, uncommitted because its sandbox blocks git writes. Claude committed it:
+- 8bf749e: the merge of 066. Codex resolved the `Makefile`, `lm.c` and `ow_level.h` conflicts.
+- 3537049: the hook in `ow_render.c`, Map16 priority, zoom margins. It is on when the packs load;
+  `SMW_OW_TERRAIN=0` turns it off.
+- 7732051: materials from world data, blob autotiling and dirt/stone blending, with a render test.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- **Codex's checks:**
+  - With B forced off, or with no pack file, frame 200 is byte-identical to `ow/deep-zoom-int`.
+  - All 15 solid materials pass the pixel test.
+  - Walk and dig self-checks: 0 mismatches. Online 8/9: 0 divergences.
+- **My checks:** I viewed the seed-2 surface (snow over dirt, with grass edges) and the cavern (stone in the pack
+  art). I re-ran the walk self-check after committing: 0 mismatches.
+- **Cost:** about 0.96 ms per frame at 100% and **5.4 ms at 50% zoom** on the Mac (Codex's numbers). That is high
+  for phones; ticket 071b (a per-cell cache) should come before release.

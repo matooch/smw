@@ -1,6 +1,6 @@
 # 104 — Draw the world beyond the window (zoom and wide views)
 
-Phase: camera · Depends on: 103, 091 · Branch: ow/104-render-beyond-window (from ow/deep-zoom-int: 103 + 092 + spike 091) · Status: todo · Owner: Qwen
+Phase: camera · Depends on: 103, 091 · Branch: ow/104-render-beyond-window (from ow/deep-zoom-int: 103 + 092 + spike 091) · Status: done · Owner: Qwen
 
 ## Goal
 When a view shows more than the 27-row window (zoom out, 21:9), the extra rows are drawn from the world (`OwWorldTile`,
@@ -27,3 +27,12 @@ changes.
 - [ ] At 50% zoom underground, the rows above and below the window show real terrain, with no repeat band. Frames
       are viewed locally.
 - [ ] With zoom off, the picture is byte-identical. Self-check: 0 mismatches at 50%.
+
+## Done (Qwen via the runner, 2026-12-21; second attempt)
+f7f83c0: `SmwWideForegroundTile` reads rows outside the window from `OwTileAt` / `OwWorldTile`.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- Zoom off: frame 200 is byte-identical to `ow/deep-zoom-int`.
+- I viewed a 50% dig underground: real stone, ice and ore above and below the window. No repeat band.
+- Self-check at 50% during the dig: 0 mismatches.

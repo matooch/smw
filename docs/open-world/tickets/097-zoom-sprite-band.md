@@ -1,6 +1,6 @@
 # 097 — Zoom: draw sprites in the whole zoomed view (sprite Y draw band, `wideSpriteY`)
 
-Phase: camera · Depends on: 091, 092 · Branch: ow/097-zoom-sprite-band (from ow/deep-zoom-int) · Status: todo · Owner: Codex
+Phase: camera · Depends on: 091, 092 · Branch: ow/097-zoom-sprite-band (from ow/deep-zoom-int) · Status: done · Owner: Codex
 
 ## Problem
 Spike S10 (`docs/open-world/spikes/S10-zoom.md` on this branch, the "Sprites" section) found this. At 50% zoom,
@@ -30,3 +30,20 @@ there.
 - [ ] At 50%, with S10's sprite probe scenes (`SMW_OW_SHIFT_SCENE=3|4|5`), sprites above and below the native screen
       are drawn. Frames are viewed by you and listed (never committed).
 - [ ] Self-check at 100% and 50%: 0 mismatches. Online 8/9: 0 "diverged".
+
+## Done (Codex, 2026-12-21)
+Committed by Claude from Codex's uncommitted work:
+- 3c7f013: the PPU `wideSpriteY` twin.
+- 47eb245: the sprite draw band, relative Y -144..368, for generic, player, extended, minor, bounce, cluster and
+  score sprites.
+
+The OAM audit is in `/private/tmp/ow097-zoom-sprite-band/audit.md`, not committed. Codex's standalone PPU test
+`tests/ppu_sprite_rows.c` is left uncommitted: it isn't a `*_test.c`, so `make test` doesn't run it.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- **Codex's checks:** zoom 100 is byte-identical; the self-check at 100% and 50% gives 0 mismatches; online 8/9 gives
+  0 divergences.
+- **My checks:** I viewed scene 4 at 50%: enemies are drawn below the native screen. I re-ran the 50% self-check
+  after committing: 0 mismatches.
+- **Not covered:** the extra player's Yoshi OAM and some special effects keep native Y.

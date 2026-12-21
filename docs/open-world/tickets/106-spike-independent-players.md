@@ -1,6 +1,6 @@
 # 106 — Spike: fully independent players (one simulation per zone)
 
-Phase: 3b/netcode · Depends on: 103 · Branch: ow/106-spike-independent-players (from ow/deep-zoom-int) · Status: todo · Owner: Sonnet/Claude
+Phase: 3b/netcode · Depends on: 103 · Branch: ow/106-spike-independent-players (from ow/deep-zoom-int) · Status: done · Owner: Sonnet
 
 ## Owner requirement (2026-12-21)
 "Players should be able to fully independently scale the world. They should not be locked together or forced to be
@@ -51,3 +51,25 @@ possible, or player 0 plus a scripted player 1. It must answer:
 - [ ] With `SMW_OW_ZONES` unset, the build is byte-identical to the base (frame 200 `cmp`).
 - [ ] Prototype split: the self-check gives 0 mismatches. Frames of both zones are viewed and never committed.
 - [ ] `make test` passes.
+
+## Done (Sonnet, 2026-12-21)
+Branch `ow/106-spike-independent-players`: ecd2943 (the `SMW_OW_ZONES=1` prototype: split, merge, shared edits and a
+multi-zone self-check) and 5273385 (the note `spikes/S11-independent-players.md` on that branch).
+
+## Review (Claude, 2026-12-21)
+**Accept; decision: go (one simulation per zone).**
+- **Measured on the M5 Pro:**
+  - One zone is a 301 KB state. Saving or loading it takes about 20 µs each.
+  - A frame costs 0.59 ms with 1 zone, 1.24 ms with 2 and 2.08 ms with 4, all drawn. When hidden zones skip their
+    pixels (no change to state), 2 zones cost 0.80 ms and 4 cost 0.94 ms.
+- **Demonstrated:**
+  - A split: players 794 columns apart, with the windows moving independently in y. 4 zones with 4 players. The
+    self-check gave 0 mismatches.
+  - Shared edits crossing zones, and a merge.
+- **My check:** I viewed zone 1's frame after the split.
+- **Gaps:** the merge only moves the player; skins follow the slot; both HUDs are drawn; only the shown zone saves
+  and plays sound; offline only, so the ring, packets and join are untouched.
+- **Build tickets:** S11 §11 proposes 8. They are numbered **117-124**, to write: the multi-zone container in the
+  rollback state, a page-delta ring, global per-player state, split and merge thresholds (and no bubble),
+  a journal store (107 already did this), hidden-zone skip-draw, one world save with player records, and the vcxproj.
+  107's journal covers the store part.
