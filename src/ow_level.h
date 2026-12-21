@@ -32,8 +32,7 @@ bool OwRetileAround(int x, int y);    // Writes OwAutotileAt into the level tabl
 void OwLoadWindow(int x0);            // Sets g_ow.window_x0 = x0 and writes generation + stored edits into the level table.
 void OwFillLevelTable(void);        // OwLoadWindow(g_ow.window_x0), at level load.
 bool OwFlushWindow(void);           // Stores the table's differences from generation; false (nothing stored) if the store would overflow.
-bool OwEditsSnapshot(OwWorldEdits *out);  // A copy of the store with the window flushed into it; g_ow is untouched. False if it would overflow.
-bool OwEditRoom(void);              // False when the store is full: dig/place must be refused.
+uint32_t OwWindowPending(OwPend *out);  // The window's edits not flushed yet (OwStoreDiff); g_ow is untouched. Room for kOwMaxPend.
 uint8_t OwTileAt(int wx, int y);     // The OwTile at world column wx, window row y (world row y + window_y0), from the table or the world.
 uint16_t OwBeyondMap16(int wx, int y); // Ticket 104 (render side): the look Map16 of the world tile outside the window, with a small cache; nothing is stored.
 void OwRebaseStep(void);            // Per frame: moves the window and every position when the players are near its edge.

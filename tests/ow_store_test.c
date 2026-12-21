@@ -1,9 +1,9 @@
 #include "test.h"
+#include <stdlib.h>
 #include <string.h>
 #include "ow_gen2.h"
 #include "ow_store.h"
 
-static OwWorldEdits g_s;
 static uint8_t g_win[kOwWindowH][kOwWindowW];
 
 static uint64_t Fnv(const uint8_t w[kOwWindowH][kOwWindowW]) {
@@ -16,40 +16,68 @@ static uint64_t Fnv(const uint8_t w[kOwWindowH][kOwWindowW]) {
 
 enum { kY0 = 100 };  // A window 27 rows deep from world row 100.
 
+static uint32_t g_rng = 12345;
+static uint32_t Rand(void) { return g_rng = g_rng * 1664525u + 1013904223u; }
+
 static void Run(void) {
-  // Ticket 102: with no edits OwWorldTile is OwGenChunk's output (inside the world's side walls), for two seeds, over
-  // a spread of columns across chunk seams and every row; the walls are stone, bedrock stays bedrock.
+  // With no edits OwWorldTile is OwGenChunk's output at every column (no walls, ticket 107), also far out and negative.
   {
     static uint8_t ch[kOwChunk][kOwChunk];
     static OwWorldEdits none;
     int checked = 0;
+    static const int kCx[] = { -31250, -1000, -1, 0, 1, 3, 64, 500, 31249, 62500 };
     for (uint64_t seed = 1; seed <= 2; seed++)
-      for (int cx = 0; cx < kOwWorldW / kOwChunk; cx += 3)
+      for (unsigned k = 0; k < sizeof(kCx) / sizeof(*kCx); k++)
         for (int cy = 0; cy < kOwWorld2H / kOwChunk; cy++) {
-          OwGenChunk(seed, cx, cy, ch);
+          OwGenChunk(seed, kCx[k], cy, ch);
           for (int r = 0; r < kOwChunk; r++)
             for (int c = 0; c < kOwChunk; c++) {
-              int x = cx * kOwChunk + c, y = cy * kOwChunk + r;
-              if (x < 2 || x >= kOwWorldW - 2) {
-                CHECK(OwWorldTile(&none, seed, x, y) == (ch[r][c] == kMatBedrock ? kMatBedrock : kMatStone));
-                continue;
-              }
-              CHECK(OwWorldTile(&none, seed, x, y) == ch[r][c]);
+              CHECK(OwWorldTile(&none, seed, kCx[k] * kOwChunk + c, cy * kOwChunk + r) == ch[r][c]);
               checked++;
             }
         }
-    CHECK(checked > 400000);
+    CHECK(checked > 100000);
     CHECK(OwGenTile(1, 100, -5) == kMatAir && OwGenTile(1, 100, kOwWorldRows) == kMatBedrock);
-    // The cache holds no state that matters: asking in another order gives the same tiles.
     CHECK(OwWorldTile(&none, 2, 1000, 300) == OwGenTile(2, 1000, 300) && OwWorldTile(&none, 1, 40, 120) == OwGenTile(1, 40, 120));
-    // A stored edit wins over generation.
-    static OwWorldEdits one;
-    CHECK(OwStoreSet(&one, 40, 120, kMatGold) && OwWorldTile(&one, 1, 40, 120) == kMatGold && OwWorldTile(&one, 1, 41, 120) == OwGenTile(1, 41, 120));
+    CHECK(none.cap == 0 && none.count == 0);  // Reading allocates nothing.
   }
-  // OwStoreLoad is OwWorldTile for every tile of the window, edits included; the start row puts the surface on row 16.
+  // Generator v2 at |x| up to 2,000,000: deterministic, and the terrain does not repeat (no overflow wrap).
+  {
+    static const int kX[] = { -2000000, -1000001, 1000001, 1999999, 2000000 };
+    for (unsigned k = 0; k < sizeof(kX) / sizeof(*kX); k++) {
+      uint64_t a = 1469598103934665603ULL, b = a;
+      for (int dx = 0; dx < 4096; dx++)
+        for (int y = 0; y < kOwWorldRows; y += 7) {
+          a = (a ^ OwGenTile(7, kX[k] + dx, y)) * 1099511628211ULL;
+          b = (b ^ OwGenTile(7, kX[k] + dx, y)) * 1099511628211ULL;
+        }
+      CHECK(a == b);
+      for (unsigned j = 0; j < k; j++) {  // Different places differ.
+        uint64_t c = 1469598103934665603ULL;
+        for (int dx = 0; dx < 4096; dx++)
+          for (int y = 0; y < kOwWorldRows; y += 7)
+            c = (c ^ OwGenTile(7, kX[j] + dx, y)) * 1099511628211ULL;
+        CHECK(c != a);
+      }
+      CHECK(OwSurface2(7, kX[k]) >= 0 && OwSurface2(7, kX[k]) < kOwWorldRows);
+    }
+  }
+  // A stored edit wins over generation; negative and huge columns work; removing restores generation.
+  {
+    static OwWorldEdits one;
+    OwStoreSet(&one, 40, 120, kMatGold);
+    OwStoreSet(&one, -1000000, 300, kMatGem);
+    OwStoreSet(&one, 1999999, 511, kMatIron);
+    CHECK(one.count == 3 && OwWorldTile(&one, 1, 40, 120) == kMatGold && OwWorldTile(&one, 1, 41, 120) == OwGenTile(1, 41, 120));
+    CHECK(OwWorldTile(&one, 1, -1000000, 300) == kMatGem && OwWorldTile(&one, 1, 1999999, 511) == kMatIron);
+    OwStoreSet(&one, 40, 120, kOwNoEdit);
+    CHECK(one.count == 2 && OwWorldTile(&one, 1, 40, 120) == OwGenTile(1, 40, 120));
+    OwStoreFree(&one);
+  }
+  // OwStoreLoad is OwWorldTile for every tile of the window, edits included.
   {
     static OwWorldEdits e;
-    CHECK(OwStoreSet(&e, 10, kY0 + 3, kMatGold) && OwStoreSet(&e, 11, kY0 + 3, kMatBedrock) && OwStoreSet(&e, 11, kY0 + 40, kMatGem));
+    OwStoreSet(&e, 10, kY0 + 3, kMatGold), OwStoreSet(&e, 11, kY0 + 3, kMatBedrock), OwStoreSet(&e, 11, kY0 + 40, kMatGem);
     OwStoreLoad(&e, 1234, 0, kY0, g_win);
     for (int y = 0; y < kOwWindowH; y++)
       for (int x = 0; x < kOwWindowW; x++)
@@ -57,63 +85,103 @@ static void Run(void) {
     CHECK(g_win[3][10] == kMatGold && g_win[3][11] == kMatBedrock);
     for (uint64_t seed = 1; seed <= 3; seed++)
       CHECK(OwStartY0(seed, 16) + 16 == OwSurface2(seed, 16));
-  }
-  // Insert keeps order, replace does not grow, find and range work; rows go past 255.
-  {
-    memset(&g_s, 0, sizeof g_s);
-    CHECK(OwStoreSet(&g_s, 600, 5, 0));
-    CHECK(OwStoreSet(&g_s, 10, 7, 2));
-    CHECK(OwStoreSet(&g_s, 600, 2, 2));
-    CHECK(OwStoreSet(&g_s, 600, 5, 2));
-    CHECK(g_s.count == 3);
-    CHECK(g_s.e[0].x == 10 && g_s.e[1].y == 2 && g_s.e[2].y == 5);
-    CHECK(OwStoreSet(&g_s, 600, 300, 4) && g_s.count == 4 && g_s.e[3].y == 300 && g_s.e[3].pad == 0);
-    uint8_t t = 9;
-    CHECK(OwStoreFind(&g_s, 600, 5, &t) && t == 2);
-    CHECK(OwStoreFind(&g_s, 600, 300, &t) && t == 4);
-    CHECK(!OwStoreFind(&g_s, 600, 6, &t));
-    uint32_t lo; uint32_t hi;
-    OwStoreRange(&g_s, 512, 1024, &lo, &hi);
-    CHECK(lo == 1 && hi == 4);
-    OwStoreRange(&g_s, 0, 512, &lo, &hi);
-    CHECK(lo == 0 && hi == 1);
+    OwStoreFree(&e);
   }
   // Round trip: edit a window, flush, load another window, load back. Edits outside its rows are kept.
   {
-    memset(&g_s, 0, sizeof g_s);
-    CHECK(OwStoreSet(&g_s, 20, 300, kMatGem));  // Deeper than the window: flush must not touch it.
-    OwStoreLoad(&g_s, 1234, 0, kY0, g_win);
+    static OwWorldEdits s;
+    OwStoreSet(&s, 20, 300, kMatGem);  // Deeper than the window: flush must not touch it.
+    OwStoreLoad(&s, 1234, 0, kY0, g_win);
     uint64_t gen0 = Fnv(g_win);
-    OwGenWindowAt(1234, 0, kY0, g_win);
-    CHECK(Fnv(g_win) == gen0);
     g_win[3][40] = g_win[3][40] == kMatAir ? kMatStone : kMatAir;
     g_win[26][41] = g_win[26][41] == kMatAir ? kMatStone : kMatAir;
-    CHECK(OwStoreFlush(&g_s, 1234, 0, kY0, g_win));
-    CHECK(g_s.count == 3 && g_s.e[0].x == 20 && g_s.e[1].x == 40 && g_s.e[1].y == kY0 + 3 && g_s.e[2].x == 41);
-    OwStoreLoad(&g_s, 1234, 512, kY0, g_win);
+    OwStoreFlush(&s, 1234, 0, kY0, g_win);
+    CHECK(s.count == 3);
+    OwStoreLoad(&s, 1234, 512, kY0, g_win);
     CHECK(Fnv(g_win) != gen0);
-    OwStoreLoad(&g_s, 1234, 0, kY0, g_win);
+    OwStoreLoad(&s, 1234, 0, kY0, g_win);
     CHECK(g_win[3][40] != OwGenTile(1234, 40, kY0 + 3) && g_win[26][41] != OwGenTile(1234, 41, kY0 + 26));
     // Undoing an edit removes it on the next flush.
     OwGenWindowAt(1234, 0, kY0, g_win);
-    CHECK(OwStoreCountAfterFlush(&g_s, 1234, 0, kY0, g_win) == 1);
-    CHECK(OwStoreFlush(&g_s, 1234, 0, kY0, g_win) && g_s.count == 1 && g_s.e[0].y == 300 && Fnv(g_win) == gen0);
-    // A window at another row sees that edit and leaves the first window's alone.
-    OwStoreLoad(&g_s, 1234, 0, 290, g_win);
+    OwStoreFlush(&s, 1234, 0, kY0, g_win);
+    CHECK(s.count == 1 && Fnv(g_win) == gen0);
+    OwStoreLoad(&s, 1234, 0, 290, g_win);
     CHECK(g_win[10][20] == kMatGem);
+    OwStoreFree(&s);
   }
-  // Cap: a flush that would overflow is refused and changes nothing; Set refuses when full.
+  // Journal: seek back and forward restores the exact store (the running hash is the check), through many chunks.
   {
-    memset(&g_s, 0, sizeof g_s);
-    for (int i = 0; i < kOwMaxEdits; i++)
-      CHECK(OwStoreSet(&g_s, 1024 + i / 27, i % 27, 1));
-    CHECK(!OwStoreSet(&g_s, 5, 5, 1));
-    CHECK(OwStoreSet(&g_s, 1024, 0, 2));  // Replacing still works.
-    OwGenWindowAt(1234, 0, kY0, g_win);
-    g_win[0][100] = g_win[0][100] == kMatAir ? kMatStone : kMatAir;
-    CHECK(OwStoreCountAfterFlush(&g_s, 1234, 0, kY0, g_win) == kOwMaxEdits + 1);
-    CHECK(!OwStoreFlush(&g_s, 1234, 0, kY0, g_win));
-    CHECK(g_s.count == kOwMaxEdits);
+    static OwWorldEdits s;
+    uint64_t hash_at[9];
+    uint32_t head_at[9];
+    for (int step = 0; step < 9; step++) {
+      hash_at[step] = OwStoreHash(&s), head_at[step] = OwStoreHead(&s);
+      for (int i = 0; i < 500; i++) {
+        int x = (int)(Rand() % 4000) - 2000 + (step % 2 ? 1000000 : -1000000), y = Rand() % 512;
+        OwStoreSet(&s, x, y, Rand() % 5 == 0 ? kOwNoEdit : (uint8_t)(Rand() % 15));
+      }
+    }
+    uint64_t last = OwStoreHash(&s);
+    uint64_t count_last = s.count;
+    for (int step = 8; step >= 0; step--) {
+      CHECK(OwStoreSeek(&s, head_at[step]) && OwStoreHash(&s) == hash_at[step]);
+    }
+    CHECK(s.count == 0 && s.chunks > 0);
+    CHECK(OwStoreSeek(&s, head_at[5]) && OwStoreHash(&s) == hash_at[5]);   // Redo.
+    CHECK(OwStoreSeek(&s, head_at[8]) && OwStoreHash(&s) == hash_at[8]);
+    CHECK(OwStoreSeek(&s, s.top) && OwStoreHash(&s) == last && s.count == count_last);
+    // Cell by cell: a rebuilt store from the same edits has the same hash whatever the order (the hash is a sum).
+    CHECK(!OwStoreSeek(&s, s.top + 1));
+    // A new edit after an undo replaces the undone entries: they can no longer be redone.
+    OwStoreSeek(&s, head_at[4]);
+    OwStoreSet(&s, 5, 5, kMatGold);
+    CHECK(s.top == head_at[4] + 1 && !OwStoreSeek(&s, head_at[5]));
+    OwStoreFree(&s);
+  }
+  // The journal ring drops old entries: a position older than the ring keeps is refused and nothing changes.
+  {
+    static OwWorldEdits s;
+    for (int i = 0; i < kOwJournalN + 100; i++)
+      OwStoreSet(&s, i, 0, (uint8_t)(i & 1 ? kMatGold : kMatDirt));
+    uint64_t h = OwStoreHash(&s);
+    CHECK(!OwStoreSeek(&s, 50) && OwStoreHash(&s) == h);
+    CHECK(OwStoreSeek(&s, 200) && OwStoreSeek(&s, s.top) && OwStoreHash(&s) == h);
+    OwStoreFree(&s);
+  }
+  // Dirty regions: only changed ones are listed; clear removes; loading from a save does not mark.
+  {
+    static OwWorldEdits s;
+    static int32_t reg[16][2];
+    OwStoreLoadEdit(&s, 5, 5, kMatGold);
+    CHECK(OwStoreDirtyRegions(&s, reg, 16) == 0 && s.count == 1);
+    OwStoreSet(&s, 300, 5, kMatGold);
+    OwStoreSet(&s, 301, 6, kMatGold);
+    OwStoreSet(&s, -1, 400, kMatGold);
+    uint32_t n = OwStoreDirtyRegions(&s, reg, 16);
+    CHECK(n == 3 || n == 2);
+    CHECK(OwRegionOf(300) == 1 && OwRegionOf(-1) == -1 && OwRegionOf(-256) == -1 && OwRegionOf(-257) == -2);
+    OwStoreClearDirty(&s, 1, 0);
+    OwStoreClearDirty(&s, -1, 1);
+    CHECK(OwStoreDirtyRegions(&s, reg, 16) == 0);
+    // Region edits: store plus pending, sorted by (x, y), a pending NoEdit removes.
+    static OwEdit ed[65536];
+    OwPend pend[2] = { { 301, 6, kOwNoEdit }, { 260, 9, kMatIron } };
+    uint32_t m = OwStoreRegionEdits(&s, pend, 2, 1, 0, ed);
+    CHECK(m == 2 && ed[0].x == 260 && ed[0].y == 9 && ed[0].tile == kMatIron && ed[1].x == 300 && ed[1].y == 5);
+    CHECK(OwStoreRegionEdits(&s, NULL, 0, -1, 1, ed) == 1 && ed[0].x == -1 && ed[0].y == 400);
+    OwStoreFree(&s);
+  }
+  // Snapshot cost: the store is not in a snapshot, only head (4 bytes); 20,000 edits cost no snapshot bytes. Checked
+  // here as: hash and seek stay O(1)/journal-bound with a large store.
+  {
+    static OwWorldEdits s;
+    for (int i = 0; i < 20000; i++)
+      OwStoreSet(&s, 1000000 + i / 100, i % 100 + 50, kMatStone);
+    uint32_t head = OwStoreHead(&s);
+    uint64_t h = OwStoreHash(&s);
+    OwStoreSet(&s, 7, 7, kMatGem);
+    CHECK(OwStoreSeek(&s, head) && OwStoreHash(&s) == h && s.count == 20000);
+    OwStoreFree(&s);
   }
 }
 

@@ -52,8 +52,6 @@ static void OwSetTileAt(int x, int y, uint16_t map16) {
 }
 
 bool OwSetTile(int x, int y, uint16_t map16) {
-  if (!OwEditRoom())
-    return false;
   if ((map16 != kMap16Blank && OwTileToMap16(OwMap16ToTile(map16)) != map16) || x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
     return false;
   OwSetTileAt(x, y, map16);
@@ -117,7 +115,7 @@ static bool OwMineStart(int player, int tx, int ty) {
   int frames = OwDigFrames(tile, OwInvSelectedItem(&g_ow.inv[player]));
   if (frames < 0)
     return false;  // Undiggable (hardness 0 or the tier is too low): the press goes to the game.
-  g_ow.mine_x[player] = (uint16)(g_ow.window_x0 + tx);
+  g_ow.mine_x[player] = g_ow.window_x0 + tx;
   g_ow.mine_y[player] = (uint8)ty;
   g_ow.mine_left[player] = (uint8_t)frames;
   g_ow.mine_total[player] = (uint8_t)frames;

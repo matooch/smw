@@ -21,21 +21,22 @@ typedef struct OwState {
   OwHp hp[4];               // Per-player HP and armor (ticket 025). Filled by OwBoot; nothing calls it yet (026).
   uint16_t dig_cooldown[4];
   uint8_t edit_mode[4];     // Latched X action per player (kOwEdit*), cleared on release.
-  uint16_t mine_x[4];       // World column of the tile being mined (ticket 037).
+  int32_t mine_x[4];        // World column of the tile being mined (ticket 037).
   uint8_t mine_y[4];        // Row of the tile being mined (ticket 037).
   uint8_t mine_left[4];     // Frames left to mine it; 0 = not mining.
   uint8_t mine_total[4];    // Frames the mine started with (ticket 037): the progress bar's denominator.
   uint8_t mine_held[4];     // Y was held this frame (ticket 037), saved before the mask removes it from the pad.
-  uint16_t window_x0;       // First world column in the level table (ticket 020).
+  int32_t window_x0;        // First world column in the level table (ticket 020); any int32, a multiple of kOwRebaseCols (107).
   uint16_t window_y0;       // World row of the level table's row 0 (ticket 102): fixed after the boot until the vertical re-base (103).
   uint8_t respawn_who;      // Player + 1 whose respawn needs the window moved to the surface (ticket 103), done at the next frame start; 0 = none.
   uint16_t respawn_y0;      // The window_y0 to move to.
   uint16_t respawn_ypos;    // That player's ypos in the new window.
-  uint16_t spawn_x;         // World column of the start position (ticket 027); deaths respawn there.
+  int32_t spawn_x;          // World column of the start position (ticket 027); deaths respawn there.
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.
   uint8_t spr_hp[12];       // Enemy HP per normal sprite slot (ticket 053): set from OwEnemyBySprite when a slot becomes alive.
-  OwWorldEdits edits;       // Stored edits per world column; the window's own edits are in g_ram until OwFlushWindow.
+  uint32_t snap_head;       // Journal position, only so a snapshot carries it (ticket 107): see OwSaveLoad.
+  OwWorldEdits edits;       // Stored edits, sparse (107). NOT in snapshots: they hold snap_head and a load seeks the journal to it. The window's own edits are in g_ram until OwFlushWindow.
 } OwState;
 extern OwState g_ow;
 struct SaveLoadInfo;

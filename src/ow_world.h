@@ -25,8 +25,8 @@ void  OwGenColumns(uint64_t seed, int x0, int w, uint8_t out[kOwWindowH][kOwWind
 int   OwSurfaceRow(uint64_t seed, int x); // row of the grass tile in column x
 
 // Ticket 102: the game's world is generator v2 (src/ow_gen2.c): 512 rows deep, material ids = tile ids (OwMat 0-15).
-// The game keeps the old width: world columns 0..kOwWorldW-1, with a stone wall in the two edge columns on each side
-// (bedrock rows stay bedrock). Inside the walls OwGenTile is exactly OwGenChunk's output. Rows are world rows 0..511.
+// Ticket 107: no side walls and no width limit: any int32 column (generator v2 is valid to +-1,000,000 and beyond; see
+// tests/ow_gen2_test.c). OwGenTile is exactly OwGenChunk's output. Rows are world rows 0..511.
 enum { kOwWorldRows = 512 };
 // One generated tile (a chunk cache keyed by chunk, evicted first-in first-out, sits behind it: pure, same answer
 // whatever the cache holds). Rows above the world are air, below it bedrock.

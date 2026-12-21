@@ -1,106 +1,210 @@
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "ow_store.h"
 
-static uint32_t Key(const OwEdit *e) { return (uint32_t)e->x << 16 | e->y; }
-
-static uint32_t Lower(const OwWorldEdits *s, int x, int y) {  // First index with key >= (x, y).
-  uint32_t lo = 0, hi = s->count, key = (uint32_t)x << 16 | (uint32_t)y;
-  while (lo < hi) {
-    uint32_t m = (lo + hi) / 2;
-    if (Key(&s->e[m]) < key)
-      lo = m + 1;
-    else
-      hi = m;
-  }
-  return lo;
+static uint64_t Mix(int x, int y, uint8_t tile) {
+  uint64_t h = (uint64_t)(uint32_t)x * 0x9E3779B97F4A7C15ULL ^ ((uint64_t)(uint32_t)y + 1) * 0xC2B2AE3D27D4EB4FULL ^ ((uint64_t)tile + 1) * 0x165667B19E3779F9ULL;
+  h ^= h >> 30, h *= 0xBF58476D1CE4E5B9ULL, h ^= h >> 27, h *= 0x94D049BB133111EBULL;
+  return h ^ h >> 31;
 }
 
-bool OwStoreSet(OwWorldEdits *s, int x, int y, uint8_t tile) {
-  uint32_t i = Lower(s, x, y);
-  if (i < s->count && s->e[i].x == x && s->e[i].y == y) {
-    s->e[i].tile = tile;
-    return true;
+static uint32_t Slot(int cx, int cy, uint32_t cap) { return (uint32_t)(Mix(cx, cy, 0) >> 20) & (cap - 1); }
+
+static OwChunkEdits *FindChunk(const OwWorldEdits *s, int cx, int cy) {
+  if (!s->cap)
+    return NULL;
+  for (uint32_t i = Slot(cx, cy, s->cap);; i = (i + 1) & (s->cap - 1)) {
+    OwChunkEdits *c = s->slot[i];
+    if (!c || (c->cx == cx && c->cy == cy))
+      return c;
   }
-  if (s->count >= kOwMaxEdits)
-    return false;
-  memmove(&s->e[i + 1], &s->e[i], (s->count - i) * sizeof(OwEdit));
-  s->e[i] = (OwEdit){ (uint16_t)x, (uint16_t)y, tile, 0 };
-  s->count++;
-  return true;
+}
+
+static void Insert(OwChunkEdits **slot, uint32_t cap, OwChunkEdits *c) {
+  uint32_t i = Slot(c->cx, c->cy, cap);
+  while (slot[i])
+    i = (i + 1) & (cap - 1);
+  slot[i] = c;
+}
+
+static void Die(void) { fprintf(stderr, "ow store: out of memory\n"), exit(1); }
+
+static OwChunkEdits *MakeChunk(OwWorldEdits *s, int cx, int cy) {
+  if (s->chunks * 2 >= s->cap) {  // Grow at half load.
+    uint32_t cap = s->cap ? s->cap * 2 : 256;
+    OwChunkEdits **slot = calloc(cap, sizeof(*slot));
+    if (!slot)
+      Die();
+    for (uint32_t i = 0; i < s->cap; i++)
+      if (s->slot[i])
+        Insert(slot, cap, s->slot[i]);
+    free(s->slot);
+    s->slot = slot, s->cap = cap;
+  }
+  OwChunkEdits *c = calloc(1, sizeof(*c));
+  if (!c)
+    Die();
+  c->cx = cx, c->cy = cy;
+  memset(c->t, kOwNoEdit, sizeof(c->t));
+  Insert(s->slot, s->cap, c);
+  s->chunks++;
+  return c;
 }
 
 bool OwStoreFind(const OwWorldEdits *s, int x, int y, uint8_t *tile) {
-  uint32_t i = Lower(s, x, y);
-  if (i >= s->count || s->e[i].x != x || s->e[i].y != y)
+  const OwChunkEdits *c = FindChunk(s, x >> 5, y >> 5);  // shortcut: >> floors negatives on every target we build for.
+  if (!c || c->t[(y & 31) * kOwStoreChunk + (x & 31)] == kOwNoEdit)
     return false;
-  *tile = s->e[i].tile;
+  *tile = c->t[(y & 31) * kOwStoreChunk + (x & 31)];
   return true;
 }
 
-void OwStoreRange(const OwWorldEdits *s, int x0, int x1, uint32_t *lo, uint32_t *hi) {
-  *lo = Lower(s, x0, 0);
-  *hi = Lower(s, x1, 0);
-}
-
-static bool InWindow(const OwEdit *e, int x0, int y0) {
-  return e->x >= x0 && e->x < x0 + kOwWindowW && e->y >= y0 && e->y < y0 + kOwWindowH;
-}
-
-// Writes the window tiles that differ from generation, in (x, y) order, to out (if not NULL); returns how many.
-static uint32_t Diff(uint64_t seed, int x0, int y0, const uint8_t win[kOwWindowH][kOwWindowW], OwEdit *out) {
-  static uint8_t gen[kOwWindowH][kOwWindowW];
-  uint32_t n = 0;
-  OwGenWindowAt(seed, x0, y0, gen);
-  for (int x = 0; x < kOwWindowW; x++)
-    for (int y = 0; y < kOwWindowH; y++)
-      if (win[y][x] != gen[y][x]) {
-        if (out)
-          out[n] = (OwEdit){ (uint16_t)(x0 + x), (uint16_t)(y0 + y), win[y][x], 0 };
-        n++;
-      }
-  return n;
-}
-
-static uint32_t Outside(const OwWorldEdits *s, int x0, int y0) {  // Stored edits that are not inside the window.
-  uint32_t n = 0;
-  for (uint32_t i = 0; i < s->count; i++)
-    n += !InWindow(&s->e[i], x0, y0);
-  return n;
-}
-
-uint32_t OwStoreCountAfterFlush(const OwWorldEdits *s, uint64_t seed, int x0, int y0, const uint8_t win[kOwWindowH][kOwWindowW]) {
-  return Outside(s, x0, y0) + Diff(seed, x0, y0, win, 0);
-}
-
-bool OwStoreFlush(OwWorldEdits *s, uint64_t seed, int x0, int y0, const uint8_t win[kOwWindowH][kOwWindowW]) {
-  static OwEdit mine[kOwWindowH * kOwWindowW];
-  static OwEdit merged[kOwMaxEdits];
-  uint32_t n = Diff(seed, x0, y0, win, mine);
-  if (Outside(s, x0, y0) + n > kOwMaxEdits)
+// The one place that changes a cell: keeps count, hash and the dirty flag right.
+static bool Put(OwWorldEdits *s, int x, int y, uint8_t tile, bool dirty, uint8_t *old) {
+  OwChunkEdits *c = FindChunk(s, x >> 5, y >> 5);
+  if (!c && tile == kOwNoEdit)
+    return *old = kOwNoEdit, false;
+  if (!c)
+    c = MakeChunk(s, x >> 5, y >> 5);
+  uint8_t *cell = &c->t[(y & 31) * kOwStoreChunk + (x & 31)];
+  *old = *cell;
+  if (*cell == tile)
     return false;
-  uint32_t a = 0, b = 0, o = 0;  // Merge the kept edits and the window's, both sorted.
-  for (;;) {
-    while (a < s->count && InWindow(&s->e[a], x0, y0))
-      a++;
-    if (a >= s->count && b >= n)
-      break;
-    merged[o++] = (b >= n || (a < s->count && Key(&s->e[a]) < Key(&mine[b]))) ? s->e[a++] : mine[b++];
+  if (*cell != kOwNoEdit)
+    s->hash -= Mix(x, y, *cell), s->count--, c->count--;
+  if (tile != kOwNoEdit)
+    s->hash += Mix(x, y, tile), s->count++, c->count++;
+  *cell = tile;
+  c->dirty |= dirty;
+  return true;
+}
+
+void OwStoreSet(OwWorldEdits *s, int x, int y, uint8_t tile) {
+  uint8_t old;
+  if (!Put(s, x, y, tile, true, &old))
+    return;
+  if (!s->journal && !(s->journal = calloc(kOwJournalN, sizeof(OwJournalEntry))))
+    Die();
+  s->journal[s->head & (kOwJournalN - 1)] = (OwJournalEntry){ x, y, old, tile, { 0, 0 } };
+  s->top = ++s->head;  // A new entry replaces anything that was undone past this point.
+}
+
+void OwStoreLoadEdit(OwWorldEdits *s, int x, int y, uint8_t tile) {
+  uint8_t old;
+  Put(s, x, y, tile, false, &old);
+}
+
+uint64_t OwStoreHash(const OwWorldEdits *s) { return s->hash * 0x9E3779B97F4A7C15ULL + s->count; }
+uint32_t OwStoreHead(const OwWorldEdits *s) { return s->head; }
+
+bool OwStoreSeek(OwWorldEdits *s, uint32_t pos) {
+  uint32_t oldest = s->top > kOwJournalN ? s->top - kOwJournalN : 0;
+  if (pos < oldest || pos > s->top)
+    return false;
+  uint8_t old;
+  while (s->head > pos) {
+    const OwJournalEntry *e = &s->journal[--s->head & (kOwJournalN - 1)];
+    Put(s, e->x, e->y, e->old_tile, true, &old);
   }
-  memcpy(s->e, merged, o * sizeof(OwEdit));
-  s->count = o;
+  while (s->head < pos) {
+    const OwJournalEntry *e = &s->journal[s->head++ & (kOwJournalN - 1)];
+    Put(s, e->x, e->y, e->new_tile, true, &old);
+  }
   return true;
-}
-
-void OwStoreLoad(const OwWorldEdits *s, uint64_t seed, int x0, int y0, uint8_t win[kOwWindowH][kOwWindowW]) {
-  uint32_t lo, hi;
-  OwGenWindowAt(seed, x0, y0, win);
-  OwStoreRange(s, x0, x0 + kOwWindowW, &lo, &hi);
-  for (uint32_t i = lo; i < hi; i++)
-    if (InWindow(&s->e[i], x0, y0))
-      win[s->e[i].y - y0][s->e[i].x - x0] = s->e[i].tile;
 }
 
 uint8_t OwWorldTile(const OwWorldEdits *s, uint64_t seed, int x, int y) {
   uint8_t t;
   return OwStoreFind(s, x, y, &t) ? t : OwGenTile(seed, x, y);
+}
+
+uint32_t OwStoreDiff(const OwWorldEdits *s, uint64_t seed, int x0, int y0, const uint8_t win[kOwWindowH][kOwWindowW], OwPend *out) {
+  static uint8_t gen[kOwWindowH][kOwWindowW];
+  uint32_t n = 0;
+  OwGenWindowAt(seed, x0, y0, gen);
+  for (int x = 0; x < kOwWindowW; x++)
+    for (int y = 0; y < kOwWindowH; y++) {
+      uint8_t cur;
+      if (!OwStoreFind(s, x0 + x, y0 + y, &cur))
+        cur = gen[y][x];
+      if (win[y][x] != cur)
+        out[n++] = (OwPend){ x0 + x, y0 + y, win[y][x] == gen[y][x] ? kOwNoEdit : win[y][x] };
+    }
+  return n;
+}
+
+void OwStoreFlush(OwWorldEdits *s, uint64_t seed, int x0, int y0, const uint8_t win[kOwWindowH][kOwWindowW]) {
+  static OwPend pend[kOwMaxPend];
+  uint32_t n = OwStoreDiff(s, seed, x0, y0, win, pend);
+  for (uint32_t i = 0; i < n; i++)
+    OwStoreSet(s, pend[i].x, pend[i].y, pend[i].tile);
+}
+
+void OwStoreLoad(const OwWorldEdits *s, uint64_t seed, int x0, int y0, uint8_t win[kOwWindowH][kOwWindowW]) {
+  OwGenWindowAt(seed, x0, y0, win);
+  for (int x = 0; x < kOwWindowW; x++)
+    for (int y = 0; y < kOwWindowH; y++) {
+      uint8_t t;
+      if (OwStoreFind(s, x0 + x, y0 + y, &t))
+        win[y][x] = t;
+    }
+}
+
+int OwRegionOf(int v) { return v >> 8; }
+
+uint32_t OwStoreDirtyRegions(const OwWorldEdits *s, int32_t (*out)[2], uint32_t cap) {
+  uint32_t n = 0;
+  for (uint32_t i = 0; i < s->cap; i++) {
+    const OwChunkEdits *c = s->slot[i];
+    if (!c || !c->dirty)
+      continue;
+    int rx = c->cx >> 3, ry = c->cy >> 3;
+    uint32_t k = 0;
+    while (k < n && !(out[k][0] == rx && out[k][1] == ry))
+      k++;
+    if (k == n && n < cap)
+      out[n][0] = rx, out[n][1] = ry, n++;
+  }
+  return n;
+}
+
+void OwStoreClearDirty(OwWorldEdits *s, int rx, int ry) {
+  for (int cy = ry * kOwRegionChunks; cy < (ry + 1) * kOwRegionChunks; cy++)
+    for (int cx = rx * kOwRegionChunks; cx < (rx + 1) * kOwRegionChunks; cx++) {
+      OwChunkEdits *c = FindChunk(s, cx, cy);
+      if (c)
+        c->dirty = 0;
+    }
+}
+
+uint32_t OwStoreRegionEdits(const OwWorldEdits *s, const OwPend *pend, uint32_t npend, int rx, int ry, OwEdit *out) {
+  static uint8_t cell[kOwRegionTiles][kOwRegionTiles];  // [x][y]
+  int bx = rx * kOwRegionTiles, by = ry * kOwRegionTiles;
+  memset(cell, kOwNoEdit, sizeof(cell));
+  for (int cy = 0; cy < kOwRegionChunks; cy++)
+    for (int cx = 0; cx < kOwRegionChunks; cx++) {
+      const OwChunkEdits *c = FindChunk(s, rx * kOwRegionChunks + cx, ry * kOwRegionChunks + cy);
+      if (c && c->count)
+        for (int y = 0; y < kOwStoreChunk; y++)
+          for (int x = 0; x < kOwStoreChunk; x++)
+            cell[cx * kOwStoreChunk + x][cy * kOwStoreChunk + y] = c->t[y * kOwStoreChunk + x];
+    }
+  for (uint32_t i = 0; i < npend; i++)
+    if (OwRegionOf(pend[i].x) == rx && OwRegionOf(pend[i].y) == ry)
+      cell[pend[i].x - bx][pend[i].y - by] = pend[i].tile;
+  uint32_t n = 0;
+  for (int x = 0; x < kOwRegionTiles; x++)
+    for (int y = 0; y < kOwRegionTiles; y++)
+      if (cell[x][y] != kOwNoEdit)
+        out[n++] = (OwEdit){ bx + x, by + y, cell[x][y], { 0, 0, 0 } };
+  return n;
+}
+
+void OwStoreFree(OwWorldEdits *s) {
+  for (uint32_t i = 0; i < s->cap; i++)
+    free(s->slot[i]);
+  free(s->slot);
+  free(s->journal);
+  memset(s, 0, sizeof(*s));
 }

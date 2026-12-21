@@ -17,7 +17,7 @@ void OwAimTarget(int xpos, int ypos, int facing_right, int up, int down, int big
 }
 
 bool OwDigAllowed(int x0, int tx, int ty) {
-	return tx >= 0 && tx < kOwWindowW && x0 + tx >= 2 && x0 + tx < kOwWorldW - 2 && ty >= 1 && ty < kOwWindowH - 1;  // Ticket 103: the whole table but its first and last row; the window follows the players.
+	return tx >= 0 && tx < kOwWindowW && ty >= 1 && ty < kOwWindowH - 1;  // Ticket 103: the whole table but its first and last row; the window follows the players.
 }
 
 bool OwHasSolidNeighbour(bool l, bool r, bool u, bool d) {
