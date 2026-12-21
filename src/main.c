@@ -31,6 +31,10 @@
 #include "ow_hud.h"
 #include "ow_level.h"
 #include "ow_saveio.h"
+#include "ow_clock.h"
+#include "ow_gen2.h"
+#include "ow_tint.h"
+#include "variables.h"
 #include "util.h"
 #include "smw_spc_player.h"
 
@@ -371,6 +375,24 @@ void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   CopyPpuPixels(pixel_buffer, pitch);
 }
 
+// Ticket 108: tint the game picture (not the HUD, drawn after this) by the day/night clock and how
+// far below the surface the camera is. Render only: reads g_ow.clock and the camera, writes pixels;
+// nothing enters the snapshot or the hash. The camera's world row/column come from the layer 1
+// scroll, exactly as the selector does (ow_hud.c): screen centre is tile 8, 7 rows down of 14.
+static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height, int scale) {
+  int cam_col = g_ow.window_x0 + 8 + (int16)mirror_current_layer1_xpos / 16;
+  int cam_row = g_ow.window_y0 + 7 + (int16)mirror_current_layer1_ypos / 16;
+  OwTint t = OwTintFor(OwDayPhase(g_ow.clock), cam_row - OwSurface2(g_ow.seed, cam_col));
+  for (int y = 0; y < height * scale; y++) {
+    uint32 *out = (uint32 *)(pixel_buffer + (size_t)y * pitch);
+    for (int x = 0; x < width * scale; x++) {
+      uint32 c = out[x];
+      out[x] = (c & 0xff000000) | (uint32)((c >> 16 & 0xff) * t.r >> 8) << 16 |
+               (uint32)((c >> 8 & 0xff) * t.g >> 8) << 8 | (uint32)((c & 0xff) * t.b >> 8);
+    }
+  }
+}
+
 static void DrawPpuFrameWithPerf(bool redraw) {
   // Co-op renders at 2x so the zoomed view can be resampled cleanly.
   int render_scale = g_menu.scanlines || ((g_simultaneous_coop || SmwOwZoomPct() < 100) && g_other_image) ? 2 : 1;
@@ -416,6 +438,7 @@ static void DrawPpuFrameWithPerf(bool redraw) {
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_got_mismatch_count, render_scale == 4);
 
   if (g_ow.active && g_ow.booted) {  // Display only: this machine's player online, everyone offline.
+    OwTintFrame(pixel_buffer, pitch, g_snes_width, g_snes_height, render_scale);  // Ticket 108: the day/night tint, before the HUD overlays below.
     int local = g_coop ? CoopLocalPlayer(g_coop) : -1;
     int first = local < 0 ? 0 : local, count = g_coop ? 1 : g_simultaneous_coop ? g_simultaneous_players : 1;
     for (int p = first; p < first + count; p++)  // Ticket 042: the aim selector, under the hotbar.
