@@ -40,3 +40,10 @@ later.
   - fills never leave an air tile below the line inside the pocket;
   - determinism.
 - [ ] The preview shows decorations (reviewer only).
+
+## Review (Claude, 2026-12-21)
+Qwen wrote this over two runs; both hit the time limit with nothing committed. Claude checked and committed the work (see the ow/056-set-dressing branch). Verdict: **accept.**
+- **Spec:** `OwDecorate` places each decoration by where it attaches: ground top, float, coin line, span, ceiling and fill. Body tiles carry a flag, and it reads only the neighbours' materials. Pure and integer-only.
+- **Tests:** `ow_decor_test` over 500 chunks of seeds 1-3 re-checks every anchor, the spacing, float heights (70-88% at 4), the path rule, fills and determinism. `make test` passes and the build has no warnings.
+- **Viewed:** a preview crop of seed 1234 shows bushes, pipes, floating blocks and coin rows on the grass.
+- **Nit for the game hookup:** coin rows look dense, about one per 8-10 columns. The spec sets no coin density, so a limit like the floats' 1 per 16-48 columns would match SMW better.
