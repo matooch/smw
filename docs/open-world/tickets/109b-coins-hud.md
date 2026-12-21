@@ -1,6 +1,6 @@
 # 109b — Coins: HUD count and debug coin block
 
-Phase: villages · Depends on: 109 · Branch: ow/109b-coins-hud (from ow/int-1221b) · Status: todo · Owner: Codex
+Phase: villages · Depends on: 109 · Branch: ow/109b-coins-hud (from ow/int-1221b) · Status: done · Owner: Codex
 
 The rest of ticket 109 (read it), plus porting 109's work onto the integration branch.
 
@@ -25,3 +25,18 @@ data into the v6 player records in `world.dat`.
 - [ ] A frame shows the coin count on the HUD. Hit the debug block (script or walk): the count goes up, shown in a
       frame or the log.
 - [ ] Self-check walk: 0 mismatches.
+
+## Done (Codex, 2026-12-21)
+Committed by Claude from Codex's uncommitted work:
+- 4a3d585: the port onto the 117 player records, with coins following the player across split and merge.
+- b2708c9: the HUD count and `SMW_OW_COINBLOCK`.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- **Codex's checks:**
+  - 29 test programs pass.
+  - Hitting the debug block takes the HUD from 0 to 1, and the count is kept after a reload.
+  - Self-checks: a 34,000-frame solo walk and a two-player walk, both 0 mismatches.
+  - Online 8/9: 0 divergences.
+- **My check:** I viewed the frame after the hit: the coin icon and "1" are next to the hotbar.
+- Merged into `ow/int-1221b`.

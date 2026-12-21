@@ -1,6 +1,6 @@
 # 118 — Caves show a dark rock backdrop, not the sky (render only)
 
-Phase: 9 · Depends on: 070b, 104 · Branch: ow/118-cave-backdrop (from ow/int-1221) · Status: todo · Owner: Qwen
+Phase: 9 · Depends on: 070b, 104 · Branch: ow/118-cave-backdrop (from ow/int-1221) · Status: done · Owner: Qwen
 
 ## Problem
 Air below the surface shows layer 2, the sky-and-hills backdrop, so caves look open to the sky (102 review).
@@ -27,3 +27,14 @@ Air below the surface shows layer 2, the sky-and-hills backdrop, so caves look o
       (`SMW_OW_ZOOM=50 SMW_SHOT_FULL=1`) show the dark backdrop in caves and sky above ground. Frames are viewed
       and listed, never committed.
 - [ ] Self-check during the dig: 0 mismatches.
+
+## Done (Qwen via the runner, 2026-12-21, 36 min)
+622b399: the dark rock backdrop for air more than 2 rows below the surface.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- The surface at frame 200 is byte-identical to `ow/int-1221`.
+- I viewed a dig: the cave and the shaft show a dark purple backdrop, not the sky.
+- Dig self-check: 0 mismatches.
+- Note: a dug shaft also counts as cave (it's air below the surface). That's fine.
+- Merged into `ow/int-1221b`.
