@@ -85,9 +85,9 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | # | Ticket | Depends on | Kind |
 |---|---|---|---|
 | 066 | [Spike: terrain render path (native or extended)](066-spike-terrain-render.md) | 057, 060 | spike (Claude/Sonnet) |
-| 067 | [Material render table](067-material-render-table.md) | — | pure (Qwen) |
+| 067 | [Material render table](067-material-render-table.md) | — | done (Sonnet) |
 | 068 | [Import generated packs as committed assets](068-terrain-pack-import.md) | G12 (approved) | done (Sonnet) |
-| 069 | [47-configuration autotile](069-blob-autotile.md) | — | pure (Qwen) |
+| 069 | [47-configuration autotile](069-blob-autotile.md) | — | done (Sonnet) |
 | 070 | [Generated packs drawn in the game](070-packs-in-game.md) | 066-069, 061, merges | game (Sonnet) |
 | 071 | [Dynamic terrain refresh](071-terrain-refresh.md) | 070 | game (Qwen) |
 | 072 | [Generator v2 in the game](072-gen2-in-game.md) | 054-056, re-base | to scope (Claude) |

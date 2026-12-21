@@ -1,6 +1,6 @@
 # 069 — 47-configuration autotile (pure)
 
-Phase: 9 · Depends on: — · Branch: ow/069-blob-autotile · Status: todo · Owner: Qwen
+Phase: 9 · Depends on: — · Branch: ow/069-blob-autotile · Status: done · Owner: Sonnet
 
 ## Goal
 The game picks a pack frame from the 8 neighbours, the same way `terrain.h` does, with the bit order converted
@@ -24,3 +24,12 @@ Read [TILESET_PIPELINE.md](../TILESET_PIPELINE.md) first (§1 layers, §5 discre
 - [ ] Variants for a grid of world coordinates, including negative ones and ones near ±1,000,000, match a reference
       computed in the test.
 - [ ] A conversion round trip for all 256 game masks.
+
+## Done (Sonnet, 2026-12-21)
+Branch `ow/069-blob-autotile`: 6d8476e. `OwBlobMask`, `OwBlobMaskFromGame`, `OwBlobMaskToGame`, `OwBlobFrame`.
+
+## Review (Claude, 2026-12-21)
+**Accept.** The table equals terrain.h; the test also derives it from the rules (diagonal only with both sides), so the
+order is proven, not copied. Game→pipeline map checked by hand (N→bit0, NE→bit4, E→bit1, SE→bit5, S→bit2, SW→bit6,
+W→bit3, NW→bit7); the hash matches terrain.h; `make test` passes. Variants tested for 6 masks on a 13×13 grid,
+enough since the variant does not depend on the mask.
