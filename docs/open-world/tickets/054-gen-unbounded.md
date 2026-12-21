@@ -32,3 +32,10 @@ column in ±31,250 (= ±1,000,000 tiles) exactly and seamlessly. Depth stays at 
   - no symmetry: `OwSurface2(seed, x) != OwSurface2(seed, -x)` for most x (at least 90% of 1,000 samples).
 - [ ] Update the golden hash.
 - [ ] Generating 1,000 chunks at random x still takes under 1 s.
+
+## Review (Claude, 2026-12-21)
+Qwen (df2fb9d, ef32f6e). Verdict: **accept.**
+- **Edges and seams:** the side walls are gone; only the bedrock floor remains. Chunk columns run -31,250 to 31,249, which is ±1,000,000 tiles. The noise and the generator's cell lookups round negative coordinates down, so there is no mirror image or seam at x = 0.
+- **Overflow:** the noise maths is int64 where values can pass 2^31.
+- **Tests:** they check the seams at the edge chunks and at -1/0/1, confirm the world isn't symmetric, and time generation (1,000 chunks in 0.13 s). `make test` ×10.
+- **Nit:** a stray 6 MB preview output named `0` was left untracked in the worktree; I deleted it. The game still uses the old 2,048-wide generator; connecting it is a later ticket.
