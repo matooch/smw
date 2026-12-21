@@ -1,5 +1,9 @@
 #include "test.h"
 #include "ow_terrain_render.h"
+#include "ow_blob.h"
+#include "ow_gen2.h"
+#include "ow_matdraw.h"
+#include "ow_terrain_pack.h"
 #include <stdlib.h>
 #include <time.h>
 
@@ -20,12 +24,45 @@ static void Frame(uint16_t *out /* 256 * 224 */) {
 		for (x = 0; x < 256; x += 8) OwTerrainRenderRun(Cell, 160 + x, 160 + y, 8, out + y * 256 + x);
 }
 
+// A mixed neighbourhood at a world coordinate outside the first window. Compare against
+// the packed bitplanes directly, including flips, transparency and world-space variant.
+static int material;
+static int Sample(int x, int y) {
+	if (x == 700 && y == 344) return material;
+	return x >= 700 && y >= 344 ? kMatBedrock : kMatAir;
+}
+
+static void CheckMaterials(void) {
+	int frame = OwBlobFrame(OwBlobMask(0, 1, 1, 0, 0, 1, 0, 0), 700, 344);
+	for (material = kMatGrass; material < kMatCount; material++) {
+		const OwTerrainPackData *pack = OwTerrainPack(OwMatPackName(OwMatDrawOf(material)->pack));
+		CHECK(pack && pack->registry_id == material);
+		if (!pack) continue;
+		int visible = 0;
+		for (int y = 0; y < 16; y++) {
+			uint16_t row[16] = {0};
+			CHECK(OwTerrainRenderRun(Sample, 700 * 16, 344 * 16 + y, 16, row));
+			for (int x = 0; x < 16; x++) {
+				uint16_t word = pack->frames[4 * frame + 2 * (x / 8) + y / 8];
+				const uint8_t *tile = pack->tiles + 24 * (word & 0x3fff);
+				int r = (y & 7) ^ (word & 0x8000 ? 7 : 0);
+				int bit = 1 << ((x & 7) ^ (word & 0x4000 ? 0 : 7));
+				int c = !!(tile[2*r] & bit) + 2 * !!(tile[2*r+1] & bit) + 4 * !!(tile[16+r] & bit);
+				CHECK(row[x] == (c ? 0x8000 | pack->palette[c - 1] : 0));
+				visible += row[x] != 0;
+			}
+		}
+		CHECK(visible > 0);
+	}
+}
+
 int main(void) {
 	static uint16_t a[256 * 224], b[256 * 224];
 	uint16_t air[16];
 	int i, solid = 0, mixed = 0;
 
 	CHECK(OwTerrainRenderReady());
+	CheckMaterials();
 	CHECK(OwTerrainRenderRun(Cell, 0, 0, 8, air) == 0);  // Sky.
 	g_mode = 1;
 	Frame(a); Frame(b);
