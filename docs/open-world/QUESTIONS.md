@@ -159,3 +159,11 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
   **Answer (2026-12-18):** yes, ROM-free `make test` with `tests/*.c` in the repo.
 - **W4 (P1) Who play-tests?** **Default:** you, at the end of each phase, with
   the usual install to `/Applications/SMW.app` (the install script lives outside this repo).
+
+## Villages (VILLAGES.md, 2026-12-21); defaults in that file
+- **V1.** NPC look and names: original designs (recommended), or Toad-like through the owner's own sprite overlays only?
+- **V2.** Can you mine village blocks? Default: only inside your claimed house.
+- **V3.** Raid frequency (default 1 night in 5) and what raiders can destroy (default: placed blocks only).
+- **V4.** Currency: SMW coins (default), or a separate trade currency?
+- **V5.** Sleeping online: all players in the zone (default), or a vote?
+- **V6.** Mushroom Kingdom as a new surface biome (default), or villages in every grassland?

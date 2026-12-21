@@ -140,6 +140,12 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 106 | [Spike: fully independent players (one simulation per zone)](106-spike-independent-players.md) | 103 | spike (Sonnet/Claude) |
 | 107 | [A near-infinite world: unbounded width, sparse edits, region saves](107-unbounded-world.md) | 102, 103 | game (Sonnet) |
 
+## Villages ([VILLAGES.md](../VILLAGES.md))
+
+| # | Ticket | Depends on | Kind |
+|---|---|---|---|
+| 108-116 | Day/night look, coins, village generation, NPCs, dialogue, trading, settling, raids, outposts | see VILLAGES.md | to write |
+
 ## Phase 11 — story: the seven keys ([STORY.md](../STORY.md))
 
 | # | Ticket | Depends on | Kind |

@@ -319,6 +319,8 @@ Houses (valid-room check), a town zone around spawn, prosperity value.
 **Accept:** room validity unit test; prosperity changes saved and synced.
 
 ### Phase 7 — NPCs
+**Superseded (2026-12-21) by [VILLAGES.md](VILLAGES.md):** generated villages and cavern outposts, NPC traders and dialogue, coin blocks, houses, settling, night raids and day/night visuals. Tickets 108-116.
+
 Townsfolk move in on conditions, shop/trade UI, relationship value.
 **Accept:** NPC arrives when conditions are met (scripted); buy/sell round trip; relationship persists.
 
