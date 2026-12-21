@@ -90,3 +90,15 @@ void SmwPlayerCtxSelfTest(void) {
     memset(g_ram + kCtxRanges[i].addr, 0xA5, kCtxRanges[i].size);
   SmwPlayerCtxLoad(0);
 }
+
+// Spike 106 (one simulation per zone): exchange two players' images, and copy one in or out. Callers store the loaded
+// player first and load it again after.
+void SmwPlayerCtxSwap(int a, int b) {
+  uint8 t[kCtxRamSize];
+  memcpy(t, g_ctx_ram[a], kCtxRamSize);
+  memcpy(g_ctx_ram[a], g_ctx_ram[b], kCtxRamSize);
+  memcpy(g_ctx_ram[b], t, kCtxRamSize);
+}
+
+void SmwPlayerCtxGet(int p, uint8 *dst) { memcpy(dst, g_ctx_ram[p], kCtxRamSize); }
+void SmwPlayerCtxPut(int p, const uint8 *src) { memcpy(g_ctx_ram[p], src, kCtxRamSize); }

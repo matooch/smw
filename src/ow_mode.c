@@ -20,6 +20,7 @@
 #include "ow_world.h"
 #include "ow_rebase.h"
 #include "ow_saveio.h"
+#include "ow_zones.h"
 #include "ow_enemy.h"
 #include "coop.h"
 #include "common_cpu_infra.h"
@@ -37,11 +38,14 @@
 #define kOwBootLevel 0x01
 
 OwState g_ow;
+bool g_ow_zones, g_ow_zone_blob;
 
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(spawns); X(spr_hp);
+  if (g_ow_zone_blob)
+    return;
   X(edits.count);
   sli->func(sli, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));  // Only the used entries.
 #undef X
@@ -55,8 +59,11 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(spawns); X(spr_hp); X(edits.count);
-  h = HashField(h, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(spawns); X(spr_hp);
+  if (!g_ow_zone_blob) {
+    X(edits.count);
+    h = HashField(h, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));
+  }
 #undef X
   return h;
 }
@@ -69,6 +76,10 @@ uint32_t OwHash(uint32_t h) {
 typedef struct SelfCheckFrame { uint32_t controllers, extra; uint8_t apu_port2; } SelfCheckFrame;
 
 void OwSelfCheckFrame(uint32_t inputs) {
+  if (g_ow_zones) {  // Spike 106: the state is every zone and the shared world (src/ow_zones.c).
+    OwZonesSelfCheck(inputs);
+    return;
+  }
   OwShiftTestAfterFrame(inputs);
   static int enabled = -1;  // Read the environment once; later frames cost one compare.
   if (enabled < 0)

@@ -131,6 +131,7 @@ typedef struct CoopPlayer {
   // Carrying another player: carried_by and carrying are a player + 1 (0 = nobody). in_mouth: held by a Yoshi.
   uint8 carried_by, carrying, thrown;  // thrown: frames left of a throw, while the player tumbles without control.
   bool in_mouth;
+  bool zoned;  // Spike 106 (slot 0 only): this zone lost players on purpose, so SmwStepLocalCoop does not call them back.
   int tile_count;
   CoopTile tiles[kCoopMaxTiles];
   // This frame's dynamic tiles (player head, body and cape, Yoshi head and body, a small extra) as RAM addresses.
@@ -778,7 +779,7 @@ void SmwStepLocalCoop(void) {
     g_level_ending = false;
   if (player_current_state || timer_end_level || flag_sprites_locked)
     return;
-  if (!g_coop[1].active)
+  if (!g_coop[1].active && !g_coop[0].zoned)
     SmwActivateExtraPlayers();
   CoopStepReserveSelect();
   for (int p = 0; p < g_simultaneous_players; ++p)
@@ -2166,4 +2167,41 @@ void SmwShiftCoopStateY(int rows) {
     }
   }
   g_coop_focus[1].focus += px;
+}
+
+// Spike 106 (docs/open-world/spikes/S11-independent-players.md): the co-op slots a zone keeps. Slot 0 is the native
+// player; the others are active or not. Callers have player 0 loaded.
+bool SmwCoopSlotActive(int p) { return p == 0 || g_coop[p].active; }
+
+void SmwCoopSwapSlots(int a, int b) {
+  int loaded = SmwPlayerCtxLoaded();
+  SmwPlayerCtxStore(loaded);
+  SmwPlayerCtxSwap(a, b);
+  SmwPlayerCtxLoad(loaded);
+  CoopPlayer t = g_coop[a];
+  g_coop[a] = g_coop[b];
+  g_coop[b] = t;
+  uint16 pad;
+  pad = g_carry_prev_pad[a], g_carry_prev_pad[a] = g_carry_prev_pad[b], g_carry_prev_pad[b] = pad;
+  pad = g_bubble_prev_pad[a], g_bubble_prev_pad[a] = g_bubble_prev_pad[b], g_bubble_prev_pad[b] = pad;
+  uint8 r = g_reserve[a];
+  g_reserve[a] = g_reserve[b], g_reserve[b] = r;
+}
+
+// Takes slot p (not 0) out of the zone, and forgets who owned which sprite, fireball and block.
+void SmwCoopDeactivateSlot(int p) {
+  memset(&g_coop[p], 0, sizeof(g_coop[p]));
+  SmwPlayerCtxClear(p);
+  g_reserve[p] = 0;
+  g_coop[0].bubbled = false;
+  g_coop[0].zoned = true;
+  g_coop[0].carried_by = g_coop[0].carrying = g_coop[0].thrown = 0;
+  memset(g_spr_owner, 0, sizeof(g_spr_owner));
+  memset(g_fire_owner, 0, sizeof(g_fire_owner));
+  memset(g_bounce_owner, 0, sizeof(g_bounce_owner));
+}
+
+void SmwCoopActivateSlot(int p) {
+  memset(&g_coop[p], 0, sizeof(g_coop[p]));
+  g_coop[p].active = true;
 }

@@ -28,6 +28,7 @@
 #include "game_menu.h"
 #include "ow_cam.h"
 #include "ow_mode.h"
+#include "ow_zones.h"
 #include "ow_hud.h"
 #include "ow_level.h"
 #include "ow_saveio.h"
@@ -354,7 +355,7 @@ static void CopyPpuPixels(uint8 *pixel_buffer, size_t pitch) {
   }
 }
 
-void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
+static void SetPpuViewports(void) {
   if (g_simultaneous_coop || SmwOwZoomPct() < 100) {
     // Zoomed all the way out the view is wider than the window, at 4:3 too. Both PPUs draw that wide from the start
     // (the game writes wide sprite positions while it runs), so the edges never show black; the zoom crops the rest.
@@ -367,9 +368,29 @@ void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
   } else if (g_my_ppu->extraLeftRight != (g_snes_width - kPpuXPixels) / 2) {
     UpdateNativeViewport();  // Back from co-op.
   }
+}
+
+void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
+  SetPpuViewports();
   g_rtl_game_info->draw_ppu_frame();
   CopyPpuPixels(pixel_buffer, pitch);
 }
+
+// Spike 106 (SMW_OW_ZONES=1): each zone's PPU half runs here; the shown zone's picture is kept and put back after the last zone.
+static uint8 g_zone_pixels[2][sizeof(g_pixels)];
+static void ZonesDraw(void) {
+  SetPpuViewports();
+  g_rtl_game_info->draw_ppu_frame();
+}
+static void ZonesCapture(void) {
+  memcpy(g_zone_pixels[0], g_pixels, sizeof(g_pixels));
+  memcpy(g_zone_pixels[1], g_my_pixels, sizeof(g_my_pixels));
+}
+static void ZonesRestore(void) {
+  memcpy(g_pixels, g_zone_pixels[0], sizeof(g_pixels));
+  memcpy(g_my_pixels, g_zone_pixels[1], sizeof(g_my_pixels));
+}
+static const OwZonesHooks kOwZonesHooks = { ZonesDraw, ZonesCapture, ZonesRestore };
 
 static void DrawPpuFrameWithPerf(bool redraw) {
   // Co-op renders at 2x so the zoomed view can be resampled cleanly.
@@ -1466,8 +1487,14 @@ error_reading:;
     inputs |= GetActiveControllers();
     OwWalkPad(&inputs);
     RtlSetExtraInputs((uint32)((packed >> 24) & 0xffffff));
-    bool is_replay = RtlRunFrame(inputs);
-    if (g_menu.speed == 2) {
+    OwZonesPad(&inputs);  // After the extra inputs: with four players it sets players 3 and 4 itself.
+    bool zones = OwZonesOn();  // Spike 106: one game per zone; OwZonesFrame runs them all, and the draw below only shows the picture.
+    bool is_replay = false;
+    if (zones)
+      OwZonesFrame(inputs, &kOwZonesHooks);
+    else
+      is_replay = RtlRunFrame(inputs);
+    if (g_menu.speed == 2 && !zones) {
       g_rtl_game_info->draw_ppu_frame();
       is_replay = RtlRunFrame(inputs);
     }
@@ -1476,7 +1503,7 @@ error_reading:;
     g_snes->disableRender = (g_turbo ^ (is_replay & g_replay_turbo)) && (frameCtr & (g_turbo ? 0xf : 0x7f)) != 0;
 
     if (!g_snes->disableRender)
-      DrawPpuFrameWithPerf(true);
+      DrawPpuFrameWithPerf(!zones);
     OwSelfCheckFrame(inputs);
 
     bool want_bug_in_title = (g_got_mismatch_count != 0);
