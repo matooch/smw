@@ -6,9 +6,30 @@
 #include <stdbool.h>
 #include "ow_store.h"
 
-uint16_t OwTileToMap16(uint8_t t);  // Our OwTile id -> Map16 number (tileset-dependent numbers; no ROM data here).
-uint8_t OwMap16ToTile(uint16_t m);  // Level table Map16 -> OwTile (anything not one of the three solids reads as air).
-void OwLoadWindow(int x0);          // Sets g_ow.window_x0 = x0 and writes generation + stored edits into the level table.
+// Tileset 1 (the boot level) Map16 numbers (S6 note; no ROM data here). 0x100..0x10F are ledges (solid from above
+// only), so the pieces collide through the hook in LmHook_ModifyMap16IDForSpecialBlocks (ticket 046).
+enum {
+  kMap16Blank = 0x25,   // The level's blank tile: air.
+  kMap16Stone = 0x130,  // Solid gray cement: stays as it is.
+  kMap16PieceFill = 0x03F,
+  kMap16PieceTop = 0x100,
+  kMap16PieceTopLeft = 0x145,
+  kMap16PieceTopRight = 0x148,
+  kMap16PieceInnerTopLeft = 0x14D,  // Candidates; verified by frame dump in 046.
+  kMap16PieceInnerTopRight = 0x14F,
+  kMap16PieceLeft = 0x14B,
+  kMap16PieceRight = 0x14C,
+  kMap16PieceBottom = 0x14E,
+  kMap16PieceBottomLeft = kMap16PieceLeft,   // The set has no bottom corners; S6 uses the side walls.
+  kMap16PieceBottomRight = kMap16PieceRight,
+  kMap16PieceSingle = kMap16PieceTop,  // An isolated block looks like a top.
+};
+
+uint16_t OwTileToMap16(uint8_t t);    // Our OwTile id -> default Map16 number (tileset-dependent; no ROM data here).
+uint8_t OwMap16ToTile(uint16_t m);    // Level table Map16 -> OwTile (the ground pieces read as their kind; anything else not a solid reads as air).
+uint16_t OwAutotileAt(int x, int y);   // The look Map16 of the ground tile at window (x, y) from the table's neighbours; stone and air pass through.
+bool OwRetileAround(int x, int y);    // Writes OwAutotileAt into the level table for (x, y) and its 8 neighbours; false if one changed.
+void OwLoadWindow(int x0);            // Sets g_ow.window_x0 = x0 and writes generation + stored edits into the level table.
 void OwFillLevelTable(void);        // OwLoadWindow(g_ow.window_x0), at level load.
 bool OwFlushWindow(void);           // Stores the table's differences from generation; false (nothing stored) if the store would overflow.
 bool OwEditsSnapshot(OwWorldEdits *out);  // A copy of the store with the window flushed into it; g_ow is untouched. False if it would overflow.

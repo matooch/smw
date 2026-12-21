@@ -22,13 +22,12 @@
 #include "smw_rtl.h"
 #include "variables.h"
 
-bool OwSetTile(int x, int y, uint16_t map16) {
-  if (!OwEditRoom())
-    return false;
-  if ((map16 != 0x25 && OwTileToMap16(OwMap16ToTile(map16)) != map16) || x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
-    return false;
-  // GenerateTile kind 2 (sub_C077) writes the blank tile into the table and queues the VRAM redraw; no kind writes
-  // a solid, so for that we patch the table and the four Map16 words of the stripe it just queued.
+// Writes map16 into the level table at window (x, y) and queues its VRAM redraw the way a dig or place does:
+// GenerateTile kind 2 (sub_C077) writes the blank tile into the table and queues a stripe; for a solid we patch the
+// table back and rewrite the four Map16 words of that stripe. Off screen: no stripe is queued, the table write still
+// happens and there is nothing to redraw.
+static void OwSetTileAt(int x, int y, uint16_t map16) {
+  int o = (x >> 4) * 0x1b0 + y * 16 + (x & 15);
   uint16 sx = blocks_xpos, sy = blocks_ypos, queued = stripe_image_upload;
   uint8 sk = blocks_map16_to_generate, sl = misc_current_layer_being_processed;
   blocks_xpos = x * 16;
@@ -40,19 +39,38 @@ bool OwSetTile(int x, int y, uint16_t map16) {
   blocks_ypos = sy;
   blocks_map16_to_generate = sk;
   misc_current_layer_being_processed = sl;
-  if (map16 != 0x25) {
-    int o = (x >> 4) * 0x1b0 + y * 16 + (x & 15);
-    blocks_map16_table_lo[o] = map16 & 0xff;
-    blocks_map16_table_hi[o] = map16 >> 8;
-    if (stripe_image_upload != queued) {
-      const uint16 *rp = Lm_GetMap16RomAddr(map16);
-      uint8 *s = stripe_image_upload_data + queued;
-      *(uint16 *)(s + 4) = rp[0];
-      *(uint16 *)(s + 12) = rp[1];
-      *(uint16 *)(s + 6) = rp[2];
-      *(uint16 *)(s + 14) = rp[3];
-    }
+  blocks_map16_table_lo[o] = map16 & 0xff;
+  blocks_map16_table_hi[o] = map16 >> 8;
+  if (stripe_image_upload != queued) {
+    const uint16 *rp = Lm_GetMap16RomAddr(map16);
+    uint8 *s = stripe_image_upload_data + queued;
+    *(uint16 *)(s + 4) = rp[0];
+    *(uint16 *)(s + 12) = rp[1];
+    *(uint16 *)(s + 6) = rp[2];
+    *(uint16 *)(s + 14) = rp[3];
   }
+}
+
+bool OwSetTile(int x, int y, uint16_t map16) {
+  if (!OwEditRoom())
+    return false;
+  if ((map16 != kMap16Blank && OwTileToMap16(OwMap16ToTile(map16)) != map16) || x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
+    return false;
+  OwSetTileAt(x, y, map16);
+  // Ticket 046: after the tile changed, re-pick the pieces of the 3x3 around it. Looks only: the edit store keeps the
+  // tile ids (OwRetileAround writes the table, which the rollback snapshot covers). The changed neighbours are redrawn
+  // the same way the edited tile was.
+  OwRetileAround(x, y);
+  for (int dy = -1; dy <= 1; dy++)
+    for (int dx = -1; dx <= 1; dx++) {
+      int xx = x + dx, yy = y + dy;
+      if ((dx || dy) && xx >= 0 && xx < kOwWindowW && yy >= 0 && yy < kOwWindowH) {
+        int o = (xx >> 4) * 0x1b0 + yy * 16 + (xx & 15);
+        uint16_t m = blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8;
+        if (OwMap16ToTile(m) == kOwGrass || OwMap16ToTile(m) == kOwDirt)
+          OwSetTileAt(xx, yy, m);
+      }
+    }
   return true;
 }
 
