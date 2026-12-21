@@ -261,7 +261,7 @@ That is the natural hook for an **extended terrain path**:
 - Do per-pixel material blending there.
 - The layer would only run on the native port; it is the only way to show more than 3 looks, or true blending.
 
-Spike 066 decides between the native path, the extended path, or native first and extended later.
+Spike 066 decided: **path B, the extended renderer** (S9 on branch `ow/066-spike-terrain-render`; review in ticket 066). The native families stay only as the fallback for a missing pack file.
 
 **Blending today:**
 - **Native path:** only a few precomputed transition tiles per visible material pair fit, and they share the 3 rows.
