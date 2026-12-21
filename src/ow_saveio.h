@@ -10,6 +10,8 @@
 void OwSaveSetJoiner(bool joiner);                 // main.c: this machine joined a host's game.
 const uint8_t *OwSaveStartBlob(size_t *size);      // Host: the valid save file's bytes (read once), or NULL.
 bool OwSaveSetStartBlob(const uint8_t *p, size_t n);  // Joiner: the host's bytes from the start packet; false if invalid.
+struct OwSaveData;
+const struct OwSaveData *OwSavedPlayers(void);
 void OwSaveBoot(void);                             // In OwBoot, before the level loads: applies the save, if any.
 void OwSaveBootDone(void);                         // In OwBoot, after the level loaded.
 bool OwSaveSpawn(uint16_t *x, uint16_t *y);        // In OwSpawnPlayer: the saved position, during OwBoot only.

@@ -46,13 +46,18 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
 }
 
 size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
-  size_t n = kHead + 4 * kInvBytes + 4 + (size_t)d->nregions * 8 + 4;
+  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
   memcpy(p, kMagic, 5), p[5] = kOwSaveVersion, p += 6;
   Put(p, d->seed, 8), Put(p + 8, (uint32_t)d->window_x0, 4), Put(p + 12, d->window_y0, 2), Put(p + 14, d->xpos, 2), Put(p + 16, d->ypos, 2), Put(p + 18, d->clock, 4), p += 22;
   PutInv(p, d), p += 4 * kInvBytes;
+  for (int i = 0; i < 4; i++, p += kOwRecordBytes) {
+    const OwPlayerRecord *r = &d->player[i];
+    p[0] = r->zone, p[1] = r->lives;
+    Put(p + 2, (uint32_t)r->x0, 4), Put(p + 6, r->y0, 2), Put(p + 8, r->x, 2), Put(p + 10, r->y, 2);
+  }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -65,12 +70,13 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     return "not an open-world save (or truncated)";
   if (in[5] >= 1 && in[5] < 4)  // Ticket 102: versions 1-3 describe the old generator's world; their edits mean nothing now.
     return "saved by an older version, for the old world (it is kept as .bad)";
-  if (in[5] != kOwSaveVersion)
+  size_t records = in[5] == 5 ? 0 : 4 * kOwRecordBytes;
+  if (in[5] != 5 && in[5] != kOwSaveVersion)
     return "unknown save version";
-  if (n < kHead + 4 * kInvBytes + 4 + 4)
+  if (n < kHead + records + 4 * kInvBytes + 4 + 4)
     return "not an open-world save (or truncated)";
-  uint32_t count = (uint32_t)Get(in + kHead + 4 * kInvBytes, 4);
-  if (count > 1u << 24 || n != kHead + 4 * kInvBytes + 4 + (size_t)count * 8 + 4)
+  uint32_t count = (uint32_t)Get(in + kHead + records + 4 * kInvBytes, 4);
+  if (count > 1u << 24 || n != kHead + records + 4 * kInvBytes + 4 + (size_t)count * 8 + 4)
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
     return "checksum mismatch";
@@ -90,7 +96,16 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   const char *why = GetInv(in + kHead, out);
   if (why)
     return why;
-  const uint8_t *p = in + kHead + 4 * kInvBytes + 4;
+  for (int i = 0; records && i < 4; i++) {
+    const uint8_t *q = in + kHead + 4 * kInvBytes + i * kOwRecordBytes;
+    OwPlayerRecord *r = &out->player[i];
+    r->zone = q[0], r->lives = q[1];
+    r->x0 = (int32_t)Get(q + 2, 4), r->y0 = Get(q + 6, 2);
+    r->x = Get(q + 8, 2), r->y = Get(q + 10, 2);
+    if (r->zone > 4 || r->x0 % kOwRebaseCols || r->y0 > kOwWorldRows - kOwWindowH)
+      return "bad player window";
+  }
+  const uint8_t *p = in + kHead + records + 4 * kInvBytes + 4;
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))
     return "out of memory";
   out->nregions = count;
@@ -199,6 +214,7 @@ const char *OwBundleParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData
   if (n < 5 + 4 || memcmp(in, kBundleMagic, 5))
     return "not an open-world save bundle";
   size_t at = 5;
+  uint32_t region = 0;
   bool world = false;
   while (at < n) {
     uint32_t len;
@@ -220,8 +236,19 @@ const char *OwBundleParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData
       OwSaveFree(out);
       return why;
     }
+    // ReadFolder sends one piece per listed region in world.dat order.
+    if (region >= out->nregions || rx != out->regions[region][0] || ry != out->regions[region][1]) {
+      OwSaveFree(out);
+      return "unexpected bundle region";
+    }
+    region++;
     for (uint32_t i = 0; i < count; i++)
       OwStoreLoadEdit(store, edits[i].x, edits[i].y, edits[i].tile);
   }
-  return world ? NULL : "bundle has no world file";
+  if (!world) return "bundle has no world file";
+  if (region != out->nregions) {
+    OwSaveFree(out);
+    return "bundle missing regions";
+  }
+  return NULL;
 }

@@ -6,6 +6,7 @@
 #include <string.h>
 #include <SDL.h>
 #include "ow_mode.h"
+#include "ow_zones.h"
 #include "ow_level.h"
 #include "ow_save.h"
 #include "common_cpu_infra.h"
@@ -272,6 +273,8 @@ bool OwSaveSetStartBlob(const uint8_t *p, size_t n) {
   return !n || Accept(p, n, "the host's save");
 }
 
+const OwSaveData *OwSavedPlayers(void) { return g_have ? &g_loaded : NULL; }
+
 void OwSaveBoot(void) {
   size_t n;
   OwSaveStartBlob(&n);  // A host reads the file here if the start packet did not already; a joiner has its blob or none.
@@ -321,11 +324,14 @@ void OwSaveWrite(void) {
   memcpy(d.inv, g_ow.inv, sizeof(d.inv));
   for (int p = 0; p < 4; p++) {
     d.hp[p] = g_ow.hp[p].hp;         // Ticket 029: HP saves with the world.
+  }
+  if (g_ow_zones) OwZonesExport(&d);
+  for (int p = 0; p < 4; p++) {
     OwInvReturnHeld(&d.inv[p]);      // A stack held by the inventory screen goes back in its slots.
   }
   // Ticket 107: the window's unflushed edits are written without touching the store (nothing a rollback or the hash sees
   // changes). Candidates: regions the store marked dirty, regions with unflushed edits, and those the last save wrote with some.
-  uint32_t np = OwWindowPending(pend), nr = OwStoreDirtyRegions(&g_ow.edits, reg, kOwMaxPendRegions);
+  uint32_t np = g_ow_zones ? 0 : OwWindowPending(pend), nr = OwStoreDirtyRegions(&g_ow.edits, reg, kOwMaxPendRegions);
   static int32_t now_pend[kOwMaxPendRegions][2];
   uint32_t nnow = 0;
   for (uint32_t i = 0; i < np + g_nprev; i++) {

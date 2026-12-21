@@ -236,6 +236,7 @@ void ppu_copy(Ppu *ppu, Ppu *ppu_src);
 void ppu_reset(Ppu* ppu);
 bool ppu_checkOverscan(Ppu* ppu);
 void ppu_handleVblank(Ppu* ppu);
+extern bool g_ppu_skip_draw;
 void ppu_runLine(Ppu* ppu, int line);
 void ppu_drawWorldRow(Ppu *ppu, int row, uint8 *dest);
 uint8_t ppu_read(Ppu* ppu, uint8_t adr);

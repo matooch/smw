@@ -39,6 +39,9 @@ typedef struct OwState {
   OwWorldEdits edits;       // Stored edits, sparse (107). NOT in snapshots: they hold snap_head and a load seeks the journal to it. The window's own edits are in g_ram until OwFlushWindow.
 } OwState;
 extern OwState g_ow;
+// Zones: g_ow_zones is true while the zones run; g_ow_zone_blob is true while one zone's
+// state is saved, loaded or hashed, and then the world's edit store (shared by every zone) is left out.
+extern bool g_ow_zones, g_ow_zone_blob;
 struct SaveLoadInfo;
 void OwSaveLoad(struct SaveLoadInfo *sli);
 uint32_t OwHash(uint32_t h);  // FNV-1a continuation of h over the state.

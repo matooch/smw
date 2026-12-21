@@ -1,0 +1,28 @@
+#ifndef OW_ZONES_H
+#define OW_ZONES_H
+
+#include <stdint.h>
+#include <stdbool.h>
+
+struct ByteArray;
+struct OwSaveData;
+void OwZonesExport(struct OwSaveData *save);
+int OwZoneLives(int slot);
+void OwZoneChangeLives(int slot, int delta);
+bool OwZonesOn(void);
+extern bool g_ow_hidden_draw;  // Render only, including replay.
+int OwZonePlayer(int slot);
+int OwZoneSlots(void);
+void OwZonesSave(struct ByteArray *out);
+void OwZonesLoad(const struct ByteArray *in);
+uint32_t OwZonesHash(void);
+// Draw hooks main.c gives: draw runs the PPU for the zone that just ran, capture/restore keep the shown zone's image.
+typedef struct OwZonesHooks { void (*draw)(void); void (*capture)(void); void (*restore)(void); } OwZonesHooks;
+// One frame of every zone. inputs: players 1 and 2 in bits 0-23 and the plugged-controller bits as main.c builds them.
+void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, bool replay, int local, const OwZonesHooks *hooks);
+void OwZonesFrame(uint32_t inputs, const OwZonesHooks *hooks);
+void OwZonesNoteEdit(int wx, int wy, uint8_t tile);  // OwSetTile: an edit at world (wx, wy) in the zone that is running.
+void OwZonesSelfCheck(uint32_t inputs);  // SMW_OW_SELFCHECK=1: multi-zone save/load round trip.
+bool OwZonesPad(uint32_t *inputs);       // SMW_OW_ZONES_WALK=1: scripted pads for two players; false when not enabled.
+
+#endif
