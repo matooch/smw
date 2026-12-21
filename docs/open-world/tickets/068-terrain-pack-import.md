@@ -1,6 +1,6 @@
 # 068 — Import generated terrain packs as committed original assets
 
-Phase: 9 · Depends on: QUESTIONS G12 (owner OK to commit generated original art) · Branch: ow/068-terrain-pack-import · Status: blocked on G12 · Owner: Sonnet
+Phase: 9 · Depends on: QUESTIONS G12 (approved by the owner 2026-12-21) · Branch: ow/068-terrain-pack-import · Status: todo · Owner: Sonnet
 
 ## Goal
 A converter that turns the original packs from `smw-work/out/graphics-atlas/terrain/` into one committed file, plus a

@@ -52,7 +52,7 @@ and the owner change it.
 
 **Privacy boundary:**
 - Everything under `out/graphics-atlas/terrain/` and `tools/terrain/` is drawn by code from original patterns.
-  It may come into the repo, but only through the import ticket (068), only after the owner approves (QUESTIONS G12),
+  It may come into the repo, but only through the import ticket (068), with the owner's approval (QUESTIONS G12, approved 2026-12-21),
   and with its provenance written next to it.
 - Everything else in `out/graphics-atlas/` is ROM-derived. It never goes into the repo, a PR, an upload or a shared
   file. The same goes for anything traced or recoloured from it, and for frame dumps of the running game.
