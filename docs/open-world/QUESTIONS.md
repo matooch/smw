@@ -123,14 +123,20 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **ST1 (P1) Stronghold order and biomes.** Proposed: 1 root hollow, 2 mushroom grotto, 3 flooded maze, 4 sky heights,
   5 ghost cellar, 6 castle ruins, 7 lava cave; Bowser's castle at the bottom of the world (lava layer).
   **Default:** as proposed.
+  **Answer (owner, 2026-12-21):** default accepted.
 - **ST2 (P1) Which bosses.** Big Boo, Reznor and Bowser have stock code that may run in the world; Koopaling fights use
   Mode 7 rooms. Use Koopalings (in arena rooms, spike 079) or hybrid bosses for all seven?
   **Default:** hybrid bosses for 1-4, stock Big Boo and Reznor for 5-6, decide 7 and Bowser after 079.
+  **Answer (owner, 2026-12-21):** default accepted.
 - **ST3 (P1) Keys per world or per player online?** **Default:** per world; anyone's win counts for everyone.
+  **Answer (owner, 2026-12-21):** default accepted.
 - **ST4 (P2) Joining a boss fight in progress.** **Default:** the arena door locks; late players wait outside.
+  **Answer (owner, 2026-12-21):** default accepted.
 - **ST5 (P2) Can the sandbox ignore the story?** **Default:** yes; the story never locks building, mining or crafting.
+  **Answer (owner, 2026-12-21):** default accepted.
 - **ST6 (P2) Names shown in game.** Bowser and the stock bosses by their SMW names (the game is SMW running from your
   ROM), new strongholds and hybrid bosses with original names. **Default:** yes.
+  **Answer (owner, 2026-12-21):** default accepted.
 
 ## Process
 

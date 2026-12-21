@@ -3,7 +3,7 @@
 Bowser is taking over the world. Seven of his minions hold strongholds in the sub-biomes. Each boss guards a **key**.
 With all seven keys the player can open **Bowser's castle**, fight through it and defeat Bowser.
 
-This document is the design. The tickets are in [tickets/README.md](tickets/README.md) (Phase 11). Open choices are in
+This document is the design. The tickets are in [tickets/README.md](tickets/README.md) (Phase 11). Decisions (defaults accepted 2026-12-21) are in
 [QUESTIONS.md](QUESTIONS.md) (ST1-ST6).
 
 ## 1. The arc
