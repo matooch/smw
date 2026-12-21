@@ -77,7 +77,7 @@ void PpuSetViewport(Ppu *ppu, int origin, int extra, bool status_bar_at_edges) {
 
 void PpuResetWideSpritePositions(Ppu *ppu) {
   for (int i = 0; i < countof(ppu->wideSpriteX); i++)
-    ppu->wideSpriteX[i] = INT16_MAX;
+    ppu->wideSpriteX[i] = ppu->wideSpriteY[i] = INT16_MAX;
 }
 
 bool ppu_checkOverscan(Ppu* ppu) {
@@ -966,13 +966,21 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line, bool wide, int candle_offset
   int tilesFound = 0;
   for (int i = 0; i < count; i++) {
     int y = ppu->oam[index] >> 8;
-    // The port hides unused OAM entries at 0xf0. Out-of-view world rows
-    // also need signed Y so a sprite at the top cannot wrap to the bottom.
-    if (ppu->extendedWorldRow && y == 0xf0) {
-      index += 2;
-      continue;
+    // Use the signed position on native rows too, or a distant tile wraps
+    // into the middle of the picture. A recorded Y of 240 is a real tile.
+    int wideY = ppu->wideSpriteY[index >> 1];
+    int row;
+    if (wideY != INT16_MAX && (uint8)wideY == y) {
+      row = line - wideY;
+    } else if (ppu->extendedWorldRow) {
+      if (y == 0xf0) {  // Unused native OAM entry.
+        index += 2;
+        continue;
+      }
+      row = line - (y > 0xf0 ? y - 256 : y);
+    } else {
+      row = (uint8)(line - y);
     }
-    int row = ppu->extendedWorldRow ? line - (y > 0xf0 ? y - 256 : y) : (uint8)(line - y);
     int oamFlags = (ppu->highOam[index >> 3] >> (index & 7)) & 3;
     int spriteSize = spriteSizes[PPU_objSize(ppu)][oamFlags >> 1];
     int spriteHeight = PPU_objInterlace(ppu) ? spriteSize / 2 : spriteSize;
