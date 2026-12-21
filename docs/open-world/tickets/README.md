@@ -92,7 +92,7 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 069 | [47-configuration autotile](069-blob-autotile.md) | — | done (Sonnet) |
 | 070 | [Generated packs drawn in the game](070-packs-in-game.md) | 066-069, 061, merges | game (Sonnet) |
 | 071 | [Dynamic terrain refresh](071-terrain-refresh.md) | 070 | game (Qwen) |
-| 072 | [Generator v2 in the game](072-gen2-in-game.md) | 054-056, re-base | to scope (Claude) |
+| 072 | [Generator v2 in the game](072-gen2-in-game.md) | 054-056, re-base | split into 101-104 |
 | 073 | [Material blending in the game](073-material-blend-game.md) | 066, 070, 071, 074 | game (Sonnet/Claude) |
 | 074 | [Visual regression against the explorer](074-terrain-visual-regression.md) | 070 | tooling (Sonnet) |
 | 075 | [Placed blocks drawn from their packs](075-placed-block-art.md) | 070, 036-042 | game (Qwen) |
@@ -127,6 +127,15 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 098 | Zoom: extra players, bubbles and cluster sprites in the band | 097 | game — to write |
 | 099 | Zoom as a per-player online view camera | 097, S4 view pass | netcode — to write |
 | 100 | Zoom performance on iPhone and older devices | 092 | measurement — to write |
+
+## Deep world (owner: "real fix" for zoom, 2026-12-21)
+
+| # | Ticket | Depends on | Kind |
+|---|---|---|---|
+| 101 | [Merge the reviewed chains (integration)](101-phase3b-merge.md) | — | merge (Claude/Sonnet) |
+| 102 | [Generator v2 is the world](102-gen2-world-source.md) | 101 | game (Sonnet) |
+| 103 | [Vertical window: the full 512-row depth](103-vertical-window.md) | 102, S5 | game (Sonnet/Claude) |
+| 104 | [Draw the world beyond the window](104-render-beyond-window.md) | 103, 091 | render (Sonnet) |
 
 ## Phase 11 — story: the seven keys ([STORY.md](../STORY.md))
 
