@@ -1,6 +1,6 @@
 # 105 — Co-op: players too far apart vertically
 
-Phase: 3b · Depends on: 103 · Branch: ow/105-coop-vertical-spread (from ow/deep-zoom-int) · Status: todo · Owner: Qwen
+Phase: 3b · Depends on: 103 · Branch: ow/105-coop-vertical-spread (from ow/deep-zoom-int) · Status: dropped (owner: independent players, see 106) · Owner: —
 
 ## Problem
 The 27-row window can't hold two players more than about 17 rows apart. Then the vertical re-base holds (it logs

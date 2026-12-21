@@ -132,6 +132,10 @@ owner wants Terraria/Minecraft-style sprawl, which needs:
   - Sprites must not despawn just because they are off the simulation camera. The open world spawns its own
     sprites anyway (Phase 3).
   - This needs a spike ticket before any build ticket.
+- **Owner decision (2026-12-21): players are fully independent.** No tether, no shared zone. Each player can go
+  anywhere in the world at any time. This goes beyond the per-player view camera above: the plan is one simulation
+  instance per zone (players far apart run in separate game states, swapped each frame; the edit store is shared).
+  Spike 106 (S11) tests it. Ticket 105 (bubble on vertical spread) is dropped.
 - **In-game zoom (owner, 2026-12-21):** a setting that draws Mario and the world smaller, at levels such as 75, 66 and
   50%, with the HUD kept full size.
   - It builds on the local co-op zoom (extra rows and sharp-bilinear resampling) and the wide layer-1 drawing.

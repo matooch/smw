@@ -135,7 +135,9 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 101 | [Merge the reviewed chains (integration)](101-phase3b-merge.md) | — | merge (Claude/Sonnet) |
 | 102 | [Generator v2 is the world](102-gen2-world-source.md) | 101 | game (Sonnet) |
 | 103 | [Vertical window: the full 512-row depth](103-vertical-window.md) | 102, S5 | game (Sonnet/Claude) |
-| 104 | [Draw the world beyond the window](104-render-beyond-window.md) | 103, 091 | render (Sonnet) |
+| 104 | [Draw the world beyond the window](104-render-beyond-window.md) | 103, 091 | render (Qwen) |
+| 105 | [Co-op: players too far apart vertically](105-coop-vertical-spread.md) | 103 | **dropped**: owner wants independent players (106) |
+| 106 | [Spike: fully independent players (one simulation per zone)](106-spike-independent-players.md) | 103 | spike (Sonnet/Claude) |
 
 ## Phase 11 — story: the seven keys ([STORY.md](../STORY.md))
 
