@@ -202,6 +202,10 @@ void OwBoot(void) {
   // 0096D5 is the body of mode 17 and ends with ++misc_game_mode, so enter it as mode 17
   // (the stock flow gets there by incrementing through the mode table; SmwVectorReset left
   // the mode at 0). 0096D5 then continues into 18 PrepareLevel -> 19 fade -> 20 in-level.
+  // The stock overworld-to-level path starts the mosaic fade-in at its largest size (smw_00.c sets -16 before mode
+  // 16); this boot skips it, so the fade began at 0, wrapped, and ended at size 2 instead of 1: the whole open world
+  // was drawn with a 2x2 mosaic on layers 1 and 2, which shimmered as the camera moved.
+  mirror_mosaic_size_and_bgenable = 0xf0;
   misc_game_mode = 17;
   GameMode11_LoadSublevel_0096D5();
   // The start position is set by the load above (OwSpawnPlayer: the save's position, or column 16 of the

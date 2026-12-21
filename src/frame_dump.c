@@ -129,7 +129,7 @@ void FrameDumpInit(void) {
     }
     const char *colon = strchr(env, ':');
     long frame;
-    if (!colon || colon == env + 1 || colon - env >= (long)len || !ParseCount(env, (size_t)(colon - env), &frame) ||
+    if (!colon || colon == env || colon - env >= (long)len || !ParseCount(env, (size_t)(colon - env), &frame) ||
         (size_t)(len - (colon + 1 - env)) == 0) {
       fprintf(stderr, "SMW_SHOT: expected FRAME:PATH[:quit], got \"%s\"\n", env);
     } else {
@@ -142,7 +142,7 @@ void FrameDumpInit(void) {
   if (env && *env) {
     const char *colon = strchr(env, ':');
     long every;
-    if (!colon || colon == env + 1 || !ParseCount(env, (size_t)(colon - env), &every) || colon[1] == 0) {
+    if (!colon || colon == env || !ParseCount(env, (size_t)(colon - env), &every) || colon[1] == 0) {
       fprintf(stderr, "SMW_SHOT_EVERY: expected N:DIR, got \"%s\"\n", env);
     } else {
       g_every.enabled = true;
