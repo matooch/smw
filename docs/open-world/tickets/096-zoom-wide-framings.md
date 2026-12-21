@@ -1,6 +1,6 @@
 # 096 — Zoom: cap the zoom per framing (no smeared edges)
 
-Phase: camera · Depends on: 092 · Branch: ow/096-zoom-wide-framings (from ow/deep-zoom-int) · Status: todo · Owner: Qwen
+Phase: camera · Depends on: 092 · Branch: ow/096-zoom-wide-framings (from ow/deep-zoom-int) · Status: done · Owner: Qwen
 
 ## Problem
 The PPU buffer has 172 extra columns on each side (`kPpuExtraLeftRight`). A zoomed view needs
@@ -23,3 +23,13 @@ The zoom that is actually applied becomes the smallest zoom that still fits, giv
 - [ ] With 16:9 framing (set it in a temporary `smw-menu.cfg`, then delete that file) and `SMW_OW_ZOOM=50`, a
       `SMW_SHOT_FULL=1` frame dump has no smeared edge bands. The report includes the frame path (never commit
       images) and the capped zoom that was printed or computed.
+
+## Done (Qwen via the runner, 2026-12-21, 43 min)
+fcce750: the zoom applied is capped at the smallest zoom that fits the framing's buffer. The menu shows
+"50% (67% at 16:9)" when it is capped.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- Zoom 100: frame 200 is byte-identical to `ow/deep-zoom-int`.
+- I viewed 16:9 with 50% chosen: the cap applies, and there are no smeared edge bands.
+- Note: it is based on `ow/deep-zoom-int`, not `ow/int-1221`. Merge it into the next integration.
