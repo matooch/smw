@@ -7,6 +7,7 @@
 #include "snes/cpu.h"
 #include "variables.h"
 #include "ow_mode.h"
+#include "ow_zones.h"
 
 struct StateRecorder;
 
@@ -548,6 +549,7 @@ static void TransferRollbackState(SaveLoadInfo *sli) {
 }
 
 void RtlSaveRollbackState(ByteArray *state) {
+  if (g_ow_zones && !g_ow_zone_blob) { OwZonesSave(state); return; }
   SaveFuncState save = { { &saveFunc }, *state };
   save.array.size = 0;
   TransferRollbackState(&save.base);
@@ -555,6 +557,7 @@ void RtlSaveRollbackState(ByteArray *state) {
 }
 
 void RtlLoadRollbackState(const ByteArray *state) {
+  if (g_ow_zones && !g_ow_zone_blob) { OwZonesLoad(state); return; }
   LoadFuncState load = { { &loadFunc }, state->data, state->data + state->size };
   TransferRollbackState(&load.base);
 }

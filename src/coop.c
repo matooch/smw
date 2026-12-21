@@ -36,6 +36,7 @@
 
 #include "coop.h"
 #include "ow_mode.h"
+#include "ow_zones.h"
 #include "ow_saveio.h"
 #include "smw_rtl.h"
 #include "util.h"
@@ -55,10 +56,10 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 17,
+  kProtocolVersion = 18,
   kMaxLinks = 3,  // The host's connections: four players.
   kNoPlayer = 0xff,
-  kBufferSize = 1024 * 1024,
+  kBufferSize = 2 * 1024 * 1024,
   kIoChunk = 64 * 1024,
   kHeaderSize = 5,
   kHelloSize = 16,
@@ -210,6 +211,7 @@ static uint32 AssetHash(void) {
 }
 
 static uint32 GameplayHash(void) {
+  if (g_ow_zones && !g_ow_zone_blob) return OwZonesHash();
   uint32 hash = HashBytes(2166136261u, g_ram, sizeof(g_ram));
   hash = HashBytes(hash, g_sram, g_sram_size);
   return g_ow.active ? OwHash(hash) : hash;

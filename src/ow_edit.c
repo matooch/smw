@@ -56,7 +56,7 @@ bool OwSetTile(int x, int y, uint16_t map16) {
   if ((map16 != kMap16Blank && OwTileToMap16(OwMap16ToTile(map16)) != map16) || x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
     return false;
   OwSetTileAt(x, y, map16);
-  OwZonesNoteEdit(g_ow.window_x0 + x, g_ow.window_y0 + y, OwMap16ToTile(map16));  // Spike 106: other zones' windows get it too.
+  OwZonesNoteEdit(g_ow.window_x0 + x, g_ow.window_y0 + y, OwMap16ToTile(map16));
   // Ticket 046: after the tile changed, re-pick the pieces of the 3x3 around it. Looks only: the edit store keeps the
   // tile ids (OwRetileAround writes the table, which the rollback snapshot covers). The changed neighbours are redrawn
   // the same way the edited tile was.
