@@ -107,7 +107,8 @@ static uint32_t FnvBuf(const uint8_t *b, int n)
 // transitions, balanced desert/snow variants, and the ore vein's surface gate
 // now spans the vein). Pasted from the first passing run; any further
 // generator change breaks it on purpose.
-static const uint32_t kChunkGolden = 0x1febb120u;
+// Ticket 110 adds the fifth surface family and its grassland climate.
+static const uint32_t kChunkGolden = 0xc8ea1e6au;
 
 // Generate one 2048-column x 512-row sample window starting at column x0:
 // every tile of every chunk that overlaps the window, then tallied. Columns
@@ -522,7 +523,7 @@ static void CheckSample(uint64_t seed, int x0, const Sample *s)
 		int rot = (int)(OwHash3(seed + 0x055B4A81u, 0, 7) % 5u);
 		int r = (int)(((int64_t)m + rot) % 5);
 		if (r < 0) r += 5;
-		int want = r == 1 ? kMatSand : kMatDirt;
+		int want = r == 1 && OwSurfaceBiome(seed, x) != kSurfaceKingdom ? kMatSand : kMatDirt;
 		if (want == kMatSand) sandCols++;
 		for (int k = 1; k <= 3; k++) {
 			if (surf[col] + k >= kOwWorld2H) break;

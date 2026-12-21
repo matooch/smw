@@ -1,3 +1,4 @@
+#include "ow_village.h"
 #include "test.h"
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +21,7 @@ static uint32_t g_rng = 12345;
 static uint32_t Rand(void) { return g_rng = g_rng * 1664525u + 1013904223u; }
 
 static void Run(void) {
-  // With no edits OwWorldTile is OwGenChunk's output at every column (no walls, ticket 107), also far out and negative.
+  // With no edits OwWorldTile is OwWorldChunk's output at every column (no walls, ticket 107), also far out and negative.
   {
     static uint8_t ch[kOwChunk][kOwChunk];
     static OwWorldEdits none;
@@ -29,7 +30,7 @@ static void Run(void) {
     for (uint64_t seed = 1; seed <= 2; seed++)
       for (unsigned k = 0; k < sizeof(kCx) / sizeof(*kCx); k++)
         for (int cy = 0; cy < kOwWorld2H / kOwChunk; cy++) {
-          OwGenChunk(seed, kCx[k], cy, ch);
+          OwWorldChunk(seed, kCx[k], cy, ch);
           for (int r = 0; r < kOwChunk; r++)
             for (int c = 0; c < kOwChunk; c++) {
               CHECK(OwWorldTile(&none, seed, kCx[k] * kOwChunk + c, cy * kOwChunk + r) == ch[r][c]);

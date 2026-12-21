@@ -112,6 +112,11 @@ static bool OwMineStart(int player, int tx, int ty) {
   if (!AimSolid(o))
     return false;  // Air or an unaimable tile: the press goes to the game as before (run, grab, fireball, cape).
   uint8_t tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
+  if (tile >= kOwPlank && tile <= kOwVillageBench) {
+    if (OwMineLog())
+      printf("ow mine refused: protected village tile %d at %d,%d\n", tile, g_ow.window_x0 + tx, g_ow.window_y0 + ty);
+    return false;
+  }
   int frames = OwDigFrames(tile, OwInvSelectedItem(&g_ow.inv[player]));
   if (frames < 0)
     return false;  // Undiggable (hardness 0 or the tier is too low): the press goes to the game.

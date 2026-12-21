@@ -1,4 +1,5 @@
 #include "ow_spawn.h"
+#include "ow_village.h"
 #include "ow_rng.h"
 #include <stddef.h>
 
@@ -87,7 +88,7 @@ uint8_t OwSpawnPick(uint64_t seed, uint32_t frame, int x, int y, int biome, bool
 	if (alive >= (underground || night ? 6 : 4)) return 0;  // cap: 4 day, 6 night, 6 underground
 	gate = (night || underground) ? 60 : 120;               // 1 in 120 by day, 1 in 60 else
 	h = OwHash3(seed ^ OwSpawnFrameMix(frame), x, y);
-	if ((h % gate) != 0) return 0;
+	if ((h % gate) != 0 || (!night && !underground && OwVillageAt(seed, x).count)) return 0;
 	for (i = 0; i < count; ++i) total += t[i].weight;
 	roll = (h / gate) % (uint32_t)total;  // second draw from the same hash
 	for (i = 0; i < count; ++i) {

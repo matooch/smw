@@ -207,8 +207,13 @@ uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a) {
     uint16 t = blocks_currently_processed_map16_tile_lo | a << 8;
     int fam;
     uint16 piece;
+    uint8 tile = OwMap16ToTile(t);
+    if (tile != kOwAir && OwPassable(tile)) {  // Walk-through village interiors and mushroom trees.
+      blocks_currently_processed_map16_tile_lo = 0x25;
+      return 0;
+    }
     if (OwFamilyIsGround(t) || OwFamilyPiece(t, &fam, &piece) ||
-        (t != 0x25 && OwMap16ToTile(t) != kOwAir)) {  // Stock, family and registry ground.
+        (t != 0x25 && tile != kOwAir)) {  // Stock, family and registry ground.
       blocks_currently_processed_map16_tile_lo = 0x30;
       a = 1;
     }

@@ -35,9 +35,17 @@ static int WorldMat(uint64_t seed, int x, int y)
 {
 	if (y < 0 || y >= kOwWorld2H)
 		return kMatBedrock;
-	uint8_t ch[kOwChunk][kOwChunk];
-	OwGenChunk(seed, FloorDiv(x, kOwChunk), FloorDiv(y, kOwChunk), ch);
-	return ch[y - FloorDiv(y, kOwChunk) * kOwChunk][x - FloorDiv(x, kOwChunk) * kOwChunk];
+	// Anchor checks scan whole columns. Cache raw terrain here so a walk
+	// through a tree never reads the later village pass or rebuilds every row.
+	static struct { uint64_t seed; int cx, valid; uint8_t tiles[kOwChunk][kOwChunk]; } chunks[16][8];
+	int cx = FloorDiv(x, kOwChunk), cy = FloorDiv(y, kOwChunk), slot = cx & 7;
+	if (!chunks[cy][slot].valid || chunks[cy][slot].seed != seed || chunks[cy][slot].cx != cx) {
+		OwGenChunk(seed, cx, cy, chunks[cy][slot].tiles);
+		chunks[cy][slot].seed = seed;
+		chunks[cy][slot].cx = cx;
+		chunks[cy][slot].valid = 1;
+	}
+	return chunks[cy][slot].tiles[y - cy * kOwChunk][x - cx * kOwChunk];
 }
 
 static int IsSolid(int m)

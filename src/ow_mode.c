@@ -16,6 +16,7 @@
 #include "ow_aim.h"
 #include "ow_edit.h"
 #include "ow_gen2.h"
+#include "ow_village.h"
 #include "ow_level.h"
 #include "ow_world.h"
 #include "ow_rebase.h"
@@ -147,7 +148,13 @@ void OwBoot(void) {
       OwStoreSet(&g_ow.edits, 500000 + i / 100, 300 + i % 100, kOwStone);
   if (getenv("SMW_OW_X0"))
     g_ow.window_x0 = (int32_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(long)(kOwRebaseCols - 1));
-  g_ow.window_y0 = (uint16_t)OwStartY0(g_ow.seed, g_ow.window_x0 + 16);  // Ticket 102: the surface lands on table row 16.
+  g_ow.spawn_x = g_ow.window_x0 + 16;
+  if (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE"))) {
+    g_ow.spawn_x = OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
+    g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+    printf("ow village: spawn column %d\n", g_ow.spawn_x);
+  }
+  g_ow.window_y0 = (uint16_t)OwStartY0(g_ow.seed, g_ow.spawn_x);  // Ticket 102: the surface lands on table row 16.
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
@@ -369,7 +376,7 @@ void OwRespawn(void) {
       if (c < 0 || c >= kOwWindowW)
         continue;
       for (int y = 0; y < kOwWindowH; y++) {
-        if (OwTileAt(g_ow.window_x0 + c, y) != kOwAir) {
+        if (!OwPassable(OwTileAt(g_ow.window_x0 + c, y))) {
           col = c, row = y;
           break;
         }

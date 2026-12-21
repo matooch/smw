@@ -1,8 +1,8 @@
 // Open-world generated world for the game (ticket 102): generator v2 behind a chunk cache. Pure, integers only.
 #include "ow_world.h"
-#include "ow_gen2.h"
+#include "ow_village.h"
 
-// The cache only speeds up OwGenChunk (a pure function), so what it holds never changes an answer; slots are
+// The cache only speeds up OwWorldChunk (a pure function), so what it holds never changes an answer; slots are
 // replaced round-robin, a fixed order. 128 chunks hold a window (16 x 3) and the places around it.
 enum { kCacheN = 128, kSurfaceRow = 16 };
 static struct { uint64_t seed; int cx, cy; uint8_t used; uint8_t t[kOwChunk][kOwChunk]; } g_cache[kCacheN];
@@ -17,7 +17,7 @@ static const uint8_t *Chunk(uint64_t seed, int cx, int cy) {
 	int i = g_last = g_next;
 	g_next = (g_next + 1) % kCacheN;
 	g_cache[i].seed = seed, g_cache[i].cx = cx, g_cache[i].cy = cy, g_cache[i].used = 1;
-	OwGenChunk(seed, cx, cy, g_cache[i].t);
+	OwWorldChunk(seed, cx, cy, g_cache[i].t);
 	return &g_cache[i].t[0][0];
 }
 

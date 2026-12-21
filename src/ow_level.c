@@ -37,8 +37,11 @@
 uint16_t OwAutotileMap16(uint8_t t, uint8_t neighbours);
 uint16_t OwBeyondMap16(int wx, int y);  // Ticket 104 (render side): the look Map16 of the world tile outside the window.
 
+// Village solids use 0x134..135, passable props 0x60..66. The extended renderer supplies their art.
 // Blocks without a map16 yet place as nothing (ticket 036): they read as the blank tile.
 uint16_t OwTileToMap16(uint8_t t) {
+  if (t == kOwPlank || t == kOwRoof) return 0x134 + t - kOwPlank;
+  if (t >= kOwBackWall && t <= kOwCap) return 0x60 + t - kOwBackWall;
   switch (t) {
   case kOwGrass: return kMap16PieceSingle;
   case kOwDirt: return kMap16PieceFill;
@@ -53,6 +56,8 @@ uint16_t OwTileToMap16(uint8_t t) {
 // ground pieces as dirt (a block whose cover is dug away then reads as grass, like Minecraft's grass spread). Any
 // other registry block reads from its map16; anything else, the blank tile included, reads as air.
 uint8_t OwMap16ToTile(uint16_t m) {
+  if (m == 0x134 || m == 0x135) return kOwPlank + m - 0x134;
+  if (m >= 0x60 && m <= 0x66) return kOwBackWall + m - 0x60;
   m = OwBiomeBase(m);
   switch (m) {
   case kMap16PieceTop:  // Also the single: kMap16PieceSingle is this number.
@@ -163,11 +168,11 @@ static bool OwJoins(int x, int y) {
 // snow, sand or clay must not draw (and then read back as) a grass top, which would store an edit for every such column.
 static bool OwCovered(int x, int y) {
   if (x >= 0 && x < kOwWindowW && (y < 0 || y >= kOwWindowH))  // Ticket 103: above and below the window, the world.
-    return OwWorldTile(&g_ow.edits, g_ow.seed, g_ow.window_x0 + x, g_ow.window_y0 + y) != kOwAir;
+    return !OwPassable(OwWorldTile(&g_ow.edits, g_ow.seed, g_ow.window_x0 + x, g_ow.window_y0 + y));
   if (x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
     return true;
   int o = TableOffset(x, y);
-  return OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8) != kOwAir;
+  return !OwPassable(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8));
 }
 
 // The look of the ground tile at window (x, y) from the table's neighbours: the piece for grass and dirt, stone and
@@ -272,8 +277,8 @@ uint32_t OwWindowPending(OwPend *out) {
 // spawn runs inside the level load, before the table is filled.
 static bool StandsOn(int c, int r) {
   int x = g_ow.window_x0 + c, y0 = g_ow.window_y0;
-  return r >= 1 && r < kOwWindowH && OwWorldTile(&g_ow.edits, g_ow.seed, x, y0 + r) != kOwAir &&
-         OwWorldTile(&g_ow.edits, g_ow.seed, x, y0 + r - 1) == kOwAir;
+  return r >= 1 && r < kOwWindowH && !OwPassable(OwWorldTile(&g_ow.edits, g_ow.seed, x, y0 + r)) &&
+         OwPassable(OwWorldTile(&g_ow.edits, g_ow.seed, x, y0 + r - 1));
 }
 
 // The window row Mario stands on in column c: the generated surface if the window shows it (and it is not a shaft or a
@@ -294,8 +299,9 @@ void OwSpawnPlayer(void) {
     player_xpos = x, player_ypos = y;
     return;
   }
-  int c = 16, r = -1;  // The first column from 16 on with a floor (a shaft or a cave mouth at 16 is skipped).
-  for (; c < 16 + 64 && r < 0; c++)
+  int start = g_ow.spawn_x - g_ow.window_x0;
+  int c = start, r = -1;  // Skip shafts and cave mouths.
+  for (; c < start + 64 && r < 0; c++)
     r = SpawnRow(c);
   c--;
   player_xpos = (r < 0 ? 16 : c) * 16;
@@ -344,14 +350,14 @@ uint16_t OwBeyondMap16(int wx, int y) {
     uint8_t w = OwBeyondTile(wx - 16, y), e = OwBeyondTile(wx + 16, y);
     uint8_t sw = OwBeyondTile(wx - 16, y + 16), s = OwBeyondTile(wx, y + 16), se = OwBeyondTile(wx + 16, y + 16);
     uint8_t nb = 0;  // Cover bits: any solid. Join bits: grass or dirt only (OwCovered / OwJoins, ticket 103).
-    nb |= n != kOwAir ? kNbN : 0;
-    nb |= ne != kOwAir ? kNbNE : 0;
+    nb |= !OwPassable(n) ? kNbN : 0;
+    nb |= !OwPassable(ne) ? kNbNE : 0;
     nb |= e == kOwGrass || e == kOwDirt ? kNbE : 0;
     nb |= se == kOwGrass || se == kOwDirt ? kNbSE : 0;
     nb |= s == kOwGrass || s == kOwDirt ? kNbS : 0;
     nb |= sw == kOwGrass || sw == kOwDirt ? kNbSW : 0;
     nb |= w == kOwGrass || w == kOwDirt ? kNbW : 0;
-    nb |= nw != kOwAir ? kNbNW : 0;
+    nb |= !OwPassable(nw) ? kNbNW : 0;
     m = OwAutotileMap16(centre, nb);
   }
   row_wx[row_next] = wx, row_y[row_next] = y >> 4, row_map16[row_next] = m;

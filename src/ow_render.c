@@ -36,7 +36,7 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
     memset(colors, 0, n * sizeof(*colors));  // Air beyond the table must not wrap to a native tile.
   }
   *in_front = false;
-  if (inside) {
+  if (inside && !OwPassable(Material(wx >> 4, wy >> 4))) {
     int o = (x >> 8) * 0x1b0 + (y & ~15) + ((x >> 4) & 15);
     uint16_t block = blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8;
     const uint16_t *words = Lm_GetMap16RomAddr(block);
