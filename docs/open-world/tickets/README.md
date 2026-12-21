@@ -84,7 +84,9 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 
 | # | Ticket | Depends on | Kind |
 |---|---|---|---|
-| 066 | [Spike: terrain render path (native or extended)](066-spike-terrain-render.md) | 057, 060 | spike (Claude/Sonnet) |
+| 066 | [Spike: terrain render path (native or extended)](066-spike-terrain-render.md) | 057, 060 | done (Sonnet): **path B**; 070/071/073/075 follow S9 §6 |
+| 093 | Bundle `ow_terrain.dat` in Android, iOS and desktop packages | 068 | build — to write |
+| 094 | Terrain path B timing on iPhone and low-end Android | 070 | measurement — to write |
 | 067 | [Material render table](067-material-render-table.md) | — | done (Sonnet) |
 | 068 | [Import generated packs as committed assets](068-terrain-pack-import.md) | G12 (approved) | done (Sonnet) |
 | 069 | [47-configuration autotile](069-blob-autotile.md) | — | done (Sonnet) |

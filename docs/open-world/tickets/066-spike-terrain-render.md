@@ -1,6 +1,6 @@
 # 066 — Spike: terrain render path (native SNES or extended)
 
-Phase: 9 · Depends on: 057, 060 · Branch: ow/066-spike-terrain-render · Status: todo · Owner: Claude/Sonnet
+Phase: 9 · Depends on: 057, 060 · Branch: ow/066-spike-terrain-render · Status: done · Owner: Sonnet
 
 ## Question
 The generated packs need about 60 tiles and 1 palette row each, and blending works per pixel (`blend.js`). The native
@@ -26,3 +26,23 @@ Read [TILESET_PIPELINE.md](../TILESET_PIPELINE.md) first (§1 layers, §5 discre
 - **Recommendation:** with build tickets.
 
 No ROM-derived images in the repo. Frame dumps stay local.
+
+## Done (Sonnet, 2026-12-21)
+Branch `ow/066-spike-terrain-render` (060 chain + 068): df5a052 (prototype `SMW_OW_TERRAIN=B`: an extended layer-1
+path writing direct colour through a z-buffer marker, with autotile and dirt/stone blending), a16a0f4 (note
+`spikes/S9-terrain-render.md` on that branch).
+
+## Review (Claude, 2026-12-21)
+**Accept; decision: path B (extended renderer).**
+- Re-checked: with B off, frame 200 is byte-identical to the base. With B on, the frame shows dirt and stone with grass
+  edges and blending, viewed locally. The agent reports a self-check with 0 mismatches. Worst-case cost is about 3 ms
+  per frame on the Mac.
+- CGRAM can't grow, so B uses a side buffer of direct colours keyed by a z-buffer marker. Colour math, windows and
+  mosaic behave as for normal BG1.
+- **Not done:** online 8/9 with B, and the comparison against the explorer (074).
+- **Base:** the base predates the mosaic fix (726f0a1). Merge `feat/open-world` before building on it.
+- **Plan impact:**
+  - 070 becomes S9's 070b and 070c, 071 becomes 071b, 073 becomes 073b, 075/076 become 075b.
+  - S9's "079 bundle the pack file" and "080 device timing" are renumbered **093** and **094**, because 079/080 are
+    story tickets.
+  - 065 (per-view families) is no longer needed.
