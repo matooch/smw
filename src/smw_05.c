@@ -1184,6 +1184,8 @@ void GiveCoins_MultipleCoins(uint8 a) {  // 05b329
 void GiveCoins_MultipleCoins_NoCoinSound(uint8 a) {  // 05b330
   uint8 r0 = a;
   counter_coin_handler += a;
+  if (g_ow.active)
+    g_ow.coins[SmwPlayerCtxLoaded()] += a;
   if (counter_green_star_block) {
     uint8 v1 = counter_green_star_block - r0;
     counter_green_star_block = (int8)v1 < 0 ? 0 : v1;
@@ -1192,6 +1194,8 @@ void GiveCoins_MultipleCoins_NoCoinSound(uint8 a) {  // 05b330
 
 void GiveCoins_OneCoin() {  // 05b34a
   ++counter_coin_handler;
+  if (g_ow.active)
+    g_ow.coins[SmwPlayerCtxLoaded()] += 1;
   io_sound_ch3 = 1;
   if (counter_green_star_block)
     --counter_green_star_block;

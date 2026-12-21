@@ -138,6 +138,17 @@ static void Hearts(const Canvas *c, int x, int y, int hp) {
   }
 }
 
+static void Coins(const Canvas *c, int x, int y, uint32_t balance) {
+  char text[11];
+  int digits = snprintf(text, sizeof(text), "%u", (unsigned)balance);
+  Fill(c, x - 2, y - 2, 13 + 6 * digits, 12, 0xff10141c);
+  Fill(c, x + 1, y, 4, 8, 0xffdb8400);
+  Fill(c, x, y + 1, 6, 6, 0xffffce31);
+  Fill(c, x + 1, y + 2, 1, 4, 0xfffff2a0);
+  Fill(c, x + 3, y + 2, 1, 4, 0xffbc6300);
+  Text(c, x + 10, y, text, 0xffffffff);
+}
+
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   if (count > 4)
@@ -146,7 +157,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     const OwInv *v = &g_ow.inv[first + i];
     // One bar is centred; two or more form a left/right column pair, filling rows upward.
     int x = count == 1 ? (256 - kBarW) / 2 : i % 2 ? 256 - 8 - kBarW : 8;
-    int y = 224 - 4 - kCell - i / 2 * (kCell + 3);
+    int y = 224 - 4 - kCell - i / 2 * (kCell + 30);
     Fill(&c, x - 2, y - 2, kBarW + 4, kCell + 4, 0xff10141c);
     for (int s = 0; s < kOwHotbar; s++) {
       int sx = x + s * kCell;
@@ -159,7 +170,9 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
         Number(&c, sx + 1 + (kIcon - 6 * (v->count[s] > 9 ? 2 : 1) + 1), y + kCell - 8, v->count[s], 0xffffffff);
       }
     }
-    int hy = y - 2 - kHeartH - 1;  // Above the bar's backdrop, inside its width.
+    // Keep each balance under its own hearts, including shared-screen co-op.
+    Coins(&c, x, y - 12, g_ow.coins[first + i]);
+    int hy = y - 12 - 2 - kHeartH - 1;
     Hearts(&c, x, hy, g_ow.hp[first + i].hp);
     // Ticket 049: the sun or moon left of the heart row, which is centred in the bar: its
     // first heart sits at x + 3, so the 8 px icon goes at x - 6, one pixel clear of it.
@@ -167,7 +180,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     // Ticket 037: the mining progress bar, above the hearts: 24 x 3, fills as the mine goes on.
     int p = first + i;
     if (g_ow.mine_left[p]) {
-      int bx = x + (kBarW - 24) / 2, by = y - 2 - kHeartH - 1 - 3 - 2;
+      int bx = x + (kBarW - 24) / 2, by = hy - 3 - 2;
       Fill(&c, bx - 1, by - 1, 26, 5, 0xff10141c);
       Fill(&c, bx, by, 24, 3, 0xff3a4150);
       int done = (int)g_ow.mine_total[p] - (int)g_ow.mine_left[p];

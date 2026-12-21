@@ -1,15 +1,16 @@
 #ifndef OW_SAVE_H
 #define OW_SAVE_H
 
-// Open-world save bytes (ticket 022; v2 029; v3 049; v4 102; v5 107; v6 117). Pure: no game headers, unit-tested in tests/ow_save_test.c.
+// Open-world save bytes (ticket 022; v2 029; v3 049; v4 102; v5 107; v6 117; v7 109b). Pure: no game headers, unit-tested in tests/ow_save_test.c.
 // Ticket 107: a world is a folder saves/ow_<seed>/ with world.dat (the players, clock, window and the list of regions
 // that have edits) and one file per region of 8x8 chunks (256 x 256 tiles) that has edits.
 // All little-endian.
-//   world.dat:  "SMWOW", 6, seed u64, window_x0 i32, window_y0 u16, xpos u16, ypos u16, clock u32,
-//               4 x (item[32], count[32], selected, equip, hp), 4 x (zone+1 u8 or 0, lives u8, x0 i32, y0 u16, x u16, y u16), region count u32, regions (rx i32, ry i32), FNV-1a 32.
+//   world.dat:  "SMWOW", 7, seed u64, window_x0 i32, window_y0 u16, xpos u16, ypos u16, clock u32,
+//               4 x (item[32], count[32], selected, equip, hp), 4 x (zone+1 u8 or 0, lives u8, x0 i32, y0 u16, x u16, y u16, coins u32), region count u32, regions (rx i32, ry i32), FNV-1a 32.
 //   region:     "SMWRG", 1, seed u64, rx i32, ry i32, edit count u32, edits (x u8, y u8 inside the region, tile u8) sorted
 //               by (x, y), FNV-1a 32.
 //   bundle:     "SMWBN", then pieces (u32 length, bytes): world.dat first, then every region. What a host sends a joiner.
+// Version 6 lacks coins (loads as zero), version 5 lacks player records.
 // Version 4 (one file saves/ow_<seed>.sav, u16 columns, at most 16384 edits) is converted by OwSaveParseV4; versions 1-3
 // (the old generator's world) are refused and kept as .bad.
 #include <stdint.h>
@@ -21,6 +22,7 @@ typedef struct OwPlayerRecord {
   uint8_t zone, lives;
   int32_t x0;
   uint16_t y0, x, y;
+  uint32_t coins;
 } OwPlayerRecord;
 
 typedef struct OwSaveData {
@@ -36,7 +38,7 @@ typedef struct OwSaveData {
   int32_t (*regions)[2];  // rx, ry; allocated by OwSaveParse (free with OwSaveFree), supplied by the caller to OwSaveSerialise.
 } OwSaveData;
 
-enum { kOwSaveVersion = 6, kOwRecordBytes = 12, kOwRegionVersion = 1, kOwV4MaxEdits = 16384, kOwRegionMaxEdits = kOwRegionTiles * kOwRegionTiles,
+enum { kOwSaveVersion = 7, kOwRecordBytes = 16, kOwRegionVersion = 1, kOwV4MaxEdits = 16384, kOwRegionMaxEdits = kOwRegionTiles * kOwRegionTiles,
        kOwWorldFileMax = 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + kOwRecordBytes) + 4 + 4 };  // Plus 8 bytes a region.
 enum { kOwRegionFileMax = 5 + 1 + 8 + 4 + 4 + 4 + kOwRegionMaxEdits * 3 + 4 };
 
