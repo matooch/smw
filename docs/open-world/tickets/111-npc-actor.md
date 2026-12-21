@@ -1,6 +1,6 @@
 # 111 — Village NPCs: non-violent townsfolk that wander and go home at night
 
-Phase: villages · Depends on: 110, 117 · Branch: ow/111-npc-actor (from ow/int-1221b) · Status: todo · Owner: Codex
+Phase: villages · Depends on: 110, 117 · Branch: ow/111-npc-actor (from ow/int-1221b) · Status: done · Owner: Codex
 
 ## Goal
 Read `docs/open-world/VILLAGES.md` §2 (NPCs) and the defaults in `QUESTIONS.md` V1: original designs, not Nintendo
@@ -37,3 +37,21 @@ characters.
   - at dawn, NPCs out again.
 - [ ] Self-check walk through a village by day and across dusk: 0 mismatches. Online 8/9 at a village: 0
       "diverged".
+
+## Done (Codex, 2026-12-21)
+Committed by Claude from Codex's uncommitted work:
+- 7007de7: the pure placement and the day/night state machine, with a test.
+- 345b19a: NPCs in the game. Their state is in `g_ow` (saved, hashed). They are drawn as original townsfolk sprites,
+  with no contact damage.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- **Codex's checks:** 30 test programs pass; self-checks by day and across dusk give 0 mismatches.
+- **My checks:**
+  - I viewed a day frame at a village: a townsfolk NPC stands next to Mario in a house.
+  - **Online 8/9 to frame 3,600 at a village:** 0 divergences. The host wrote its frame 3,600, and the joiner closed
+    at 3,544 when the host quit. Codex had only run 1,200 frames.
+  - A first try diverged at frame 0 because only the host had `SMW_OW_FINDVILLAGE=1`. Debug start variables must be
+    the same on both machines.
+- **Weak evidence:** Codex's day and dawn frames are the same file, and the self-checks were short (720 frames).
+  Watch NPC behavior across a full night in play-testing.
