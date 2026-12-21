@@ -314,6 +314,11 @@ a crafting bench block and a furnace (ore -> bar); a crafting screen in the L+R 
 Ores by depth come from Phase 3b; this phase gives them a use.
 **Accept:** recipe table unit test; craft a power-up from mined ore in a scripted run.
 
+### Phase 5b — Tools and weapons (owner, 2026-12-21)
+Shovel, axe, sword, thrown hammer, boomerang and bombs act on the world and on enemies. Fireballs and the cape act on
+the world too. See [TOOLS.md](TOOLS.md), tickets 120-124.
+**Accept:** each tool in a scripted run; self-check clean; online with no divergence.
+
 ### Phase 6 — Town building
 Houses (valid-room check), a town zone around spawn, prosperity value.
 **Accept:** room validity unit test; prosperity changes saved and synced.

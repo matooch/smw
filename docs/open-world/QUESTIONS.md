@@ -167,3 +167,8 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **V4.** Currency: SMW coins (default), or a separate trade currency?
 - **V5.** Sleeping online: all players in the zone (default), or a vote?
 - **V6.** Mushroom Kingdom as a new surface biome (default), or villages in every grassland?
+
+## Tools and weapons (TOOLS.md, 2026-12-21)
+- **T1.** Should a sword hurt other players online (PvP)? Default: no.
+- **T2.** Hammers: limited ammo or a cooldown? Default: a 2-second cooldown.
+- **T3.** Can bombs break blocks players placed in villages? Default: only in your own claimed house (114).
