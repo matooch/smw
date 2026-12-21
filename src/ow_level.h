@@ -35,6 +35,7 @@ bool OwFlushWindow(void);           // Stores the table's differences from gener
 bool OwEditsSnapshot(OwWorldEdits *out);  // A copy of the store with the window flushed into it; g_ow is untouched. False if it would overflow.
 bool OwEditRoom(void);              // False when the store is full: dig/place must be refused.
 uint8_t OwTileAt(int wx, int y);     // The OwTile at world column wx, window row y (world row y + window_y0), from the table or the world.
+uint16_t OwBeyondMap16(int wx, int y); // Ticket 104 (render side): the look Map16 of the world tile outside the window, with a small cache; nothing is stored.
 void OwRebaseStep(void);            // Per frame: moves the window and every position when the players are near its edge.
 void OwSpawnPlayer(void);           // Puts Mario near column 16, standing on the generated surface.
 enum { kOwSpawnRowFallback = 8 };    // Where Mario starts when the first 64 columns have no floor in the window.
