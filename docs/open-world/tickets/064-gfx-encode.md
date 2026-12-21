@@ -29,3 +29,9 @@ encoder only.
 ## Acceptance
 - [ ] `make test` passes, including the Python test.
 - [ ] No ROM data or ROM-derived images committed. Test images are generated in code.
+
+## Done (Claude, 2026-12-21)
+Done by Claude after the owner cancelled the Qwen queue (ow/064-gfx-encode, from feat/open-world).
+- **The tool:** `tools/gfx_encode.py` (standard library only). It reads 8-bit indexed or greyscale PNGs, all five filter types, without interlacing. `in.png out.bin` encodes 8×8 tiles row by row into 24-byte 3bpp. `--decode in.bin out.png` writes a 16-tile-wide sheet with a grey palette. It errors on an index above 7 or a size that isn't a multiple of 8. The bit layout is the inverse of the atlas dumper's `tile_3bpp`.
+- **The test:** `tests/gfx_encode_test.py` covers the hand-computed tiles (all 5 sets planes 0 and 2; a single pixel of 6), a round trip PNG → bin → PNG of a generated 32-tile pattern, and both error cases. Nothing in it is ROM data.
+- **`make test`:** runs the test when `python3` exists. Makefile CRLF kept.
