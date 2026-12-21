@@ -137,9 +137,9 @@ struct Ppu {
   bool (*wideForegroundTile)(int screen_x, int scroll, int y, uint16 *tile);
   bool statusBarAtEdges, drawStatusBar, overworldBackdrop, wideCandleFlames, extendedWorldRow;
   bool fullWorldForeground;
-  // Spike 066 (path B). Fills colors[0..n) for n pixels of layer 1 starting at screen_x: 0 = transparent, else 0x8000 |
+  // Terrain path B. Fills colors[0..n) for n pixels of layer 1 starting at screen_x: 0 = transparent, else 0x8000 |
   // BGR555. Returns true if the chunk is extended terrain (the native tile is then not drawn). NULL = off.
-  bool (*extTerrainRun)(int screen_x, int scroll, int y, int n, uint16_t *colors);
+  bool (*extTerrainRun)(int screen_x, int scroll, int y, int n, uint16_t *colors, bool *in_front);
   uint16_t extColor[2][kPpuBufferWidth];  // Direct colour of z-buffer pixels marked with low 12 bits 0x0ff.
   // When set, the status bar and the hudSpriteIndex OAM entry are drawn here
   // ([kPpuHudLines][kPpuXPixels], 0 = transparent) instead of into the frame.

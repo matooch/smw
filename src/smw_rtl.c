@@ -1,7 +1,6 @@
 #include "smw_rtl.h"
 #include "ow_mode.h"
-#include "ow_level.h"
-#include "ow_terrain_render.h"
+#include "ow_render.h"
 #include "ow_edit.h"
 #include "variables.h"
 #include <limits.h>
@@ -1779,35 +1778,6 @@ static bool SmwWideForegroundTile(int screen_x, int scroll, int y, uint16 *tile)
   return true;
 }
 
-// Spike 066, SMW_OW_TERRAIN=B: open-world ground from the extended terrain layer (render only; reads g_ram, writes none).
-static const uint16 *s_terrain_layout;
-static int SmwTerrainCell(int tx, int ty) {
-  if (ty < 0)
-    return 0;
-  if (tx < 0 || ty >= 27 || tx >= misc_screens_in_lvl * 16)
-    return kOwTerrainOutOfRange;
-  return OwMap16ToTile(SmwReadForegroundBlock(s_terrain_layout, tx * 16, ty * 16));
-}
-
-static bool SmwExtTerrainRun(int screen_x, int scroll, int y, int n, uint16 *colors) {
-  int camera_x = (int16)mirror_current_layer1_xpos;
-  int world_x = camera_x + ((scroll - camera_x + 256) & 511) - 256 + screen_x;
-  y &= 511;
-  if (y >= 0x1b0 || world_x < 0 || world_x >= misc_screens_in_lvl * 256 || (world_x & 15) + n > 16)
-    return false;
-  s_terrain_layout = GetLayerLayoutPtr(0, misc_level_mode_setting);
-  return OwTerrainRenderRun(SmwTerrainCell, world_x, y, n, colors);
-}
-
-static bool SmwTerrainB(void) {
-  static int on = -1;
-  if (on < 0) {
-    const char *e = getenv("SMW_OW_TERRAIN");
-    on = e && e[0] == 'B' && OwTerrainRenderReady();
-  }
-  return on;
-}
-
 static void SmwConfigureWideLayers(Ppu *ppu) {
   // Presentation only. Camera tracking and sprite activation use the same rules on both peers.
   memset(ppu->wideLeft, 0, sizeof(ppu->wideLeft));
@@ -1817,7 +1787,6 @@ static void SmwConfigureWideLayers(Ppu *ppu) {
   ppu->overworldBackdrop = !g_lunar_magic && misc_game_mode >= 0x0d && misc_game_mode <= 0x0f;
   ppu->wideForegroundTile = NULL;
   ppu->fullWorldForeground = false;
-  ppu->extTerrainRun = NULL;
   ppu->wideCandleFlames = false;
   bool coop_room = SmwLocalCoopRoom() || SmwOwZoomRoom();
   if ((!ppu->extraLeftRight && !coop_room) || !in_level)
@@ -2012,17 +1981,10 @@ static void SmwDrawCoopHud(void) {
   }
 }
 
-static void SmwConfigureTerrainB(Ppu *ppu) {
-  if (misc_game_mode >= 0x13 && misc_game_mode <= 0x15 && g_ow.active && SmwTerrainB()) {
-    ppu->wideForegroundTile = SmwWideForegroundTile;
-    ppu->fullWorldForeground = true;
-    ppu->extTerrainRun = SmwExtTerrainRun;
-  }
-}
-
 void SmwDrawPpuFrame(void) {
   SmwConfigureWideLayers(g_ppu);
-  SmwConfigureTerrainB(g_ppu);
+  if (OwRenderConfigure(g_ppu))
+    g_ppu->wideForegroundTile = SmwWideForegroundTile;
   SmwAlternatingOverworldPalettes();
   // The status bar and item box stay at their size while the world zooms.
   // From the level's fade-in to its fade-out, so the classic status bar never shows first.

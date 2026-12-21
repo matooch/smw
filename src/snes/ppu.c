@@ -691,11 +691,13 @@ static void PpuDrawWideForegroundSpan(Ppu *ppu, bool sub, int y, int left, int r
     int end = IntMin(sx + width, right);
     uint16 tile;
     uint16_t ext[8];
-    if (ppu->extTerrainRun && ppu->extTerrainRun(anchor, scroll, y, mosaic ? 1 : end - sx, ext)) {
+    bool in_front;
+    if (ppu->extTerrainRun && ppu->extTerrainRun(anchor, scroll, y, mosaic ? 1 : end - sx, ext, &in_front)) {
+      PpuZbufType marker = in_front ? 0xc0ff : 0x80ff;
       for (int pos = sx; pos < end; pos++) {
         uint16_t c = ext[mosaic ? 0 : pos - sx];  // A mosaic block takes its anchor pixel's colour.
-        if (c && 0x80ff > dst[pos]) {
-          dst[pos] = 0x80ff;  // Marker: no native CGRAM entry has low 12 bits 0x0ff on layer 1.
+        if (c && marker > dst[pos]) {
+          dst[pos] = marker;  // Marker: no native CGRAM entry has low 12 bits 0x0ff on layer 1.
           ppu->extColor[sub][pos + kPpuExtraLeftRight] = c & 0x7fff;
         }
       }
