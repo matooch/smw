@@ -1230,8 +1230,9 @@ error_reading:;
     bool menu_dirty = false;
     SDL_Event event;
     // Render only, and only while the open world is active: outside it the setting stays 100 (off).
-    // SMW_OW_ZOOM still overrides the setting, for tests.
+    // SMW_OW_ZOOM still overrides the setting, for tests. The width caps the zoom to the framing (ticket 096).
     SmwOwSetZoomPct(g_ow.active ? g_menu.ow_zoom : 100);
+    SmwOwSetZoomWidth(g_snes_width);
 
     // The player setup runs the stock two-player select during an online session, and its Online choice opens the
     // co-op menu to host or join.

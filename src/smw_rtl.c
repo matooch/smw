@@ -244,10 +244,23 @@ static bool SmwCoopCanZoom(void) {
 // it reads no simulation state except to know when a level is on screen, and it writes none.
 // SMW_OW_ZOOM=75|66|50 overrides the game menu setting, for tests (read once, at first use).
 static int g_ow_zoom_setting = 100;  // The game menu's value in percent; main.c updates it every frame.
+static int g_ow_zoom_width = 256;    // The output width in px, from the framing setting; main.c updates it every frame.
 
 void SmwOwSetZoomPct(int pct) {
   if (pct == 100 || pct == 75 || pct == 66 || pct == 50)
     g_ow_zoom_setting = pct;
+}
+
+void SmwOwSetZoomWidth(int width) {
+  if (width > 0)
+    g_ow_zoom_width = width;
+}
+
+// The smallest zoom percent that fits the PPU buffer at this output width (ticket 096): the view needs
+// (width * 100 / pct - kPpuXPixels) / 2 columns each side and the buffer holds kPpuExtraLeftRight of them,
+// so pct must be at least width * 100 / kPpuBufferWidth. Integer ceil; render only.
+int SmwOwZoomMinPct(int width) {
+  return (width * 100 + kPpuBufferWidth - 1) / kPpuBufferWidth;
 }
 
 // The zoom in percent, eased toward the target by a fixed step per frame (integer Q8): a full change, 100 to 50,
@@ -262,6 +275,11 @@ int SmwOwZoomPct(void) {
     env_pct = v == 75 || v == 66 || v == 50 ? v : 0;
   }
   int target = env_pct ? env_pct : g_ow_zoom_setting;
+  // Ticket 096: cap the target at the smallest zoom that fits the buffer at the current framing, or the
+  // edge pixels stretch into smeared bands (spike S10). The menu still shows the chosen value.
+  int min_pct = SmwOwZoomMinPct(g_ow_zoom_width);
+  if (target < min_pct)
+    target = min_pct;
   if (cur_q8 < 0)
     cur_q8 = target * 256;  // Start at the target: no easing on the first draw.
   if (frame != snes_frame_counter) {

@@ -81,8 +81,10 @@ void SmwShiftCoopStateY(int rows);
 bool SmwCoopLevelEdges(uint16 *left, uint16 *right);
 int SmwCoopLowestCameraY(void);
 int SmwLocalCoopZoomRows(void);
-int SmwOwZoomPct(void);  // Eased open-world zoom percent: 100 (off), 75, 66 or 50. SMW_OW_ZOOM overrides.
+int SmwOwZoomPct(void);  // Eased open-world zoom percent: 100 (off), 75, 66 or 50, capped to fit the framing.
 void SmwOwSetZoomPct(int pct);  // The game menu's zoom setting, percent; main.c updates it every frame.
+int SmwOwZoomMinPct(int width);  // The smallest zoom percent that fits the PPU buffer at this output width (096).
+void SmwOwSetZoomWidth(int width);  // The output width in px, from the framing setting; main.c updates it every frame.
 int SmwLocalCoopZoomQ8(void);
 const uint8 *SmwLocalCoopExtraRow(int y);
 
