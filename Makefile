@@ -51,7 +51,7 @@ test:
 		$(CC) -O1 -Wall -Werror -I. -Isrc $$t $(OW_SRCS) -o $$bin || exit 1; \
 		./$$bin || exit 1; \
 	done
-	@if command -v python3 >/dev/null; then echo "== tests/gfx_encode_test.py"; python3 tests/gfx_encode_test.py || exit 1; fi
+	@if command -v python3 >/dev/null; then echo "== tests/gfx_encode_test.py"; python3 tests/gfx_encode_test.py || exit 1; echo "== tests/ow_terrain_pack_test.py"; python3 tests/ow_terrain_pack_test.py || exit 1; fi
 
 clean: clean_obj clean_gen
 clean_obj:
