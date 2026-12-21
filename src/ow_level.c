@@ -3,6 +3,7 @@
 //   blocks_map16_table_lo (low bytes) / blocks_map16_table_hi (high bytes). 0x1B0 = 27 rows * 16 columns per screen.
 //   The stock (non-Lunar-Magic) game uses this fixed layout; L1_Screen_Lo/Hi are only filled for LM ROMs.
 #include "ow_level.h"
+#include "ow_family.h"
 #include "ow_autotile.h"
 #include "ow_mode.h"
 #include "ow_rebase.h"
@@ -81,19 +82,12 @@ bool OwBiomeGfx(void) {
   return on && g_ow.active;
 }
 
-int OwBiomePalRow(void) {
-  static int row = -1;
-  if (row < 0)
-    row = BiomeEnv("SMW_OW_BIOMEROW", 3) & 7;
-  return row;
-}
-
-static bool BiomeIsGround(uint16_t m) { return m == 0x03F || m == 0x100 || (m >= 0x145 && m <= 0x14F); }
+int OwBiomePalRow(void) { return OwFamily(1)->row; }  // The cave family's row (ow_family.c, ticket 058).
 
 uint16_t OwBiomeBase(uint16_t m) {
-  if (m < 0x200 || m >= 0x300)
-    return m;
-  return (m & 0xFF) == 0x3F ? 0x03F : 0x100 | (m & 0xFF);
+  int f;
+  uint16_t piece;
+  return OwFamilyPiece(m, &f, &piece) ? piece : m;
 }
 
 // The Map16 for window column x: the cave family from column BIOMECOL (default 40) on.
@@ -101,22 +95,17 @@ static uint16_t BiomeAt(int x, uint16_t m) {
   static int col = -1;
   if (col < 0)
     col = BiomeEnv("SMW_OW_BIOMECOL", 40);
-  return OwBiomeGfx() && x >= col && BiomeIsGround(m) ? 0x200 + (m & 0xFF) : m;
+  return OwBiomeGfx() && x >= col ? OwFamilyMap16(1, m) : m;
 }
 
 const uint16_t *OwBiomeMap16Words(uint16_t m) {
   static uint16_t ring[8][4];
   static int n;
-  uint16_t *w = ring[n++ & 7];
-  const uint16_t *base = Lm_GetMap16RomAddr(OwBiomeBase(m));
-  for (int i = 0; i < 4; i++) {
-    uint16_t t = base[i], tile = t & 0x3FF;
-    if (tile >= 0x180 && tile < 0x1A0) {  // Core pieces only; the slopes (0x1A0+) are not copied in the prototype.
-      t = (t & 0xE000) | (tile + 0x40);
-      t |= (base[i] >> 10 & 7) == 2 ? OwBiomePalRow() << 10 : base[i] & 0x1C00;
-    }
-    w[i] = t;
-  }
+  uint16_t *w = ring[n++ & 7], piece;
+  int f;
+  if (!OwFamilyPiece(m, &f, &piece))
+    return Lm_GetMap16RomAddr(m);
+  OwFamilyWords(f, Lm_GetMap16RomAddr(piece), w);
   return w;
 }
 
