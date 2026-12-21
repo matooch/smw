@@ -106,3 +106,6 @@ names above describe the intent only. See PLAN.md › Risks and QUESTIONS.md ›
 ## Story mode (owner, 2026-12-21)
 Bowser is taking over: beat seven minion bosses in the sub-biomes for seven keys, then storm his castle. Design in
 [STORY.md](STORY.md); Phase 11 in PLAN.
+
+## Character customization (owner, 2026-12-21)
+Accessories, colours and possibly original character reworks: [CHARACTERS.md](CHARACTERS.md).

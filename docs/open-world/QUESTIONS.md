@@ -138,6 +138,13 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
   ROM), new strongholds and hybrid bosses with original names. **Default:** yes.
   **Answer (owner, 2026-12-21):** default accepted.
 
+## Characters (CHARACTERS.md, owner 2026-12-21)
+
+- **CH1 (P2) Accessories everywhere or open world only?** **Default:** both modes. The overlay layer is part of the
+  co-op player drawing, so it works in levels too.
+- **CH2 (P3) Rework direction.** Keep SMW's look with original accessories, or commission or generate a fully original
+  character set later? **Default:** accessories first, and decide the rework after C3.
+
 ## Process
 
 - **W1 (P0) Local model.** Which model and setup (e.g. Qwen in Claude Code via a local endpoint), and does it have
