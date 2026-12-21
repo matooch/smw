@@ -24,4 +24,16 @@ void  OwGenWindow(uint64_t seed, uint8_t out[kOwWindowH][kOwWindowW]);
 void  OwGenColumns(uint64_t seed, int x0, int w, uint8_t out[kOwWindowH][kOwWindowW]);
 int   OwSurfaceRow(uint64_t seed, int x); // row of the grass tile in column x
 
+// Ticket 102: the game's world is generator v2 (src/ow_gen2.c): 512 rows deep, material ids = tile ids (OwMat 0-15).
+// The game keeps the old width: world columns 0..kOwWorldW-1, with a stone wall in the two edge columns on each side
+// (bedrock rows stay bedrock). Inside the walls OwGenTile is exactly OwGenChunk's output. Rows are world rows 0..511.
+enum { kOwWorldRows = 512 };
+// One generated tile (a chunk cache keyed by chunk, evicted first-in first-out, sits behind it: pure, same answer
+// whatever the cache holds). Rows above the world are air, below it bedrock.
+uint8_t OwGenTile(uint64_t seed, int x, int y);
+// The window at world column x0, world row y0 (table row 0): out[row][col].
+void    OwGenWindowAt(uint64_t seed, int x0, int y0, uint8_t out[kOwWindowH][kOwWindowW]);
+// World row of table row 0 for a start at world column col: the generated surface lands on table row 16.
+int     OwStartY0(uint64_t seed, int col);
+
 #endif

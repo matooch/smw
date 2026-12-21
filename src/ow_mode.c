@@ -15,6 +15,7 @@
 #include "ow_cam.h"
 #include "ow_aim.h"
 #include "ow_edit.h"
+#include "ow_gen2.h"
 #include "ow_level.h"
 #include "ow_world.h"
 #include "ow_rebase.h"
@@ -40,7 +41,7 @@ OwState g_ow;
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(spawn_x); X(clock); X(spawns); X(spr_hp);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(spawn_x); X(clock); X(spawns); X(spr_hp);
   X(edits.count);
   sli->func(sli, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));  // Only the used entries.
 #undef X
@@ -54,7 +55,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(spawn_x); X(clock); X(spawns); X(spr_hp); X(edits.count);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(spawn_x); X(clock); X(spawns); X(spr_hp); X(edits.count);
   h = HashField(h, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));
 #undef X
   return h;
@@ -132,9 +133,16 @@ void OwBoot(void) {
   }
   if (getenv("SMW_OW_X0"))
     g_ow.window_x0 = (uint16_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(kOwRebaseCols - 1)) % (kOwWorldW - kOwWindowW + 16);
+  g_ow.window_y0 = (uint16_t)OwStartY0(g_ow.seed, g_ow.window_x0 + 16);  // Ticket 102: the surface lands on table row 16.
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
+  // SMW_OW_WINY0=n puts the window at world row n (debug, ticket 102): look at the deep world before the vertical
+  // re-base (103) exists. It wins over a save; online both machines must set it the same, or neither.
+  if (getenv("SMW_OW_WINY0")) {
+    int y0 = atoi(getenv("SMW_OW_WINY0"));
+    g_ow.window_y0 = (uint16_t)(y0 < 0 ? 0 : y0 > kOwWorldRows - kOwWindowH ? kOwWorldRows - kOwWindowH : y0);
+  }
   // SMW_OW_CLOCK=N starts the day/night clock at frame N (debug, ticket 049), so night can be
   // tested without waiting 6 minutes; it wins over a saved clock, like the other debug
   // variables. A joiner does not have the variable; online runs set it the same on both
@@ -341,7 +349,8 @@ void OwRespawn(void) {
   }
   if (col < 0) {  // No solid tile in the whole window (only possible if dug away): the generated surface.
     col = t;
-    row = OwSurfaceRow(g_ow.seed, g_ow.window_x0 + t);
+    row = OwSurface2(g_ow.seed, g_ow.window_x0 + t) - g_ow.window_y0;
+    row = row < 0 ? 0 : row >= kOwWindowH ? kOwWindowH - 1 : row;
   }
   player_xpos = col * 16;
   player_ypos = row * 16 - 32;  // Same as OwSpawnPlayer: small Mario's ypos is 32 above his feet.

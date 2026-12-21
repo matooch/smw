@@ -4,6 +4,7 @@
 //   The stock (non-Lunar-Magic) game uses this fixed layout; L1_Screen_Lo/Hi are only filled for LM ROMs.
 #include "ow_level.h"
 #include "ow_autotile.h"
+#include "ow_gen2.h"
 #include "ow_items.h"
 #include "ow_mode.h"
 #include "ow_rebase.h"
@@ -59,7 +60,7 @@ uint8_t OwMap16ToTile(uint16_t m) {
   case kMap16PieceInnerTopRight:
   case kMap16PieceBottom: return kOwDirt;
   default:
-    for (int t = 1; t <= kOwItemIdMax; t++)
+    for (int t = 1; m && t <= kOwItemIdMax; t++)  // m == 0 is no tile (registry rows without a map16 hold 0).
       if (OwItem(t)->map16 == m)
         return t;
     return kOwAir;
@@ -95,6 +96,15 @@ static bool OwJoins(int x, int y) {
   return t == kOwGrass || t == kOwDirt;
 }
 
+// Ticket 102: like OwJoins, but any solid joins (not only grass and dirt). Used for the row above: a dirt tile under
+// snow, sand or clay must not draw (and then read back as) a grass top, which would store an edit for every such column.
+static bool OwCovered(int x, int y) {
+  if (x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
+    return true;
+  int o = TableOffset(x, y);
+  return OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8) != kOwAir;
+}
+
 // The look of the ground tile at window (x, y) from the table's neighbours: the piece for grass and dirt, stone and
 // air pass through unchanged (so a caller can write the result into the table without touching them).
 uint16_t OwAutotileAt(int x, int y) {
@@ -102,14 +112,14 @@ uint16_t OwAutotileAt(int x, int y) {
   uint8_t t = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
   if (t != kOwGrass && t != kOwDirt)
     return OwTileToMap16(t);
-  uint8_t n = OwJoins(x, y - 1) ? kNbN : 0;
-  n |= OwJoins(x + 1, y - 1) ? kNbNE : 0;
+  uint8_t n = OwCovered(x, y - 1) ? kNbN : 0;
+  n |= OwCovered(x + 1, y - 1) ? kNbNE : 0;
   n |= OwJoins(x + 1, y) ? kNbE : 0;
   n |= OwJoins(x + 1, y + 1) ? kNbSE : 0;
   n |= OwJoins(x, y + 1) ? kNbS : 0;
   n |= OwJoins(x - 1, y + 1) ? kNbSW : 0;
   n |= OwJoins(x - 1, y) ? kNbW : 0;
-  n |= OwJoins(x - 1, y - 1) ? kNbNW : 0;
+  n |= OwCovered(x - 1, y - 1) ? kNbNW : 0;
   return OwAutotileMap16(t, n);
 }
 
@@ -136,7 +146,7 @@ bool OwRetileAround(int x, int y) {
 void OwLoadWindow(int x0) {
   static uint8_t win[kOwWindowH][kOwWindowW];
   g_ow.window_x0 = x0;
-  OwStoreLoad(&g_ow.edits, g_ow.seed, x0, win);
+  OwStoreLoad(&g_ow.edits, g_ow.seed, x0, g_ow.window_y0, win);
   // Write the tiles first (OwAutotileAt reads its neighbours from the table), then re-pick the ground pieces.
   for (int x = 0; x < kOwWindowW; x++)
     for (int y = 0; y < kOwWindowH; y++) {
@@ -173,20 +183,37 @@ static void TableToWindow(uint8_t win[kOwWindowH][kOwWindowW]) {
 bool OwFlushWindow(void) {
   static uint8_t win[kOwWindowH][kOwWindowW];
   TableToWindow(win);
-  return OwStoreFlush(&g_ow.edits, g_ow.seed, g_ow.window_x0, win);
+  return OwStoreFlush(&g_ow.edits, g_ow.seed, g_ow.window_x0, g_ow.window_y0, win);
 }
 
 bool OwEditsSnapshot(OwWorldEdits *out) {
   static uint8_t win[kOwWindowH][kOwWindowW];
   TableToWindow(win);
   *out = g_ow.edits;
-  return OwStoreFlush(out, g_ow.seed, g_ow.window_x0, win);
+  return OwStoreFlush(out, g_ow.seed, g_ow.window_x0, g_ow.window_y0, win);
 }
 
 bool OwEditRoom(void) {
   static uint8_t win[kOwWindowH][kOwWindowW];
   TableToWindow(win);
-  return OwStoreCountAfterFlush(&g_ow.edits, g_ow.seed, g_ow.window_x0, win) < kOwMaxEdits;
+  return OwStoreCountAfterFlush(&g_ow.edits, g_ow.seed, g_ow.window_x0, g_ow.window_y0, win) < kOwMaxEdits;
+}
+
+// True if window column c has a solid tile on window row r with air above it.
+static bool StandsOn(int c, int r) {
+  return r >= 1 && r < kOwWindowH && OwTileAt(g_ow.window_x0 + c, r) != kOwAir && OwTileAt(g_ow.window_x0 + c, r - 1) == kOwAir;
+}
+
+// The window row Mario stands on in column c: the generated surface if the window shows it (and it is not a shaft or a
+// cave mouth), else the first floor from the top of the window; -1 if the column has none.
+static int SpawnRow(int c) {
+  int r = OwSurface2(g_ow.seed, g_ow.window_x0 + c) - g_ow.window_y0;
+  if (StandsOn(c, r))
+    return r;
+  for (r = 1; r < kOwWindowH; r++)
+    if (StandsOn(c, r))
+      return r;
+  return -1;
 }
 
 void OwSpawnPlayer(void) {
@@ -195,23 +222,23 @@ void OwSpawnPlayer(void) {
     player_xpos = x, player_ypos = y;
     return;
   }
-  player_xpos = 16 * 16;
-  player_ypos = OwSurfaceRow(g_ow.seed, g_ow.window_x0 + 16) * 16 - 32;  // Small Mario's ypos is 32 above his feet.
+  int c = 16, r = -1;  // The first column from 16 on with a floor (a shaft or a cave mouth at 16 is skipped).
+  for (; c < 16 + 64 && r < 0; c++)
+    r = SpawnRow(c);
+  c--;
+  player_xpos = (r < 0 ? 16 : c) * 16;
+  player_ypos = (r < 0 ? kOwSpawnRowFallback : r) * 16 - 32;  // Small Mario's ypos is 32 above his feet.
 }
 
-// The tile at world column wx: from the level table inside the window, else generation plus the stored edits.
+// The tile at world column wx, window row y (world row y + window_y0): from the level table inside the window, else
+// the world (generation plus the stored edits).
 uint8_t OwTileAt(int wx, int y) {
   int x = wx - g_ow.window_x0;
-  if (x >= 0 && x < kOwWindowW) {
+  if (x >= 0 && x < kOwWindowW && y >= 0 && y < kOwWindowH) {
     int o = TableOffset(x, y);
     return OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
   }
-  uint8_t t;
-  if (OwStoreFind(&g_ow.edits, wx, y, &t))
-    return t;
-  static uint8_t gen[kOwWindowH][kOwWindowW];
-  OwGenColumns(g_ow.seed, wx, 1, gen);
-  return gen[y][0];
+  return OwWorldTile(&g_ow.edits, g_ow.seed, wx, y + g_ow.window_y0);
 }
 
 // A per-screen table (`per` bytes a screen, 32 screens) moves with the tiles: screen i takes screen i + screens,

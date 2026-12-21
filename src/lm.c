@@ -1,4 +1,5 @@
 #include "ow_mode.h"
+#include "ow_level.h"
 #include "consts.h"
 #include "funcs.h"
 #include "smw_rtl.h"
@@ -203,7 +204,7 @@ uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a) {
   // as in the stock level's tileset where 100 is only a ledge and 03F is not solid (S6 note).
   if (g_ow.active) {
     uint16 t = blocks_currently_processed_map16_tile_lo | a << 8;
-    if (t == 0x03F || t == 0x100 || (t >= 0x145 && t <= 0x14F)) {
+    if (t == 0x03F || t == 0x100 || (t >= 0x145 && t <= 0x14F) || (t != 0x25 && OwMap16ToTile(t) != kOwAir)) {  // Ticket 102: every registry tile is solid.
       blocks_currently_processed_map16_tile_lo = 0x30;
       a = 1;
     }

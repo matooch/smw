@@ -27,6 +27,7 @@ typedef struct OwState {
   uint8_t mine_total[4];    // Frames the mine started with (ticket 037): the progress bar's denominator.
   uint8_t mine_held[4];     // Y was held this frame (ticket 037), saved before the mask removes it from the pad.
   uint16_t window_x0;       // First world column in the level table (ticket 020).
+  uint16_t window_y0;       // World row of the level table's row 0 (ticket 102): fixed after the boot until the vertical re-base (103).
   uint16_t spawn_x;         // World column of the start position (ticket 027); deaths respawn there.
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.

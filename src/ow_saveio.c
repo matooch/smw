@@ -85,6 +85,7 @@ void OwSaveBoot(void) {
   if (!g_have)
     return;
   g_ow.window_x0 = g_loaded.window_x0;
+  g_ow.window_y0 = g_loaded.window_y0;
   g_ow.edits = g_loaded.edits;
   memcpy(g_ow.inv, g_loaded.inv, sizeof(g_ow.inv));
   for (int p = 0; p < 4; p++)
@@ -112,6 +113,7 @@ void OwSaveWrite(void) {
   memset(&d, 0, sizeof(d));
   d.seed = g_ow.seed;
   d.window_x0 = g_ow.window_x0;
+  d.window_y0 = g_ow.window_y0;
   d.xpos = *(uint16 *)SmwPlayerCtxByte(0, &player_xpos);
   d.ypos = *(uint16 *)SmwPlayerCtxByte(0, &player_ypos);
   d.clock = g_ow.clock;  // Ticket 049: the day/night clock saves with the world.
