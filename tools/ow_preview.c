@@ -1,20 +1,29 @@
-// World preview image tool (tickets 035, 054): draws the generated open
+// World preview image tool (tickets 035, 054, 055): draws the generated open
 // world to a 24-bit BMP, one pixel per tile, so the generator can be judged
 // by eye without playing. The world is unbounded across (054): full mode
 // draws kPreviewCols columns starting at X0. Standalone: links only
-// ow_gen2.c, ow_noise.c and ow_rng.c -- no game code, no ROM data.
+// ow_gen2.c, ow_biome.c, ow_noise.c and ow_rng.c -- no game code, no ROM
+// data.
 //
 // Usage:
 //   ow_preview SEED OUT.bmp [scale] [x0]  full mode: kPreviewCols/scale x 512/scale px,
 //                                         columns [x0, x0 + kPreviewCols) (x0 defaults to 0)
 //   ow_preview SEED OUT.bmp crop X Y W H  2x-zoom crop: W x H tiles at (X, Y),
 //                                          each tile drawn as a 2x2 pixel block
+//   ow_preview SEED OUT.bmp biome [x0]    biome view (055): kPreviewCols/scale x
+//                                          512/scale px of OwBiomeAt colours,
+//                                          columns [x0, x0 + kPreviewCols)
 //
 // Full mode: the top 4 pixel rows are a band colored by OwBiomeAt. The
 // world's top rows are always air (the surface is at row 100 or lower), so
 // the band overwrites only sky and the image stays kPreviewCols x 512 at
 // scale 1. Air gets two colors: sky blue above the surface, dark gray below
 // it (cave air). Material counts are printed to stdout.
+//
+// Biome view (055): one pixel per tile coloured by the biome map
+// (OwBiomeAt): the surface band takes the surface family colour, the
+// cavern layers and pockets their own colours. The top 4 rows still carry
+// the surface-family band.
 //
 // BMP layout follows src/frame_dump.c (ticket 013): 54-byte header,
 // bottom-up BGR rows, padded to 4 bytes.
@@ -26,6 +35,7 @@
 #include <string.h>
 
 #include "ow_gen2.h"
+#include "ow_biome.h"
 
 // One fixed color per material (24-bit RGB). The kMatAir slot is unused:
 // air is drawn as sky or cave color depending on the surface row.
@@ -56,12 +66,29 @@ static const TColor kMatColors[kMatCount] = {
 	{ "bedrock", 24, 24, 26 },
 };
 
-// Biome band colors (full mode only): plains, forest, desert, snow.
-static const TColor kBiomeColors[kBiomeCount] = {
+// Surface family colours (biome band, full mode and biome view).
+static const TColor kFamilyColors[kSurfaceFamilyCount] = {
 	{ "plains", 96, 198, 96 },
 	{ "forest", 34, 118, 54 },
-	{ "desert", 232, 212, 128 },
-	{ "snow", 232, 238, 244 },
+	{ "sky", 120, 170, 230 },
+	{ "night", 90, 70, 150 },
+};
+
+// Biome view colours (ticket 055): one per biome id.
+static const TColor kBiomeViewColors[kBiomeIdCount] = {
+	{ "plains", 96, 198, 96 },
+	{ "forest", 34, 118, 54 },
+	{ "sky", 120, 170, 230 },
+	{ "night garden", 90, 70, 150 },
+	{ "upper caverns", 110, 110, 120 },
+	{ "deep caverns", 70, 70, 84 },
+	{ "lava layer", 210, 80, 30 },
+	{ "flooded maze", 60, 130, 200 },
+	{ "lava cave", 240, 120, 40 },
+	{ "ghost cellar", 180, 180, 210 },
+	{ "castle ruins", 130, 100, 90 },
+	{ "mushroom grotto", 220, 120, 180 },
+	{ "root hollow", 110, 90, 60 },
 };
 
 enum { kBandRows = 4, kPreviewCols = 4096 };  // Band height; columns drawn in full mode.
@@ -235,9 +262,10 @@ static int RunFull(uint64_t seed, const char *out, int scale, int x0)
 			}
 		}
 	}
-	// Biome band: the top 4 pixel rows, colored by the sampled column's biome.
+	// Biome band: the top 4 pixel rows, colored by the sampled column's
+	// surface family (055: the biome map's region family).
 	for (int c = 0; c < width; c++) {
-		const TColor *bc = &kBiomeColors[OwBiomeAt(seed, x0 + c * scale)];
+		const TColor *bc = &kFamilyColors[OwSurfaceBiome(seed, x0 + c * scale)];
 		for (int r = 0; r < kBandRows && r < height; r++)
 			PutPixel(img, width, c, r, bc);
 	}
@@ -319,11 +347,83 @@ static int RunCrop(uint64_t seed, const char *out, int x0, int y0, int w, int h)
 	return 0;
 }
 
+// Biome view (ticket 055): the same grid as full mode, but every pixel is
+// coloured by OwBiomeAt(seed, x, y, surfaceRow) instead of the material:
+// the surface band shows the surface family, the cavern layers and pockets
+// their own colours. The top 4 rows keep the surface-family band.
+static int RunBiome(uint64_t seed, const char *out, int scale, int x0)
+{
+	if (scale < 1) {
+		fprintf(stderr, "ow_preview: scale must be >= 1\n");
+		return 2;
+	}
+	if (x0 < kOwGen2MinCx * kOwChunk || x0 + kPreviewCols > (kOwGen2MaxCx + 1) * kOwChunk) {
+		fprintf(stderr, "ow_preview: start column %d outside the generated range\n", x0);
+		return 2;
+	}
+	int width = kPreviewCols / scale;
+	int height = kOwWorld2H / scale;
+	if (width < 1 || height < 1) {
+		fprintf(stderr, "ow_preview: scale %d too large for the %d x %d preview\n",
+			scale, kPreviewCols, kOwWorld2H);
+		return 2;
+	}
+	uint8_t *img = malloc((size_t)width * (size_t)height * 3);
+	if (!img) {
+		fprintf(stderr, "ow_preview: out of memory\n");
+		return 1;
+	}
+	int64_t counts[kBiomeIdCount];
+	memset(counts, 0, sizeof(counts));
+	for (int cy = 0; cy < kOwWorld2H / kOwChunk; cy++) {
+		for (int cx = FloorDiv(x0, kOwChunk);
+			(int64_t)cx * kOwChunk < (int64_t)x0 + kPreviewCols;
+			cx++) {
+			for (int row = 0; row < kOwChunk; row++) {
+				int y = cy * kOwChunk + row;
+				for (int col = 0; col < kOwChunk; col++) {
+					int x = cx * kOwChunk + col;
+					if (x < x0 || x >= x0 + kPreviewCols)
+						continue;  // Chunk overhang of the window.
+					if (scale > 1 && ((x - x0) % scale != 0 || y % scale != 0))
+						continue;  // Draw only the top-left tile of each block.
+					int ox = (x - x0) / scale, oy = y / scale;
+					if (ox >= width || oy >= height)
+						continue;
+					int surf = OwSurface2(seed, x);
+					int b = OwBiomeAt(seed, x, y, surf);
+					if (b < 0 || b >= kBiomeIdCount)
+						continue;
+					counts[b]++;
+					PutPixel(img, width, ox, oy, &kBiomeViewColors[b]);
+				}
+			}
+		}
+	}
+	// Surface-family band over the top 4 rows (as full mode).
+	for (int c = 0; c < width; c++) {
+		const TColor *bc = &kFamilyColors[OwSurfaceBiome(seed, x0 + c * scale)];
+		for (int r = 0; r < kBandRows && r < height; r++)
+			PutPixel(img, width, c, r, bc);
+	}
+	printf("biome view seed %llu, columns %d..%d\n",
+		(unsigned long long)seed, x0, x0 + kPreviewCols - 1);
+	for (int b = 0; b < kBiomeIdCount; b++)
+		printf("  %s: %lld\n", kBiomeViewColors[b].name, (long long)counts[b]);
+	bool ok = WriteBmp(out, img, width, height);
+	free(img);
+	if (!ok)
+		return 1;
+	printf("wrote %s (%d x %d)\n", out, width, height);
+	return 0;
+}
+
 static void Usage(const char *argv0)
 {
 	fprintf(stderr, "usage: %s SEED OUT.bmp [scale] [x0]\n", argv0);
 	fprintf(stderr, "       %s SEED OUT.bmp crop X Y W H\n", argv0);
-	fprintf(stderr, "x0: first world column of full mode (default 0; 054)\n");
+	fprintf(stderr, "       %s SEED OUT.bmp biome [scale] [x0]\n", argv0);
+	fprintf(stderr, "x0: first world column of full/biome mode (default 0; 054)\n");
 }
 
 int main(int argc, char **argv)
@@ -348,6 +448,36 @@ int main(int argc, char **argv)
 			}
 		}
 		return RunCrop(seed, argv[2], (int)vals[0], (int)vals[1], (int)vals[2], (int)vals[3]);
+	}
+	if (argc >= 4 && strcmp(argv[3], "biome") == 0) {
+		if (argc != 4 && argc != 5 && argc != 6) {
+			Usage(argv[0]);
+			return 2;
+		}
+		char *end;
+		uint64_t seed = strtoull(argv[1], &end, 10);
+		if (*end != 0 || end == argv[1]) {
+			Usage(argv[0]);
+			return 2;
+		}
+		int scale = 1;
+		if (argc >= 5) {
+			scale = (int)strtol(argv[4], &end, 10);
+			if (*end != 0 || end == argv[4]) {
+				Usage(argv[0]);
+				return 2;
+			}
+		}
+		int x0 = 0;
+		if (argc == 6) {
+			long v = strtol(argv[5], &end, 10);
+			if (*end != 0 || end == argv[5]) {
+				Usage(argv[0]);
+				return 2;
+			}
+			x0 = (int)v;
+		}
+		return RunBiome(seed, argv[2], scale, x0);
 	}
 	if (argc != 3 && argc != 4 && argc != 5) {
 		Usage(argv[0]);

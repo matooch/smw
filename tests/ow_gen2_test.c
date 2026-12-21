@@ -102,9 +102,12 @@ static uint32_t FnvBuf(const uint8_t *b, int n)
 // the underground band (rows 160..223) near x = 0, so the golden hash covers
 // terrain -- surface, caves, patches and copper -- not just sky.
 // Ticket 054 updates this hash on purpose (walls removed, floor-divided shaft
-// bands and ore cells): the tiles near x = 0 moved. Pasted from the first
-// passing run; any further generator change breaks it on purpose.
-static const uint32_t kChunkGolden = 0xc03a9ea9u;
+// bands and ore cells); ticket 055 updates it again on purpose (the biome map
+// replaces the old bands: new surface families and amplitudes, blended
+// transitions, balanced desert/snow variants, and the ore vein's surface gate
+// now spans the vein). Pasted from the first passing run; any further
+// generator change breaks it on purpose.
+static const uint32_t kChunkGolden = 0x1febb120u;
 
 // Generate one 2048-column x 512-row sample window starting at column x0:
 // every tile of every chunk that overlaps the window, then tallied. Columns
@@ -480,34 +483,47 @@ static void CheckSample(uint64_t seed, int x0, const Sample *s)
 	CHECK(wideRuns == 0);
 
 	// Hills: the surface varies by >= 20 rows across the full world; a
-	// 2048-column window may not span enough biomes, so check >= 10 here.
-	// Plains flatter than snow when both are present.
+	// 2048-column window may not span enough families, so check >= 10 here.
+	// Plains flatter than the night garden when both are present (055: the
+	// surface families replace the old biome bands; amplitudes plains 6 <
+	// night 32, as 048's plains < snow).
 	int sMin = 9999, sMax = -9999;
-	int bMin[kBiomeCount], bMax[kBiomeCount];
-	for (int bi = 0; bi < kBiomeCount; bi++) { bMin[bi] = 9999; bMax[bi] = -9999; }
+	int bMin[kSurfaceFamilyCount], bMax[kSurfaceFamilyCount];
+	for (int bi = 0; bi < kSurfaceFamilyCount; bi++) { bMin[bi] = 9999; bMax[bi] = -9999; }
 	for (int col = 0; col < SAMPLE_W; col++) {
 		int x = x0 + col;
 		if (surf[col] < sMin) sMin = surf[col];
 		if (surf[col] > sMax) sMax = surf[col];
-		int bi = OwBiomeAt(seed, x);
+		int bi = OwSurfaceBiome(seed, x);
 		if (surf[col] < bMin[bi]) bMin[bi] = surf[col];
 		if (surf[col] > bMax[bi]) bMax[bi] = surf[col];
 	}
 	printf("seed %llu x0 %d: surface rows %d..%d (range %d, target >=10); "
-		"plains range %d < snow range %d\n",
+		"plains range %d < night range %d\n",
 		(unsigned long long)seed, x0, sMin, sMax, sMax - sMin,
-		bMax[kBiomePlains] - bMin[kBiomePlains], bMax[kBiomeSnow] - bMin[kBiomeSnow]);
+		bMax[kSurfacePlains] - bMin[kSurfacePlains], bMax[kSurfaceNight] - bMin[kSurfaceNight]);
 	CHECK(sMax - sMin >= 10);
-	if (bMax[kBiomePlains] > bMin[kBiomePlains] && bMax[kBiomeSnow] > bMin[kBiomeSnow])
-		CHECK(bMax[kBiomePlains] - bMin[kBiomePlains] < bMax[kBiomeSnow] - bMin[kBiomeSnow]);
+	if (bMax[kSurfacePlains] > bMin[kSurfacePlains] && bMax[kSurfaceNight] > bMin[kSurfaceNight])
+		CHECK(bMax[kSurfacePlains] - bMin[kSurfacePlains] < bMax[kSurfaceNight] - bMin[kSurfaceNight]);
 
-	// Dirt: 3-6 rows under the surface everywhere except desert (sand).
-	// Shafts carve air into the band, so the first three rows must be
-	// dirt or air; row surf+7 must never be dirt (band is at most 6).
+	// Dirt: 3-6 rows under the surface everywhere; desert columns (055:
+	// desert is a per-region material variant of plains, hashed like
+	// ow_gen2.c's GenColumnVariant) get sand instead. Shafts carve air into
+	// the band, so the first three rows must be the band material or air;
+	// row surf+7 must never be dirt or sand (the band is at most 6).
 	int badDirt = 0, badDesert = 0;
+	int sandCols = 0;
 	for (int col = 0; col < SAMPLE_W; col++) {
 		int x = x0 + col;
-		int want = OwBiomeAt(seed, x) == kBiomeDesert ? kMatSand : kMatDirt;
+		// Mirror of GenColumnVariant's balanced pattern: 300-column blocks
+		// cycle plain, desert, plain, snow, plain, rotated per seed; desert
+		// blocks (r == 1) carry sand under the surface.
+		int m = x / 300 - (x < 0 && x % 300 != 0 ? 1 : 0);
+		int rot = (int)(OwHash3(seed + 0x055B4A81u, 0, 7) % 5u);
+		int r = (int)(((int64_t)m + rot) % 5);
+		if (r < 0) r += 5;
+		int want = r == 1 ? kMatSand : kMatDirt;
+		if (want == kMatSand) sandCols++;
 		for (int k = 1; k <= 3; k++) {
 			if (surf[col] + k >= kOwWorld2H) break;
 			int m = s->tiles[surf[col] + k][col];
@@ -516,11 +532,13 @@ static void CheckSample(uint64_t seed, int x0, const Sample *s)
 				break;
 			}
 		}
-		if (want == kMatDirt && surf[col] + 7 < kOwWorld2H &&
-			s->tiles[surf[col] + 7][col] == kMatDirt) badDirt++;
+		if (surf[col] + 7 < kOwWorld2H &&
+			(s->tiles[surf[col] + 7][col] == kMatDirt ||
+			 s->tiles[surf[col] + 7][col] == kMatSand)) badDirt++;
 	}
 	printf("seed %llu x0 %d: columns missing the 3-row dirt band: %d; desert sand band: %d "
-		"(target 0/0)\n", (unsigned long long)seed, x0, badDirt, badDesert);
+		"(target 0/0); sand columns: %d\n",
+		(unsigned long long)seed, x0, badDirt, badDesert, sandCols);
 	CHECK(badDirt == 0 && badDesert == 0);
 
 	printf("seed %llu x0 %d: stone %lld dirt %lld air-underground %lld gravel %lld clay %lld mud %lld ice %lld\n",
@@ -529,15 +547,16 @@ static void CheckSample(uint64_t seed, int x0, const Sample *s)
 		(long long)s->counts[kMatGravel], (long long)s->counts[kMatClay],
 		(long long)s->counts[kMatMud], (long long)s->counts[kMatIce]);
 	CHECK(s->counts[kMatStone] > 0 && s->counts[kMatDirt] > 0);
-	// All 4 biomes appear across the window (a 2048-column sample may not
-	// contain every biome; check at least 2).
-	int biomeSeen[kBiomeCount];
+	// Surface families appear across the window (a 2048-column sample may
+	// not contain every family -- regions are 300-900 columns; check at
+	// least 2).
+	int biomeSeen[kSurfaceFamilyCount];
 	memset(biomeSeen, 0, sizeof(biomeSeen));
 	for (int col = 0; col < SAMPLE_W; col++)
-		biomeSeen[OwBiomeAt(seed, x0 + col)]++;
+		biomeSeen[OwSurfaceBiome(seed, x0 + col)]++;
 	int biomesSeen = 0;
-	for (int bi = 0; bi < kBiomeCount; bi++) {
-		printf("seed %llu x0 %d: biome %d columns %d\n",
+	for (int bi = 0; bi < kSurfaceFamilyCount; bi++) {
+		printf("seed %llu x0 %d: family %d columns %d\n",
 			(unsigned long long)seed, x0, bi, biomeSeen[bi]);
 		if (biomeSeen[bi] > 0) biomesSeen++;
 	}
@@ -554,7 +573,7 @@ TEST_MAIN(
 
 	// --- Determinism: FNV-1a over 200 underground chunks of seed 1 is fixed.
 	// Chunk columns are around x = 0 (the old world's origin); the hash is
-	// updated by ticket 054 (see kChunkGolden). ---
+	// updated by tickets 054 and 055 (see kChunkGolden). ---
 	{
 		uint32_t h = 2166136261u;
 		for (int i = 0; i < 200; i++) {

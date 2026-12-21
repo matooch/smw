@@ -1,4 +1,5 @@
-// Open-world chunk generator v2 (ticket 034, unbounded width in 054). See ow_gen2.h.
+// Open-world chunk generator v2 (ticket 034, unbounded width in 054, biome
+// map from ow_biome.c in 055). See ow_gen2.h.
 //
 // Pure: every tile of the (unbounded across, 512 deep) world is a function of
 // (seed, world x, world y) only -- no chunk index, no state, no stream order --
@@ -25,6 +26,7 @@
 //      cell from OwHash3, gated by each ore's depth band; rarer = deeper.
 
 #include "ow_gen2.h"
+#include "ow_biome.h"
 #include "ow_noise.h"
 #include "ow_rng.h"
 
@@ -147,31 +149,57 @@ static const GenOre kOres[] = {
 enum { kOreCount = (int)(sizeof(kOres) / sizeof(kOres[0])) };
 
 // ---------------------------------------------------------------------------
-// Biomes and surface
+// Biomes and surface (ticket 055: the biome map lives in ow_biome.c)
 
-// Hill amplitude per biome (rows): plains 6, forest 20, desert 8, snow 32.
-// 048: real hills (surface varies >= 20 rows), plains flatter than snow.
-static const int32_t kBiomeAmp[kBiomeCount] = { 6, 20, 8, 32 };
-
-OwBiome OwBiomeAt(uint64_t seed, int x)
+// Surface family of column x (the region's family, from OwSurfaceBiome).
+OwSurfaceFamily OwSurfaceBiomeOf(uint64_t seed, int x)
 {
-	// The 2-octave weighted average stays inside about +-60k, so gain it 3/2
-	// (clamped) to cover all four bands across the world (see report 034).
-	int32_t v = GenFractal1(seed, x, kGenBiomeScale, 2);
-	v = (int32_t)((int64_t)v * 3 / 2);
-	if (v > kOwOne) v = kOwOne;
-	if (v < -kOwOne) v = -kOwOne;
-	// Map -kOwOne..kOwOne to band 0..3: (v + kOwOne) * 4 >> 17.
-	int band = (int)(((int64_t)(v + kOwOne) * kBiomeCount) >> 17);
-	if (band < 0) band = 0;
-	if (band >= kBiomeCount) band = kBiomeCount - 1;
-	return (OwBiome)band;
+	return OwSurfaceBiome(seed, x);
+}
+
+// Hill amplitude per surface family (rows). Ticket 048: real hills (surface
+// varies >= 20 rows), plains flatter than the taller families.
+static const int32_t kFamilyAmp[kSurfaceFamilyCount] = { 6, 20, 12, 32 };
+
+// Material variant of a column (ticket 055: desert and snow stay material
+// variants of plains). Plains columns keep grass/dirt; the variant only picks
+// sand or snow for the surface and dirt band.
+typedef enum GenVariant { kVariantPlain, kVariantDesert, kVariantSnow } GenVariant;
+
+static GenVariant GenColumnVariant(uint64_t seed, int x)
+{
+	// Balanced block pattern: 300-column blocks cycle plain, desert, plain,
+	// snow, plain, rotated per seed. Any five consecutive blocks carry
+	// exactly one desert and one snow block, so sand and snow stay near a
+	// fifth of the columns with a bounded worst case (two special blocks per
+	// 2048-column window at most): an iid hash could cluster snow blocks
+	// enough to push the ice patches past the 048 6% share (055 found this).
+	// Variants are independent of the family, so any family can carry sand
+	// or snow columns.
+	int m = GenFloorDiv(x, 300);
+	int rot = (int)(OwHash3(seed + 0x055B4A81u, 0, 7) % 5u);
+	int r = (int)(((int64_t)m + rot) % 5);
+	if (r < 0)
+		r += 5;
+	if (r == 1)
+		return kVariantDesert;
+	if (r == 3)
+		return kVariantSnow;
+	return kVariantPlain;
 }
 
 int OwSurface2(uint64_t seed, int x)
 {
 	int32_t v = GenFractal1(seed + 0x51ED270u, x, kGenHillScale, kGenHillOctaves);
-	int32_t amp = kBiomeAmp[OwBiomeAt(seed, x)];
+	int32_t amp = kFamilyAmp[OwSurfaceBiome(seed, x)];
+	// Blend the amplitude across a region transition (ticket 055): inside a
+	// blend the surface height lerps between the two families' amplitudes, so
+	// the surface has no step at a region boundary. Outside a blend the weight
+	// is 0 and *other is the column's own family, so the lerp is a no-op.
+	int other = 0;
+	int w = OwSurfaceBlend(seed, x, &other);
+	int32_t amp2 = kFamilyAmp[other];
+	amp = amp + (int32_t)((int64_t)(amp2 - amp) * w / 256);
 	return kGenSurfaceRow - (int)((int64_t)v * amp >> 16);
 }
 
@@ -183,16 +211,18 @@ static int GenDirtDepth(uint64_t seed, int x)
 	return kGenDirtMin + (int)(OwHash3(seed + 0x9E3779B1u, x, 1) % (uint32_t)(kGenDirtMax - kGenDirtMin + 1));
 }
 
-// Base material at column x, row y (surface row inclusive).
-static OwMat GenBaseMat(uint64_t seed, int x, int y, int surf, OwBiome biome)
+// Base material at column x, row y (surface row inclusive). The material
+// variant (ticket 055: desert and snow are variants of plains) picks sand,
+// snow or the plain grass/dirt.
+static OwMat GenBaseMat(uint64_t seed, int x, int y, int surf, GenVariant variant)
 {
 	if (y == surf) {
-		if (biome == kBiomeDesert) return kMatSand;
-		if (biome == kBiomeSnow) return kMatSnow;
+		if (variant == kVariantDesert) return kMatSand;
+		if (variant == kVariantSnow) return kMatSnow;
 		return kMatGrass;
 	}
 	if (y < surf + 1 + GenDirtDepth(seed, x))
-		return biome == kBiomeDesert ? kMatSand : kMatDirt;
+		return variant == kVariantDesert ? kMatSand : kMatDirt;
 	return kMatStone;
 }
 
@@ -204,7 +234,7 @@ static OwMat GenBaseMat(uint64_t seed, int x, int y, int surf, OwBiome biome)
 // before caves, ~5.5% of the final underground), clay 23424, mud 22400
 // (~4% of the rows below the mud row), ice 14500 (~17% of the snow columns,
 // ~2-3.5% of the whole underground since snow is only ~16-27% of columns).
-static OwMat GenStonePatch(uint64_t seed, int x, int y, OwBiome biome)
+static OwMat GenStonePatch(uint64_t seed, int x, int y, GenVariant variant)
 {
 	int32_t g = GenFractal2(seed + 0x6A09E667u, x, y, kGenPatchScale, 2);
 	if (g > 23424) return kMatGravel;
@@ -214,7 +244,7 @@ static OwMat GenStonePatch(uint64_t seed, int x, int y, OwBiome biome)
 		int32_t m = GenFractal2(seed + 0x3C6EF372u, x, y, kGenPatchScale, 2);
 		if (m > 22400) return kMatMud;
 	}
-	if (biome == kBiomeSnow) {
+	if (variant == kVariantSnow) {
 		int32_t i = GenFractal2(seed + 0xA54FF53Au, x, y, kGenPatchScale, 2);
 		if (i > 14500) return kMatIce;
 	}
@@ -321,11 +351,13 @@ static int GenShaftCarve(uint64_t seed, int x, int y, int surf)
 // Vein growth bounds (tiles per vein, spec: 3-8).
 enum { kGenVeinMax = 8, kGenVeinMin = 3 };
 
-// The ore at (x, y), or kMatCount when there is none. `surf` is the column's
-// surface row: a vein whose centre is too close to the surface would have its
-// upper tiles carved to air, splitting it into 1-2 tile groups (report 052),
-// so the centre must sit at least kGenVeinMax rows below the surface.
-static OwMat GenOreAt(uint64_t seed, int x, int y, int surf)
+// The ore at (x, y), or kMatCount when there is none. A vein whose centre is
+// too close to the surface would have its upper tiles carved to air,
+// splitting it into 1-2 tile groups (report 052), so the centre must sit at
+// least kGenVeinMax rows below the highest surface across the vein's span
+// (the gate is a pure function of the cell, so every tile of a vein sees the
+// same answer -- 055).
+static OwMat GenOreAt(uint64_t seed, int x, int y)
 {
 	if (y < kOres[0].y0 - kGenVeinMax || y > kOres[kOreCount - 1].y1 + kGenVeinMax)
 		return kMatCount;
@@ -367,11 +399,6 @@ static OwMat GenOreAt(uint64_t seed, int x, int y, int surf)
 			// so oy + 2 <= y1.
 			if (oy < kOres[kind].y0 + 2 || oy + 2 > kOres[kind].y1)
 				continue;
-			// Keep the whole vein below the surface (ticket 052).
-			if (oy < surf + kGenVeinMax)
-				continue;
-			if (x == ox && y == oy)
-				return (OwMat)(kMatCopper + kind);
 			// Vein shape: an L of two straight arms from the centre -- one
 			// horizontal, one vertical -- so it is connected, its size is
 			// exactly 1 + lenH + lenV (3..5) and the whole shape is a pure
@@ -384,6 +411,27 @@ static OwMat GenOreAt(uint64_t seed, int x, int y, int surf)
 			int lenV = 1 + (int)((h >> 3) & 1u);      // 1..2 vertical
 			if (lenH + lenV > 4)
 				lenV = 4 - lenH;
+			// Keep the whole vein below the surface (ticket 052). The gate
+			// must give the same answer for every tile of the vein, so it
+			// uses the highest surface (largest row) across the columns the
+			// vein spans -- the horizontal arm reaches lenH columns left or
+			// right of the centre. Gating per tile column instead would let
+			// the centre and the arm tips disagree where the terrain
+			// slopes, splitting veins into 1-2 tile groups (055 found this
+			// once the biome map changed the surface). Surfaces are bounded
+			// (row 88..152, see OwSurface2), so veins centred at row 160
+			// or deeper never need the surface check.
+			if (oy < kGenSurfaceRow + 32 + kGenVeinMax) {
+				int topSurf = -60000;  // Any surface row is >= 88.
+				for (int dx = -lenH; dx <= lenH; dx++) {
+					int s2 = OwSurface2(seed, ox + dx);
+					if (s2 > topSurf) topSurf = s2;
+				}
+				if (oy < topSurf + kGenVeinMax)
+					continue;
+			}
+			if (x == ox && y == oy)
+				return (OwMat)(kMatCopper + kind);
 			// Horizontal arm: from the centre toward the cell centre,
 			// clamped to the cell. hdir picks the side (offsets are 0..3,
 			// so the arm always has room inside the 8-wide cell).
@@ -416,7 +464,7 @@ static OwMat GenOreAt(uint64_t seed, int x, int y, int surf)
 // ---------------------------------------------------------------------------
 // Chunk generation
 
-static OwMat GenTile(uint64_t seed, int x, int y, int surf, OwBiome biome)
+static OwMat GenTile(uint64_t seed, int x, int y, int surf, GenVariant variant)
 {
 	// Unbounded across (054): no side walls, the world only ends at the bottom.
 	if (y >= kOwWorld2H - kGenFloorRows)
@@ -428,7 +476,7 @@ static OwMat GenTile(uint64_t seed, int x, int y, int surf, OwBiome biome)
 	// leaves 1-2 tile groups (report 052). Ores only sit on base stone, so
 	// the vein shape stays a pure function of the cell.
 	if (y >= kOres[0].y0 - kGenVeinMax && y <= kOres[kOreCount - 1].y1 + kGenVeinMax) {
-		OwMat ore = GenOreAt(seed, x, y, surf);
+		OwMat ore = GenOreAt(seed, x, y);
 		if (ore != kMatCount)
 			return ore;
 	}
@@ -436,9 +484,9 @@ static OwMat GenTile(uint64_t seed, int x, int y, int surf, OwBiome biome)
 		return kMatAir;
 	if (GenShaftCarve(seed, x, y, surf))
 		return kMatAir;
-	OwMat m = GenBaseMat(seed, x, y, surf, biome);
+	OwMat m = GenBaseMat(seed, x, y, surf, variant);
 	if (m == kMatStone)
-		m = GenStonePatch(seed, x, y, biome);
+		m = GenStonePatch(seed, x, y, variant);
 	return m;
 }
 
@@ -449,10 +497,10 @@ void OwGenChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 	// within +-1,000,000, so int32 is safe here; everything downstream that can
 	// pass 2^31 uses int64 (ow_noise.c).
 	int surf[kOwChunk];
-	OwBiome biome[kOwChunk];
+	GenVariant variant[kOwChunk];
 	for (int col = 0; col < kOwChunk; col++) {
 		int x = cx * kOwChunk + col;
-		biome[col] = OwBiomeAt(seed, x);
+		variant[col] = GenColumnVariant(seed, x);
 		surf[col] = OwSurface2(seed, x);
 	}
 	for (int row = 0; row < kOwChunk; row++) {
@@ -461,7 +509,7 @@ void OwGenChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 			int x = cx * kOwChunk + col;
 			// Out of world depth is bedrock (defensive; the world is chunk-aligned).
 			out[row][col] = (uint8_t)((y < 0 || y >= kOwWorld2H)
-				? kMatBedrock : GenTile(seed, x, y, surf[col], biome[col]));
+				? kMatBedrock : GenTile(seed, x, y, surf[col], variant[col]));
 		}
 	}
 }
