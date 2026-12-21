@@ -26,10 +26,7 @@ uint8_t OwGenTile(uint64_t seed, int x, int y) {
 		return kMatAir;
 	if (y >= kOwWorldRows)
 		return kMatBedrock;
-	uint8_t t = Chunk(seed, x >> 5, y >> 5)[(y & 31) * kOwChunk + (x & 31)];  // shortcut: >> floors negatives on every target we build for.
-	if (x < 2 || x >= kOwWorldW - 2)  // The world's side walls (the old bound; gen v2 itself has none).
-		return t == kMatBedrock ? t : kMatStone;
-	return t;
+	return Chunk(seed, x >> 5, y >> 5)[(y & 31) * kOwChunk + (x & 31)];  // shortcut: >> floors negatives on every target we build for.
 }
 
 void OwGenWindowAt(uint64_t seed, int x0, int y0, uint8_t out[kOwWindowH][kOwWindowW]) {

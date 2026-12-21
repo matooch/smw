@@ -1,12 +1,17 @@
 #ifndef OW_SAVE_H
 #define OW_SAVE_H
 
-// Open-world save file bytes (ticket 022; version 2 in ticket 029; version 3 in ticket 049; version 4 in ticket 102).
-// Pure: no game headers, unit-tested in tests/ow_save_test.c.
-// Little-endian: "SMWOW", version 4, seed u64, window_x0 u16, window_y0 u16, xpos u16, ypos u16, clock u32,
-// 4 x (item[32], count[32], selected, equip, hp), edit count u32, edits (x u16, y u16, tile u8),
-// FNV-1a 32 of everything before it. Versions 1-3 (the old generator's world) are refused: their edits mean nothing
-// in the generator-v2 world; the game keeps the file as .bad and starts fresh.
+// Open-world save bytes (ticket 022; v2 029; v3 049; v4 102; v5 107). Pure: no game headers, unit-tested in tests/ow_save_test.c.
+// Ticket 107: a world is a folder saves/ow_<seed>/ with world.dat (the players, clock, window and the list of regions
+// that have edits) and one file per region of 8x8 chunks (256 x 256 tiles) that has edits.
+// All little-endian.
+//   world.dat:  "SMWOW", 5, seed u64, window_x0 i32, window_y0 u16, xpos u16, ypos u16, clock u32,
+//               4 x (item[32], count[32], selected, equip, hp), region count u32, regions (rx i32, ry i32), FNV-1a 32.
+//   region:     "SMWRG", 1, seed u64, rx i32, ry i32, edit count u32, edits (x u8, y u8 inside the region, tile u8) sorted
+//               by (x, y), FNV-1a 32.
+//   bundle:     "SMWBN", then pieces (u32 length, bytes): world.dat first, then every region. What a host sends a joiner.
+// Version 4 (one file saves/ow_<seed>.sav, u16 columns, at most 16384 edits) is converted by OwSaveParseV4; versions 1-3
+// (the old generator's world) are refused and kept as .bad.
 #include <stdint.h>
 #include <stddef.h>
 #include "ow_inv.h"
@@ -14,20 +19,34 @@
 
 typedef struct OwSaveData {
   uint64_t seed;
-  uint16_t window_x0;
+  int32_t window_x0;
   uint16_t window_y0;   // World row of the window's table row 0 (ticket 102).
   uint16_t xpos, ypos;  // Player 1, in the window.
   uint32_t clock;       // Day/night clock at save time (ticket 049).
   OwInv inv[4];         // Only item, count, selected and equip are saved; the rest loads as zero.
   uint8_t hp[4];        // Current HP per player (ticket 029); armor is not saved.
-  OwWorldEdits edits;
+  uint32_t nregions;    // Regions that have a file.
+  int32_t (*regions)[2];  // rx, ry; allocated by OwSaveParse (free with OwSaveFree), supplied by the caller to OwSaveSerialise.
 } OwSaveData;
 
-enum { kOwSaveVersion = 4, kOwSaveMax = 5 + 1 + 8 + 8 + 4 + 4 * 67 + 4 + kOwMaxEdits * 5 + 4 };
+enum { kOwSaveVersion = 5, kOwRegionVersion = 1, kOwV4MaxEdits = 16384, kOwRegionMaxEdits = kOwRegionTiles * kOwRegionTiles,
+       kOwWorldFileMax = 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * 67 + 4 + 4 };  // Plus 8 bytes a region.
+enum { kOwRegionFileMax = 5 + 1 + 8 + 4 + 4 + 4 + kOwRegionMaxEdits * 3 + 4 };
 
-// Writes the file bytes; returns their count, or 0 if cap is too small.
+// Writes world.dat; returns its size, or 0 if cap is too small.
 size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap);
-// NULL and *out filled if the bytes are a valid save for `seed`; else a reason (out is then undefined).
+// NULL and *out filled if the bytes are a valid world.dat for `seed`; else a reason (out is then undefined).
 const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out);
+void OwSaveFree(OwSaveData *d);
+// A version 4 file: fills *out (no regions) and edits (sorted by (x, y)); else a reason.
+const char *OwSaveParseV4(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out, OwEdit *edits, uint32_t *count);
+
+size_t OwRegionSerialise(uint64_t seed, int rx, int ry, const OwEdit *e, uint32_t n, uint8_t *out, size_t cap);
+const char *OwRegionParse(const uint8_t *in, size_t n, uint64_t seed, int *rx, int *ry, OwEdit *out, uint32_t *count);
+
+size_t OwBundleStart(uint8_t *buf);                                   // Writes the header; returns its size.
+size_t OwBundleAdd(uint8_t *buf, size_t used, const uint8_t *piece, size_t n);  // Appends a piece; returns the new size.
+// Parses a bundle: *out from its world.dat and every region's edits loaded into store (OwStoreLoadEdit).
+const char *OwBundleParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out, OwWorldEdits *store);
 
 #endif

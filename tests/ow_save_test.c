@@ -1,67 +1,119 @@
 #include "test.h"
 #include "ow_hp.h"
 #include "ow_save.h"
+#include "ow_gen2.h"
 #include <stdlib.h>
 #include <string.h>
 
 static OwSaveData a, b;
-static uint8_t buf[kOwSaveMax];
+static uint8_t buf[kOwWorldFileMax + 64], big[kOwRegionFileMax];
+static OwEdit ed[kOwRegionMaxEdits], back[kOwRegionMaxEdits];
 
 int main(void) {
-	a.seed = 1234, a.window_x0 = 256, a.window_y0 = 105, a.xpos = 300, a.ypos = 0x1c0;
+	static int32_t regs[2][2] = { { -3, 1 }, { 3900, 0 } };
+	a.seed = 1234, a.window_x0 = -1000000 + 64 * 0 - 1000000 % 128 * 0, a.window_y0 = 105, a.xpos = 300, a.ypos = 0x1c0;
+	a.window_x0 = -999936;  // A multiple of 128, far to the left.
 	a.inv[0].item[0] = 2, a.inv[0].count[0] = 99, a.inv[0].selected = 3, a.inv[3].item[31] = 1, a.inv[3].count[31] = 7;
 	a.inv[1].open = 1, a.inv[1].cursor = 9;  // Transient: not saved.
 	a.inv[2].item[4] = 32, a.inv[2].count[4] = 5, a.inv[2].item[5] = 48, a.inv[2].count[5] = 1;  // Review 036: crafted items save.
 	a.inv[0].equip = kOwItemFlower, a.hp[1] = 13, a.hp[2] = kOwMaxHp;  // Ticket 029: equip and hp are saved.
-	a.clock = 30000;  // Ticket 049: the day/night clock is saved (version 3).
-	a.edits.count = 3;
-	a.edits.e[0] = (OwEdit){ 5, 10, 0, 0 }, a.edits.e[1] = (OwEdit){ 5, 11, 3, 0 }, a.edits.e[2] = (OwEdit){ 2000, 400, 13, 0 };  // Row 400: a world row, past 255.
+	a.clock = 30000;
+	a.nregions = 2, a.regions = regs;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(n == 5 + 1 + 8 + 8 + 4 + 4 * 67 + 4 + 15 + 4);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * 67 + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
-	CHECK(b.seed == 1234 && b.window_x0 == 256 && b.window_y0 == 105 && b.xpos == 300 && b.ypos == 0x1c0);
-	CHECK(b.clock == 30000);  // Ticket 049: the clock round trips.
+	CHECK(b.seed == 1234 && b.window_x0 == -999936 && b.window_y0 == 105 && b.xpos == 300 && b.ypos == 0x1c0 && b.clock == 30000);
 	CHECK(b.inv[0].item[0] == 2 && b.inv[0].count[0] == 99 && b.inv[0].selected == 3 && b.inv[3].count[31] == 7 && !b.inv[1].open && !b.inv[1].cursor);
-	CHECK(b.inv[0].equip == kOwItemFlower && b.hp[0] == 0 && b.hp[1] == 13 && b.hp[2] == kOwMaxHp && b.hp[3] == 0);  // v2 round trip.
-	CHECK(b.edits.count == 3 && !memcmp(b.edits.e, a.edits.e, 3 * sizeof(OwEdit)));
-	// Same data, same bytes.
-	uint8_t again[kOwSaveMax];
-	CHECK(OwSaveSerialise(&b, again, sizeof(again)) == n && !memcmp(buf, again, n));
-	// Rejections: wrong seed, every truncation, trailing byte, any single flipped byte, version, empty.
+	CHECK(b.inv[0].equip == kOwItemFlower && b.hp[0] == 0 && b.hp[1] == 13 && b.hp[2] == kOwMaxHp && b.hp[3] == 0);
+	CHECK(b.nregions == 2 && b.regions[0][0] == -3 && b.regions[0][1] == 1 && b.regions[1][0] == 3900);
+	uint8_t again[sizeof(buf)];
+	CHECK(OwSaveSerialise(&b, again, sizeof(again)) == n && !memcmp(buf, again, n));  // Same data, same bytes.
+	OwSaveFree(&b);
+	// Rejections: wrong seed, every truncation, trailing byte, any single flipped byte, empty.
 	CHECK(OwSaveParse(buf, n, 99, &b) != NULL);
 	for (size_t i = 0; i < n; i++) CHECK(OwSaveParse(buf, i, 1234, &b) != NULL);
 	CHECK(OwSaveParse(buf, n + 1, 1234, &b) != NULL);
 	for (size_t i = 0; i < n; i++) { buf[i] ^= 0x40; CHECK(OwSaveParse(buf, n, 1234, &b) != NULL); buf[i] ^= 0x40; }
 	CHECK(OwSaveParse(NULL, 0, 1234, &b) != NULL);
-	// A valid checksum over bad contents (unsorted edits) is still refused.
-	a.edits.e[1] = (OwEdit){ 5, 9, 3, 0 };
-	n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(OwSaveParse(buf, n, 1234, &b) != NULL);
-	// Ticket 102: a version 1-3 file (the old generator's world) is refused with its own reason; 5 is unknown.
+	// Versions 1-3 are refused with their own reason, 6 is unknown; a window row past the world's last is refused.
 	{
-		uint8_t old[kOwSaveMax];
+		uint8_t old[sizeof(buf)];
 		memcpy(old, buf, n);
 		for (int v = 1; v <= 3; v++) {
 			old[5] = (uint8_t)v;
 			const char *why = OwSaveParse(old, n, 1234, &b);
 			CHECK(why && strstr(why, "older version"));
 		}
-		old[5] = 5;
+		old[5] = 6;
 		CHECK(OwSaveParse(old, n, 1234, &b) && strstr(OwSaveParse(old, n, 1234, &b), "unknown"));
-		a.edits.e[1] = (OwEdit){ 5, 11, 3, 0 };
-		n = OwSaveSerialise(&a, buf, sizeof(buf));
-		a.window_y0 = 600;  // Past the world's last window row.
+		a.window_y0 = 600;
 		n = OwSaveSerialise(&a, buf, sizeof(buf));
 		CHECK(OwSaveParse(buf, n, 1234, &b) != NULL);
 		a.window_y0 = 105;
+		a.window_x0 = 100;  // Not a multiple of the re-base step.
+		n = OwSaveSerialise(&a, buf, sizeof(buf));
+		CHECK(OwSaveParse(buf, n, 1234, &b) != NULL);
 	}
-	// A full store fits kOwSaveMax and round-trips.
-	static OwSaveData full;
-	full.seed = 7, full.edits.count = kOwMaxEdits;
-	for (uint32_t i = 0; i < kOwMaxEdits; i++) full.edits.e[i] = (OwEdit){ (uint16_t)(i / 27), (uint16_t)(i % 27 + 300), (uint8_t)(i % 16), 0 };
-	n = OwSaveSerialise(&full, buf, sizeof(buf));
-	CHECK(n == kOwSaveMax && OwSaveParse(buf, n, 7, &b) == NULL && b.edits.count == kOwMaxEdits);
+	// A region file: round trip with negative and far coordinates, sorted, the largest fits kOwRegionFileMax.
+	{
+		int rx = -3906, ry = 1, rx2, ry2;
+		uint32_t m = 0, c;
+		for (int x = 0; x < 256; x++)
+			for (int y = 0; y < 256; y += 1 + (x & 1))
+				ed[m++] = (OwEdit){ rx * 256 + x, ry * 256 + y, (uint8_t)((x + y) % 15), { 0, 0, 0 } };
+		size_t rn = OwRegionSerialise(1234, rx, ry, ed, m, big, sizeof(big));
+		CHECK(rn == 26 + (size_t)m * 3 + 4);
+		CHECK(OwRegionParse(big, rn, 1234, &rx2, &ry2, back, &c) == NULL && rx2 == rx && ry2 == ry && c == m && !memcmp(ed, back, m * sizeof(OwEdit)));
+		CHECK(OwRegionParse(big, rn, 5, &rx2, &ry2, back, &c) != NULL);
+		for (size_t i = 0; i < rn; i += 997) { big[i] ^= 1; CHECK(OwRegionParse(big, rn, 1234, &rx2, &ry2, back, &c) != NULL); big[i] ^= 1; }
+		CHECK(OwRegionParse(big, rn - 1, 1234, &rx2, &ry2, back, &c) != NULL);
+		// The full region (every tile) is the file size bound.
+		for (m = 0; m < kOwRegionMaxEdits; m++)
+			ed[m] = (OwEdit){ 256 + (int)(m >> 8), (int)(m & 255), (uint8_t)(m % 16), { 0, 0, 0 } };
+		rn = OwRegionSerialise(1234, 1, 0, ed, m, big, sizeof(big));
+		CHECK(rn == kOwRegionFileMax && OwRegionParse(big, rn, 1234, &rx2, &ry2, back, &c) == NULL && c == kOwRegionMaxEdits);
+	}
+	// A bundle: world.dat plus two regions loads into a store; the edits are there and a damaged piece is refused.
+	{
+		static uint8_t bundle[1 << 16], r1[4096], r2[4096];
+		static OwWorldEdits s;
+		a.window_x0 = 0, a.window_y0 = 105;
+		n = OwSaveSerialise(&a, buf, sizeof(buf));
+		OwEdit e1[2] = { { -768, 10, 3, { 0, 0, 0 } }, { -768, 11, 4, { 0, 0, 0 } } }, e2[1] = { { 3900 * 256 + 255, 255, 13, { 0, 0, 0 } } };
+		size_t n1 = OwRegionSerialise(1234, -3, 0, e1, 2, r1, sizeof(r1)), n2 = OwRegionSerialise(1234, 3900, 0, e2, 1, r2, sizeof(r2));
+		size_t used = OwBundleStart(bundle);
+		used = OwBundleAdd(bundle, used, buf, n), used = OwBundleAdd(bundle, used, r1, n1), used = OwBundleAdd(bundle, used, r2, n2);
+		CHECK(OwBundleParse(bundle, used, 1234, &b, &s) == NULL && s.count == 3);
+		uint8_t t;
+		CHECK(OwStoreFind(&s, -768, 11, &t) && t == 4 && OwStoreFind(&s, 3900 * 256 + 255, 255, &t) && t == 13 && !OwStoreFind(&s, 0, 0, &t));
+		OwSaveFree(&b), OwStoreFree(&s);
+		for (size_t cut = 0; cut < used; cut += 13) {
+			CHECK(OwBundleParse(bundle, cut, 1234, &b, &s) != NULL);
+			OwStoreFree(&s);
+		}
+		bundle[used - 6] ^= 1;
+		CHECK(OwBundleParse(bundle, used, 1234, &b, &s) != NULL);
+		OwStoreFree(&s);
+	}
+	// Version 4 (one file, u16 columns) converts: parsed with its edits.
+	{
+		uint8_t v4[5 + 1 + 8 + 8 + 4 + 4 * 67 + 4 + 2 * 5 + 4] = { 0 };
+		memcpy(v4, "SMWOW", 5), v4[5] = 4, v4[6] = 0xd2, v4[7] = 4;  // Seed 1234.
+		v4[14] = 0x00, v4[15] = 0x01;  // window_x0 256
+		v4[16] = 105;
+		size_t at = 5 + 1 + 8 + 8 + 4 + 4 * 67;
+		v4[at] = 2;
+		uint8_t *p = v4 + at + 4;
+		p[0] = 5, p[2] = 10, p[4] = 1, p[5] = 5, p[7] = 11, p[9] = 3;
+		uint32_t h = 2166136261u;
+		for (size_t i = 0; i < sizeof(v4) - 4; i++) h = (h ^ v4[i]) * 16777619u;
+		for (int i = 0; i < 4; i++) v4[sizeof(v4) - 4 + i] = (uint8_t)(h >> 8 * i);
+		static OwEdit e[kOwV4MaxEdits];
+		uint32_t c = 0;
+		CHECK(OwSaveParseV4(v4, sizeof(v4), 1234, &b, e, &c) == NULL && c == 2 && b.window_x0 == 256 && e[1].y == 11 && e[1].tile == 3);
+		CHECK(OwSaveParse(v4, sizeof(v4), 1234, &b) != NULL);
+	}
 	if (g_fail) { printf("%d failed\n", g_fail); return 1; }
 	puts("ok");
 	return 0;

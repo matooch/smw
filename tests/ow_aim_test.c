@@ -14,8 +14,8 @@ TEST_MAIN(
 	CHECK(tx == 16 && ty == 8);
 	OwAimTarget(256, 128, 1, 1, 0, 1, &tx, &ty);
 	CHECK(tx == 16 && ty == 7);
-	CHECK(OwDigAllowed(0, 2, 1) && OwDigAllowed(0, 511, 25) && OwDigAllowed(1536, 509, 25));  // x0 = 0: only the left wall.
-	CHECK(!OwDigAllowed(0, 1, 5) && !OwDigAllowed(0, 0, 5) && !OwDigAllowed(1536, 510, 5) && !OwDigAllowed(1536, 511, 5));
+	CHECK(OwDigAllowed(0, 2, 1) && OwDigAllowed(0, 511, 25) && OwDigAllowed(1536, 509, 25));  
+	CHECK(OwDigAllowed(0, 1, 5) && OwDigAllowed(0, 0, 5) && OwDigAllowed(1536, 510, 5) && OwDigAllowed(1536, 511, 5) && OwDigAllowed(-1000000, 0, 5));  // Ticket 107: no walls.
 	CHECK(OwDigAllowed(512, 0, 5) && OwDigAllowed(512, 1, 5) && OwDigAllowed(512, 510, 5) && OwDigAllowed(512, 511, 5));  // Mid-world window edges are not walls.
 	CHECK(!OwDigAllowed(512, -1, 5) && !OwDigAllowed(512, 512, 5));  // Outside the window.
 	CHECK(OwDigAllowed(0, 20, 24) && !OwDigAllowed(0, 20, 26) && !OwDigAllowed(0, 20, 0) && !OwDigAllowed(0, 20, -1) && !OwDigAllowed(0, 20, 27));

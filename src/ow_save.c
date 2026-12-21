@@ -1,4 +1,5 @@
 #include "ow_save.h"
+#include <stdlib.h>
 #include <string.h>
 #include "ow_gen2.h"
 #include "ow_hp.h"
@@ -6,8 +7,8 @@
 #include "ow_rebase.h"
 #include "ow_world.h"
 
-static const uint8_t kMagic[5] = { 'S', 'M', 'W', 'O', 'W' };
-enum { kHead = 5 + 1 + 8 + 8 + 4, kInvBytes = 2 * kOwSlots + 3, kEditBytes = 5 };  // Version 4 (ticket 102): window_y0, edits with a u16 row.
+static const uint8_t kMagic[5] = { 'S', 'M', 'W', 'O', 'W' }, kRegionMagic[5] = { 'S', 'M', 'W', 'R', 'G' }, kBundleMagic[5] = { 'S', 'M', 'W', 'B', 'N' };
+enum { kHead = 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4, kInvBytes = 2 * kOwSlots + 3, kHeadV4 = 5 + 1 + 8 + 8 + 4, kEditBytesV4 = 5 };
 
 static uint32_t Fnv(const uint8_t *p, size_t n) {
   uint32_t h = 2166136261u;
@@ -18,53 +19,16 @@ static uint32_t Fnv(const uint8_t *p, size_t n) {
 static void Put(uint8_t *p, uint64_t v, int n) { for (int i = 0; i < n; i++) p[i] = (uint8_t)(v >> 8 * i); }
 static uint64_t Get(const uint8_t *p, int n) { uint64_t v = 0; for (int i = 0; i < n; i++) v |= (uint64_t)p[i] << 8 * i; return v; }
 
-size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
-  size_t n = kHead + 4 * kInvBytes + 4 + (size_t)d->edits.count * kEditBytes + 4;
-  if (cap < n || d->edits.count > kOwMaxEdits)
-    return 0;
-  uint8_t *p = out;
-  memcpy(p, kMagic, 5), p[5] = kOwSaveVersion, p += 6;
-  Put(p, d->seed, 8), Put(p + 8, d->window_x0, 2), Put(p + 10, d->window_y0, 2), Put(p + 12, d->xpos, 2), Put(p + 14, d->ypos, 2), Put(p + 16, d->clock, 4), p += 20;
+static void PutInv(uint8_t *p, const OwSaveData *d) {
   for (int i = 0; i < 4; i++) {
     memcpy(p, d->inv[i].item, kOwSlots), memcpy(p + kOwSlots, d->inv[i].count, kOwSlots), p[2 * kOwSlots] = d->inv[i].selected;
     p[2 * kOwSlots + 1] = d->inv[i].equip, p[2 * kOwSlots + 2] = d->hp[i];
     p += kInvBytes;
   }
-  Put(p, d->edits.count, 4), p += 4;
-  for (uint32_t i = 0; i < d->edits.count; i++, p += kEditBytes)
-    Put(p, d->edits.e[i].x, 2), Put(p + 2, d->edits.e[i].y, 2), p[4] = d->edits.e[i].tile;
-  Put(p, Fnv(out, n - 4), 4);
-  return n;
 }
 
-const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out) {
-  if (n < 5 + 1 || memcmp(in, kMagic, 5))  // The size check below rejects anything shorter than the header.
-    return "not an open-world save (or truncated)";
-  if (in[5] >= 1 && in[5] < kOwSaveVersion)  // Ticket 102: versions 1-3 describe the old generator's world; their edits mean nothing now.
-    return "saved by an older version, for the old world (it is kept as .bad)";
-  if (in[5] != kOwSaveVersion)
-    return "unknown save version";
-  if (n < kHead + 4 * kInvBytes + 4 + 4)
-    return "not an open-world save (or truncated)";
-  uint32_t count = (uint32_t)Get(in + kHead + 4 * kInvBytes, 4);
-  if (count > kOwMaxEdits || n != kHead + 4 * kInvBytes + 4 + (size_t)count * kEditBytes + 4)
-    return "wrong size (truncated or damaged)";
-  if (Get(in + n - 4, 4) != Fnv(in, n - 4))
-    return "checksum mismatch";
-  memset(out, 0, sizeof(*out));
-  out->seed = Get(in + 6, 8);
-  out->window_x0 = (uint16_t)Get(in + 14, 2);
-  out->window_y0 = (uint16_t)Get(in + 16, 2);
-  out->xpos = (uint16_t)Get(in + 18, 2);
-  out->ypos = (uint16_t)Get(in + 20, 2);
-  out->clock = (uint32_t)Get(in + 22, 4);
-  if (out->seed != seed)
-    return "saved for a different seed";
-  if (out->window_x0 % kOwRebaseCols || out->window_x0 > kOwWorldW - kOwWindowW)
-    return "bad window position";
-  if (out->window_y0 > kOwWorldRows - kOwWindowH)
-    return "bad window row";
-  const uint8_t *p = in + kHead;
+// Reads the 4 inventories at p into out; a reason if they are not valid.
+static const char *GetInv(const uint8_t *p, OwSaveData *out) {
   for (int i = 0; i < 4; i++, p += kInvBytes) {
     memcpy(out->inv[i].item, p, kOwSlots), memcpy(out->inv[i].count, p + kOwSlots, kOwSlots), out->inv[i].selected = p[2 * kOwSlots];
     for (int s = 0; s < kOwSlots; s++)
@@ -78,13 +42,186 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     if ((out->inv[i].equip && OwItem(out->inv[i].equip)->kind != kKindPowerUp) || out->hp[i] > kOwMaxHp)
       return "bad equip or hp";
   }
-  p += 4;
-  out->edits.count = count;
-  for (uint32_t i = 0; i < count; i++, p += kEditBytes) {
-    OwEdit e = { (uint16_t)Get(p, 2), (uint16_t)Get(p + 2, 2), p[4], 0 };
-    if (e.x >= kOwWorldW || e.y >= kOwWorldRows || e.tile >= kMatCount || (i && (uint32_t)(e.x << 16 | e.y) <= (uint32_t)(out->edits.e[i - 1].x << 16 | out->edits.e[i - 1].y)))
-      return "bad edit list";
-    out->edits.e[i] = e;
+  return NULL;
+}
+
+size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
+  size_t n = kHead + 4 * kInvBytes + 4 + (size_t)d->nregions * 8 + 4;
+  if (cap < n)
+    return 0;
+  uint8_t *p = out;
+  memcpy(p, kMagic, 5), p[5] = kOwSaveVersion, p += 6;
+  Put(p, d->seed, 8), Put(p + 8, (uint32_t)d->window_x0, 4), Put(p + 12, d->window_y0, 2), Put(p + 14, d->xpos, 2), Put(p + 16, d->ypos, 2), Put(p + 18, d->clock, 4), p += 22;
+  PutInv(p, d), p += 4 * kInvBytes;
+  Put(p, d->nregions, 4), p += 4;
+  for (uint32_t i = 0; i < d->nregions; i++, p += 8)
+    Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
+  Put(p, Fnv(out, n - 4), 4);
+  return n;
+}
+
+const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out) {
+  if (n < 5 + 1 || memcmp(in, kMagic, 5))  // The size check below rejects anything shorter than the header.
+    return "not an open-world save (or truncated)";
+  if (in[5] >= 1 && in[5] < 4)  // Ticket 102: versions 1-3 describe the old generator's world; their edits mean nothing now.
+    return "saved by an older version, for the old world (it is kept as .bad)";
+  if (in[5] != kOwSaveVersion)
+    return "unknown save version";
+  if (n < kHead + 4 * kInvBytes + 4 + 4)
+    return "not an open-world save (or truncated)";
+  uint32_t count = (uint32_t)Get(in + kHead + 4 * kInvBytes, 4);
+  if (count > 1u << 24 || n != kHead + 4 * kInvBytes + 4 + (size_t)count * 8 + 4)
+    return "wrong size (truncated or damaged)";
+  if (Get(in + n - 4, 4) != Fnv(in, n - 4))
+    return "checksum mismatch";
+  memset(out, 0, sizeof(*out));
+  out->seed = Get(in + 6, 8);
+  out->window_x0 = (int32_t)(uint32_t)Get(in + 14, 4);
+  out->window_y0 = (uint16_t)Get(in + 18, 2);
+  out->xpos = (uint16_t)Get(in + 20, 2);
+  out->ypos = (uint16_t)Get(in + 22, 2);
+  out->clock = (uint32_t)Get(in + 24, 4);
+  if (out->seed != seed)
+    return "saved for a different seed";
+  if (out->window_x0 % kOwRebaseCols)
+    return "bad window position";
+  if (out->window_y0 > kOwWorldRows - kOwWindowH)
+    return "bad window row";
+  const char *why = GetInv(in + kHead, out);
+  if (why)
+    return why;
+  const uint8_t *p = in + kHead + 4 * kInvBytes + 4;
+  if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))
+    return "out of memory";
+  out->nregions = count;
+  for (uint32_t i = 0; i < count; i++, p += 8) {
+    out->regions[i][0] = (int32_t)(uint32_t)Get(p, 4), out->regions[i][1] = (int32_t)(uint32_t)Get(p + 4, 4);
+    if (out->regions[i][1] < 0 || out->regions[i][1] >= kOwWorldRows / kOwRegionTiles) {
+      OwSaveFree(out);
+      return "bad region list";
+    }
   }
   return NULL;
+}
+
+void OwSaveFree(OwSaveData *d) {
+  free(d->regions);
+  d->regions = NULL, d->nregions = 0;
+}
+
+const char *OwSaveParseV4(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out, OwEdit *edits, uint32_t *count) {
+  if (n < 5 + 1 || memcmp(in, kMagic, 5) || in[5] != 4)
+    return "not a version 4 save";
+  if (n < kHeadV4 + 4 * kInvBytes + 4 + 4)
+    return "not an open-world save (or truncated)";
+  uint32_t c = (uint32_t)Get(in + kHeadV4 + 4 * kInvBytes, 4);
+  if (c > kOwV4MaxEdits || n != kHeadV4 + 4 * kInvBytes + 4 + (size_t)c * kEditBytesV4 + 4)
+    return "wrong size (truncated or damaged)";
+  if (Get(in + n - 4, 4) != Fnv(in, n - 4))
+    return "checksum mismatch";
+  memset(out, 0, sizeof(*out));
+  out->seed = Get(in + 6, 8);
+  out->window_x0 = (int32_t)Get(in + 14, 2);
+  out->window_y0 = (uint16_t)Get(in + 16, 2);
+  out->xpos = (uint16_t)Get(in + 18, 2);
+  out->ypos = (uint16_t)Get(in + 20, 2);
+  out->clock = (uint32_t)Get(in + 22, 4);
+  if (out->seed != seed)
+    return "saved for a different seed";
+  if (out->window_x0 % kOwRebaseCols || out->window_x0 > 2048 - kOwWindowW)
+    return "bad window position";
+  if (out->window_y0 > kOwWorldRows - kOwWindowH)
+    return "bad window row";
+  const char *why = GetInv(in + kHeadV4, out);
+  if (why)
+    return why;
+  const uint8_t *p = in + kHeadV4 + 4 * kInvBytes + 4;
+  for (uint32_t i = 0; i < c; i++, p += kEditBytesV4) {
+    OwEdit e = { (int32_t)Get(p, 2), (int32_t)Get(p + 2, 2), p[4], { 0, 0, 0 } };
+    if (e.x >= 2048 || e.y >= kOwWorldRows || e.tile >= kMatCount || (i && (e.x << 16 | e.y) <= (edits[i - 1].x << 16 | edits[i - 1].y)))
+      return "bad edit list";
+    edits[i] = e;
+  }
+  *count = c;
+  return NULL;
+}
+
+size_t OwRegionSerialise(uint64_t seed, int rx, int ry, const OwEdit *e, uint32_t n, uint8_t *out, size_t cap) {
+  size_t size = 5 + 1 + 8 + 4 + 4 + 4 + (size_t)n * 3 + 4;
+  if (cap < size || n > kOwRegionMaxEdits)
+    return 0;
+  uint8_t *p = out;
+  memcpy(p, kRegionMagic, 5), p[5] = kOwRegionVersion;
+  Put(p + 6, seed, 8), Put(p + 14, (uint32_t)rx, 4), Put(p + 18, (uint32_t)ry, 4), Put(p + 22, n, 4);
+  p += 26;
+  for (uint32_t i = 0; i < n; i++, p += 3)
+    p[0] = (uint8_t)(e[i].x - rx * kOwRegionTiles), p[1] = (uint8_t)(e[i].y - ry * kOwRegionTiles), p[2] = e[i].tile;
+  Put(p, Fnv(out, size - 4), 4);
+  return size;
+}
+
+const char *OwRegionParse(const uint8_t *in, size_t n, uint64_t seed, int *rx, int *ry, OwEdit *out, uint32_t *count) {
+  if (n < 5 + 1 + 8 + 4 + 4 + 4 + 4 || memcmp(in, kRegionMagic, 5))
+    return "not a region file (or truncated)";
+  if (in[5] != kOwRegionVersion)
+    return "unknown region version";
+  uint32_t c = (uint32_t)Get(in + 22, 4);
+  if (c > kOwRegionMaxEdits || n != 26 + (size_t)c * 3 + 4)
+    return "wrong size (truncated or damaged)";
+  if (Get(in + n - 4, 4) != Fnv(in, n - 4))
+    return "checksum mismatch";
+  if (Get(in + 6, 8) != seed)
+    return "saved for a different seed";
+  *rx = (int32_t)(uint32_t)Get(in + 14, 4), *ry = (int32_t)(uint32_t)Get(in + 18, 4);
+  if (*ry < 0 || *ry >= kOwWorldRows / kOwRegionTiles)
+    return "bad region";
+  const uint8_t *p = in + 26;
+  for (uint32_t i = 0; i < c; i++, p += 3) {
+    OwEdit e = { *rx * kOwRegionTiles + p[0], *ry * kOwRegionTiles + p[1], p[2], { 0, 0, 0 } };
+    if (p[2] >= kMatCount || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
+      return "bad edit list";
+    out[i] = e;
+  }
+  *count = c;
+  return NULL;
+}
+
+size_t OwBundleStart(uint8_t *buf) { return memcpy(buf, kBundleMagic, 5), 5; }
+
+size_t OwBundleAdd(uint8_t *buf, size_t used, const uint8_t *piece, size_t n) {
+  Put(buf + used, n, 4);
+  memcpy(buf + used + 4, piece, n);
+  return used + 4 + n;
+}
+
+const char *OwBundleParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out, OwWorldEdits *store) {
+  static OwEdit edits[kOwRegionMaxEdits];
+  if (n < 5 + 4 || memcmp(in, kBundleMagic, 5))
+    return "not an open-world save bundle";
+  size_t at = 5;
+  bool world = false;
+  while (at < n) {
+    uint32_t len;
+    if (n - at < 4 || (len = (uint32_t)Get(in + at, 4), n - at - 4 < len))
+      return "bundle truncated";
+    const uint8_t *piece = in + at + 4;
+    at += 4 + len;
+    if (!world) {
+      const char *why = OwSaveParse(piece, len, seed, out);
+      if (why)
+        return why;
+      world = true;
+      continue;
+    }
+    int rx, ry;
+    uint32_t count;
+    const char *why = OwRegionParse(piece, len, seed, &rx, &ry, edits, &count);
+    if (why) {
+      OwSaveFree(out);
+      return why;
+    }
+    for (uint32_t i = 0; i < count; i++)
+      OwStoreLoadEdit(store, edits[i].x, edits[i].y, edits[i].tile);
+  }
+  return world ? NULL : "bundle has no world file";
 }
