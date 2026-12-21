@@ -132,6 +132,12 @@ owner wants Terraria/Minecraft-style sprawl, which needs:
   - Sprites must not despawn just because they are off the simulation camera. The open world spawns its own
     sprites anyway (Phase 3).
   - This needs a spike ticket before any build ticket.
+- **In-game zoom (owner, 2026-12-21):** a setting that draws Mario and the world smaller, at levels such as 75, 66 and
+  50%, with the HUD kept full size.
+  - It builds on the local co-op zoom (extra rows and sharp-bilinear resampling) and the wide layer-1 drawing.
+  - **Limits:** the 27-row window is 432 px, so a full 50% needs the vertical re-base. SMW's sprite active range must
+    widen, identically for all players.
+  - **Plan:** spike 091 (S10), then ticket 092.
 
 ### 2.4 Graphics and palettes
 - Reuse SMW Map16 tiles (from the user's `smw_assets.dat`) for blocks that exist in SMW: ground of each tileset,

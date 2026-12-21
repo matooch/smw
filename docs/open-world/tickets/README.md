@@ -113,6 +113,13 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | — | Open-world tileset and block art | registry | superseded by 066-078 |
 | — | Generator v2 in the game (deep world) | all above | see 072 |
 
+## Camera
+
+| # | Ticket | Depends on | Kind |
+|---|---|---|---|
+| 091 | [Spike: in-game zoom out](091-spike-zoom.md) | — (best after the vertical re-base) | spike (Claude/Sonnet) |
+| 092 | [In-game zoom setting](092-zoom-setting.md) | 091 | game (Sonnet) — to write after S10 |
+
 ## Phase 11 — story: the seven keys ([STORY.md](../STORY.md))
 
 | # | Ticket | Depends on | Kind |
