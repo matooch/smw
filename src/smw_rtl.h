@@ -4,7 +4,7 @@
 #include "snes/snes_regs.h"
 
 extern bool g_lunar_magic;
-enum { kSmwMaxPlayers = 4 };
+enum { kSmwMaxPlayers = 4, kLocalCoopZoomRows = 16, kLocalCoopBaseRows = 224 };
 void SmwStepLocalCoop(void);
 // 0: no level is paused; 1: a level is paused; 2: it is paused and Select leaves it (the level was beaten).
 int SmwLevelPauseState(void);
@@ -119,7 +119,7 @@ int SmwPlayerCtxLoaded(void);
 struct SaveLoadInfo;
 void SmwPlayerCtxSaveLoad(struct SaveLoadInfo *sli);
 void SmwPlayerCtxSelfTest(void);
-void SmwPlayerCtxSwap(int a, int b);  // Spike 106: zones.
+void SmwPlayerCtxSwap(int a, int b);
 void SmwPlayerCtxGet(int p, uint8 *dst);  // dst: 0x2000 bytes.
 void SmwPlayerCtxPut(int p, const uint8 *src);
 bool SmwCoopSlotActive(int p);

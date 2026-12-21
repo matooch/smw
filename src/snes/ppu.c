@@ -101,7 +101,7 @@ static inline void ClearBackdrop(PpuPixelPrioBufs *buf, int extra) {
     buf->data[i] = 0x0500;
 }
 
-bool g_ppu_skip_draw;  // Spike 106: a zone nobody is looking at runs its PPU half (registers, HDMA, IRQ) without drawing pixels.
+bool g_ppu_skip_draw;  // Zones: a zone nobody is looking at runs its PPU half (registers, HDMA, IRQ) without drawing pixels.
 
 void ppu_runLine(Ppu* ppu, int line) {
   if(line == 0) {
@@ -149,8 +149,9 @@ void ppu_runLine(Ppu* ppu, int line) {
       }
     }
 
-    if (g_ppu_skip_draw) {
-    } else if (g_new_ppu || ppu->extraLeftRight || ppu->fullWorldForeground) {
+    if (g_ppu_skip_draw)
+      return;
+    if (g_new_ppu || ppu->extraLeftRight || ppu->fullWorldForeground) {
       PpuDrawWholeLine(ppu, line, ppu->renderBuffer + (line - 1) * ppu->renderPitch);
     } else {
       PpuDrawWholeLineOldPpu(ppu, line);

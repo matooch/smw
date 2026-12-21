@@ -91,7 +91,7 @@ void SmwPlayerCtxSelfTest(void) {
   SmwPlayerCtxLoad(0);
 }
 
-// Spike 106 (one simulation per zone): exchange two players' images, and copy one in or out. Callers store the loaded
+// Zones: exchange two players' images, and copy one in or out. Callers store the loaded
 // player first and load it again after.
 void SmwPlayerCtxSwap(int a, int b) {
   uint8 t[kCtxRamSize];

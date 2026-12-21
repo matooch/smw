@@ -2,6 +2,7 @@
 // connection and the play style (layout A). It is drawn over the stock player-select screen with the title's own
 // Layer 3 font and the players' sprites. Also the alternating game for three or four local players.
 #include "smw_rtl.h"
+#include "ow_zones.h"
 #include "ow_mode.h"
 #include "variables.h"
 #include "funcs.h"
@@ -506,7 +507,7 @@ void SmwAlternatingReset(void) {
 
 // The character that player is: 0 Mario, 1 Luigi, 2 blue Toad, 3 Toadette, 4 yellow Toad.
 int SmwPlayerCharacter(void) {
-  return g_alt_players || g_simultaneous_coop ? g_char[SmwPlayerMember()] : player_current_character & 1;
+  return g_alt_players || g_simultaneous_coop ? g_char[OwZonePlayer(SmwPlayerMember())] : player_current_character & 1;
 }
 
 static void AltStore(int slot, AltPlayer *a) {

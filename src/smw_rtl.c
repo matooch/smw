@@ -1,5 +1,7 @@
+#include <stddef.h>
 #include "smw_rtl.h"
 #include "ow_mode.h"
+#include "ow_zones.h"
 #include "ow_render.h"
 #include "ow_edit.h"
 #include "ow_level.h"
@@ -145,9 +147,7 @@ enum {
   kCoopLeaderLead = 96,
   // In a vertical level the lowest player floats up to the others when this far below the highest.
   kCoopVerticalGap = 176,
-  kLocalCoopZoomRows = 16,
   kLocalCoopExtraRowsMax = 128,  // Rows kept above and below the screen: SMW_OW_ZOOM=50 needs 113.
-  kLocalCoopBaseRows = 224,
 };
 
 // One tile of an extra player's PlayerDraw, which includes its Yoshi. order is its OAM entry (lower is in front).
@@ -169,7 +169,7 @@ typedef struct CoopPlayer {
   // Carrying another player: carried_by and carrying are a player + 1 (0 = nobody). in_mouth: held by a Yoshi.
   uint8 carried_by, carrying, thrown;  // thrown: frames left of a throw, while the player tumbles without control.
   bool in_mouth;
-  bool zoned;  // Spike 106 (slot 0 only): this zone lost players on purpose, so SmwStepLocalCoop does not call them back.
+  bool zoned;  // Zones: this zone lost players on purpose, so SmwStepLocalCoop does not call them back.
   int tile_count;
   CoopTile tiles[kCoopMaxTiles];
   // This frame's dynamic tiles (player head, body and cape, Yoshi head and body, a small extra) as RAM addresses.
@@ -318,6 +318,7 @@ static void CoopChargeLife(void) {
 }
 
 void SmwCoopGiveOneUp(void) {
+  if (g_ow_zones) { OwZoneChangeLives(SmwPlayerCtxLoaded(), 1); return; }
   if (g_pool_empty)
     g_pool_empty = false;
   else
@@ -561,7 +562,8 @@ static void SmwBubblePlayer(int p, bool keep) {
   CTX8(p, player_current_state) = 0;
   if (!keep) {
     CTX8(p, player_current_power_up) = 0;
-    CoopChargeLife();
+    if (g_ow_zones) OwZoneChangeLives(p, -1);
+    else CoopChargeLife();
   }
   CTX8(p, player_spin_jump_flag) = CTX8(p, player_cape_flying_phase) = 0;
   CTX8(p, player_climbing_flag) = CTX8(p, player_ducking_flag) = CTX8(p, player_sliding_on_ground) = 0;
@@ -838,9 +840,9 @@ void SmwStepLocalCoop(void) {
       leader = IntMax(leader, CoopX(p));
   for (int p = 0; p < g_simultaneous_players; ++p)
     if (CoopAlive(p) && CoopAliveCount() > 1 && !CTX8(p, player_current_state) &&
-        leader - CoopX(p) > kCoopStragglerGap)
+        !g_ow.active && leader - CoopX(p) > kCoopStragglerGap)
       SmwBubblePlayer(p, true);
-  if (misc_level_layout_flags & 1 && CoopAliveCount() > 1) {
+  if (!g_ow.active && (misc_level_layout_flags & 1) && CoopAliveCount() > 1) {
     int lowest = -1, top = INT_MAX;
     for (int p = 0; p < g_simultaneous_players; ++p)
       if (CoopAlive(p)) {
@@ -1293,7 +1295,15 @@ static CoopFocus g_coop_focus[2] = {{-1}, {-1}};
 // frame to the next. Drawing state (the HUD, the extra rows) is made again each frame.
 void SmwSimultaneousSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &(v), sizeof(v))
-  X(g_coop); X(g_extra_player_died); X(g_pending_enter); X(g_pending_exit); X(g_level_ending); X(g_timer_seen);
+  // A zone draws its extra players before switching images. Keep captured
+  // tiles and graphics addresses out of both the ring and gameplay hash.
+  if (g_ow_zone_blob) {
+    for (int p = 0; p < kSmwMaxPlayers; p++)
+      sli->func(sli, &g_coop[p], offsetof(CoopPlayer, tile_count));
+  } else {
+    X(g_coop);  // Preserve the existing campaign checkpoint format.
+  }
+  X(g_extra_player_died); X(g_pending_enter); X(g_pending_exit); X(g_level_ending); X(g_timer_seen);
   X(g_fire_owner); X(g_yoshi_thanked); X(g_pool_empty); X(g_spr_owner); X(g_in_sprite); X(g_no_retarget); X(g_bound);
   X(g_cur_sprite); X(g_bounce_owner); X(g_bounce_swapped); X(g_reserve); X(g_reserve_sel); X(g_select_owner);
   X(g_select_hold); X(g_select_done); X(g_select_prev); X(g_carry_prev_pad); X(g_bubble_prev_pad); X(g_coop_focus);
@@ -1606,14 +1616,14 @@ static const CoopCharacter *CoopCharacterOf(int c) {
 }
 
 static const CoopCharacter *CoopPlayerCharacter(int p) {
-  return CoopCharacterOf(SmwCharacterOfPlayer(p));
+  return CoopCharacterOf(SmwCharacterOfPlayer(OwZonePlayer(p)));
 }
 
 // The palette for a player's tiles that are not their character's own: Mario's or Luigi's, or a recolored Mario for
 // the Toads and Toadette (and players 3 and 4 without coop_characters.dat).
 static const uint16 *CoopStockPalette(int p, uint8 power) {
-  int c = SmwCharacterOfPlayer(p);
-  return c < 2 ? kPlayerPalettes + c * 10 + (power == 3 ? 20 : 0) : kCoopExtraPalettes[p >= 2 ? p - 2 : 0];
+  int c = SmwCharacterOfPlayer(OwZonePlayer(p));
+  return c < 2 ? kPlayerPalettes + c * 10 + (power == 3 ? 20 : 0) : kCoopExtraPalettes[OwZonePlayer(p) >= 2 ? OwZonePlayer(p) - 2 : 0];
 }
 
 bool SmwHasCharacter(int character) {
@@ -1996,11 +2006,11 @@ static void SmwDrawCoopHud(void) {
     memcpy(&g_coop_hud[kHudRow1Y + y][kHudHeadX], &native[15 + y][64], 32 * 4);
 
   // Heads in player order, player 1 in front, then one lives count for the team.
-  int n = g_simultaneous_players;
+  int n = OwZoneSlots();
   for (int p = n - 1; p >= 0; --p)
     HudHead(kHudHeadX + p * kHudHeadPitch, kHudHeadY, p);
   int x = kHudHeadX + (n - 1) * kHudHeadPitch + 17;
-  int lives = g_pool_empty ? 0 : IntMax(0, IntMin((int8)player_current_life_count + 1, 99));
+  int lives = g_ow_zones ? OwZoneLives(0) : g_pool_empty ? 0 : IntMax(0, IntMin((int8)player_current_life_count + 1, 99));
   // As the classic lives count under the name: x, then the digits, the tens left blank below 10.
   HudTile(x, kHudHeadY + 4, 0x26, HudTilemap(3, 3));
   if (lives >= 10)
@@ -2041,7 +2051,10 @@ void SmwDrawPpuFrame(void) {
   // The status bar and item box stay at their size while the world zooms.
   // From the level's fade-in to its fade-out, so the classic status bar never shows first.
   bool coop_hud = g_simultaneous_coop && g_ppu->drawStatusBar && !SmwCoopBossRoom();
-  g_ppu->hudCapture = coop_hud ? g_coop_hud[0] : NULL;
+  // The presenter reads the shown zone's HUD and zoom rows after all zones
+  // have run. Hidden scanlines must not clear or replace that capture.
+  uint32 *shown_hud = g_ppu->hudCapture;
+  g_ppu->hudCapture = coop_hud && !g_ow_hidden_draw ? g_coop_hud[0] : NULL;
   g_ppu->hudSpriteIndex = player_current_item_box && !g_ow.active ? (misc_nmito_use_flag & 0x40 ? 0 : 0xe0) / 2 : -1;
   SimpleHdma hdma_chans[3];
 
@@ -2058,7 +2071,7 @@ void SmwDrawPpuFrame(void) {
   bool wide_tide = wide_level && flag_layer3_tide_level;
   bool wide_smasher = wide_level && misc_level_tileset_setting == 1 && misc_level_layer3_settings == 2;
   CoopSprite coop_sprites[kSmwMaxPlayers];
-  int coop_count = SmwLocalCoopRoom() ? SmwPrepareCoopSprites(coop_sprites) : 0;
+  int coop_count = !g_ppu_skip_draw && SmwLocalCoopRoom() ? SmwPrepareCoopSprites(coop_sprites) : 0;
   for (int i = 0; i <= 224; i++) {
     if (wide_tide) {
       // The HUD uses Layer 3 with scroll zero. The level IRQ switches to the tide,
@@ -2086,6 +2099,10 @@ void SmwDrawPpuFrame(void) {
       SmwVectorIRQ();
       trigger = g_snes->vIrqEnabled ? g_snes->vTimer + 1 : -1;
     }
+  }
+  if (g_ow_hidden_draw) {
+    g_ppu->hudCapture = shown_hud;
+    return;
   }
   if (g_ppu->hudCapture)
     SmwDrawCoopHud();
@@ -2223,7 +2240,7 @@ void SmwShiftCoopStateY(int rows) {
   g_coop_focus[1].focus += px;
 }
 
-// Spike 106 (docs/open-world/spikes/S11-independent-players.md): the co-op slots a zone keeps. Slot 0 is the native
+// Zones: the co-op slots a zone keeps. Slot 0 is the native
 // player; the others are active or not. Callers have player 0 loaded.
 bool SmwCoopSlotActive(int p) { return p == 0 || g_coop[p].active; }
 
@@ -2256,6 +2273,12 @@ void SmwCoopDeactivateSlot(int p) {
 }
 
 void SmwCoopActivateSlot(int p) {
+  // Seed the focus at the target player so the next camera step eases
+  // from that view when a second player joins a solo zone.
+  if (p == 1) {
+    g_coop_focus[0] = (CoopFocus){ .frame = snes_frame_counter - 1, .focus = player_xpos, .alive = 1 };
+    g_coop_focus[1] = (CoopFocus){ .frame = snes_frame_counter - 1, .focus = player_ypos, .alive = 1 };
+  }
   memset(&g_coop[p], 0, sizeof(g_coop[p]));
   g_coop[p].active = true;
 }
