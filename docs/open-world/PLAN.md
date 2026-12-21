@@ -324,5 +324,13 @@ generation rules, enemy table.
 Depth layers, ore tiers, deeper = harder enemies, lighting if feasible.
 **Accept:** ore distribution test per depth; performance holds 60 fps on iPhone.
 
+### Phase 11 — Story: the seven keys (owner, 2026-12-21)
+Design: [STORY.md](STORY.md). Seven strongholds in the sub-biomes, each with a puzzle route and a boss that drops a
+key (difficulty 1 → 7); optional ghost houses and side strongholds with puzzles; Bowser's castle opens with all 7 keys.
+Stronghold and castle walls are unbreakable. Depends on Phases 4-5 (enemy HP, items), generator v2 in the game (072)
+and the terrain art path (Phase 9). Tickets 079-090.
+**Accept:** a scripted run on a fixed seed beats stronghold 1 and gets its key; online play stays in sync through a
+boss fight; walls of a stronghold can't be mined.
+
 Ports: every phase keeps macOS, Windows (TCC), iOS and Android building; touch controls get dig/place buttons in
 Phase 1 or 2 (QUESTIONS).

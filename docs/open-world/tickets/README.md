@@ -112,3 +112,20 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | — | Vertical re-base | 033 | to write |
 | — | Open-world tileset and block art | registry | superseded by 066-078 |
 | — | Generator v2 in the game (deep world) | all above | see 072 |
+
+## Phase 11 — story: the seven keys ([STORY.md](../STORY.md))
+
+| # | Ticket | Depends on | Kind |
+|---|---|---|---|
+| 079 | Spike: which stock bosses run in the open world; arena rooms for the rest | 053 | spike (Claude/Sonnet) — to write |
+| 080 | Story state: keys, beaten bosses, castle open (in `g_ow`, saved, hashed) | 036 | pure — to write |
+| 081 | Protected castle stone (unmineable; no placing in arenas and on puzzle cells) | 037, 041 | gameplay — to write |
+| 082 | Stronghold prefabs and placement from the seed (nearest valid per number) | 055, 056, 072 | generation — to write |
+| 083 | Puzzle parts: switches, doors, locked doors, push blocks, timed platforms | 080 | gameplay — to write |
+| 084 | Hybrid boss framework: HP phases, attack scripts, summons, key drop | 053, 079, 080 | game — to write |
+| 085 | Stronghold 1: root fort + giant Goomba (the template for the rest) | 081-084 | content — to write |
+| 086 | Strongholds 2-4 (spore keep, sunken fort, cloud tower) | 085 | content — to write |
+| 087 | Strongholds 5-7 (haunted manor, ruined fortress, magma citadel) | 086 | content — to write |
+| 088 | Ghost houses and side strongholds (optional, puzzle-first, rewards) | 083, 084 | content — to write |
+| 089 | Bowser's castle: 7-key door, castle run, final fight | 087 | content — to write |
+| 090 | Art requests: castle stone, puzzle blocks, doors, key icons | — | art (TILESET_PIPELINE §9) — to write |

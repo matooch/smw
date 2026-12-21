@@ -102,3 +102,7 @@ The original game's graphics, sound and levels are only ever read at run time fr
 `smw_assets.dat`, extracted from their own ROM. Anything new (tiles, NPCs, items, UI, music) is original work.
 Decided (2026-12-18): all new characters, places and the mode itself get original designs and names; the Mario
 names above describe the intent only. See PLAN.md › Risks and QUESTIONS.md › Legal.
+
+## Story mode (owner, 2026-12-21)
+Bowser is taking over: beat seven minion bosses in the sub-biomes for seven keys, then storm his castle. Design in
+[STORY.md](STORY.md); Phase 11 in PLAN.
