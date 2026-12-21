@@ -2844,6 +2844,10 @@ void BufferPalettesRoutines_Levels() {  // 00abed
   OwBiomeGfxPalette((kBufferPalettesRoutines_DATA_00ABD3[2] >> 1) + kGlobalPalettes_Foreground);  // Ticket 057 prototype: the cave's.
 }
 
+const uint16 *OwFgPalette(int setting) {  // Ticket 059: a foreground palette, for the family rows (ow_family_gfx.c).
+  return (kBufferPalettesRoutines_DATA_00ABD3[setting & 0xF] >> 1) + kGlobalPalettes_Foreground;
+}
+
 void BufferPalettesRoutines_LoadColorInVerticalStrip(uint16 k, uint16 r4) {  // 00aced
   for (int16 i = 7; i >= 0; --i) {
     palettes_palette_mirror[k >> 1] = r4;
