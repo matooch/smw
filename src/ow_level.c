@@ -316,6 +316,10 @@ static void OwRebaseStepY(void) {
   int n = OwRebaseRows(g_ow.window_y0, lo, hi);
   if (n)
     OwMoveWindowY(n);
+  else if (getenv("SMW_OW_LOG") && g_ow.clock % 240 == 0 && (hi >= kOwRebaseDown || lo < kOwRebaseUp) && g_ow.window_y0 > 0 && g_ow.window_y0 < kOwWorldRows - kOwWindowH) {
+    printf("ow rebase y: held, players on rows %d..%d, y0 %d\n", lo, hi, g_ow.window_y0);  // Spread too far apart for one window.
+    fflush(stdout);
+  }
 }
 
 // Called once per frame before the game mode runs (ticket 021). Moves the window by kOwRebaseCols columns when the

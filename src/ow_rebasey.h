@@ -12,7 +12,7 @@ enum {
 // Rows to move the window for a window whose table row 0 is world row y0, given the table rows of the highest (min_row)
 // and lowest (max_row) player. +n: the window moves down n rows (positions move up by n rows); -n: up; 0: none. Down has
 // priority. A shift never takes a player out of rows 1..kOwRebaseKeep and an up shift never makes a player ask for down,
-// so there is no ping-pong; players spread over more rows than fit never get a shift that would lose one.
+// so there is no ping-pong (a down shift that would make the top player ask for up is cut to what settles both); players spread over more rows than fit never get a shift that would lose one.
 int OwRebaseRows(int y0, int min_row, int max_row);
 
 #endif
