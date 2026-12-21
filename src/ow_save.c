@@ -57,6 +57,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     const OwPlayerRecord *r = &d->player[i];
     p[0] = r->zone, p[1] = r->lives;
     Put(p + 2, (uint32_t)r->x0, 4), Put(p + 6, r->y0, 2), Put(p + 8, r->x, 2), Put(p + 10, r->y, 2);
+    Put(p + 12, r->coins, 4);
   }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
@@ -70,8 +71,9 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     return "not an open-world save (or truncated)";
   if (in[5] >= 1 && in[5] < 4)  // Ticket 102: versions 1-3 describe the old generator's world; their edits mean nothing now.
     return "saved by an older version, for the old world (it is kept as .bad)";
-  size_t records = in[5] == 5 ? 0 : 4 * kOwRecordBytes;
-  if (in[5] != 5 && in[5] != kOwSaveVersion)
+  size_t stride = in[5] == 5 ? 0 : in[5] == 6 ? 12 : kOwRecordBytes;
+  size_t records = 4 * stride;
+  if (in[5] < 5 || in[5] > kOwSaveVersion)
     return "unknown save version";
   if (n < kHead + records + 4 * kInvBytes + 4 + 4)
     return "not an open-world save (or truncated)";
@@ -97,11 +99,13 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (why)
     return why;
   for (int i = 0; records && i < 4; i++) {
-    const uint8_t *q = in + kHead + 4 * kInvBytes + i * kOwRecordBytes;
+    const uint8_t *q = in + kHead + 4 * kInvBytes + i * stride;
     OwPlayerRecord *r = &out->player[i];
     r->zone = q[0], r->lives = q[1];
     r->x0 = (int32_t)Get(q + 2, 4), r->y0 = Get(q + 6, 2);
     r->x = Get(q + 8, 2), r->y = Get(q + 10, 2);
+    if (in[5] >= 7)
+      r->coins = (uint32_t)Get(q + 12, 4);
     if (r->zone > 4 || r->x0 % kOwRebaseCols || r->y0 > kOwWorldRows - kOwWindowH)
       return "bad player window";
   }

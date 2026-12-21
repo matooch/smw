@@ -291,8 +291,10 @@ void OwSaveBoot(void) {
       SetHaveFile(g_loaded.regions[i][0], g_loaded.regions[i][1], true);
   }
   memcpy(g_ow.inv, g_loaded.inv, sizeof(g_ow.inv));
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < 4; p++) {
+    g_ow.coins[p] = g_loaded.player[p].coins;
     g_ow.hp[p].hp = g_loaded.hp[p];  // Ticket 029: HP comes back with the world (armor does not save).
+  }
   g_ow.clock = g_loaded.clock;       // Ticket 049: the day/night clock comes back with the world (0 from a v1/v2 save).
   g_spawn = true;
   fprintf(stderr, "Open world: loaded %llu edits in %u regions, window %d,%d, pos %d,%d, p0 slots %dx%d %dx%d equip %d hp %d\n", (unsigned long long)g_ow.edits.count, (unsigned)g_loaded.nregions, g_loaded.window_x0, g_loaded.window_y0, g_loaded.xpos, g_loaded.ypos,
@@ -323,6 +325,7 @@ void OwSaveWrite(void) {
   d.clock = g_ow.clock;  // Ticket 049: the day/night clock saves with the world.
   memcpy(d.inv, g_ow.inv, sizeof(d.inv));
   for (int p = 0; p < 4; p++) {
+    d.player[p].coins = g_ow.coins[p];
     d.hp[p] = g_ow.hp[p].hp;         // Ticket 029: HP saves with the world.
   }
   if (g_ow_zones) OwZonesExport(&d);

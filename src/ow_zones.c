@@ -195,7 +195,7 @@ static void SwapOwSlot(int a, int b) {
   g_ow.f[a] = g_ow.f[b]; \
   memcpy(&g_ow.f[b], tmp, sizeof(tmp)); \
 } while (0)
-  SW(inv); SW(hp); SW(dig_cooldown); SW(edit_mode); SW(mine_x); SW(mine_y); SW(mine_left); SW(mine_total); SW(mine_held);
+  SW(inv); SW(hp); SW(coins); SW(dig_cooldown); SW(edit_mode); SW(mine_x); SW(mine_y); SW(mine_left); SW(mine_total); SW(mine_held);
 #undef SW
 }
 
@@ -261,6 +261,7 @@ static void Merge(int a, int b) {
     SmwPlayerCtxStore(0);
     SmwPlayerCtxGet(i, img);
     OwInv inv = g_ow.inv[i];
+    uint32_t coins = g_ow.coins[i];
     OwHp hp = g_ow.hp[i];
     int cooldown = g_ow.dig_cooldown[i], mode = g_ow.edit_mode[i], mx = g_ow.mine_x[i];
     int my = g_ow.mine_y[i] + src->y0 - dst->y0;
@@ -272,6 +273,7 @@ static void Merge(int a, int b) {
     SmwPlayerCtxPut(s, img);
     *(uint16 *)SmwPlayerCtxByte(s, &player_xpos) = *(uint16 *)SmwPlayerCtxByte(s, &player_current_xpos) = src->wx[i] - dst->x0 * 16;
     *(uint16 *)SmwPlayerCtxByte(s, &player_ypos) = *(uint16 *)SmwPlayerCtxByte(s, &player_current_ypos) = src->wy[i] - dst->y0 * 16;
+    g_ow.coins[s] = coins;
     g_ow.inv[s] = inv, g_ow.hp[s] = hp;
     g_ow.dig_cooldown[s] = cooldown, g_ow.edit_mode[s] = mode;
     g_ow.mine_x[s] = mx, g_ow.mine_y[s] = my;
@@ -368,7 +370,7 @@ void OwZonesExport(OwSaveData *d) {
     for (int s = 0; s < m->nslots; s++) {
       int p = m->slot_player[s];
       d->player[p] = (OwPlayerRecord){ m->slot_player[0] + 1, M.lives[p], m->x0, m->y0,
-                                      m->wx[s] - m->x0 * 16, m->wy[s] - m->y0 * 16 };
+                                      m->wx[s] - m->x0 * 16, m->wy[s] - m->y0 * 16, g_ow.coins[s] };
       d->inv[p] = g_ow.inv[s];
       d->hp[p] = g_ow.hp[s].hp;
     }
