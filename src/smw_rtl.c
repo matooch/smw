@@ -202,16 +202,37 @@ static bool SmwCoopCanZoom(void) {
          GetLayerLayoutPtr(0, misc_level_mode_setting);
 }
 
-// SMW_OW_ZOOM=75|66|50 (spike 091): the open world is drawn at that percent of its normal size. Render only: it reads
-// no simulation state except to know when a level is on screen, and it writes none.
+// Open world zoom (spike 091, ticket 092): the open world is drawn at this percent of its normal size. Render only:
+// it reads no simulation state except to know when a level is on screen, and it writes none.
+// SMW_OW_ZOOM=75|66|50 overrides the game menu setting, for tests (read once, at first use).
+static int g_ow_zoom_setting = 100;  // The game menu's value in percent; main.c updates it every frame.
+
+void SmwOwSetZoomPct(int pct) {
+  if (pct == 100 || pct == 75 || pct == 66 || pct == 50)
+    g_ow_zoom_setting = pct;
+}
+
+// The zoom in percent, eased toward the target by a fixed step per frame (integer Q8): a full change, 100 to 50,
+// takes about 8 frames. With the env var set the target never moves, so this is the spike's fixed zoom.
 int SmwOwZoomPct(void) {
-  static int pct = -1;
-  if (pct < 0) {
+  static int env_pct = -1;  // 0: no override.
+  static int cur_q8 = -1;   // The current zoom in 1/256 percent.
+  static int frame = -1;
+  if (env_pct < 0) {
     const char *env = getenv("SMW_OW_ZOOM");
-    int v = env ? atoi(env) : 100;
-    pct = v == 75 || v == 66 || v == 50 ? v : 100;
+    int v = env ? atoi(env) : 0;
+    env_pct = v == 75 || v == 66 || v == 50 ? v : 0;
   }
-  return pct;
+  int target = env_pct ? env_pct : g_ow_zoom_setting;
+  if (cur_q8 < 0)
+    cur_q8 = target * 256;  // Start at the target: no easing on the first draw.
+  if (frame != snes_frame_counter) {
+    frame = snes_frame_counter;
+    int step = (100 - 50) * 256 / 8;  // 100 to 50 in about 8 frames.
+    int diff = target * 256 - cur_q8;
+    cur_q8 += diff > 0 ? IntMin(diff, step) : IntMax(diff, -step);
+  }
+  return cur_q8 >> 8;
 }
 
 static bool SmwOwZoomRoom(void) {
