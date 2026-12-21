@@ -43,6 +43,17 @@ static void W(void *p, int px) {  // One 16-bit position (or a tile column index
   memcpy(p, &v, 2);
 }
 
+// Spike S5 (ticket 033): a Y position stored as a low byte plus a high byte (the screen number). A shift of
+// rows * 16 px changes the low byte too (16 px is not a multiple of 256) unless rows is a multiple of 16, so
+// each entry is rebuilt as a 16-bit value, shifted, and split back. This is the Y twin of Hi().
+static void YHiLo(uint8 *lo, uint8 *hi, int n, int px) {
+  for (int k = 0; k < n; k++) {
+    uint16 v = (uint16)(hi[k] << 8 | lo[k]) + px;
+    lo[k] = (uint8)v;
+    hi[k] = (uint8)(v >> 8);
+  }
+}
+
 // Negative control: SMW_OW_SHIFT_OMIT=<mask> leaves groups out (1 sprite high bytes, 2 camera streaming, 4 Yoshi x,
 // 8 layer 2, 16 co-op state), so the diff run must report them.
 static int Omit(void) {
@@ -103,6 +114,53 @@ void OwShiftWorld(int screens) {
 
   // Co-op state kept outside g_ram, and the other players' saved contexts.
   if (!(Omit() & 16)) SmwShiftCoopState(screens);
+}
+
+// Ticket 103 (docs/open-world/spikes/S5-vertical.md): shift every world Y position by whole rows (+ moves things down).
+// A row is 16 px, so px = rows * 16. Unlike the X shift, a row shift is NOT a multiple of 256 px (unless rows is
+// a multiple of 16), so the low bytes of the lo/hi sprite tables change too: YHiLo rebuilds each entry as a
+// 16-bit value. Positions only; the tile table is the caller's job (OwVerticalRebase regenerates it).
+void OwShiftWorldY(int rows) {
+  int px = rows * 16;
+  int px2 = flag_layer2_vert_scroll_level_setting == 0 ? 0 : flag_layer2_vert_scroll_level_setting == 1 ? px : px / 2;
+
+  // Player 1 (the loaded player context) and the camera.
+  W(&player_ypos, px);
+  W(&player_current_ypos, px);
+  W(&player_cape_hitbox_y, px);
+  W(&yoshi_ypos, px);
+  W(&player_on_tilting_platform_ypos, px);
+  W(&blocks_ypos, px);  // Scratch left by the last block touch; shifted so the byte image matches.
+  W(&mirror_current_layer1_ypos, px);
+  W(&misc_layer1_pos[0].y, px);
+  W(&mirror_current_layer2_ypos, px2);
+  W(&misc_layer1_pos[1].y, px2);
+  if (flag_layer3_tide_level)
+    W(&mirror_layer3_ypos, px);
+  // The second interactive layer's offset from layer 1 (layer 2 or 3 minus layer 1) and the per-level layer 2
+  // vertical offset the camera adds to a scaled layer 1 (smw_00.c:6409). Both are differences: add px2 - px.
+  W(&misc_second_level_layer_ypos, (flag_layer3_tide_level ? 0 : px2) - px);
+  W(&camera_layer2_ypos_relative_to_layer1, (flag_layer3_tide_level ? 0 : px2) - px);
+
+  // Normal sprites (12 slots): low byte in 0xD8, high byte in 0x14D4.
+  YHiLo(spr_ypos_lo, spr_ypos_hi, 12, px);
+  // Bounce, score, extended, shooter, block-coin, minor-extended and cluster sprites.
+  YHiLo(bounce_spr_ypos_lo, bounce_spr_ypos_hi, 4, px);
+  YHiLo(bounce_spr_hitbox_y_lo, bounce_spr_hitbox_y_hi, 4, px);
+  YHiLo(score_spr_ypos_lo, score_spr_ypos_hi, 6, px);
+  YHiLo(ext_spr_ypos_lo, ext_spr_ypos_hi, 10, px);
+  YHiLo(shooter_spr_ypos_lo, shooter_spr_ypos_hi, 8, px);
+  YHiLo(block_coin_spr_ypos_lo, block_coin_spr_ypos_hi, 4, px);
+  YHiLo(mextspr_ypos_lo, mextspr_ypos_hi, 12, px);
+  YHiLo(cluster_spr_ypos_lo, cluster_spr_ypos_hi, 20, px);
+  // Smoke sprites have a low byte only; a row shift wraps it like the camera's low byte.
+  for (int k = 0; k < 4; k++)
+    smoke_spr_ypos_lo[k] += (uint8)px;
+  // Boo ring centres (two rings): ring 1 at 0xFB6/0xFB8, ring 2 at 0xFB7/0xFB9.
+  YHiLo(&cluster_spr04_boo_ring1_center_ypos_lo, &cluster_spr04_boo_ring1_center_ypos_hi, 2, px);
+
+  // Co-op state kept outside g_ram, and the other players' saved contexts.
+  SmwShiftCoopStateY(rows);
 }
 
 // Test only: a 16-screen shift is a swap of the two halves of the 32-screen tile table (and of the per-screen

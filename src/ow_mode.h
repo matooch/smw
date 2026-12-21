@@ -28,6 +28,9 @@ typedef struct OwState {
   uint8_t mine_held[4];     // Y was held this frame (ticket 037), saved before the mask removes it from the pad.
   uint16_t window_x0;       // First world column in the level table (ticket 020).
   uint16_t window_y0;       // World row of the level table's row 0 (ticket 102): fixed after the boot until the vertical re-base (103).
+  uint8_t respawn_who;      // Player + 1 whose respawn needs the window moved to the surface (ticket 103), done at the next frame start; 0 = none.
+  uint16_t respawn_y0;      // The window_y0 to move to.
+  uint16_t respawn_ypos;    // That player's ypos in the new window.
   uint16_t spawn_x;         // World column of the start position (ticket 027); deaths respawn there.
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.
@@ -48,6 +51,7 @@ void OwPlayerHurt(void);    // Open-world hit (ticket 026): with the hit player 
 void OwRespawn(void);       // Open-world death (ticket 027): with the dying player loaded, puts it back at the spawn point, full HP and invulnerable.
 void OwSelfCheckFrame(uint32_t inputs);  // SMW_OW_SELFCHECK=1: after each plain frame; see ow_mode.c.
 void OwShiftWorld(int screens);        // Shift every world X by whole screens (src/ow_shift.c); the re-base and the S2 test use it.
+void OwShiftWorldY(int rows);          // Shift every world Y by whole rows (+ is down), ticket 103; src/ow_shift.c.
 void OwShiftTestStep(void);            // SMW_OW_SHIFT_TEST: scene and shifts, once per frame.
 void OwShiftTestAfterFrame(uint32_t inputs);  // SMW_OW_SHIFT_TEST=2: the diff run.
 bool OwWalkPad(uint32_t *pad);  // SMW_OW_WALK=1: scripted pad for a long walk; false when not enabled.

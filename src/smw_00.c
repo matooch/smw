@@ -6241,6 +6241,12 @@ void PlayerState00_CheckPlayerPitFall() {  // 00f595
   uint16 top = lowest < 0 ? mirror_current_layer1_ypos : 0;
   if (!sign16(top - 128 - player_ypos))
     player_ypos = top - 128;
+  if (g_ow.active) {  // Open world (ticket 103): the bottom of the world is bedrock, so the only pit is below the table.
+    if ((int16)player_ypos < kOwWindowH * 16 + 64)
+      return;
+    DamagePlayer_PitFall();
+    return;
+  }
   if (lowest < 0 ? (int8)(HIBYTE(player_on_screen_pos_y) - 1) >= 0
                  : (int16)(player_on_screen_pos_y + mirror_current_layer1_ypos - lowest) >= 256) {
     if (in_yoshi_wings_bonus_area) {
@@ -6369,7 +6375,7 @@ void HandleStandardLevelCameraScroll() {  // 00f6db
       }
     }
   } else {
-    HandleStandardLevelCameraScroll_00F7F4(g_lunar_magic ? LmHook_HandleStandardLevelCameraScrollD() : 0xc0);
+    HandleStandardLevelCameraScroll_00F7F4(g_lunar_magic ? LmHook_HandleStandardLevelCameraScrollD() : g_ow.active ? kOwWindowH * 16 - 224 : 0xc0);  // Open world (ticket 103): the whole table; the window follows the players.
     if (flag_layer1_horiz_scroll_level_setting) {
       uint16 r0w = SmwLocalCoopCameraFocus(player_xpos, false) - mirror_current_layer1_xpos;
       uint8 v1 = ((int16)(r0w - player_relative_position_needed_to_scroll_screen) < 0) ? 0 : 2;

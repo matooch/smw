@@ -8,6 +8,7 @@
 #include "ow_items.h"
 #include "ow_mode.h"
 #include "ow_rebase.h"
+#include "ow_rebasey.h"
 #include "ow_saveio.h"
 #include "ow_store.h"
 #include "ow_world.h"
@@ -89,6 +90,10 @@ uint16_t OwAutotileMap16(uint8_t t, uint8_t n) {
 
 // True if window (x, y) is a tile that joins the ground up (grass, dirt, or outside the window: no edge at the boundary).
 static bool OwJoins(int x, int y) {
+  if (x >= 0 && x < kOwWindowW && (y < 0 || y >= kOwWindowH)) {  // Ticket 103: above and below the window, the world.
+    uint8_t t = OwWorldTile(&g_ow.edits, g_ow.seed, g_ow.window_x0 + x, g_ow.window_y0 + y);
+    return t == kOwGrass || t == kOwDirt;
+  }
   if (x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
     return true;
   int o = TableOffset(x, y);
@@ -99,6 +104,8 @@ static bool OwJoins(int x, int y) {
 // Ticket 102: like OwJoins, but any solid joins (not only grass and dirt). Used for the row above: a dirt tile under
 // snow, sand or clay must not draw (and then read back as) a grass top, which would store an edit for every such column.
 static bool OwCovered(int x, int y) {
+  if (x >= 0 && x < kOwWindowW && (y < 0 || y >= kOwWindowH))  // Ticket 103: above and below the window, the world.
+    return OwWorldTile(&g_ow.edits, g_ow.seed, g_ow.window_x0 + x, g_ow.window_y0 + y) != kOwAir;
   if (x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
     return true;
   int o = TableOffset(x, y);
@@ -267,6 +274,50 @@ static void MoveScreens(uint8 *t, int per, int screens) {
   }
 }
 
+// Ticket 103: moves the window up or down by kOwRebaseRows or fewer when a player is near its top or bottom. The table is
+// not periodic, so the window is regenerated at the new world row (after the edits are flushed) and not moved; every Y
+// position moves by the same rows, so the screen shows the same tiles in the same place. Layer 1's VRAM holds the old
+// table's tiles, so the tilemaps are redrawn from the new table (the camera is unchanged on screen).
+// Moves the window n rows down (n < 0: up); false if the edits do not fit the store (nothing changed).
+static bool OwMoveWindowY(int n) {
+  if (!OwFlushWindow())
+    return false;
+  if (getenv("SMW_OW_LOG")) {
+    printf("ow rebase y: frame %u y0 %d -> %d\n", (unsigned)snes_frame_counter, g_ow.window_y0, g_ow.window_y0 + n);
+    fflush(stdout);
+  }
+  g_ow.window_y0 += n;
+  OwLoadWindow(g_ow.window_x0);
+  OwShiftWorldY(-n);
+  for (int p = 0; p < 4; p++)
+    g_ow.mine_y[p] -= n;  // The tile being mined is a table row; a mine that left the table is cancelled by the aim check.
+  uint8 dirs[2] = { camera_layer1_scrolling_direction, camera_layer2_scrolling_direction };
+  uint8 screen = blocks_screen_to_place_current_object;
+  InitializeLevelLayer1And2Tilemaps();  // The level load's own redraw: every column around the camera, from the table.
+  camera_layer1_scrolling_direction = dirs[0], camera_layer2_scrolling_direction = dirs[1];
+  blocks_screen_to_place_current_object = screen;
+  return true;
+}
+
+static void OwRebaseStepY(void) {
+  if (g_ow.respawn_who) {  // A respawn at the surface (OwRespawn): move the window there, then stand the player on it.
+    int p = g_ow.respawn_who - 1, n = (int)g_ow.respawn_y0 - (int)g_ow.window_y0;
+    g_ow.respawn_who = 0;
+    if (!n || OwMoveWindowY(n))
+      *(uint16 *)SmwPlayerCtxByte(p, &player_ypos) = g_ow.respawn_ypos;
+    return;
+  }
+  int lo = 0x7fff, hi = -0x8000;
+  for (int p = 0; p < (g_simultaneous_coop ? g_simultaneous_players : 1); p++) {
+    int row = ((int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16) >> 4;
+    lo = lo < row ? lo : row;
+    hi = hi > row ? hi : row;
+  }
+  int n = OwRebaseRows(g_ow.window_y0, lo, hi);
+  if (n)
+    OwMoveWindowY(n);
+}
+
 // Called once per frame before the game mode runs (ticket 021). Moves the window by kOwRebaseCols columns when the
 // players are far enough along, in one frame: the world, the table and every position change together, so the screen
 // shows the same tiles in the same place and VRAM needs no redraw. Layer 1's VRAM is a 512 px ring and layer 2 moves
@@ -280,8 +331,11 @@ void OwRebaseStep(void) {
     hi = hi > col ? hi : col;
   }
   int d = OwRebaseDir(g_ow.window_x0, lo, hi);
-  if (!d || !OwFlushWindow())
+  if (!d || !OwFlushWindow()) {
+    if (!d)
+      OwRebaseStepY();
     return;
+  }
   if (getenv("SMW_OW_LOG")) {
     printf("ow rebase: frame %u x0 %d -> %d\n", (unsigned)snes_frame_counter, g_ow.window_x0, g_ow.window_x0 + d * kOwRebaseCols);
     fflush(stdout);

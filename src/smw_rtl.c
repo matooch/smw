@@ -2105,3 +2105,20 @@ void SmwShiftCoopState(int screens) {
   }
   g_coop_focus[0].focus += screens * 256;
 }
+
+// Ticket 103 (docs/open-world/spikes/S5-vertical.md): move the co-op state kept outside g_ram by whole rows.
+// The Y twin of SmwShiftCoopState; rows * 16 px per row. bubble_feet is in 1/16 px, the rest in px.
+void SmwShiftCoopStateY(int rows) {
+  int px = rows * 16;
+  for (int p = 0; p < kSmwMaxPlayers; ++p) {
+    g_coop[p].bubble_feet += px * kLocalActorScale;
+    g_coop[p].anchor_feet += px;
+    if (p > 0 && g_coop[p].active) {
+      CTX16(p, player_ypos) += px;
+      CTX16(p, player_current_ypos) += px;
+      CTX16(p, player_cape_hitbox_y) += px;
+      CTX16(p, yoshi_ypos) += px;
+    }
+  }
+  g_coop_focus[1].focus += px;
+}

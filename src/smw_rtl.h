@@ -77,6 +77,7 @@ bool SmwCoopStoreReserve(uint8 item);
 enum { kCoopHudLeftEnd = 78, kCoopHudRightStart = 156 };
 uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical);
 void SmwShiftCoopState(int screens);
+void SmwShiftCoopStateY(int rows);
 bool SmwCoopLevelEdges(uint16 *left, uint16 *right);
 int SmwCoopLowestCameraY(void);
 int SmwLocalCoopZoomRows(void);
