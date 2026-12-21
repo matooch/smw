@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "ow_inv.h"
+#include "ow_raid.h"
 #include "ow_dialogue.h"
 #include "ow_village.h"
 #include "ow_hp.h"
@@ -38,6 +39,9 @@ typedef struct OwState {
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   OwDialogue dialogue;
   OwClaims claims;
+  OwRaids raids;
+  OwRaider raider[12];
+  int32_t raid_left;
   OwTown town;              // Residents of the village intersecting this zone.
   uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.
   uint8_t spr_hp[12];       // Enemy HP per normal sprite slot (ticket 053): set from OwEnemyBySprite when a slot becomes alive.

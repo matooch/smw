@@ -192,6 +192,10 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
   label[1] += player;
   Fill(c, 9, y, 238, 28 + rows * 16, 0xff10141c);
   Text(c, 14, y + 3, label, 0xffffd23f);
+  if (OwRaidClosed(&g_ow.raids, g_ow.town.left, g_ow.clock)) {
+    Text(c, 34, y + 3, "CLOSED   B CLOSE", 0xffffd23f);
+    return;
+  }
   Text(c, 34, y + 3, "BUY", 0xffffffff);
   Text(c, 131, y + 3, "SELL", 0xffffffff);
   Coins(c, 170, y + 3, g_ow.coins[p]);
@@ -265,6 +269,15 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
       if (fill > 0)
         Fill(&c, bx, by, fill, 3, 0xffffd23f);
     }
+  }
+  unsigned phase = g_ow.clock % kOwDayFrames;
+  if (phase >= kRaidDusk && phase < kRaidDusk + 180 && g_ow.town.count &&
+      OwRaidFind(&g_ow.raids, g_ow.town.left, g_ow.clock / kOwDayFrames + 1)) {
+    Fill(&c, 103, 26, 50, 17, 0xffffd23f);
+    Fill(&c, 104, 27, 48, 15, 0xff951d23);
+    Text(&c, 114, 31, "RAID", 0xffffffff);
+    Fill(&c, 139, 31, 2, 5, 0xffffffff);
+    Fill(&c, 139, 37, 2, 1, 0xffffffff);
   }
   int top = 6, trades = 0, lines = 0;
   for (int i = first; i < first + count && i < 4; i++) {

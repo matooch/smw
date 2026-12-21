@@ -10,6 +10,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "ow_edit.h"
+#include "ow_zones.h"
+#include "common_cpu_infra.h"
 #include "ow_spawn.h"
 #include "ow_clock.h"
 #include "ow_rng.h"
@@ -107,4 +110,140 @@ void OwSpawnGameStep(void) {
   g_ow.spawns++;
   if (SpawnLog())
     printf("ow spawn f%u id %02x x %d y %d\n", (unsigned)frame, (unsigned)id, x, y), fflush(stdout);
+}
+
+static unsigned PlayersInVillage(OwVillage v) {
+  unsigned mask = 0;
+  for (int p = 0; p < (g_simultaneous_coop ? OwZoneSlots() : 1); p++) {
+    if (!SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9) continue;
+    int x = g_ow.window_x0 + ((*(int16 *)SmwPlayerCtxByte(p, &player_xpos) + 8) >> 4);
+    int y = g_ow.window_y0 + ((*(int16 *)SmwPlayerCtxByte(p, &player_ypos) + 32) >> 4);
+    if (x >= v.left && x <= v.right && abs(y - v.floor) <= 8) mask |= 1u << p;
+  }
+  return mask;
+}
+
+static void RaidDamage(int k, OwRaider *a, const OwVillage *v) {
+  int x = ((int16)GetSprXPos(k) + 8) >> 4;
+  int y = ((int16)GetSprYPos(k) + 8) >> 4;
+  static const int dx[] = {-1, 1, 0, 0}, dy[] = {0, 0, -1, 1};
+  for (int i = 0; i < 4; i++) {
+    int col = x + dx[i], row = y + dy[i];
+    if ((unsigned)col >= kOwWindowW || (unsigned)row >= kOwWindowH) continue;
+    int wx = g_ow.window_x0 + col, wy = g_ow.window_y0 + row;
+    uint8_t tile = OwTileAt(wx, row);
+    // Zones journal placements immediately. Without zones the live
+    // window itself holds pending edits until the next flush.
+    uint8_t edit;
+    if (g_ow_zones && !OwStoreFind(&g_ow.edits, wx, wy, &edit)) continue;
+    if (!OwRaidTarget(v, wx, wy, tile, OwGenTile(g_ow.seed, wx, wy))) continue;
+    if (a->x != wx || a->y != wy || a->tile != tile) {
+      a->x = wx;
+      a->y = wy;
+      a->tile = tile;
+      a->ticks = 0;
+    }
+    if (++a->ticks == 45) {
+      OwSetTile(col, row, kMap16Blank);
+      a->ticks = 0;
+    }
+    return;
+  }
+  a->ticks = 0;
+}
+
+// Kingdom is the only village family. Like 050 it uses the plains table.
+// Use the two walking entries supported by the 053 multi-hit hooks.
+static void SendRaiders(OwRaid *r, OwVillage v, unsigned missing) {
+  int count;
+  const OwEnemyDef *defs = OwEnemyTable(kOwBiomePlains, false, &count);
+  for (int i = 0; i < 9; i++) {
+    if (!(missing & (1u << i))) continue;
+    int k = 11;
+    while (k >= 0 && spr_current_status[k]) k--;
+    if (k < 0) return;  // Retry outstanding arrivals when a slot opens.
+    int wx = (i & 1) ? v.right - i / 2 : v.left + i / 2;
+    int col = wx - g_ow.window_x0, row = v.floor - 1 - g_ow.window_y0;
+    if ((unsigned)col >= kOwWindowW || (unsigned)row >= kOwWindowH) continue;
+    while (row >= 0 && !OwPassable(OwTileAt(wx, row))) row--;
+    if (row < 0) continue;
+    const OwEnemyDef *def = &defs[i ? OwHash3(g_ow.seed + i, v.left, r->night) % 2 : 1];
+    SetSprXYPos(k, col * 16, row * 16);
+    spr_current_status[k] = 1;
+    spr_spriteid[k] = def->sprite;
+    InitializeNormalSpriteRAMTables(k);
+    spr_load_status_table_index[k] = 0xff;
+    spr_property_bits167a[k] |= 4;  // Keep the far edge alive outside the camera.
+    g_ow.spr_hp[k] = i ? 0 : def->hp + 3;
+    g_ow.raider[k] = (OwRaider){.member = i + 1, .sprite = def->sprite};
+    g_ow.spawns++;
+    if (SpawnLog())
+      printf("ow raid f%u member %d slot %d x %d hp %d\n", g_ow.clock, i, k, wx, i ? def->hp : g_ow.spr_hp[k]), fflush(stdout);
+  }
+}
+
+void OwRaidStep(void) {
+  uint32_t phase = g_ow.clock % kOwDayFrames;
+  if (phase && phase < kRaidDusk) return;
+  uint32_t day = g_ow.clock / kOwDayFrames, night = day + (phase != 0);
+  OwRaid *local = OwRaidFind(&g_ow.raids, g_ow.raid_left, night);
+  unsigned present = 0;
+  for (int k = 0; k < kNormalSlots; k++) {
+    OwRaider *a = &g_ow.raider[k];
+    if (!a->member) continue;
+    unsigned bit = 1u << (a->member - 1);
+    int status = spr_current_status[k];
+    if (!local || !(local->survivors & bit) || spr_spriteid[k] != a->sprite || (status != 1 && status != 8)) {
+      // A room reload can clear the entire slot table. Only a defeat
+      // (death animation, shell or conversion) removes a member.
+      if (local && status && status != 1) local->survivors &= ~bit;
+      *a = (OwRaider){0};
+    } else if (!phase || !g_ow.town.count || g_ow.town.left != local->left) {
+      // Unloading the village is not a kill. Recreate survivors on return.
+      spr_current_status[k] = g_ow.spr_hp[k] = 0;
+      *a = (OwRaider){0};
+    } else {
+      present |= bit;
+    }
+  }
+  if (!g_ow.town.count) return;
+  int left = g_ow.town.left;
+  OwRaid *r = OwRaidFind(&g_ow.raids, left, night);
+  if (!r && phase != kRaidDusk) return;
+  OwVillage v = OwVillageAt(g_ow.seed, left);
+  unsigned players = PlayersInVillage(v);
+  if (!phase) {
+    if (SpawnLog())
+      printf("ow raid dawn village %d survivors %u players %u\n", left, r->survivors, players), fflush(stdout);
+    if (!r->survivors) {
+      int reward = 20;
+      for (int p = 0; p < 4; p++)
+        if (OwIsResident(p, left)) reward += 10;
+      for (int p = 0; p < 4; p++)
+        if (players & (1u << p)) g_ow.coins[p] += reward;
+    }
+    return;
+  }
+  if (!r && players) {
+    const char *force = getenv("SMW_OW_RAID");
+    if (force && atoi(force) && !g_ow.raids.forced)
+      g_ow.raids.forced = 1;
+    else if (!OwRaidDue(g_ow.seed, left, day))
+      return;
+    for (int i = 0; i < kRaidSites; i++) {
+      if (g_ow.raids.sites[i].night == night) continue;
+      r = &g_ow.raids.sites[i];
+      int total = 5 + OwHash3(g_ow.seed + 115, left, day) % 5;
+      *r = (OwRaid){left, night, (1u << total) - 1};
+      break;
+    }
+  }
+  if (!r || !r->survivors) return;
+  if (players) {
+    g_ow.raid_left = left;
+    SendRaiders(r, v, r->survivors & ~present);
+  }
+  for (int k = 0; k < kNormalSlots; k++)
+    if (g_ow.raider[k].member && spr_current_status[k] == 8)
+      RaidDamage(k, &g_ow.raider[k], &v);
 }

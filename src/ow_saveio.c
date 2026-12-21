@@ -291,6 +291,7 @@ void OwSaveBoot(void) {
       SetHaveFile(g_loaded.regions[i][0], g_loaded.regions[i][1], true);
   }
   g_ow.claims = g_loaded.claims;
+  g_ow.raids = g_loaded.raids;
   g_ow.dialogue = g_loaded.dialogue;
   memcpy(g_ow.inv, g_loaded.inv, sizeof(g_ow.inv));
   for (int p = 0; p < 4; p++) {
@@ -326,6 +327,7 @@ void OwSaveWrite(void) {
   d.ypos = *(uint16 *)SmwPlayerCtxByte(0, &player_ypos);
   d.clock = g_ow.clock;  // Ticket 049: the day/night clock saves with the world.
   d.claims = g_ow.claims;
+  d.raids = g_ow.raids;
   d.dialogue = g_ow.dialogue;
   memcpy(d.inv, g_ow.inv, sizeof(d.inv));
   for (int p = 0; p < 4; p++) {

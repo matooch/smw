@@ -46,7 +46,7 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
 }
 
 size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
-  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + 4 + (size_t)d->nregions * 8 + 4;
+  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -67,6 +67,11 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   Put(p, talk->next, 4), p += 4;
   for (int i = 0; i < 4; i++, p += 5)
     Put(p, (uint32_t)d->claims.left[i], 4), p[4] = d->claims.house[i];
+  for (int i = 0; i < kRaidSites; i++, p += 12) {
+    const OwRaid *r = &d->raids.sites[i];
+    Put(p, (uint32_t)r->left, 4), Put(p + 4, r->night, 4), Put(p + 8, r->survivors, 4);
+  }
+  Put(p, d->raids.forced, 4), p += 4;
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -80,7 +85,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 1 && in[5] < 4)  // Ticket 102: versions 1-3 describe the old generator's world; their edits mean nothing now.
     return "saved by an older version, for the old world (it is kept as .bad)";
   size_t stride = in[5] == 5 ? 0 : in[5] == 6 ? 12 : kOwRecordBytes;
-  size_t records = 4 * stride + (in[5] >= 8 ? kOwDialogueBytes : 0) + (in[5] >= 9 ? kOwClaimBytes : 0);
+  size_t records = 4 * stride + (in[5] >= 8 ? kOwDialogueBytes : 0) + (in[5] >= 9 ? kOwClaimBytes : 0) +
+                   (in[5] >= 10 ? kOwRaidBytes : 0);
   if (in[5] < 5 || in[5] > kOwSaveVersion)
     return "unknown save version";
   if (n < kHead + records + 4 * kInvBytes + 4 + 4)
@@ -138,7 +144,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       return "bad dialogue cursor";
   }
   if (in[5] >= 9) {
-    const uint8_t *claim = in + kHead + records + 4 * kInvBytes - kOwClaimBytes;
+    const uint8_t *claim = in + kHead + records + 4 * kInvBytes - kOwClaimBytes - (in[5] >= 10 ? kOwRaidBytes : 0);
     for (int i = 0; i < 4; i++, claim += 5) {
       if (!claim[4]) continue;
       int32_t left = (int32_t)(uint32_t)Get(claim, 4);
@@ -150,6 +156,17 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       out->claims.left[i] = left;
       out->claims.house[i] = claim[4];
     }
+  }
+  if (in[5] >= 10) {
+    const uint8_t *q = in + kHead + records + 4 * kInvBytes - kOwRaidBytes;
+    for (int i = 0; i < kRaidSites; i++, q += 12) {
+      OwRaid *r = &out->raids.sites[i];
+      r->left = (int32_t)Get(q, 4);
+      r->night = Get(q + 4, 4);
+      r->survivors = Get(q + 8, 4);
+      if (r->survivors > 511 || (!r->night && r->survivors)) return "bad raid";
+    }
+    out->raids.forced = Get(q, 4);
   }
   const uint8_t *p = in + kHead + records + 4 * kInvBytes + 4;
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))
