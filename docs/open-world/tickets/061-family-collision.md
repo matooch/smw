@@ -31,3 +31,14 @@ exactly like their grassland twins.
       ground with no respawn, digs a hole there (the hole is logged), and the self-check has 0 mismatches.
 - [ ] A frame after digging into cave ground shows the re-tiled cave pieces, not grassland pieces (viewed).
 - [ ] CRLF kept.
+
+## Done (Claude, 2026-12-21)
+Done by Claude after the owner cancelled the Qwen queue (ow/061-family-collision, on 058).
+- **Collision:** the `lm.c` hook now asks `OwFamilyIsGround` / `OwFamilyPiece`, so both family pages (0x2xx and 0x3xx) collide as solid. The Map16 redirect also covers both pages. CRLF kept.
+- **Already done by 057 and 058:** `OwMap16ToTile` reads family pieces as their stock tile, through `OwBiomeBase` → `OwFamilyPiece`. `OwRetileAround` keeps the column's family through `BiomeAt`, and dig and place go through those two.
+- **Not changed:** the selector's `SelSolid` isn't on this chain yet (it's on the 042 branch); it will need the same read-back when the chains are merged.
+- **Checked:**
+  - the walk with `SMW_OW_BIOMECOL=18` and the self-check: 7 ok, 0 mismatches, no respawn;
+  - script 3 with `SMW_OW_BIOMECOL=0` (all cave): 4 edits, and the frame at 290 shows the re-tiled ground in cave pieces with Mario standing on it;
+  - `make test` passes.
+- **Not checked:** sprites standing on family ground.
