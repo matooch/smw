@@ -12,6 +12,8 @@
 #include "smw_rtl.h"
 #include "variables.h"
 
+void MkDir(const char *s);  // main.c
+
 static bool g_joiner, g_tried, g_have, g_spawn;
 static OwSaveData g_loaded;
 static uint8_t g_blob[kOwSaveMax];
@@ -129,6 +131,7 @@ void OwSaveWrite(void) {
   size_t n = OwSaveSerialise(&d, buf, sizeof(buf));
   char path[64], tmp[72];
   Path(path, sizeof(path), ""), Path(tmp, sizeof(tmp), ".tmp");
+  MkDir("saves");  // Ticket 102: the folder may have been removed since the start (a failed write lost the quit save).
   FILE *f = fopen(tmp, "wb");
   if (!f) {
     fprintf(stderr, "Open world: could not write %s\n", tmp);

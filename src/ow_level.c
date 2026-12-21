@@ -164,6 +164,16 @@ void OwLoadWindow(int x0) {
         blocks_map16_table_lo[o] = m & 0xff;
         blocks_map16_table_hi[o] = m >> 8;
       }
+  if (getenv("SMW_OW_WORLDCHECK")) {  // Ticket 102: the table, read back as tiles, against the world (generation plus stored edits).
+    int bad = 0;
+    for (int x = 0; x < kOwWindowW; x++)
+      for (int y = 0; y < kOwWindowH; y++) {
+        int o = TableOffset(x, y);
+        bad += OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8) != OwWorldTile(&g_ow.edits, g_ow.seed, x0 + x, g_ow.window_y0 + y);
+      }
+    printf("ow world check: window x0 %d y0 %d: %d of %d tiles differ from the world\n", x0, g_ow.window_y0, bad, kOwWindowW * kOwWindowH);
+    fflush(stdout);
+  }
   // The window is 32 screens wide; let collision and the camera use all of it.
   misc_screens_in_lvl = 32;
   camera_last_screen_horiz = 32;
@@ -199,9 +209,12 @@ bool OwEditRoom(void) {
   return OwStoreCountAfterFlush(&g_ow.edits, g_ow.seed, g_ow.window_x0, g_ow.window_y0, win) < kOwMaxEdits;
 }
 
-// True if window column c has a solid tile on window row r with air above it.
+// True if window column c has a solid tile on window row r with air above it. Read from the world, not the table: the
+// spawn runs inside the level load, before the table is filled.
 static bool StandsOn(int c, int r) {
-  return r >= 1 && r < kOwWindowH && OwTileAt(g_ow.window_x0 + c, r) != kOwAir && OwTileAt(g_ow.window_x0 + c, r - 1) == kOwAir;
+  int x = g_ow.window_x0 + c, y0 = g_ow.window_y0;
+  return r >= 1 && r < kOwWindowH && OwWorldTile(&g_ow.edits, g_ow.seed, x, y0 + r) != kOwAir &&
+         OwWorldTile(&g_ow.edits, g_ow.seed, x, y0 + r - 1) == kOwAir;
 }
 
 // The window row Mario stands on in column c: the generated surface if the window shows it (and it is not a shaft or a

@@ -124,6 +124,8 @@ void OwBoot(void) {
       g_ow.inv[p].item[8] = kOwItemMushroom, g_ow.inv[p].count[8] = 1;
       g_ow.inv[p].item[9] = kOwItemCape, g_ow.inv[p].count[9] = 1;
       g_ow.inv[p].item[10] = kOwItemFlower, g_ow.inv[p].count[10] = 1;
+      if (atoi(getenv("SMW_OW_GIVE")) == 2)  // Ticket 102: a gold pick in slot 0, to dig through ores (script 16).
+        g_ow.inv[p].item[0] = 51, g_ow.inv[p].count[0] = 1;
     }
   {
     const char *equip = getenv("SMW_OW_EQUIP");

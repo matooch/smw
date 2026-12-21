@@ -727,6 +727,16 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = t < n * 2 ? 0x40 : t >= 10 && t < 12 ? 0x80 : t >= 30 && t < 33 ? 0x200 : 0;
     return true;
   }
+  if (script == 16) {  // Dig straight down (ticket 102, use SMW_OW_GIVE=2: a gold pick in slot 0): Down + Y for 20 frames, then 4 released (a fresh press per tile); prints Mario's window row and the tile under his feet.
+    unsigned t = tick % 24;
+    *pad = t < 20 ? 0x22 : 0;
+    if (t == 0) {
+      int row = ((int16)*(uint16 *)(g_ram + 0x96) + 32) >> 4, col = g_ow.window_x0 + (((int16)*(uint16 *)(g_ram + 0x94) + 8) >> 4);
+      printf("ow dig down t%u: column %d feet row %d (world row %d) tile under %d\n", tick, col, row, row + g_ow.window_y0, OwTileAt(col, row));
+      fflush(stdout);
+    }
+    return true;
+  }
   if (script == 7) {
     static const unsigned t[][2] = { {200, 0xC00}, {210, 0}, {260, 2}, {265, 0}, {300, 0x20}, {305, 0}, {340, 2}, {345, 0}, {380, 2}, {385, 0}, {420, 0x10}, {425, 0}, {460, 0x80}, {465, 0}, {500, 0x80}, {505, 0}, {540, 0x80}, {545, 0}, {580, 2}, {585, 0}, {700, 1}, {740, 0} };
     *pad = 0;
