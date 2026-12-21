@@ -40,22 +40,18 @@ void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint
     d->count[i] = 0;
   }
   uint32_t line = 1 + npc->role * kOwGreetings + (npc->id + d->count[i]) % kOwGreetings;
-  d->player[player] = (OwTalk){npc->id, OwIsNight(clock) ? kOwNightLine : line};
+  d->player[player] = (OwTalk){npc->id, OwIsNight(clock) ? kOwNightLine : line, 0};
   if (++d->count[i] == 0)
     d->count[i] = kOwGreetings;  // Preserve the cycle and reserve zero for unused sites.
 }
 
-void OwTradeOpen(int player, uint32_t npc) {
-  (void)player;
-  (void)npc;  // Ticket 113.
-}
-
-void OwTalkAdvance(OwTalk *talk, int player) {
+void OwTalkAdvance(OwTalk *talk) {
   if (talk->line && talk->line <= kOwGreetings) {
     talk->line = kOwTradeLine;
     return;
   }
   if (talk->line == kOwTradeLine)
-    OwTradeOpen(player, talk->npc);
-  *talk = (OwTalk){0};
+    talk->line = kOwBuy;  // Keep the trader id and the conversation freeze.
+  else
+    *talk = (OwTalk){0};
 }

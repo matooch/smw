@@ -8,6 +8,7 @@
 #include "ow_clock.h"
 #include "ow_hp.h"
 #include "ow_inv.h"
+#include "ow_trade.h"
 #include "ow_items.h"
 #include "ow_level.h"
 #include "ow_mode.h"
@@ -172,6 +173,56 @@ static void DialogueBox(const Canvas *c, int player, int y) {
   }
 }
 
+// A slot's icon with its count at the bottom right, drawn at (x, y) inside a kCell square.
+static void Stack(const Canvas *c, int x, int y, int item, int count) {
+  Icon(c, x + 1, y + 1, item);
+  if (!item)
+    return;
+  int nx = x + 1 + kIcon - 6 * (count > 9 ? 2 : 1) + 1;
+  Number(c, nx + 1, y + kCell - 7, count, 0xff000000);
+  Number(c, nx, y + kCell - 8, count, 0xffffffff);
+}
+
+static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
+  const OwTalk *talk = &g_ow.dialogue.player[player];
+  const OwInv *v = &g_ow.inv[p];
+  OwOffers o = OwTradeOffers(g_ow.seed, talk->npc, v);
+  char label[] = "P1";
+  label[1] += player;
+  Fill(c, 9, y, 238, 28 + rows * 16, 0xff10141c);
+  Text(c, 14, y + 3, label, 0xffffd23f);
+  Text(c, 34, y + 3, "BUY", 0xffffffff);
+  Text(c, 131, y + 3, "SELL", 0xffffffff);
+  Coins(c, 170, y + 3, g_ow.coins[p]);
+  for (int sell = 0; sell <= 1; sell++) {
+    int x = sell ? 131 : 14, n = sell ? o.sells : o.buys;
+    int cursor = talk->line == (sell ? kOwSell : kOwBuy) ? talk->cursor : -1;
+    int start = cursor >= rows ? cursor - rows + 1 : 0;
+    if (!n)
+      Text(c, x + 3, y + 18, "EMPTY", cursor >= 0 ? 0xffffd23f : 0xffa8d8f0);
+    for (int i = start; i < n && i < start + rows; i++) {
+      int sy = y + 14 + (i - start) * 16;
+      int item = sell ? v->item[o.slots[i]] : o.stock[i];
+      int price = OwPrice(item, sell);
+      Fill(c, x, sy, 111, kCell, i == cursor ? 0xffffd23f : 0xff3a4150);
+      Fill(c, x + 1, sy + 1, 109, kCell - 2, 0xff1e222c);
+      if (sell)
+        Stack(c, x + 1, sy, item, v->count[o.slots[i]]);
+      else
+        Icon(c, x + 2, sy + 1, item);
+      Text(c, x + 17, sy + 4, OwItem(item)->name, 0xffffffff);
+      Number(c, x + 108 - 6 * (price >= 100 ? 3 : price >= 10 ? 2 : 1), sy + 4, price,
+             !sell && g_ow.coins[p] < (uint32_t)price ? 0xffff8080 : 0xffffd23f);
+    }
+  }
+  Text(c, 14, y + 16 + rows * 16, "A CONFIRM   B CLOSE", 0xffa8d8f0);
+  if (o.sells > rows) {
+    char pos[12];
+    snprintf(pos, sizeof(pos), "%d/%d", talk->line == kOwSell ? talk->cursor + 1 : 1, o.sells);
+    Text(c, 201, y + 16 + rows * 16, pos, 0xffa8d8f0);
+  }
+}
+
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   if (count > 4)
@@ -214,10 +265,25 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
         Fill(&c, bx, by, fill, 3, 0xffffd23f);
     }
   }
-  int top = 6;
-  for (int i = 0; i < count && first + i < 4; i++) {
-    int player = OwZonePlayer(first + i);
-    if ((!g_ow_zones || player == OwZoneLocalPlayer()) && g_ow.dialogue.player[player].line) {
+  int top = 6, trades = 0, lines = 0;
+  for (int i = first; i < first + count && i < 4; i++) {
+    int player = OwZonePlayer(i);
+    if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
+    int line = g_ow.dialogue.player[player].line;
+    if (line >= kOwBuy) trades++;
+    else if (line) lines++;
+  }
+  // Share the screen vertically when multiple local players are talking.
+  int rows = trades ? ((200 - 32 * lines) / trades - 30) / 16 : 0;
+  if (rows > kOwStockMax) rows = kOwStockMax;
+  for (int i = first; i < first + count && i < 4; i++) {
+    int player = OwZonePlayer(i);
+    if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
+    int line = g_ow.dialogue.player[player].line;
+    if (line >= kOwBuy) {
+      TradeBox(&c, player, i, top, rows);
+      top += 30 + rows * 16;
+    } else if (line) {
       DialogueBox(&c, player, top);
       top += 32;
     }
@@ -227,16 +293,6 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     Fill(&c, 0, g_ow_cam.up, 6, 1, 0xff40ff40), Fill(&c, 0, g_ow_cam.down, 6, 1, 0xffff4040);
     Text(&c, 8, 8, cam, 0xffffffff);
   }
-}
-
-// A slot's icon with its count at the bottom right, drawn at (x, y) inside a kCell square.
-static void Stack(const Canvas *c, int x, int y, int item, int count) {
-  Icon(c, x + 1, y + 1, item);
-  if (!item)
-    return;
-  int nx = x + 1 + kIcon - 6 * (count > 9 ? 2 : 1) + 1;
-  Number(c, nx + 1, y + kCell - 7, count, 0xff000000);
-  Number(c, nx, y + kCell - 8, count, 0xffffffff);
 }
 
 // Ticket 039: the same colors at 40 % brightness, and Icon drawn with them, for crafting

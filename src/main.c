@@ -779,13 +779,23 @@ static bool OwScriptPad(uint32 *pad) {
     script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
   static unsigned tick;
   unsigned s = tick++ / 60 % 10;
-  if (script == 17) {  // FINDVILLAGE: approach the trader, talk, hold right, then A and B.
+  if (script == 17 || script == 18) {  // FINDVILLAGE: approach the trader, talk, hold right, then A and B.
     const OwTalk *talk = &g_ow.dialogue.player[0];
     int x = (int16)*(uint16 *)(g_ram + 0x94), y = (int16)*(uint16 *)(g_ram + 0x96);
     *pad = 0;
     if (tick >= 100 && tick < 400 && g_ow.town.count) {
       int dx = (g_ow.town.left - g_ow.window_x0) * 16 + g_ow.town.actors[0].x - x;
       *pad = talk->line ? 0x80 : dx > 12 ? 0x80 : dx < -12 ? 0x40 : tick % 4 == 0 ? 0x10 : 0;
+    }
+    if (script == 18) {  // Fresh world: confirm, buy, move to Sell, sell one, close.
+      if (tick == 410 || tick == 450 || tick == 550 || tick == 680)
+        *pad = 0x100;
+      if (tick == 580) *pad = 0x80;
+      if (tick == 740) *pad = 1;
+      if (tick % 60 == 0)
+        printf("ow trade t%u: line %u coins %u slot0 %u x%u\n", tick, talk->line, g_ow.coins[0],
+               g_ow.inv[0].item[0], g_ow.inv[0].count[0]), fflush(stdout);
+      return true;
     }
     if (tick == 410 || tick == 450)
       *pad = tick == 410 ? 0x100 : 1;

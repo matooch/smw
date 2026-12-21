@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "ow_trade.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
 #include "ow_edit.h"
@@ -135,6 +136,10 @@ void OwBoot(void) {
   // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0, 30 stone in slot 1 (ticket 039: enough for a bench)
   // and one of each power-up item in bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
   // SMW_OW_EQUIP=N: every player's equip slot starts as item N (debug, ticket 029).
+  // Script 18 starts a fresh world at a trader with enough money for any offer.
+  bool trade_script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 18;
+  if (trade_script)
+    g_ow.coins[0] = 150;
   if (getenv("SMW_OW_GIVE"))
     for (int p = 0; p < 4; p++) {
       g_ow.inv[p].item[0] = kOwDirt, g_ow.inv[p].count[0] = kOwMaxStack;
@@ -159,7 +164,7 @@ void OwBoot(void) {
   if (getenv("SMW_OW_X0"))
     g_ow.window_x0 = (int32_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(long)(kOwRebaseCols - 1));
   g_ow.spawn_x = g_ow.window_x0 + 16;
-  if (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE"))) {
+  if (trade_script || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
     g_ow.spawn_x = OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     printf("ow village: spawn column %d\n", g_ow.spawn_x);
@@ -476,8 +481,19 @@ void OwPlayerInput(int p) {
                                          (int16)player_xpos + 8, (int16)player_ypos + 32);
       if (npc)
         OwTalkStart(&g_ow.dialogue, player, g_ow.town.left, npc, g_ow.clock);
+    } else if (talk->line >= kOwBuy) {
+      if ((press & 0x80) && !(io_controller_press2 & 0x80)) {
+        *talk = (OwTalk){0};
+        v->quiet = 1;
+      } else if ((press & 15) || (io_controller_press2 & 0x80)) {
+        OwTradeInput(talk, g_ow.seed, v, &g_ow.coins[p], (press & 1) - (press >> 1 & 1),
+                     (press >> 2 & 1) - (press >> 3 & 1), io_controller_press2 & 0x80);
+      }
     } else if ((press | io_controller_press2) & 0x80) {
-      OwTalkAdvance(talk, player);
+      if (talk->line == kOwTradeLine && !(io_controller_press2 & 0x80))
+        *talk = (OwTalk){0};
+      else
+        OwTalkAdvance(talk);
       v->quiet = !talk->line;
     }
     if (talk->line || v->quiet) {

@@ -18,7 +18,7 @@ int main(void) {
 	a.inv[2].item[4] = 32, a.inv[2].count[4] = 5, a.inv[2].item[5] = 48, a.inv[2].count[5] = 1;  // Review 036: crafted items save.
 	a.inv[0].equip = kOwItemFlower, a.hp[1] = 13, a.hp[2] = kOwMaxHp;  // Ticket 029: equip and hp are saved.
 	a.clock = 30000;
-	a.dialogue.player[2] = (OwTalk){123, kOwTradeLine};
+	a.dialogue.player[2] = (OwTalk){123, kOwSell, 17};
 	a.dialogue.left[0] = -42, a.dialogue.count[0] = 7, a.dialogue.next = 1;
 	a.player[1] = (OwPlayerRecord){ 3, 4, -1024, 88, 123, 234, 0x87654321u };
 	a.player[3].coins = 100;

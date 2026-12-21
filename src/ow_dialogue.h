@@ -3,9 +3,10 @@
 #include "ow_npc.h"
 
 enum { kOwGreetings = 4, kOwNightLine = 1 + kNpcRoles * kOwGreetings,
-       kOwTradeLine, kOwTalkSites = 64 };
+       kOwTradeLine, kOwBuy, kOwSell, kOwTalkSites = 64 };
 typedef struct {
-  uint32_t npc, line;  // Zero line means closed. NPC ids can themselves be zero.
+  uint32_t npc;
+  uint16_t line, cursor;  // Zero line means closed. NPC ids can themselves be zero.
 } OwTalk;
 typedef struct {
   OwTalk player[4];  // Global player numbers, independent of zone slot order.
@@ -14,7 +15,7 @@ typedef struct {
 } OwDialogue;
 
 void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint32_t clock);
-void OwTalkAdvance(OwTalk *talk, int player);
+void OwTalkAdvance(OwTalk *talk);
 const char *OwTalkText(uint32_t line);
-void OwTradeOpen(int player, uint32_t npc);
+
 #endif

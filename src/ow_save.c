@@ -61,7 +61,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   }
   const OwDialogue *talk = &d->dialogue;
   for (int i = 0; i < 4; i++, p += 8)
-    Put(p, talk->player[i].npc, 4), Put(p + 4, talk->player[i].line, 4);
+    Put(p, talk->player[i].npc, 4), Put(p + 4, talk->player[i].line, 2), Put(p + 6, talk->player[i].cursor, 2);
   for (int i = 0; i < kOwTalkSites; i++, p += 8)
     Put(p, (uint32_t)talk->left[i], 4), Put(p + 4, talk->count[i], 4);
   Put(p, talk->next, 4), p += 4;
@@ -120,8 +120,11 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     OwDialogue *talk = &out->dialogue;
     for (int i = 0; i < 4; i++, q += 8) {
       talk->player[i].npc = Get(q, 4);
-      talk->player[i].line = Get(q + 4, 4);
-      if (talk->player[i].line > kOwTradeLine)
+      // V8 dialogue lines always had zero in their upper two bytes.
+      OwTalk *t = &talk->player[i];
+      t->line = Get(q + 4, 2);
+      t->cursor = Get(q + 6, 2);
+      if (t->line > kOwSell || t->cursor >= kOwSlots || (t->line <= kOwTradeLine && t->cursor))
         return "bad dialogue line";
     }
     for (int i = 0; i < kOwTalkSites; i++, q += 8) {
