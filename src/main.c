@@ -714,6 +714,8 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 // SMW_OW_SCRIPT=13: place-adjacent check (ticket 041): an X tap next to the ground places, then a jump and an X tap
 //   in mid-air is refused (no neighbour); prints Mario's position at both taps.
 // SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
+// SMW_OW_SCRIPT=15: track the first armed Goomba or Koopa ahead and jump onto it; with SMW_OW_ENEMY_HP
+// and SMW_OW_LOG this checks enemy HP (ticket 053).
 static bool OwScriptPad(uint32 *pad) {
   static int script = -1;
   if (script < 0)
@@ -810,6 +812,108 @@ static bool OwScriptPad(uint32 *pad) {
         *pad = t[i][1];
     if (tick == 500 || tick == 700)
       printf("ow slots p0: sel %d open %d | %d x%d, %d x%d\n", g_ow.inv[0].selected, g_ow.inv[0].open, g_ow.inv[0].item[0], g_ow.inv[0].count[0], g_ow.inv[0].item[1], g_ow.inv[0].count[1]), fflush(stdout);
+    return true;
+  }
+  if (script == 15) {  // Stomp the first armed Goomba (or Koopa) repeatedly (ticket 053 enemy HP check).
+    // With SMW_OW_ENEMY_HP and SMW_OW_LOG: each absorbed stomp logs "ow enemy hit", and the last hit
+    // runs SMW's own kill, which clears the slot's HP; the clear is logged below as "cleared". Mario
+    // chases one target slot at a time (kept until that enemy dies) and steers toward it on the ground
+    // and in the air, so the follow-up stomps land even after the enemy walks past him. A Goomba (0x0F)
+    // is preferred because it dies on the last stomp; a green Koopa would instead turn into a shell.
+    static int last_hp[12];   // Last known HP per slot, to log when a slot's HP state is cleared.
+    static int target = -1;   // The slot Mario chases; kept until that enemy dies or leaves.
+    static int jump_hold;     // Frames left to hold the jump button through the arc.
+    static int prev_mx = -1;  // Mario's x last frame, for stuck detection.
+    static int stuck;         // Frames grounded+steering without moving (a ledge or wall in front).
+    int mx = (int)*(uint16 *)(g_ram + 0x94);
+    for (int k = 0; k < 12; k++) {  // Log slots whose HP state was cleared: the enemy died or left.
+      if (last_hp[k] && !g_ow.spr_hp[k])
+        printf("ow s15 slot %d cleared (had hp %d)\n", k, last_hp[k]), fflush(stdout);
+      last_hp[k] = g_ow.spr_hp[k];
+    }
+    // Keep the target while it is still an alive armed enemy (status 8 normal, or 9 stunned, which
+    // recovers); drop it only when its HP state is cleared (it died or left) or it is gone. Keeping a
+    // stunned target stops Mario from bouncing between enemies, so one Goomba takes all three stomps.
+    if (target >= 0 && (!g_ow.spr_hp[target] || (g_ram[0x14C8 + target] != 8 && g_ram[0x14C8 + target] != 9)))
+      target = -1;
+    if (target < 0) {
+      int best = 0x7fffffff;
+      for (int k = 0; k < 12; k++)  // Closest live Goomba with HP first (the ticket's test enemy).
+        if ((g_ram[0x14C8 + k] == 8 || g_ram[0x14C8 + k] == 9) && g_ow.spr_hp[k] && g_ram[0x9E + k] == 0x0F) {
+          int d = (int)GetSprXPos(k) - mx;
+          if (d < 0)
+            d = -d;
+          if (d < best) {
+            best = d;
+            target = k;
+          }
+        }
+      if (target < 0) {
+        best = 0x7fffffff;
+        for (int k = 0; k < 12; k++)  // Else the closest live hooked enemy with HP.
+          if ((g_ram[0x14C8 + k] == 8 || g_ram[0x14C8 + k] == 9) && g_ow.spr_hp[k]) {
+            int d = (int)GetSprXPos(k) - mx;
+            if (d < 0)
+              d = -d;
+            if (d < best) {
+              best = d;
+              target = k;
+            }
+          }
+      }
+    }
+    *pad = 0;
+    // Debug aid (ticket 053 acceptance): keep the test player at full HP so an early side-contact
+    // hit cannot end the run before the three stomps are logged. The stomp path itself is unchanged.
+    if (g_ow.hp[0].hp < kOwMaxHp)
+      OwHpFill(&g_ow.hp[0]);
+    int grounded = !g_ram[0x72];
+    int dx = 0, adx = 0;
+    int want_move = 1;  // With no target Mario always wants to move right to find one.
+    if (target >= 0) {
+      dx = (int)GetSprXPos(target) - mx;
+      adx = dx < 0 ? -dx : dx;
+      want_move = dx > 3 || dx < -3;
+    }
+    // Stuck detection (with or without a target): grounded, wanting to move, but x barely changed.
+    // A ledge or wall in front would otherwise pin Mario and let the Goomba walk into his side;
+    // jump to clear it. This is what lets the run progress past the first obstacle.
+    if (grounded && want_move && prev_mx >= 0 && mx - prev_mx <= 1 && prev_mx - mx <= 1)
+      stuck++;
+    else
+      stuck = 0;
+    prev_mx = mx;
+    if (jump_hold > 0) {  // Keep the jump held through the arc, steering toward the enemy.
+      *pad = 0x01;
+      jump_hold--;
+      if (target >= 0) {
+        if (dx > 3)
+          *pad |= 0x80;
+        else if (dx < -3)
+          *pad |= 0x40;
+      } else {
+        *pad |= 0x80;  // No target: keep pushing right over the obstacle.
+      }
+    } else if (grounded && (stuck > 6 || (target >= 0 && adx <= 44))) {
+      *pad = 0x01;  // Grounded and (blocked or the enemy is within reach): jump.
+      jump_hold = 16;
+    } else if (grounded) {
+      if (target >= 0) {
+        if (dx > 3)
+          *pad |= 0x80;  // Walk toward the enemy.
+        else if (dx < -3)
+          *pad |= 0x40;
+      } else {
+        *pad |= 0x80;  // No armed enemy: walk right to find one.
+      }
+    }
+    if (tick % 120 == 0) {  // Status line: Mario plus every live sprite slot and its enemy HP.
+      printf("ow s15 t%u mx %d my %d air %d st %d tgt %d | ", tick, mx, (int)*(uint16 *)(g_ram + 0x96), g_ram[0x72], g_ram[0x71], target);
+      for (int k = 0; k < 12; k++)
+        if (g_ram[0x14C8 + k])
+          printf("s%d id%02x st%d x%d hp%d ", k, g_ram[0x9E + k], g_ram[0x14C8 + k], (int)GetSprXPos(k), g_ow.spr_hp[k]);
+      printf("\n"), fflush(stdout);
+    }
     return true;
   }
   if (script) {

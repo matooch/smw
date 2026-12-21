@@ -5,6 +5,7 @@
 #include "snes/ppu.h"
 #include "variables.h"
 #include "ow_mode.h"
+#include "ow_enemy.h"
 
 void (*kProcessMinorExtendedSprites_MinorExtendedSpritesPtrs[12])(uint8 k) = {
     &ProcessMinorExtendedSprites_Return, &MExtSpr01_BrickPiece,  &MExtSpr02_SmallStar,   &MExtSpr03_EggShell,
@@ -2557,6 +2558,10 @@ void CheckPlayerFireballToNormalSpriteCollision(uint8 k) {  // 02a0ac
         if (StandardSpriteToSpriteCollisionChecks_CheckContact(&ci)) {
           if (ext_spr_spriteid[v1] != 17)
             ExtSpr05_MarioFireball_02A045(v1);
+          // Open-world enemy HP (ticket 053): a fireball on a Goomba or green Koopa with
+          // HP left takes 1 HP and the fireball is removed; only the last hit kills.
+          if (OwEnemyFireballHit(i))
+            continue;
           if ((spr_property_bits166e[i] & 0x10) == 0) {
             if ((spr_property_bits190f[i] & 8) != 0) {
               if (++spr_table1528[i] >= 5) {

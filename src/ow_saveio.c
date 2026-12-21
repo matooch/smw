@@ -89,6 +89,7 @@ void OwSaveBoot(void) {
   memcpy(g_ow.inv, g_loaded.inv, sizeof(g_ow.inv));
   for (int p = 0; p < 4; p++)
     g_ow.hp[p].hp = g_loaded.hp[p];  // Ticket 029: HP comes back with the world (armor does not save).
+  g_ow.clock = g_loaded.clock;       // Ticket 049: the day/night clock comes back with the world (0 from a v1/v2 save).
   g_spawn = true;
   fprintf(stderr, "Open world: loaded %u edits, window %d, p0 slots %dx%d %dx%d equip %d hp %d\n", (unsigned)g_loaded.edits.count, g_loaded.window_x0,
           g_ow.inv[0].item[0], g_ow.inv[0].count[0], g_ow.inv[0].item[1], g_ow.inv[0].count[1], g_ow.inv[0].equip, g_ow.hp[0].hp);
@@ -113,6 +114,7 @@ void OwSaveWrite(void) {
   d.window_x0 = g_ow.window_x0;
   d.xpos = *(uint16 *)SmwPlayerCtxByte(0, &player_xpos);
   d.ypos = *(uint16 *)SmwPlayerCtxByte(0, &player_ypos);
+  d.clock = g_ow.clock;  // Ticket 049: the day/night clock saves with the world.
   memcpy(d.inv, g_ow.inv, sizeof(d.inv));
   for (int p = 0; p < 4; p++) {
     d.hp[p] = g_ow.hp[p].hp;         // Ticket 029: HP saves with the world.
