@@ -1,13 +1,17 @@
-// Open-world chunk generator v2 (ticket 034). See ow_gen2.h.
+// Open-world chunk generator v2 (ticket 034, unbounded width in 054). See ow_gen2.h.
 //
-// Pure: every tile of the 4096 x 512 deep world is a function of (seed, world x,
-// world y) only -- no chunk index, no state, no stream order -- so chunks join
-// seamlessly. Integers only (WORKFLOW rule 7): no floats, no rand, no clock reads.
+// Pure: every tile of the (unbounded across, 512 deep) world is a function of
+// (seed, world x, world y) only -- no chunk index, no state, no stream order --
+// so chunks join seamlessly. Integers only (WORKFLOW rule 7): no floats, no
+// rand, no clock reads. Ticket 054: no side walls, chunk cx in [-31250, 31249]
+// (tile x in [-1,000,000, 999,999]); every product that can pass 2^31 at that
+// range uses int64_t, and every coordinate->cell division floors so negative
+// coordinates land in the right cell (no seam or mirror at x = 0).
 //
 // Layers (tuned constants below):
 //   1. Biomes: OwFractal1 at ~600-column scale, value split into 4 bands.
 //   2. Surface: around row 120, OwFractal1 hills, amplitude per biome;
-//      the first/last 4 columns and last 4 rows are bedrock.
+//      the last 4 rows are bedrock floor (walls removed by 054).
 //   3. Materials: biome top tile, 3-6 dirt rows (sand in desert), stone below;
 //      gravel/clay patches in stone everywhere; mud below the mud row; ice in
 //      snow columns. Patch scales are large (ticket 048) so materials form
@@ -23,6 +27,19 @@
 #include "ow_gen2.h"
 #include "ow_noise.h"
 #include "ow_rng.h"
+
+// Floor division by a positive divisor (ticket 054): C truncates toward zero,
+// and trunc(-x/d) == -trunc(x/d), so truncated cell ownership would be a
+// mirror image around x = 0 (shaft bands and ore cells symmetric across 0).
+// Every coordinate -> cell mapping below floors, so the world is seamless and
+// asymmetric across x = 0 (ticket 054's no-symmetry requirement).
+static int GenFloorDiv(int n, int d)
+{
+	int q = n / d;
+	if ((n % d) && ((n < 0) != (d < 0)))
+		q--;
+	return q;
+}
 
 // NOTE (report 034): ow_noise.c's OwFractal1/OwFractal2 saturate to +-kOwOne
 // almost everywhere (FractalSum multiplies the weighted average by kOwOne a
@@ -68,7 +85,6 @@ static int32_t GenFractal2(uint64_t seed, int32_t x, int32_t y, int32_t scale, i
 
 enum {
 	kGenSurfaceRow = 120,   // Mean surface row (0 = top of world)
-	kGenWallCols = 4,       // Bedrock wall columns at each world edge
 	kGenFloorRows = 4,      // Bedrock rows at the world bottom
 	kGenBiomeScale = 600,   // Columns per biome feature (bands come out >= ~150 wide)
 	kGenHillScale = 220,    // Surface hill noise scale
@@ -253,7 +269,7 @@ static int GenIsCave(uint64_t seed, int x, int y, int surf)
 // call carves the same shafts regardless of call order.
 static int GenShaftCarve(uint64_t seed, int x, int y, int surf)
 {
-	int band = x / kGenBand;
+	int band = GenFloorDiv(x, kGenBand);  // Floor: no mirror symmetry at x = 0 (054).
 	int count = 1 + (int)(OwHash3(seed + 0x13198A2Eu, band, 0) % 2u);
 	for (int k = 0; k < count; k++) {
 		int col = band * kGenBand + (int)(OwHash3(seed + 0x13198A2Eu, band, 1 + k) % (uint32_t)kGenBand);
@@ -314,9 +330,10 @@ static OwMat GenOreAt(uint64_t seed, int x, int y, int surf)
 	if (y < kOres[0].y0 - kGenVeinMax || y > kOres[kOreCount - 1].y1 + kGenVeinMax)
 		return kMatCount;
 	// Cells that could reach (x, y): the veins stay within kGenVeinMax steps
-	// of the centre, and centres live inside the cell.
-	int cx0 = (x - kGenVeinMax) / kGenCell, cx1 = (x + kGenVeinMax) / kGenCell;
-	int cy0 = (y - kGenVeinMax) / kGenCell, cy1 = (y + kGenVeinMax) / kGenCell;
+	// of the centre, and centres live inside the cell. Floor division so the
+	// candidate cells are the right ones for negative x too (054).
+	int cx0 = GenFloorDiv(x - kGenVeinMax, kGenCell), cx1 = GenFloorDiv(x + kGenVeinMax, kGenCell);
+	int cy0 = GenFloorDiv(y - kGenVeinMax, kGenCell), cy1 = GenFloorDiv(y + kGenVeinMax, kGenCell);
 	for (int cy = cy0; cy <= cy1; cy++) {
 		for (int cx = cx0; cx <= cx1; cx++) {
 			// Cell hash: picks the kind and supplies the vein shape.
@@ -401,8 +418,9 @@ static OwMat GenOreAt(uint64_t seed, int x, int y, int surf)
 
 static OwMat GenTile(uint64_t seed, int x, int y, int surf, OwBiome biome)
 {
-	if (x < kGenWallCols || x >= kOwWorld2W - kGenWallCols || y >= kOwWorld2H - kGenFloorRows)
-		return kMatBedrock;  // Walls and floor.
+	// Unbounded across (054): no side walls, the world only ends at the bottom.
+	if (y >= kOwWorld2H - kGenFloorRows)
+		return kMatBedrock;  // Floor.
 	if (y < surf)
 		return kMatAir;
 	// Ores first (ticket 052): a vein tile survives even where a cave or
@@ -426,6 +444,10 @@ static OwMat GenTile(uint64_t seed, int x, int y, int surf, OwBiome biome)
 
 void OwGenChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 {
+	// Unbounded across (054): cx is any int32 (the valid range is
+	// [kOwGen2MinCx, kOwGen2MaxCx]); only depth is bounded. cx * kOwChunk stays
+	// within +-1,000,000, so int32 is safe here; everything downstream that can
+	// pass 2^31 uses int64 (ow_noise.c).
 	int surf[kOwChunk];
 	OwBiome biome[kOwChunk];
 	for (int col = 0; col < kOwChunk; col++) {
@@ -437,8 +459,8 @@ void OwGenChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 		int y = cy * kOwChunk + row;
 		for (int col = 0; col < kOwChunk; col++) {
 			int x = cx * kOwChunk + col;
-			// Out-of-world is bedrock (defensive; the world is chunk-aligned).
-			out[row][col] = (uint8_t)((x < 0 || x >= kOwWorld2W || y < 0 || y >= kOwWorld2H)
+			// Out of world depth is bedrock (defensive; the world is chunk-aligned).
+			out[row][col] = (uint8_t)((y < 0 || y >= kOwWorld2H)
 				? kMatBedrock : GenTile(seed, x, y, surf[col], biome[col]));
 		}
 	}

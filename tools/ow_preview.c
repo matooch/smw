@@ -1,18 +1,20 @@
-// World preview image tool (ticket 035): draws the whole generated
-// 4096 x 512 open world to a 24-bit BMP, one pixel per tile, so the
-// generator can be judged by eye without playing. Standalone: links only
+// World preview image tool (tickets 035, 054): draws the generated open
+// world to a 24-bit BMP, one pixel per tile, so the generator can be judged
+// by eye without playing. The world is unbounded across (054): full mode
+// draws kPreviewCols columns starting at X0. Standalone: links only
 // ow_gen2.c, ow_noise.c and ow_rng.c -- no game code, no ROM data.
 //
 // Usage:
-//   ow_preview SEED OUT.bmp [scale]        whole world: 4096/scale x 512/scale px
-//   ow_preview SEED OUT.bmp crop X Y W H   2x-zoom crop: W x H tiles at (X, Y),
+//   ow_preview SEED OUT.bmp [scale] [x0]  full mode: kPreviewCols/scale x 512/scale px,
+//                                         columns [x0, x0 + kPreviewCols) (x0 defaults to 0)
+//   ow_preview SEED OUT.bmp crop X Y W H  2x-zoom crop: W x H tiles at (X, Y),
 //                                          each tile drawn as a 2x2 pixel block
 //
 // Full mode: the top 4 pixel rows are a band colored by OwBiomeAt. The
 // world's top rows are always air (the surface is at row 100 or lower), so
-// the band overwrites only sky and the image stays 4096 x 512 at scale 1.
-// Air gets two colors: sky blue above the surface, dark gray below it
-// (cave air). Material counts are printed to stdout.
+// the band overwrites only sky and the image stays kPreviewCols x 512 at
+// scale 1. Air gets two colors: sky blue above the surface, dark gray below
+// it (cave air). Material counts are printed to stdout.
 //
 // BMP layout follows src/frame_dump.c (ticket 013): 54-byte header,
 // bottom-up BGR rows, padded to 4 bytes.
@@ -62,7 +64,17 @@ static const TColor kBiomeColors[kBiomeCount] = {
 	{ "snow", 232, 238, 244 },
 };
 
-enum { kBandRows = 4 };  // Height of the biome band at the top of full-mode images.
+enum { kBandRows = 4, kPreviewCols = 4096 };  // Band height; columns drawn in full mode.
+
+// Floor division by a positive divisor (mirrors ow_gen2.c; tools link no
+// generator internals).
+static int FloorDiv(int n, int d)
+{
+	int q = n / d;
+	if ((n % d) && ((n < 0) != (d < 0)))
+		q--;
+	return q;
+}
 
 static void Put16(uint8_t *p, uint16_t v)
 {
@@ -160,19 +172,24 @@ static void PrintCounts(const char *what, uint64_t seed, const int64_t counts[kM
 	}
 }
 
-// Full world: image (4096/scale) x (512/scale), one pixel per scale x scale
-// tile block (the block's top-left tile), biome band over the top 4 rows.
-static int RunFull(uint64_t seed, const char *out, int scale)
+// Full mode: image (kPreviewCols/scale) x (512/scale), one pixel per scale x
+// scale tile block (the block's top-left tile), biome band over the top 4
+// rows. Draws columns [x0, x0 + kPreviewCols) of the unbounded world (054).
+static int RunFull(uint64_t seed, const char *out, int scale, int x0)
 {
 	if (scale < 1) {
 		fprintf(stderr, "ow_preview: scale must be >= 1\n");
 		return 2;
 	}
-	int width = kOwWorld2W / scale;
+	if (x0 < kOwGen2MinCx * kOwChunk || x0 + kPreviewCols > (kOwGen2MaxCx + 1) * kOwChunk) {
+		fprintf(stderr, "ow_preview: start column %d outside the generated range\n", x0);
+		return 2;
+	}
+	int width = kPreviewCols / scale;
 	int height = kOwWorld2H / scale;
 	if (width < 1 || height < 1) {
-		fprintf(stderr, "ow_preview: scale %d too large for the %d x %d world\n",
-			scale, kOwWorld2W, kOwWorld2H);
+		fprintf(stderr, "ow_preview: scale %d too large for the %d x %d preview\n",
+			scale, kPreviewCols, kOwWorld2H);
 		return 2;
 	}
 	uint8_t *img = malloc((size_t)width * (size_t)height * 3);
@@ -185,7 +202,9 @@ static int RunFull(uint64_t seed, const char *out, int scale)
 	int64_t airSky = 0, airUnder = 0;
 	memset(counts, 0, sizeof(counts));
 	for (int cy = 0; cy < kOwWorld2H / kOwChunk; cy++) {
-		for (int cx = 0; cx < kOwWorld2W / kOwChunk; cx++) {
+		for (int cx = FloorDiv(x0, kOwChunk);
+			(int64_t)cx * kOwChunk < (int64_t)x0 + kPreviewCols;
+			cx++) {
 			OwGenChunk(seed, cx, cy, ch);
 			int surf[kOwChunk];
 			for (int col = 0; col < kOwChunk; col++)
@@ -194,6 +213,8 @@ static int RunFull(uint64_t seed, const char *out, int scale)
 				int y = cy * kOwChunk + row;
 				for (int col = 0; col < kOwChunk; col++) {
 					int x = cx * kOwChunk + col;
+					if (x < x0 || x >= x0 + kPreviewCols)
+						continue;  // Chunk overhang of the [x0, x0+kPreviewCols) window.
 					int mat = ch[row][col];
 					if (mat == kMatAir) {
 						if (y < surf[col])
@@ -204,11 +225,11 @@ static int RunFull(uint64_t seed, const char *out, int scale)
 						counts[mat]++;
 					}
 					// Draw only the top-left tile of each scale x scale block.
-					if (scale > 1 && (x % scale != 0 || y % scale != 0))
+					if (scale > 1 && ((x - x0) % scale != 0 || y % scale != 0))
 						continue;
-					int ox = x / scale, oy = y / scale;
+					int ox = (x - x0) / scale, oy = y / scale;
 					if (ox >= width || oy >= height)
-						continue;  // Scale that does not divide the world: clip.
+						continue;  // Scale that does not divide the window: clip.
 					PutPixel(img, width, ox, oy, TileColor(mat, y, surf[col]));
 				}
 			}
@@ -216,7 +237,7 @@ static int RunFull(uint64_t seed, const char *out, int scale)
 	}
 	// Biome band: the top 4 pixel rows, colored by the sampled column's biome.
 	for (int c = 0; c < width; c++) {
-		const TColor *bc = &kBiomeColors[OwBiomeAt(seed, c * scale)];
+		const TColor *bc = &kBiomeColors[OwBiomeAt(seed, x0 + c * scale)];
 		for (int r = 0; r < kBandRows && r < height; r++)
 			PutPixel(img, width, c, r, bc);
 	}
@@ -228,18 +249,19 @@ static int RunFull(uint64_t seed, const char *out, int scale)
 	if (!ok)
 		return 1;
 	PrintCounts("world", seed, counts, airSky, airUnder, total);
-	printf("wrote %s (%d x %d)\n", out, width, height);
+	printf("wrote %s (%d x %d, columns %d..%d)\n", out, width, height, x0, x0 + kPreviewCols - 1);
 	return 0;
 }
 
 // Crop mode: W x H tiles at (X, Y) drawn at 2x zoom (each tile a 2x2 pixel
-// block). No biome band: it is a zoom of one area.
+// block). No biome band: it is a zoom of one area. X is any column of the
+// unbounded world (054); only the generated range is enforced.
 static int RunCrop(uint64_t seed, const char *out, int x0, int y0, int w, int h)
 {
-	if (x0 < 0 || y0 < 0 || w < 1 || h < 1 ||
-		x0 + w > kOwWorld2W || y0 + h > kOwWorld2H) {
-		fprintf(stderr, "ow_preview: crop %d %d %d %d outside the %d x %d world\n",
-			x0, y0, w, h, kOwWorld2W, kOwWorld2H);
+	if (x0 < kOwGen2MinCx * kOwChunk || x0 + w > (kOwGen2MaxCx + 1) * kOwChunk ||
+		y0 < 0 || w < 1 || h < 1 || y0 + h > kOwWorld2H) {
+		fprintf(stderr, "ow_preview: crop %d %d %d %d outside the generated range\n",
+			x0, y0, w, h);
 		return 2;
 	}
 	int width = w * 2, height = h * 2;
@@ -252,8 +274,8 @@ static int RunCrop(uint64_t seed, const char *out, int x0, int y0, int w, int h)
 	int64_t counts[kMatCount];
 	int64_t airSky = 0, airUnder = 0;
 	memset(counts, 0, sizeof(counts));
-	for (int cy = y0 / kOwChunk; cy < (y0 + h - 1) / kOwChunk; cy++) {
-		for (int cx = x0 / kOwChunk; cx < (x0 + w - 1) / kOwChunk; cx++) {
+	for (int cy = FloorDiv(y0, kOwChunk); cy <= FloorDiv(y0 + h - 1, kOwChunk); cy++) {
+		for (int cx = FloorDiv(x0, kOwChunk); cx <= FloorDiv(x0 + w - 1, kOwChunk); cx++) {
 			OwGenChunk(seed, cx, cy, ch);
 			int surf[kOwChunk];
 			for (int col = 0; col < kOwChunk; col++)
@@ -299,8 +321,9 @@ static int RunCrop(uint64_t seed, const char *out, int x0, int y0, int w, int h)
 
 static void Usage(const char *argv0)
 {
-	fprintf(stderr, "usage: %s SEED OUT.bmp [scale]\n", argv0);
+	fprintf(stderr, "usage: %s SEED OUT.bmp [scale] [x0]\n", argv0);
 	fprintf(stderr, "       %s SEED OUT.bmp crop X Y W H\n", argv0);
+	fprintf(stderr, "x0: first world column of full mode (default 0; 054)\n");
 }
 
 int main(int argc, char **argv)
@@ -326,7 +349,7 @@ int main(int argc, char **argv)
 		}
 		return RunCrop(seed, argv[2], (int)vals[0], (int)vals[1], (int)vals[2], (int)vals[3]);
 	}
-	if (argc != 3 && argc != 4) {
+	if (argc != 3 && argc != 4 && argc != 5) {
 		Usage(argv[0]);
 		return 2;
 	}
@@ -337,12 +360,21 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	int scale = 1;
-	if (argc == 4) {
+	if (argc >= 4) {
 		scale = (int)strtol(argv[3], &end, 10);
 		if (*end != 0 || end == argv[3]) {
 			Usage(argv[0]);
 			return 2;
 		}
 	}
-	return RunFull(seed, argv[2], scale);
+	int x0 = 0;
+	if (argc == 5) {
+		long v = strtol(argv[4], &end, 10);
+		if (*end != 0 || end == argv[4]) {
+			Usage(argv[0]);
+			return 2;
+		}
+		x0 = (int)v;
+	}
+	return RunFull(seed, argv[2], scale, x0);
 }
