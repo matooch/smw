@@ -18,6 +18,7 @@
 #include "ow_world.h"
 #include "ow_rebase.h"
 #include "ow_saveio.h"
+#include "ow_enemy.h"
 #include "coop.h"
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
@@ -38,7 +39,7 @@ OwState g_ow;
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(clock); X(spawns);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(clock); X(spawns); X(spr_hp);
   X(edits.count);
   sli->func(sli, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));  // Only the used entries.
 #undef X
@@ -52,7 +53,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(clock); X(spawns); X(edits.count);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(clock); X(spawns); X(spr_hp); X(edits.count);
   h = HashField(h, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));
 #undef X
   return h;
@@ -368,6 +369,7 @@ void OwBootStep(void) {
   if (misc_game_mode == 20) {
     OwRebaseStep();
     OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
+    OwEnemyHpStep();    // Enemy HP per slot (ticket 053): set when a slot becomes alive, cleared when it goes to 0.
   }
 }
 

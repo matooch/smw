@@ -25,6 +25,7 @@ typedef struct OwState {
   uint16_t spawn_x;         // World column of the start position (ticket 027); deaths respawn there.
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.
+  uint8_t spr_hp[12];       // Enemy HP per normal sprite slot (ticket 053): set from OwEnemyBySprite when a slot becomes alive.
   OwWorldEdits edits;       // Stored edits per world column; the window's own edits are in g_ram until OwFlushWindow.
 } OwState;
 extern OwState g_ow;

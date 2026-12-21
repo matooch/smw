@@ -20,10 +20,10 @@ endif
 .PHONY: all clean clean_obj test
 
 # ROM-free unit tests: each tests/X_test.c becomes its own program, no SDL, no ROM.
-# src/ow_mode.c and src/ow_spawn_game.c are excluded: they may include game headers
-# (src/types.h's #pragma warning fails under the tests' -Werror).
+# src/ow_mode.c, src/ow_spawn_game.c and src/ow_enemy.c are excluded: they may include game
+# headers (src/types.h's #pragma warning fails under the tests' -Werror).
 TESTS:=$(wildcard tests/*_test.c)
-OW_SRCS:=$(filter-out src/ow_mode.c src/ow_spawn_game.c src/ow_level.c src/ow_edit.c src/ow_hud.c src/ow_shift.c src/ow_saveio.c src/ow_cam.c,$(wildcard src/ow_*.c))
+OW_SRCS:=$(filter-out src/ow_mode.c src/ow_spawn_game.c src/ow_enemy.c src/ow_level.c src/ow_edit.c src/ow_hud.c src/ow_shift.c src/ow_saveio.c src/ow_cam.c,$(wildcard src/ow_*.c))
 
 all: $(TARGET_EXEC) smw_assets.dat
 $(TARGET_EXEC): $(OBJS) $(RES)

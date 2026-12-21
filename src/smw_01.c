@@ -4,6 +4,7 @@
 #include "snes/ppu.h"
 #include "variables.h"
 #include "assets/smw_assets.h"
+#include "ow_enemy.h"
 
 void (*kUnk_18137[13])(uint8) = {
     &SprStatus00_EmptySlot,   &SprStatus01_Init,         &SprStatus02_Dead,
@@ -3441,6 +3442,10 @@ LABEL_62:;
       spr_decrementing_table1540[sprites_lakitu_cloud_slot_index] = 31;
     return v10 >= 0x1E;
   }
+  // Open-world enemy HP (ticket 053): a plain stomp on a Goomba or green Koopa with HP left
+  // takes 1 HP, bounces Mario and keeps the enemy alive; only the last hit runs the code below.
+  if (OwEnemyStompHit(k))
+    return 0;
   CheckPlayerToNormalSpriteColl_01A8D8(k);
   if (spr_table187b[k]) {
     uint8 v5 = CheckPlayerPositionRelativeToSprite_Bank01_X(k);
