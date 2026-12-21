@@ -1,6 +1,6 @@
 # 068 — Import generated terrain packs as committed original assets
 
-Phase: 9 · Depends on: QUESTIONS G12 (approved by the owner 2026-12-21) · Branch: ow/068-terrain-pack-import · Status: todo · Owner: Sonnet
+Phase: 9 · Depends on: QUESTIONS G12 (approved by the owner 2026-12-21) · Branch: ow/068-terrain-pack-import · Status: done · Owner: Sonnet
 
 ## Goal
 A converter that turns the original packs from `smw-work/out/graphics-atlas/terrain/` into one committed file, plus a
@@ -31,3 +31,15 @@ Read [TILESET_PIPELINE.md](../TILESET_PIPELINE.md) first (§1 layers, §5 discre
 - [ ] The converter builds the file, the loader test reads it back, and a frame's words decode to the same pixels as
       `terrain.png`.
 - [ ] `git status` shows only the files above. The diff has no path into the atlas root.
+
+## Done (Sonnet, 2026-12-21)
+Branch `ow/068-terrain-pack-import` (on 064): c3b4f04 (gfx_encode reads 1-4 bit PNGs; the packs are 4-bit), 410b618
+(converter + `assets/ow_terrain.dat`, 35 packs, 84,950 bytes), dd5265a (loader `OwTerrainPack`/`OwTerrainPackAt`/
+`OwTerrainPackCount`/`OwTerrainMaskToFrame` and tests). Not wired into the game.
+
+## Review (Claude, 2026-12-21)
+**Accept.** Re-ran the converter: same sha1 3c003168…; `make test` exit 0, the Python test matched 3 packs pixel for
+pixel against terrain.png; the diff holds no path into the atlas root. The gfx_encode change keeps its own test
+passing (filter distance stays 1 byte for depth ≤ 8, which is correct). Nits for later: the converter takes an output
+path as a positional second argument, not `-o`; greyscale PNGs are accepted (the generator emits only indexed).
+Tile words use SNES flip bits 14/15 with pack-local tile numbers; 070 adds the slot base and palette row.
