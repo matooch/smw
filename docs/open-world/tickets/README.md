@@ -139,12 +139,16 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 105 | [Co-op: players too far apart vertically](105-coop-vertical-spread.md) | 103 | **dropped**: owner wants independent players (106) |
 | 106 | [Spike: fully independent players (one simulation per zone)](106-spike-independent-players.md) | 103 | spike (Sonnet/Claude) |
 | 107 | [A near-infinite world: unbounded width, sparse edits, region saves](107-unbounded-world.md) | 102, 103 | game (Sonnet) |
+| 117 | [Independent players for real: zones in rollback and online](117-zones-in-game.md) | 106, 107 | netcode (Codex) |
 
 ## Villages ([VILLAGES.md](../VILLAGES.md))
 
 | # | Ticket | Depends on | Kind |
 |---|---|---|---|
-| 108-116 | Day/night look, coins, village generation, NPCs, dialogue, trading, settling, raids, outposts | see VILLAGES.md | to write |
+| 108 | [Day/night tint](108-day-night-tint.md) | 049 | render (Qwen) |
+| 109 | [Coins as currency](109-coins.md) | 036 | game (Qwen) |
+| 110 | [Mushroom Kingdom biome and villages](110-village-gen.md) | 056, 107 | gen (Codex) |
+| 111-116 | NPCs, dialogue, trading, settling, raids, outposts | see VILLAGES.md | to write |
 
 ## Phase 11 — story: the seven keys ([STORY.md](../STORY.md))
 
