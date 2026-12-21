@@ -120,9 +120,15 @@ void OwInvPageFlip(OwInv *v) {
   v->page ^= 1;
 }
 
+int OwListMove(int cursor, int dy, int count) {
+  if (!count) return 0;
+  if (cursor >= count) cursor = count - 1;
+  return (cursor + dy + count) % count;
+}
+
 void OwInvRecipeMove(OwInv *v, int dy) {
   if (dy)
-    v->rcursor = (uint8_t)((v->rcursor + dy + kOwRecipeCount) % kOwRecipeCount);  // Wraps both ways.
+    v->rcursor = OwListMove(v->rcursor, dy, kOwRecipeCount);  // Wraps both ways.
 }
 
 void OwInvCraftPick(OwInv *v) {

@@ -60,6 +60,8 @@ void OwInvPick(OwInv *v);
 void OwInvReturnHeld(OwInv *v);
 // Ticket 039: a lone L / R release while the screen is open flips `page` (the held stack is returned first).
 void OwInvPageFlip(OwInv *v);
+// Clamp after a list shrinks, then wrap one row in either direction.
+int OwListMove(int cursor, int dy, int count);
 // Ticket 039: Up / Down on the crafting page move `rcursor`, wrapping over the recipe count.
 void OwInvRecipeMove(OwInv *v, int dy);
 // Ticket 039: Y on the crafting page crafts the recipe at `rcursor` (see OwCraft).
