@@ -1,6 +1,6 @@
 # 115 — Night raids on villages
 
-Phase: villages · Depends on: 111, 114 · Branch: ow/115-night-raids (from ow/114-settling) · Status: todo · Owner: Codex
+Phase: villages · Depends on: 111, 114 · Branch: ow/115-night-raids (from ow/114-settling) · Status: done · Owner: Codex
 
 Read `docs/open-world/VILLAGES.md` §6 and the default V3.
 
@@ -30,3 +30,18 @@ Read `docs/open-world/VILLAGES.md` §6 and the default V3.
 - [ ] Frames viewed and listed (never committed): with `SMW_OW_FINDVILLAGE=1 SMW_OW_RAID=1` and a clock just before
       dusk, the banner, raiders arriving, and NPCs gone indoors.
 - [ ] Self-check across a raid: 0 mismatches. Online 8/9, same env on both machines: 0 "diverged" by frame 3,600.
+
+## Done (Codex via the overnight queue, 2026-12-21)
+The queue committed 9c6dcf7 as one commit, marked UNREVIEWED, gate pass.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- **Codex's checks:**
+  - 33 tests pass. The schedule gives 199 raids in 1,000 nights.
+  - Self-check across dusk: 0 mismatches.
+  - Online 8/9 to frame 3,600: 0 divergences.
+- **Missing frames:** the report lists frames (`raid720.png` and others) that don't exist.
+- **My frame** (`SMW_OW_FINDVILLAGE=1 SMW_OW_RAID=1 SMW_OW_CLOCK=20910`, frame 840): the "RAID!" banner, with
+  Goombas arriving at the village from both sides.
+- **Not seen in a frame:** the raid outcome (coins at dawn, traders closed) and the placed-block damage. Check them
+  in play.

@@ -1,6 +1,6 @@
 # 114 — Settling: claim a house, respawn there, build in it
 
-Phase: villages · Depends on: 110, 112 · Branch: ow/114-settling (from ow/113-trading) · Status: todo · Owner: Codex
+Phase: villages · Depends on: 110, 112 · Branch: ow/114-settling (from ow/113-trading) · Status: done · Owner: Codex
 
 Read `docs/open-world/VILLAGES.md` §5 and the defaults V2 and V5.
 
@@ -29,3 +29,14 @@ Read `docs/open-world/VILLAGES.md` §5 and the defaults V2 and V5.
 - [ ] The script's log shows claim, allowed mine, refused mine, and respawn at home. Frames viewed and listed (never
       committed).
 - [ ] Self-check: 0 mismatches. Online 8/9 at a village, same env on both machines: 0 "diverged" by frame 3,600.
+
+## Done (Codex via the overnight queue, 2026-12-21)
+The queue committed e1e2c27 as one commit, marked UNREVIEWED, gate pass.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- **Codex's checks:** 32 tests pass; online 8/9 reached frame 3,600 with 0 divergences.
+- **My re-run of script 19** (claim, mine, kill at 700):
+  - The log shows "claimed", "mine refused: protected village tile" for another house, and "respawn p0 home house 3".
+  - Self-check: 0 mismatches.
+- The resident discount touches `ow_trade.c`.
