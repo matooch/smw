@@ -1,6 +1,6 @@
 # 109 — Coins as currency: counter, save, coin blocks
 
-Phase: villages · Depends on: 036 · Branch: ow/109-coins (from ow/int-1221) · Status: todo · Owner: Qwen
+Phase: villages · Depends on: 036 · Branch: ow/109-coins (from ow/int-1221) · Status: partly done · Owner: Qwen
 
 ## Goal
 Each player has a coin count. It is shown on the HUD, saved, and part of the deterministic game state. Coins are
@@ -26,3 +26,15 @@ the currency for trading later (113).
 - [ ] Hit the debug coin block: the log or a frame shows coins going from 0 to 1. Frame viewed.
 - [ ] Save, quit and reload: the coin count is kept.
 - [ ] Self-check walk: 0 mismatches. Online 8/9: 0 "diverged".
+
+## Done (Qwen via the runner, 2026-12-21; time limit hit)
+333b647: the per-player `g_ow.coins[4]` balance, in the save and hash; stock coin hooks in `smw_05.c` (CRLF kept);
+save v6 with a round-trip test.
+
+## Review (Claude, 2026-12-21)
+**Accept as partial.**
+- The build is clean. Self-check walk: 0 mismatches.
+- **Missing:** the HUD coin count and the debug coin block (`SMW_OW_COINBLOCK`). They move to ticket **109b**,
+  queued for Qwen.
+- **Save versions:** 107 also bumped the save format (`world.dat` v5). Check that v6 and v5 don't collide when 109
+  merges with the integration branch.

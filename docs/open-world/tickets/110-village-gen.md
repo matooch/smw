@@ -1,6 +1,6 @@
 # 110 — Mushroom Kingdom biome and generated villages
 
-Phase: villages · Depends on: 056, 107 · Branch: ow/110-village-gen (from ow/int-1221) · Status: todo · Owner: Codex
+Phase: villages · Depends on: 056, 107 · Branch: ow/110-village-gen (from ow/int-1221) · Status: done · Owner: Codex
 
 ## Goal
 Read `docs/open-world/VILLAGES.md` (§1 and §4, using the defaults) and `QUESTIONS.md` V6 (default: a new surface
@@ -36,3 +36,22 @@ biome).
 - [ ] Frames of 2 villages (different seeds), and inside a house, are viewed and listed. Never commit them.
 - [ ] Mining a village block is refused (log line). Self-check walk through a village: 0 mismatches.
 - [ ] Online 8/9: 0 "diverged".
+
+## Done (Codex, 2026-12-21; two runs because of a Codex usage limit)
+Committed by Claude from Codex's uncommitted work:
+- 051d2d2: the biome and `OwVillageAt`.
+- bf6c69c: walk-in houses, protected blocks, no daytime spawns, `SMW_OW_FINDVILLAGE`.
+- c686d68: the art comes from the terrain packs.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- **Codex's checks:**
+  - 27 test targets pass, including village determinism, chunk borders and spacing. Seeds 1-3 give 17-32 villages
+    per 100,000 columns.
+  - Mining a village block is refused (log line).
+  - Online 8/9: 0 divergences.
+- **My checks:**
+  - I viewed a village (three houses with roofs) and a house interior (back wall, furniture, a mushroom tree
+    outside).
+  - I re-ran the village walk self-check after committing: 0 mismatches.
+- **Stand-ins and scope:** furniture uses stand-in graphics. Chest loot, NPCs, claims and outposts are later tickets.
