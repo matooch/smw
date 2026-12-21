@@ -136,6 +136,11 @@ owner wants Terraria/Minecraft-style sprawl, which needs:
   anywhere in the world at any time. This goes beyond the per-player view camera above: the plan is one simulation
   instance per zone (players far apart run in separate game states, swapped each frame; the edit store is shared).
   Spike 106 (S11) tests it. Ticket 105 (bubble on vertical spread) is dropped.
+- **Owner goal (2026-12-21): a near-infinite world** that many players explore at once.
+  - Ticket 107 makes it unbounded across: int32 x, a sparse chunked edit store, a rollback journal instead of copying
+    the store, and region saves. Depth stays 512 rows for now.
+  - Online play is capped at 4 players today (`kMaxLocalPlayers`, the co-op protocol). Going past 4 is its own
+    netcode ticket.
 - **In-game zoom (owner, 2026-12-21):** a setting that draws Mario and the world smaller, at levels such as 75, 66 and
   50%, with the HUD kept full size.
   - It builds on the local co-op zoom (extra rows and sharp-bilinear resampling) and the wide layer-1 drawing.

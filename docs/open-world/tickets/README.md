@@ -138,6 +138,7 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 104 | [Draw the world beyond the window](104-render-beyond-window.md) | 103, 091 | render (Qwen) |
 | 105 | [Co-op: players too far apart vertically](105-coop-vertical-spread.md) | 103 | **dropped**: owner wants independent players (106) |
 | 106 | [Spike: fully independent players (one simulation per zone)](106-spike-independent-players.md) | 103 | spike (Sonnet/Claude) |
+| 107 | [A near-infinite world: unbounded width, sparse edits, region saves](107-unbounded-world.md) | 102, 103 | game (Sonnet) |
 
 ## Phase 11 — story: the seven keys ([STORY.md](../STORY.md))
 
