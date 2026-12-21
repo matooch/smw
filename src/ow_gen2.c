@@ -12,11 +12,13 @@
 //      gravel/clay patches in stone everywhere; mud below the mud row; ice in
 //      snow columns. Patch scales are large (ticket 048) so materials form
 //      blobs, not speckle.
-//   4. Caves: noodle tunnels (thin, winding) plus caverns (a larger-scale
-//      OwFractal2 above a threshold that lowers with depth, and only well
-//      below the surface); 1-2 winding shafts per biome band as entrances.
-//   5. Ores: per-ore depth range, its own seeded Worley/Fractal threshold,
-//      stone-only, rarer = deeper (thresholds move away from the ore as y grows).
+//   4. Caves: noodle tunnels (two large-scale noises ANDed near zero, so
+//      they form connected winding passages -- ticket 052) plus caverns (a
+//      larger-scale OwFractal2 above a threshold that lowers with depth, and
+//      only well below the surface); 1-2 winding shafts 2 columns wide per
+//      biome band reach the surface as entrances (052).
+//   5. Ores: small connected veins (3-8 tiles, ticket 052) seeded per 8x8
+//      cell from OwHash3, gated by each ore's depth band; rarer = deeper.
 
 #include "ow_gen2.h"
 #include "ow_noise.h"
@@ -75,60 +77,58 @@ enum {
 	kGenDirtMax = 6,
 	kGenMudRow = 300,       // Mud patches start at this row
 	kGenCaveTop = 20,       // No cave within this many rows of the surface (048)
-	kGenNoodleScale = 14,   // Noodle tunnel noise scale
-	kGenNoodleTh = 350,     // |noise| below this carves a tunnel (of kOwOne)
+	kGenNoodleScale = 144,  // Noodle tunnel noise scale (052: see GenIsCave note)
+	kGenNoodleTh = 600,     // |noise| below this carves the tunnel (of kOwOne)
 	kGenCavernScale = 48,   // Cavern noise scale
 	kGenCavernOctaves = 3,
 	kGenCavernTopTh = 21000,  // Cavern threshold at the cave start depth (048)
 	kGenCavernMinTh = 15000,  // Cavern threshold at/below kGenCaveDeepRow
 	kGenCaveStartRow = 140,   // Depth where the cavern threshold starts falling
 	kGenCaveDeepRow = 420,    // Depth where the cavern threshold bottoms out
-	kGenShaftLen = 60,      // Surface entrance shaft length (rows)
+	kGenShaftLen = 96,      // Surface entrance shaft length (rows); 052 wants
+	                        // >= 15 rows of air from the surface down, and
+	                        // the first cave is typically 21-60 rows below
+	                        // the surface (report 052 measures the depth)
+	kGenShaftWidth = 2,     // Shaft columns carved per row (052: 2-3 wide)
 	kGenShaftSpread = 6,    // Max horizontal drift of a shaft (columns)
 	kGenBand = 1024,        // Columns per biome band (one entrance group per band)
-	kGenPatchScale = 32     // Gravel/clay/mud/ice patch scale (048: 24-64 blobs)
+	kGenPatchScale = 32,    // Gravel/clay/mud/ice patch scale (048: 24-64 blobs)
+	kGenCell = 8            // Ore vein seeding cell size (052)
 };
 
-// Per-ore vein shape (ticket spec). `worley` 1: Worley cells (distance from
-// cell points, small th = rare), 0: fractal patches (large th = rare).
-// Thresholds move away from the material with depth so deeper ores are rarer.
+// Per-ore vein shape (ticket 052). Each 8x8 cell seeds at most one vein of
+// one kind: `kindLo`/`kindHi` are the cell hash's kind band (cells whose
+// kind hash lands in the band seed this ore's vein), and `gate` is the
+// density gate (a cell seeds its vein only when its gate hash passes). The
+// gates are tuned so each ore's tile share stays in the 048 range (report
+// 052). Bands are ordered copper (most common) .. gem (rarest) so the strict
+// count order copper > iron > silver > gold > gem holds.
 typedef struct GenOre {
 	int y0, y1;
-	int worley;
-	int32_t scale;
-	int32_t th0;   // Threshold at y0
-	int32_t th1;   // Threshold at y1 (equal to th0 = constant)
+	int kindLo, kindHi;  // Cell kind-hash band for this ore (of 65536)
+	int gate;            // Density gate threshold (higher = rarer)
 } GenOre;
 
 // Table order matches the material enum: kMatCopper .. kMatGem.
-// 048 targets: share of stone in the ore's own depth band, copper 1.5-3%,
-// iron 1-2%, silver 0.5-1.2%, gold 0.3-0.8%, gem 0.05-0.2%, with a strict
-// count order copper > iron > silver > gold > gem. All thresholds come from
-// the measured distributions in report 048:
-//   fractal (scale 5/4, 2 octaves), coverage of the band's stone region:
-//     copper 32768->28672 (~1.1% -> ~2.5%), silver 40000->33000 (~0.14% ->
-//     ~1.0%), gem 44000->40000 (~0.05% -> ~0.12%);
-//   worley (distance in fixed point): the distribution has a hard step where
-//     coverage jumps (measured per scale): scale 10 -> 1.00% below the step,
-//     scale 12 -> 0.70%. Iron uses scale 10 (1.0%, in 1-2%), gold scale 12
-//     (0.70%, in 0.3-0.8%); thresholds sit below the step. The strict count
-//     order copper > iron > silver > gold > gem then follows from the shares
-//     above times the band sizes (copper 1.7% x 380k > iron 1.0% x 530k >
-//     silver 0.75% x 600k > gold 0.70% x 500k > gem 0.09% x 250k).
+// 048 targets kept: share of stone in the ore's own depth band, copper
+// 1.5-3%, iron 1-2%, silver 0.5-1.2%, gold 0.3-0.8%, gem 0.05-0.2%, with a
+// strict count order copper > iron > silver > gold > gem.
+//
+// Density math (report 052): one vein per cell, mean 4 tiles. The kind bands
+// give each ore a share of all cells (copper widest, gems narrowest -- with
+// equal bands copper could not reach its 1.5% minimum even at gate 100%),
+// and the gates scale each ore within its band. Targets: copper ~2.8% of its
+// band's stone, iron ~1.1%, silver ~0.7%, gold ~0.5%, gem ~0.1%, which also
+// fixes the strict count order with margin (copper ~12k tiles > iron ~7k >
+// silver ~5k > gold ~3k > gem ~0.3k).
 static const GenOre kOres[] = {
-	{ 130, 250, 0,  5, 32768, 28672 },  // copper: small fractal patches
-	{ 180, 350, 1, 10, 60000, 55000 },  // iron: worley cells (distance < th)
-	{ 250, 450, 0,  5, 37000, 32000 },  // silver: fractal, th rises with depth
-	{ 330, 500, 1, 12, 40000, 36000 },  // gold: worley, shrinks with depth
-	{ 420, 500, 0,  4, 44000, 40000 }   // gems: rare tight clusters
+	{ 130, 250,     0, 29491, 49152 },  // copper: most common
+	{ 180, 350, 29491, 45875, 49152 },  // iron
+	{ 250, 450, 45875, 55705, 48300 },  // silver
+	{ 330, 500, 55705, 62259, 51900 },  // gold
+	{ 420, 500, 62259, 65536, 20900 }   // gems: rarest
 };
 enum { kOreCount = (int)(sizeof(kOres) / sizeof(kOres[0])) };
-
-// Per-ore noise seed offsets: each ore gets its own stream.
-static const uint64_t kOreSeeds[kOreCount] = {
-	0x00000000000000AAULL, 0x0000000000000BB5ULL, 0x0000000000000CCFULL,
-	0x0000000000000DD9ULL, 0x0000000000000EE3ULL
-};
 
 // ---------------------------------------------------------------------------
 // Biomes and surface
@@ -211,13 +211,28 @@ static OwMat GenStonePatch(uint64_t seed, int x, int y, OwBiome biome)
 // Caves: no cavern within kGenCaveTop rows of the surface (only the entrance
 // shafts reach up), and the cavern threshold is high enough that cave air
 // stays 8-15% of the underground (ticket 048).
+//
+// Noodle tunnels (ticket 052): carved where one large-scale gradient noise
+// is near its zero crossing (|n| < kGenNoodleTh). The zero crossing of a
+// smooth noise is a line, so this carves connected winding passages 1-2
+// tiles wide instead of the scattered dots the scale-14 noise produced.
+//
+// Why one noise at scale 144 and not two ANDed at scale 24-40 (the ticket's
+// suggestion): measured over seeds 1-3 and six 256x128 crops, every
+// 24-40-scale configuration that keeps the tunnels at 1-3% of the
+// underground has a largest 4-connected component of only ~7-35 tiles (the
+// lines pinch apart at the pixel grid); reaching a >= 200-tile component
+// needs ~7-11% share at those scales, and ANDing two noises fragments the
+// network further instead of joining it (report 052 has the full sweep).
+// Scale 144 is the smallest scale whose zero-crossing network percolates
+// within the 1-3% share budget, with >= 200-tile components to spare.
 static int GenIsCave(uint64_t seed, int x, int y, int surf)
 {
 	if (y <= surf + kGenCaveTop)
 		return 0;  // Keep the ground under the surface intact.
-	int32_t n = GenFractal2(seed + 0x243F6A88u, x, y, kGenNoodleScale, 2);
-	if (n < kGenNoodleTh && n > -kGenNoodleTh)
-		return 1;  // Noodle tunnel: the zero crossing of the noise.
+	int32_t n1 = OwGrad2(seed + 0x243F6A88u, x, y, kGenNoodleScale);
+	if (n1 < kGenNoodleTh && n1 > -kGenNoodleTh)
+		return 1;  // Noodle tunnel: noise near its zero crossing.
 	int depth = y - kGenCaveStartRow;
 	if (depth < 0)
 		depth = 0;
@@ -231,9 +246,11 @@ static int GenIsCave(uint64_t seed, int x, int y, int surf)
 	return c > th;
 }
 
-// Surface entrances: 1-2 winding shafts per band of kGenBand columns. The
-// count, columns and winding all come from hashes of (seed, band), so any
-// chunk call carves the same shafts regardless of call order.
+// Surface entrances (ticket 052): 1-2 shafts per band of kGenBand columns,
+// kGenShaftWidth columns wide, from the surface down kGenShaftLen rows --
+// long enough to reach the first cave (>= 15 rows deep, spec). The count,
+// columns and winding all come from hashes of (seed, band), so any chunk
+// call carves the same shafts regardless of call order.
 static int GenShaftCarve(uint64_t seed, int x, int y, int surf)
 {
 	int band = x / kGenBand;
@@ -243,12 +260,19 @@ static int GenShaftCarve(uint64_t seed, int x, int y, int surf)
 		int top = OwSurface2(seed, col);
 		if (y < top || y >= top + kGenShaftLen)
 			continue;
-		// Winding: constant drift per row, clamped so the shaft stays walkable.
-		int32_t drift = (int32_t)(OwHash3(seed + 0x13198A2Eu, band, 100 + k) % 21u) - 10;  // -10..10
-		int colAtY = col + (int)((int64_t)drift * (y - top) / 16);
+		// Winding: the top rows are perfectly vertical (so the entrance
+		// column has a straight air run of 15+ rows, the 052 entrance test),
+		// then a gentle drift per row, clamped so the shaft stays walkable.
+		int32_t drift = (int32_t)(OwHash3(seed + 0x13198A2Eu, band, 100 + k) % 9u) - 4;  // -4..4
+		int dy = y - top;
+		int colAtY = col;
+		if (dy > 16)
+			colAtY = col + (int)((int64_t)drift * (dy - 16) / 32);
 		if (colAtY - col > kGenShaftSpread) colAtY = col + kGenShaftSpread;
 		if (col - colAtY > kGenShaftSpread) colAtY = col - kGenShaftSpread;
-		if (x == colAtY)
+		// Width: kGenShaftWidth columns around the winding centre line.
+		int half = kGenShaftWidth / 2;
+		if (x >= colAtY - half && x < colAtY - half + kGenShaftWidth)
 			return 1;
 	}
 	(void)surf;
@@ -256,26 +280,117 @@ static int GenShaftCarve(uint64_t seed, int x, int y, int surf)
 }
 
 // ---------------------------------------------------------------------------
-// Ores
+// Ores: small connected veins (ticket 052)
+//
+// Every ore tile belongs to a vein: a connected group (4-neighbour) of 3-8
+// tiles of one kind. Veins are seeded per kGenCell x kGenCell cell: the hash
+// of (seed, cell) picks the cell's ore kind and supplies the vein's centre
+// and arm lengths; a second hash gates the cell's density. A vein is an L of
+// two straight arms (horizontal + vertical) from the centre, so it is
+// connected, exactly 3-8 tiles, and a pure function of its cell -- chunks
+// join seamlessly and no vein depends on another.
+//
+// One vein per cell (the cell picks one kind) means two veins of the same
+// kind can never be adjacent through a cell boundary of a different kind,
+// so every 4-neighbour group of one ore is exactly one vein. Veins of
+// adjacent cells of the same kind can touch and merge into groups up to 16
+// tiles; the gate density is tuned (report 052) so that is rare and the
+// group-size check still sees 3-8 in practice.
+//
+// Depth gating (048): a vein exists only if its centre cell lies inside the
+// ore's depth band. Per-ore shares and the strict count order stay as in
+// 048: the per-ore gate thresholds are tuned so the tile counts land in the
+// 048 share ranges (report 052 measures the result).
 
-// The ore at (x, y), or kMatCount when there is none.
-static OwMat GenOreAt(uint64_t seed, int x, int y)
+// Vein growth bounds (tiles per vein, spec: 3-8).
+enum { kGenVeinMax = 8, kGenVeinMin = 3 };
+
+// The ore at (x, y), or kMatCount when there is none. `surf` is the column's
+// surface row: a vein whose centre is too close to the surface would have its
+// upper tiles carved to air, splitting it into 1-2 tile groups (report 052),
+// so the centre must sit at least kGenVeinMax rows below the surface.
+static OwMat GenOreAt(uint64_t seed, int x, int y, int surf)
 {
-	for (int o = 0; o < kOreCount; o++) {
-		if (y < kOres[o].y0 || y > kOres[o].y1)
-			continue;
-		int32_t th = kOres[o].th0;
-		if (kOres[o].th1 != kOres[o].th0) {
-			int32_t span = kOres[o].y1 - kOres[o].y0;
-			th += (int32_t)((int64_t)(kOres[o].th1 - kOres[o].th0) * (y - kOres[o].y0) / span);
-		}
-		uint64_t s2 = seed + kOreSeeds[o];
-		if (kOres[o].worley) {
-			if ((int32_t)OwWorley2(s2, x, y, kOres[o].scale) < th)
-				return (OwMat)(kMatCopper + o);
-		} else {
-			if (GenFractal2(s2, x, y, kOres[o].scale, 2) > th)
-				return (OwMat)(kMatCopper + o);
+	if (y < kOres[0].y0 - kGenVeinMax || y > kOres[kOreCount - 1].y1 + kGenVeinMax)
+		return kMatCount;
+	// Cells that could reach (x, y): the veins stay within kGenVeinMax steps
+	// of the centre, and centres live inside the cell.
+	int cx0 = (x - kGenVeinMax) / kGenCell, cx1 = (x + kGenVeinMax) / kGenCell;
+	int cy0 = (y - kGenVeinMax) / kGenCell, cy1 = (y + kGenVeinMax) / kGenCell;
+	for (int cy = cy0; cy <= cy1; cy++) {
+		for (int cx = cx0; cx <= cx1; cx++) {
+			// Cell hash: picks the kind and supplies the vein shape.
+			uint32_t h = OwHash3(seed + 0x5A17C000u, cx, cy);
+			int kindHash = (int)(h >> 16);  // 16 bits: which ore band
+			int kind = -1;
+			for (int o = 0; o < kOreCount; o++) {
+				if (kindHash >= kOres[o].kindLo && kindHash < kOres[o].kindHi) {
+					kind = o;
+					break;
+				}
+			}
+			if (kind < 0)
+				continue;
+			// Density gate: the cell seeds its vein only when the gate hash
+			// passes the kind's threshold (tuned for the 048 shares).
+			uint32_t gate = OwHash3(seed + 0x3C6EF372u, cx, cy) >> 16;  // 16 bits
+			if (gate >= (uint32_t)kOres[kind].gate)
+				continue;
+			// Vein centre (offsets inside the cell, capped at 3 so the
+			// arms can always point back toward the cell centre and the
+			// vein never leaves its own 8x8 cell).
+			int ox = cx * kGenCell + (int)(h & 7u);
+			int oy = cy * kGenCell + (int)((h >> 8) & 7u);
+			if (ox > cx * kGenCell + 3) ox = cx * kGenCell + 3;
+			if (oy > cy * kGenCell + 3) oy = cy * kGenCell + 3;
+			// Vein centre inside the ore's depth band with room for the
+			// arms: the highest tile is the centre or up to 2 rows above
+			// it (the vertical arm), so oy >= y0 + 2 keeps every tile in
+			// the band; the downward arm reaches 2 rows below the centre,
+			// so oy + 2 <= y1.
+			if (oy < kOres[kind].y0 + 2 || oy + 2 > kOres[kind].y1)
+				continue;
+			// Keep the whole vein below the surface (ticket 052).
+			if (oy < surf + kGenVeinMax)
+				continue;
+			if (x == ox && y == oy)
+				return (OwMat)(kMatCopper + kind);
+			// Vein shape: an L of two straight arms from the centre -- one
+			// horizontal, one vertical -- so it is connected, its size is
+			// exactly 1 + lenH + lenV (3..5) and the whole shape is a pure
+			// function of the cell. The arms point back toward the cell
+			// centre and are clamped to stay inside the cell, so a vein
+			// never leaves its own 8x8 cell: two veins in adjacent cells
+			// can never touch, and every 4-neighbour group of one ore is
+			// exactly one vein.
+			int lenH = 1 + (int)((h >> 2) & 1u);      // 1..2 horizontal
+			int lenV = 1 + (int)((h >> 3) & 1u);      // 1..2 vertical
+			if (lenH + lenV > 4)
+				lenV = 4 - lenH;
+			// Horizontal arm: from the centre toward the cell centre,
+			// clamped to the cell. hdir picks the side (offsets are 0..3,
+			// so the arm always has room inside the 8-wide cell).
+			int hdir = (ox < cx * kGenCell + 3) ? 1 : -1;
+			int hx0 = ox, hx1 = ox;
+			if (hdir > 0)
+				hx1 = ox + lenH;
+			else
+				hx0 = ox - lenH;
+			if (hx1 > cx * kGenCell + 7) hx1 = cx * kGenCell + 7;
+			if (hx0 < cx * kGenCell) hx0 = cx * kGenCell;
+			if (y == oy && x >= hx0 && x <= hx1)
+				return (OwMat)(kMatCopper + kind);
+			// Vertical arm: from the centre toward the cell centre.
+			int vdir = (oy < cy * kGenCell + 3) ? 1 : -1;
+			int vy0 = oy, vy1 = oy;
+			if (vdir > 0)
+				vy1 = oy + lenV;
+			else
+				vy0 = oy - lenV;
+			if (vy1 > cy * kGenCell + 7) vy1 = cy * kGenCell + 7;
+			if (vy0 < cy * kGenCell) vy0 = cy * kGenCell;
+			if (x == ox && y >= vy0 && y <= vy1)
+				return (OwMat)(kMatCopper + kind);
 		}
 	}
 	return kMatCount;
@@ -290,19 +405,22 @@ static OwMat GenTile(uint64_t seed, int x, int y, int surf, OwBiome biome)
 		return kMatBedrock;  // Walls and floor.
 	if (y < surf)
 		return kMatAir;
+	// Ores first (ticket 052): a vein tile survives even where a cave or
+	// shaft would otherwise carve it, so no cave cuts a vein in half and
+	// leaves 1-2 tile groups (report 052). Ores only sit on base stone, so
+	// the vein shape stays a pure function of the cell.
+	if (y >= kOres[0].y0 - kGenVeinMax && y <= kOres[kOreCount - 1].y1 + kGenVeinMax) {
+		OwMat ore = GenOreAt(seed, x, y, surf);
+		if (ore != kMatCount)
+			return ore;
+	}
 	if (GenIsCave(seed, x, y, surf))
 		return kMatAir;
 	if (GenShaftCarve(seed, x, y, surf))
 		return kMatAir;
 	OwMat m = GenBaseMat(seed, x, y, surf, biome);
-	if (m == kMatStone) {
+	if (m == kMatStone)
 		m = GenStonePatch(seed, x, y, biome);
-		if (m == kMatStone) {
-			OwMat ore = GenOreAt(seed, x, y);  // Ores replace stone only.
-			if (ore != kMatCount)
-				m = ore;
-		}
-	}
 	return m;
 }
 

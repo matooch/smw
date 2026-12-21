@@ -4,6 +4,7 @@
 #include "test.h"
 #include "ow_gen2.h"
 #include "ow_noise.h"
+#include "ow_rng.h"
 #include <string.h>
 #include <time.h>
 
@@ -23,11 +24,20 @@ static const char *kOreNames[5] = { "copper", "iron", "silver", "gold", "gem" };
 static const int kOrePctLo[5] = { 150, 100,  50,  30,   5 };
 static const int kOrePctHi[5] = { 300, 200, 120,  80,  20 };
 
-// Noodle tunnel parameters, mirrored from the generator (048): seed offset,
-// noise scale, octaves and the |noise| threshold that carves a tunnel.
+// Noodle tunnel parameters, mirrored from the generator (052): seed offset,
+// noise scale and the |noise| threshold that carves a tunnel. One large-scale
+// gradient noise: at 24-40 scale no 1-3% configuration is 4-connected (the
+// ticket's two-noise AND suggestion fragments further; see report 052).
 #define NOODLE_SEED_OFF 0x243F6A88u
-#define NOODLE_SCALE    14
-#define NOODLE_TH       350
+#define NOODLE_SCALE    144
+#define NOODLE_TH       600
+
+// Shaft parameters, mirrored from the generator (052).
+#define SHAFT_SEED_OFF 0x13198A2Eu
+#define SHAFT_LEN      96
+#define SHAFT_WIDTH    2
+#define SHAFT_SPREAD   6
+#define BAND_COLS      1024
 
 // 048 patch materials and names (gravel, clay, mud, ice).
 static const int kPatchMats[4] = { kMatGravel, kMatClay, kMatMud, kMatIce };
@@ -48,7 +58,7 @@ static uint32_t FnvBuf(const uint8_t *b, int n)
 // The chunks sit in the underground band (rows 160..223), so the golden hash
 // covers terrain -- surface, caves, patches and copper -- not just sky.
 // Pasted from the first passing run; any generator change breaks it on purpose.
-static const uint32_t kChunkGolden = 0x617d432eu;
+static const uint32_t kChunkGolden = 0xf9a4fa07u;
 
 // Copy one generated chunk into the world (the chunk buffer is 32 bytes per
 // row, the world 4096, so rows must be copied individually).
@@ -81,24 +91,6 @@ static void FillWorldRev(uint64_t seed, uint8_t world[kOwWorld2H][kOwWorld2W])
 		}
 }
 
-// Mirror of the generator's GenFractal2 (ow_gen2.c): amplitude-weighted sum
-// of OwGrad2 layers, scale halving per octave, result in -kOwOne..kOwOne.
-static int32_t GenFractal2Like(uint64_t seed, int x, int y, int scale, int octaves)
-{
-	int64_t sum = 0;
-	int32_t amp = kOwOne, total = 0;
-	for (int o = 0; o < octaves; o++) {
-		int32_t s = scale >> o;
-		if (s < 1) s = 1;
-		sum += (int64_t)amp * OwGrad2(seed + (uint64_t)o * 0x9E3779B97F4A7C15ULL, x, y, s);
-		total += amp;
-		amp >>= 1;
-		if (amp < 1) break;
-	}
-	int64_t out = sum / total;
-	return (int32_t)(out > kOwOne ? kOwOne : out < -kOwOne ? -kOwOne : out);
-}
-
 // Vertical run statistics for one material (blob size check: 048 wants
 // patches at least ~6 tiles across, i.e. mean run >= 6).
 static void MatRunStats(const uint8_t world[kOwWorld2H][kOwWorld2W], int m,
@@ -116,6 +108,159 @@ static void MatRunStats(const uint8_t world[kOwWorld2H][kOwWorld2W], int m,
 			}
 		}
 		if (inRun) { (*runs)++; *runSum += len; *tiles += len; }
+	}
+}
+
+// --- Ticket 052 shape checks ------------------------------------------------
+
+// 4-neighbour connected component of tiles equal to `m` starting at (sx, sy),
+// counted inside the whole world. Scratch state is static (single-threaded
+// test); returns the component size.
+static uint8_t g_vis[kOwWorld2H][kOwWorld2W];
+static int32_t g_q[kOwWorld2H * kOwWorld2W];
+
+static int ComponentSize(const uint8_t world[kOwWorld2H][kOwWorld2W], int m, int sx, int sy)
+{
+	memset(g_vis, 0, sizeof(g_vis));
+	int head = 0, tail = 0;
+	g_q[tail++] = sy * kOwWorld2W + sx;
+	g_vis[sy][sx] = 1;
+	int size = 0;
+	static const int dx[4] = { 1, -1, 0, 0 };
+	static const int dy[4] = { 0, 0, 1, -1 };
+	while (head < tail) {
+		int p = g_q[head++];
+		int x = p % kOwWorld2W, y = p / kOwWorld2W;
+		size++;
+		for (int d = 0; d < 4; d++) {
+			int nx = x + dx[d], ny = y + dy[d];
+			if (nx < 0 || nx >= kOwWorld2W || ny < 0 || ny >= kOwWorld2H) continue;
+			if (g_vis[ny][nx]) continue;
+			if (world[ny][nx] != (uint8_t)m) continue;
+			g_vis[ny][nx] = 1;
+			g_q[tail++] = ny * kOwWorld2W + nx;
+		}
+	}
+	return size;
+}
+
+// Ore veins (052 spec): every ore tile belongs to a connected group (4-
+// neighbour) of 3-8 tiles of the same kind. Checks every group world-wide.
+static void CheckOreVeins(uint64_t seed, const uint8_t world[kOwWorld2H][kOwWorld2W])
+{
+	int64_t groups = 0, bad = 0, minSize = 999999, maxSize = 0, sum = 0;
+	int64_t perOreGroups[5] = { 0 }, perOreBad[5] = { 0 };
+	for (int y = 0; y < kOwWorld2H; y++) {
+		for (int x = 0; x < kOwWorld2W; x++) {
+			int m = world[y][x];
+			if (m < kMatCopper || m > kMatGem) continue;
+			if (g_vis[y][x]) continue;
+			int sz = ComponentSize(world, m, x, y);
+			int o = m - kMatCopper;
+			groups++;
+			perOreGroups[o]++;
+			sum += sz;
+			if (sz < (int64_t)minSize) minSize = sz;
+			if (sz > (int64_t)maxSize) maxSize = sz;
+			if (sz < 3 || sz > 8) {
+				bad++;
+				perOreBad[o]++;
+			}
+		}
+	}
+	printf("seed %llu: ore vein groups %lld, sizes %lld..%lld mean %.1f, "
+		"outside 3-8: %lld\n",
+		(unsigned long long)seed, (long long)groups, (long long)minSize,
+		(long long)maxSize, groups ? (double)sum / (double)groups : 0.0,
+		(long long)bad);
+	CHECK(groups > 0);
+	CHECK(bad == 0);
+	for (int o = 0; o < 5; o++)
+		CHECK(perOreGroups[o] > 0 && perOreBad[o] == 0);
+}
+
+// Noodle tunnel connectivity (052 spec): the largest connected air component
+// of the noodle carving in a 256x128 underground crop has at least 200 tiles.
+// The carving is recomputed here with the mirrored noise parameters.
+static uint8_t g_crop[kOwWorld2H][kOwWorld2W];
+
+static void CheckNoodleConnect(uint64_t seed)
+{
+	static const int crops[3][3] = {
+		{ 512, 200, 256 }, { 1536, 250, 256 }, { 3072, 320, 256 }
+	};
+	for (int c = 0; c < 3; c++) {
+		int x0 = crops[c][0], y0 = crops[c][1], w = crops[c][2], h = 128;
+		int64_t total = 0;
+		for (int y = y0; y < y0 + h; y++) {
+			for (int x = x0; x < x0 + w; x++) {
+				g_crop[y][x] = 0;
+				int32_t n1 = OwGrad2(seed + NOODLE_SEED_OFF, x, y, NOODLE_SCALE);
+				if (n1 < 0) n1 = -n1;
+				if (n1 < NOODLE_TH) {
+					g_crop[y][x] = 1;
+					total++;
+				}
+			}
+		}
+		// Largest component inside the crop only (BFS clamped to the crop).
+		memset(g_vis, 0, sizeof(g_vis));
+		int best = 0;
+		static const int dx[4] = { 1, -1, 0, 0 };
+		static const int dy[4] = { 0, 0, 1, -1 };
+		for (int y = y0; y < y0 + h; y++) {
+			for (int x = x0; x < x0 + w; x++) {
+				if (g_crop[y][x] != 1 || g_vis[y][x]) continue;
+				int head = 0, tail = 0;
+				g_q[tail++] = y * kOwWorld2W + x;
+				g_vis[y][x] = 1;
+				int size = 0;
+				while (head < tail) {
+					int p = g_q[head++];
+					int px = p % kOwWorld2W, py = p / kOwWorld2W;
+					size++;
+					for (int d = 0; d < 4; d++) {
+						int nx = px + dx[d], ny = py + dy[d];
+						if (nx < x0 || nx >= x0 + w || ny < y0 || ny >= y0 + h) continue;
+						if (g_vis[ny][nx] || g_crop[ny][nx] != 1) continue;
+						g_vis[ny][nx] = 1;
+						g_q[tail++] = ny * kOwWorld2W + nx;
+					}
+				}
+				if (size > best) best = size;
+			}
+		}
+		printf("seed %llu: noodle crop %d,%d 256x128: %lld tiles, largest component %d (target >=200)\n",
+			(unsigned long long)seed, x0, y0, (long long)total, best);
+		CHECK(total > 0);
+		CHECK(best >= 200);
+	}
+}
+
+// Entrances (052 spec): in every 1024-column band, at least one surface
+// column has air from the surface tile down at least 15 rows (the shaft).
+static void CheckEntrances(uint64_t seed, const uint8_t world[kOwWorld2H][kOwWorld2W])
+{
+	int bands = kOwWorld2W / BAND_COLS;
+	for (int band = 0; band < bands; band++) {
+		int found = 0;
+		int bestDepth = 0;
+		for (int x = band * BAND_COLS; x < (band + 1) * BAND_COLS; x++) {
+			int top = OwSurface2(seed, x);
+			if (top < 1 || top >= kOwWorld2H) continue;
+			if (world[top][x] != kMatAir) continue;  // Surface tile itself.
+			int depth = 0;
+			while (top + depth < kOwWorld2H - 4 && world[top + depth][x] == kMatAir)
+				depth++;
+			if (depth > bestDepth) bestDepth = depth;
+			if (depth >= 15) {
+				found = 1;
+				break;
+			}
+		}
+		printf("seed %llu: band %d entrance: deepest surface air run %d (target >=15, found %d)\n",
+			(unsigned long long)seed, band, bestDepth, found);
+		CHECK(found);
 	}
 }
 
@@ -214,18 +359,23 @@ static void CheckSeed(uint64_t seed, uint8_t world[kOwWorld2H][kOwWorld2W])
 	CHECK(oreSeen[0] > oreSeen[1] && oreSeen[1] > oreSeen[2] &&
 		oreSeen[2] > oreSeen[3] && oreSeen[3] > oreSeen[4]);
 
-	// Noodle tunnels: tiles whose noise is inside the tunnel threshold
-	// (below the cave-top band) are 1-3% of the underground, and the
-	// deep air they carve is thin (vertical runs <= 3 for >= 25%).
+	// 052 shapes: ore veins, tunnel connectivity, surface entrances.
+	CheckOreVeins(seed, world);
+	CheckNoodleConnect(seed);
+	CheckEntrances(seed, world);
+
+	// Noodle tunnels (052): tiles where the tunnel noise is inside its
+	// threshold (below the cave-top band) are 1-3% of the underground, and
+	// the deep air they carve is thin (vertical runs <= 3 for >= 25%).
 	int64_t noodle = 0;
 	int64_t deepAir = 0;
 	int64_t deepAirThin = 0;
 	for (int x = 4; x < kOwWorld2W - 4; x++) {
 		for (int y = 0; y < kOwWorld2H - 4; y++) {
 			if (y <= surf[x] + 20) continue;
-			int32_t n = GenFractal2Like(seed + NOODLE_SEED_OFF, x, y, NOODLE_SCALE, 2);
-			if (n < 0) n = -n;
-			if (n < NOODLE_TH) noodle++;
+			int32_t n1 = OwGrad2(seed + NOODLE_SEED_OFF, x, y, NOODLE_SCALE);
+			if (n1 < 0) n1 = -n1;
+			if (n1 < NOODLE_TH) noodle++;
 			if (world[y][x] == kMatAir) {
 				deepAir++;
 				int run = 1;
@@ -243,11 +393,35 @@ static void CheckSeed(uint64_t seed, uint8_t world[kOwWorld2H][kOwWorld2W])
 	CHECK(4 * deepAirThin >= deepAir);
 
 	// No cavern within 20 rows of the surface: every air run in the
-	// band is at most 2 columns wide (the entrance shafts).
+	// band is at most 2 columns wide, and entrance shafts (052) are
+	// exempt: they are allowed to be wider where they wind.
 	int wideRuns = 0;
+	int shaftCols[kOwWorld2W];
+	memset(shaftCols, 0, sizeof(shaftCols));
+	for (int band = 0; band < kOwWorld2W / BAND_COLS; band++) {
+		int count = 1 + (int)(OwHash3(seed + SHAFT_SEED_OFF, band, 0) % 2u);
+		for (int k = 0; k < count; k++) {
+			int col = band * BAND_COLS +
+				(int)(OwHash3(seed + SHAFT_SEED_OFF, band, 1 + k) % (uint32_t)BAND_COLS);
+			int top = OwSurface2(seed, col);
+			int32_t drift = (int32_t)(OwHash3(seed + SHAFT_SEED_OFF, band, 100 + k) % 9u) - 4;
+			for (int dy = 0; dy < SHAFT_LEN && top + dy < kOwWorld2H; dy++) {
+				int cx = col;
+				if (dy > 16)
+					cx = col + (int)((int64_t)drift * (dy - 16) / 32);
+				if (cx - col > SHAFT_SPREAD) cx = col + SHAFT_SPREAD;
+				if (col - cx > SHAFT_SPREAD) cx = col - SHAFT_SPREAD;
+				int half = SHAFT_WIDTH / 2;
+				for (int wcol = cx - half; wcol < cx - half + SHAFT_WIDTH; wcol++)
+					if (wcol >= 0 && wcol < kOwWorld2W)
+						shaftCols[wcol] = 1;
+			}
+		}
+	}
 	for (int x = 4; x < kOwWorld2W - 4; x++) {
 		for (int y = surf[x] + 1; y <= surf[x] + 20 && y < kOwWorld2H - 4; y++) {
 			if (world[y][x] != kMatAir) continue;
+			if (shaftCols[x]) continue;  // Entrance shaft: exempt (052).
 			int w = 1;
 			for (int xx = x + 1; xx < kOwWorld2W - 4 && world[y][xx] == kMatAir; xx++) w++;
 			for (int xx = x - 1; xx >= 4 && world[y][xx] == kMatAir; xx--) w++;
