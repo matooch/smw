@@ -94,6 +94,42 @@ bool SmwSpriteInWideRange(uint8 sprite_slot) {
   return SmwLevelSpriteInWideRange(sprite_id, x) && SmwUsesWideSpriteRange();
 }
 
+// Sprite code also uses offscreen flags for simulation. Never consult local zoom here.
+bool SmwSpriteYVisible(int16 y, bool native_visible) {
+  return g_ow.active ? y >= -144 && y <= 368 : native_visible;
+}
+
+// Extra players draw into temporary OAM. Their signed positions already go
+// into CoopTile, so those writes must not replace the main view's positions.
+static int16 *SmwWideOamY(OamEnt *tile) {
+  unsigned slot = tile - oam_buf;
+  if (!g_ow.active || SmwCoopCapturingPlayerTiles() || slot >= countof(g_ppu->wideSpriteY))
+    return NULL;
+  return &g_ppu->wideSpriteY[slot];
+}
+
+void SmwSetOamY(OamEnt *tile, int16 y) {
+  int16 *wide = SmwWideOamY(tile);
+  if (wide)
+    *wide = y;
+  tile->ypos = (uint8)y;
+}
+
+void SmwHideOamTile(OamEnt *tile) {
+  int16 *wide = SmwWideOamY(tile);
+  if (wide)
+    *wide = INT16_MAX;
+  tile->ypos = 0xf0;
+}
+
+// Some routines adjust a tile after generic drawing. Only the byte feeds gameplay.
+void SmwOffsetOamY(OamEnt *tile, int8 dy) {
+  int16 *wide = SmwWideOamY(tile);
+  if (wide && *wide != INT16_MAX && (uint8)*wide == tile->ypos)
+    *wide += dy;
+  tile->ypos += dy;
+}
+
 static uint16 SmwReadForegroundBlock(const uint16 *layout, int x, int y) {
   int offset = layout[x >> 8] + (y & ~15) + ((x >> 4) & 15);
   return g_ram[offset] | g_ram[offset + 0x10000] << 8;
@@ -2056,7 +2092,7 @@ void SmwDrawPpuFrame(void) {
 }
 
 void SmwRunOneFrameOfGame(void) {
-  if (g_ppu->extraLeftRight)
+  if (g_ppu->extraLeftRight || g_ow.active)
     PpuResetWideSpritePositions(g_ppu);
   if (*(uint16 *)reset_sprites_y_function_in_ram == 0)
     SmwVectorReset();

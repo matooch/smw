@@ -151,6 +151,10 @@ enum {
 bool SmwUsesWideSpriteRange(void);
 bool SmwLevelSpriteInWideRange(uint8 sprite_id, int spawn_x);
 bool SmwSpriteInWideRange(uint8 sprite_slot);
+bool SmwSpriteYVisible(int16 y, bool native_visible);
+void SmwSetOamY(OamEnt *tile, int16 y);
+void SmwHideOamTile(OamEnt *tile);
+void SmwOffsetOamY(OamEnt *tile, int8 dy);
 void SmwReleaseLevelSprite(uint8 slot);
 void SmwDrawPpuFrame(void);
 void SmwRunOneFrameOfGame(void);
