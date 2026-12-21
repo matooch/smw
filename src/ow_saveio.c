@@ -94,7 +94,7 @@ void OwSaveBoot(void) {
     g_ow.hp[p].hp = g_loaded.hp[p];  // Ticket 029: HP comes back with the world (armor does not save).
   g_ow.clock = g_loaded.clock;       // Ticket 049: the day/night clock comes back with the world (0 from a v1/v2 save).
   g_spawn = true;
-  fprintf(stderr, "Open world: loaded %u edits, window %d, p0 slots %dx%d %dx%d equip %d hp %d\n", (unsigned)g_loaded.edits.count, g_loaded.window_x0,
+  fprintf(stderr, "Open world: loaded %u edits, window %d,%d, pos %d,%d, p0 slots %dx%d %dx%d equip %d hp %d\n", (unsigned)g_loaded.edits.count, g_loaded.window_x0, g_loaded.window_y0, g_loaded.xpos, g_loaded.ypos,
           g_ow.inv[0].item[0], g_ow.inv[0].count[0], g_ow.inv[0].item[1], g_ow.inv[0].count[1], g_ow.inv[0].equip, g_ow.hp[0].hp);
 }
 
@@ -148,7 +148,8 @@ void OwSaveWrite(void) {
     remove(tmp);
     return;
   }
-  fprintf(stderr, "Open world: saved %u edits to %s, p0 slots %dx%d %dx%d\n", (unsigned)d.edits.count, path,
+  fprintf(stderr, "Open world: saved %u edits to %s, window %d,%d, pos %d,%d, p0 slots %dx%d %dx%d\n", (unsigned)d.edits.count, path,
+          d.window_x0, d.window_y0, d.xpos, d.ypos,
           d.inv[0].item[0], d.inv[0].count[0], d.inv[0].item[1], d.inv[0].count[1]);
 }
 

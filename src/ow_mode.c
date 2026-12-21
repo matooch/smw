@@ -41,7 +41,7 @@ OwState g_ow;
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(spawn_x); X(clock); X(spawns); X(spr_hp);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(spawns); X(spr_hp);
   X(edits.count);
   sli->func(sli, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));  // Only the used entries.
 #undef X
@@ -55,7 +55,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(spawn_x); X(clock); X(spawns); X(spr_hp); X(edits.count);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(spawns); X(spr_hp); X(edits.count);
   h = HashField(h, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));
 #undef X
   return h;
@@ -335,6 +335,21 @@ void OwRespawn(void) {
     t = g_ow.spawn_x - g_ow.window_x0;
   else
     t = g_ow.spawn_x < g_ow.window_x0 ? 0 : kOwWindowW - 1;
+  // Ticket 103: when the spawn column's surface is not well inside the window (the player died deep), the window moves
+  // to the surface at the next frame start (OwRebaseStep); this player then stands on it.
+  int surf = OwSurface2(g_ow.seed, g_ow.window_x0 + t);
+  if (surf - (int)g_ow.window_y0 < 3 || surf - (int)g_ow.window_y0 > kOwWindowH - 5) {
+    int y0 = OwStartY0(g_ow.seed, g_ow.window_x0 + t);
+    g_ow.respawn_who = (uint8_t)(p + 1), g_ow.respawn_y0 = (uint16_t)y0, g_ow.respawn_ypos = (uint16_t)((surf - y0) * 16 - 32);
+    player_xpos = t * 16;
+    OwHpFill(&g_ow.hp[p]);
+    player_xspeed = player_yspeed = 0;
+    player_current_state = 0;
+    timer_player_hurt = 127;
+    if (OwHurtLog())
+      printf("ow respawn p%d to the surface: window y0 %d -> %d\n", p, g_ow.window_y0, y0), fflush(stdout);
+    return;
+  }
   int col = -1, row = 0;
   for (int d = 0; d < kOwWindowW && col < 0; d++) {
     for (int s = 0; s < 2 && col < 0; s++) {
@@ -391,6 +406,15 @@ void OwBootStep(void) {
                  // the same frames through the same hook, and the clock is in the snapshot, so
                  // a replay advances it identically.
   OwShiftTestStep();
+  // SMW_OW_RISE=n (debug, ticket 103): player 0 floats up n px a frame (use SMW_OW_CAMY=100,124,3,5,1 so the camera follows him in the air), to climb back
+  // up a dug shaft without placing blocks. Part of the simulated frame, so rollback and the self-check replay it. Online both machines must set it the same.
+  static int rise = -1;
+  if (rise < 0)
+    rise = getenv("SMW_OW_RISE") ? atoi(getenv("SMW_OW_RISE")) : 0;
+  if (rise && misc_game_mode == 20) {
+    player_ypos -= rise;
+    player_yspeed = 0;
+  }
   if (misc_game_mode == 20) {
     OwRebaseStep();
     OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
