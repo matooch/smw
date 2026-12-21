@@ -56,6 +56,20 @@ static void CheckMaterials(void) {
 	}
 }
 
+static int Interior(int x, int y) {
+	return x == 0 && y == 0 ? material : kMatBackWall;
+}
+
+static void CheckFurniture(void) {
+	for (material = kMatBed; material <= kMatVillageBench; material++) {
+		for (int y = 0; y < 16; y++) {
+			uint16_t row[16] = {0};
+			CHECK(OwTerrainRenderRun(Interior, 0, y, 16, row));
+			for (int x = 0; x < 16; x++) CHECK(row[x] != 0);
+		}
+	}
+}
+
 int main(void) {
 	static uint16_t a[256 * 224], b[256 * 224];
 	uint16_t air[16];
@@ -63,6 +77,7 @@ int main(void) {
 
 	CHECK(OwTerrainRenderReady());
 	CheckMaterials();
+	CheckFurniture();
 	CHECK(OwTerrainRenderRun(Cell, 0, 0, 8, air) == 0);  // Sky.
 	g_mode = 1;
 	Frame(a); Frame(b);

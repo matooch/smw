@@ -5,8 +5,8 @@
 #include "ow_matdraw.h"
 
 static int s_state;  // 0 untried, 1 ready, -1 failed
-static uint8_t s_px[kMatCount][OW_TERRAIN_FRAMES][256];  // pixel indices 0..7 of each 16x16 frame
-static uint16_t s_col[kMatCount][8];                     // 0x8000 | BGR555; [0] unused
+static uint8_t s_px[kMatEnd][OW_TERRAIN_FRAMES][256];  // pixel indices 0..7 of each 16x16 frame
+static uint16_t s_col[kMatEnd][8];                     // 0x8000 | BGR555; [0] unused
 
 static uint32_t Noise(int x, int y) {
   uint32_t h = (uint32_t)x * 0x1f123bb5u ^ (uint32_t)y * 0x5f356495u;
@@ -34,9 +34,14 @@ int OwTerrainRenderReady(void) {
   s_state = -1;
   if (!OwTerrainPackCount())
     return 0;
-  for (int k = kMatGrass; k < kMatCount; ++k) {
-    const OwTerrainPackData *p = OwTerrainPack(OwMatPackName(OwMatDrawOf(k)->pack));
-    if (!p || p->registry_id != k)
+  // Temporary pack aliases in material order: plank, roof, wall, frame,
+  // bed, chest, bench, stalk, cap. Never write these aliases into the world.
+  static const int packs[] = {kMatClay, 26, kMatMud, 27, kMatSnow, 25, 24, kMatSand, OW_TERRAIN_THEME};
+  for (int k = kMatGrass; k < kMatEnd; ++k) {
+    if (k >= kMatCount && k < kMatPlank) continue;
+    int pack = k < kMatCount ? k : packs[k - kMatPlank];
+    const OwTerrainPackData *p = OwTerrainPack(k == kMatCap ? "mushroom-forest" : OwMatPackName(OwMatDrawOf(pack)->pack));
+    if (!p || p->registry_id != pack)
       return 0;
     for (int i = 0; i < 7; ++i)
       s_col[k][i + 1] = 0x8000 | p->palette[i];
@@ -100,16 +105,28 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
   int tx = wx >> 4, ty = wy >> 4, id = cell(tx, ty);
   if (id == kOwTerrainOutOfRange)
     id = kMatStone;
-  if (id <= kMatAir || id >= kMatCount || !OwTerrainRenderReady())
+  // The overhang is visual only. Neighbour reads work across chunk seams.
+  if (id == kMatAir && (cell(tx - 1, ty) == kMatCap || cell(tx + 1, ty) == kMatCap))
+    id = kMatCap;
+  if (id <= kMatAir || (id >= kMatCount && id < kMatPlank) || id >= kMatEnd || !OwTerrainRenderReady())
     return 0;
   int north = cell(tx, ty - 1), e = cell(tx + 1, ty), s = cell(tx, ty + 1), w = cell(tx - 1, ty);
   int ne = cell(tx + 1, ty - 1), se = cell(tx + 1, ty + 1), sw = cell(tx - 1, ty + 1), nw = cell(tx - 1, ty - 1);
   uint8_t mask = OwBlobMask(north, e, s, w, ne, se, sw, nw);
+  if (id == kMatCap)
+    mask = OwBlobMask(0, e == kMatCap || s == kMatStalk, 0, w == kMatCap || s == kMatStalk, 0, 0, 0, 0);
   int frame = OwBlobFrame(mask, tx, ty);
   const uint8_t *own = s_px[id][frame];
   int ox = wx & 15, oy = wy & 15;
   for (int i = 0; i < n; ++i)
     out[i] = s_col[id][own[oy * 16 + ox + i]];  // s_col[][0] is 0: transparent
+  // Furniture replaces a wall cell in the material grid. Keep the wall
+  // visible through transparent pixels in the stand-in furniture packs.
+  if (id >= kMatBed && id <= kMatVillageBench) {
+    const uint8_t *wall = s_px[kMatBackWall][OwBlobFrame(255, tx, ty)];
+    for (int i = 0; i < n; ++i)
+      if (!out[i]) out[i] = s_col[kMatBackWall][wall[oy * 16 + ox + i]];
+  }
   int a = Family(id);
   if (!Blends(a))
     return 1;
