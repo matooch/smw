@@ -1,3 +1,4 @@
+#include "ow_family.h"
 #include "ow_mode.h"
 #include "ow_level.h"
 #include "consts.h"
@@ -204,7 +205,10 @@ uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a) {
   // as in the stock level's tileset where 100 is only a ledge and 03F is not solid (S6 note).
   if (g_ow.active) {
     uint16 t = blocks_currently_processed_map16_tile_lo | a << 8;
-    if (t == 0x03F || t == 0x100 || (t >= 0x145 && t <= 0x14F) || (t != 0x25 && OwMap16ToTile(t) != kOwAir)) {  // Ticket 102: every registry tile is solid.
+    int fam;
+    uint16 piece;
+    if (OwFamilyIsGround(t) || OwFamilyPiece(t, &fam, &piece) ||
+        (t != 0x25 && OwMap16ToTile(t) != kOwAir)) {  // Stock, family and registry ground.
       blocks_currently_processed_map16_tile_lo = 0x30;
       a = 1;
     }
@@ -798,6 +802,8 @@ const uint16 *GetMap16RomAddr(uint8 bank, uint16 addr) {
 
 const uint16 *Lm_GetMap16RomAddr(uint16 addr) {
   assert(addr < 0x8000);
+  if (addr >= 0x200 && addr < 0x200 + 0x100 * (kOwFamilyCount - 1) && g_ow.active)
+    return OwBiomeMap16Words(addr);  // Ticket 057 prototype: a second ground family (ow_level.c).
 
   if (addr < 0x200)
     return GetMap16RomAddr(misc_level_tileset_setting < 16 ? 13 : 5, pointer_map16_tiles[addr]);

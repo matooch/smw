@@ -3,6 +3,8 @@
 //   blocks_map16_table_lo (low bytes) / blocks_map16_table_hi (high bytes). 0x1B0 = 27 rows * 16 columns per screen.
 //   The stock (non-Lunar-Magic) game uses this fixed layout; L1_Screen_Lo/Hi are only filled for LM ROMs.
 #include "ow_level.h"
+#include "ow_family.h"
+#include "ow_family_gfx.h"
 #include "ow_autotile.h"
 #include "ow_gen2.h"
 #include "ow_items.h"
@@ -50,6 +52,7 @@ uint16_t OwTileToMap16(uint8_t t) {
 // ground pieces as dirt (a block whose cover is dug away then reads as grass, like Minecraft's grass spread). Any
 // other registry block reads from its map16; anything else, the blank tile included, reads as air.
 uint8_t OwMap16ToTile(uint16_t m) {
+  m = OwBiomeBase(m);
   switch (m) {
   case kMap16PieceTop:  // Also the single: kMap16PieceSingle is this number.
   case kMap16PieceTopLeft:
@@ -69,6 +72,60 @@ uint8_t OwMap16ToTile(uint16_t m) {
 }
 
 static int TableOffset(int x, int y) { return (x >> 4) * 0x1b0 + y * 16 + (x & 15); }
+
+// ---- Ticket 057 prototype (SMW_OW_BIOMEGFX=1): cave-rock ground next to grassland in one frame. ----
+// The ground pieces' tiles all sit in FG4 (tile numbers 0x180..0x1FF) with palette row 2, and the pieces are the same
+// Map16 numbers in every tileset, so a second family needs only: its ground tiles in free FG4 tile positions (VRAM has no
+// free tile space past FG4: 0x2000..0x3FFF are the BG1/BG2 tilemaps, S7), a palette row, and Map16 numbers that point
+// there. A family's Map16 is the base piece's own tile words with the FG4 tiles 0x180..0x19F moved +0x40 and row 2
+// swapped for the family row (OwBiomeMap16Words, from Lm_GetMap16RomAddr). Custom number =
+// 0x200 + (piece & 0xFF); 0x03F (fill) and 0x13F share 0x23F, which is fine: 0x13F is a pipe and is never ground.
+// Looks only: nothing here changes what the simulation reads except the number ranges the collision hook accepts.
+static int BiomeEnv(const char *name, int def) {
+  const char *s = getenv(name);
+  return s ? atoi(s) : def;
+}
+
+bool OwBiomeGfx(void) {
+  static int on = -1;
+  if (on < 0)
+    on = getenv("SMW_OW_BIOMEGFX") != NULL;
+  return on && g_ow.active;
+}
+
+int OwBiomePalRow(void) { return OwFamily(1)->row; }  // The cave family's row (ow_family.c, ticket 058).
+
+uint16_t OwBiomeBase(uint16_t m) {
+  int f;
+  uint16_t piece;
+  return OwFamilyPiece(m, &f, &piece) ? piece : m;
+}
+
+// The Map16 for window column x: the cave family from column BIOMECOL (default 40) on.
+static uint16_t BiomeAt(int x, uint16_t m) {
+  static int col = -1;
+  if (col < 0)
+    col = BiomeEnv("SMW_OW_BIOMECOL", 40);
+  return OwBiomeGfx() && x >= col ? OwFamilyMap16(BiomeEnv("SMW_OW_BIOMEFAM", 1), m) : m;  // FAM: debug, 1 cave or 2 third.
+}
+
+const uint16_t *OwBiomeMap16Words(uint16_t m) {
+  static uint16_t ring[8][4];
+  static int n;
+  uint16_t *w = ring[n++ & 7], piece;
+  int f;
+  if (!OwFamilyPiece(m, &f, &piece))
+    return Lm_GetMap16RomAddr(m);
+  OwFamilyWords(f, Lm_GetMap16RomAddr(piece), w);
+  return w;
+}
+
+// Called after the level's graphics upload (ticket 060): the families' tiles (ow_family_gfx.c) go to their FG4 slots. The
+// palette rows go to CGRAM only, from OwFamilyGfxApplyCgram, never into the g_ram mirror.
+void OwBiomeGfxUpload(void) {
+  if (OwBiomeGfx())
+    memcpy(RtlGetVramAddr() + kOwFamilyGfxFirstTile * 16, OwFamilyGfxTiles(), kOwFamilyGfxTiles * 16 * sizeof(uint16_t));
+}
 
 uint16_t OwAutotileMap16(uint8_t t, uint8_t n) {
   switch (OwAutotile(n)) {
@@ -139,7 +196,7 @@ bool OwRetileAround(int x, int y) {
       int xx = x + dx, yy = y + dy;
       if (xx < 0 || xx >= kOwWindowW || yy < 0 || yy >= kOwWindowH)
         continue;
-      uint16_t m = OwAutotileAt(xx, yy);
+      uint16_t m = BiomeAt(xx, OwAutotileAt(xx, yy));
       int o = TableOffset(xx, yy);
       if ((blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8) != m) {
         blocks_map16_table_lo[o] = m & 0xff;
@@ -166,7 +223,7 @@ void OwLoadWindow(int x0) {
   for (int x = 0; x < kOwWindowW; x++)
     for (int y = 0; y < kOwWindowH; y++)
       if (win[y][x] == kOwGrass || win[y][x] == kOwDirt) {
-        uint16_t m = OwAutotileAt(x, y);
+        uint16_t m = BiomeAt(x, OwAutotileAt(x, y));
         int o = TableOffset(x, y);
         blocks_map16_table_lo[o] = m & 0xff;
         blocks_map16_table_hi[o] = m >> 8;
