@@ -1747,10 +1747,78 @@ static int SmwPrepareCoopSprites(CoopSprite *out) {
   return count;
 }
 
+// Original 16x24 village courier with a leaf cap, scarf and two boot poses.
+// Draw directly into the extra-actor scanline, never into OAM or sprite RAM.
+static void SmwDrawTownLine(Ppu *ppu, uint32 *line, int y) {
+  static const char body[20][17] = {
+    "         ###    ",
+    "       ##gg#    ",
+    "      #ggg#     ",
+    "    ######      ",
+    "   #hhtttt##    ",
+    "  #hhttttttt#   ",
+    "  #ttttt######  ",
+    "  #dd###hhhhhh# ",
+    "  ####bbbb####  ",
+    "  #bbssssssss#  ",
+    "  #bbs##sss#s#  ",
+    "  #bss##sss#s#  ",
+    "   #ssoosssss#  ",
+    "    ##sssss##   ",
+    "  ##hh#####t#   ",
+    " #tttthhhhht#   ",
+    " #td#ttttgtt#   ",
+    " #ss#ttttgtd#   ",
+    "  ##dddddddd#   ",
+    "   ##########   ",
+  };
+  static const char boots[2][4][17] = {
+    {"    #bb##bb#    ", "    #bb##bb#    ", "    #ooo#ooo#   ", "    #########   "},
+    {"   #bb#  #bb#   ", "  #bb#   #bb#   ", " #ooo#    #ooo# ", "  ###     ##### "},
+  };
+  static const uint32 tint[kNpcRoles][3] = {
+    {0xffcc61, 0xee7338, 0xa53e34}, {0x9fe8ff, 0x498cdd, 0x34468c},
+    {0xaff994, 0x39bb87, 0x226455}, {0xffbcea, 0xcd60ac, 0x753978},
+  };
+  const OwTown *town = &g_ow.town;
+  if (!town->count) return;
+  int row = y + mirror_current_layer1_ypos - (town->floor - g_ow.window_y0) * 16 + 24;
+  if (row < 0 || row >= 24) return;
+  for (int i = 0; i < town->count; i++) {
+    const OwNpc *a = &town->actors[i];
+    if (a->state == kNpcInside) continue;
+    int left = (town->left - g_ow.window_x0) * 16 + a->x - mirror_current_layer1_xpos;
+    int stride = a->state != kNpcIdle && (a->x & 4);
+    const char *pixels = row < 20 ? body[row] : boots[stride][row - 20];
+    for (int c = 0; c < 16; c++) {
+      int x = left + c;
+      if (x < -ppu->extraLeftRight || x >= kPpuXPixels + ppu->extraLeftRight ||
+          ppu->bgBuffers[0].data[x + kPpuExtraLeftRight] >= 0xa000)
+        continue;
+      uint32 rgb;
+      switch (pixels[a->facing_left ? 15 - c : c]) {
+      case '#': rgb = 0x271c36; break;
+      case 's': rgb = 0xffdaac; break;
+      case 'o': rgb = 0xd97850; break;
+      case 'b': rgb = 0x663b42; break;
+      case 'g': rgb = 0xc3ee58; break;
+      case 'h': rgb = tint[a->role][0]; break;
+      case 't': rgb = tint[a->role][1]; break;
+      case 'd': rgb = tint[a->role][2]; break;
+      default: continue;
+      }
+      line[x] = ppu->brightnessMult[rgb >> 19] << 16 |
+                ppu->brightnessMult[(rgb >> 11) & 31] << 8 |
+                ppu->brightnessMult[(rgb >> 3) & 31];
+    }
+  }
+}
+
 static void SmwDrawCoopActorsLine(Ppu *ppu, int y, uint8 *dest, const CoopSprite *sprites, int count) {
   if (!ppu->renderBuffer || PPU_forcedBlank(ppu))
     return;
   uint32 *line = (uint32 *)dest + ppu->renderOrigin;
+  if (g_ow.active) SmwDrawTownLine(ppu, line, y);
   for (int i = 0; i < count; ++i) {
     const CoopSprite *s = &sprites[i];
     if (s->bubble)
@@ -2090,6 +2158,7 @@ void SmwDrawPpuFrame(void) {
   bool wide_smasher = wide_level && misc_level_tileset_setting == 1 && misc_level_layer3_settings == 2;
   CoopSprite coop_sprites[kSmwMaxPlayers];
   int coop_count = !g_ppu_skip_draw && SmwLocalCoopRoom() ? SmwPrepareCoopSprites(coop_sprites) : 0;
+  bool draw_actors = coop_count || (!g_ppu_skip_draw && g_ow.active && g_ow.town.count);
   for (int i = 0; i <= 224; i++) {
     if (wide_tide) {
       // The HUD uses Layer 3 with scroll zero. The level IRQ switches to the tide,
@@ -2106,7 +2175,7 @@ void SmwDrawPpuFrame(void) {
       g_ppu->wideRight[2] = IntMin(extra, IntMax(-scroll, 0));
     }
     ppu_runLine(g_ppu, i);
-    if (i && coop_count && g_ppu->renderBuffer)
+    if (i && draw_actors && g_ppu->renderBuffer)
       SmwDrawCoopActorsLine(g_ppu, i - 1, g_ppu->renderBuffer + (i - 1) * g_ppu->renderPitch,
                             coop_sprites, coop_count);
     SimpleHdma_DoLine(&hdma_chans[0]);
@@ -2136,10 +2205,10 @@ void SmwDrawPpuFrame(void) {
       uint8 *top = (uint8 *)g_local_coop_extra_rows[top_y + kLocalCoopExtraRowsMax];
       uint8 *bottom = (uint8 *)g_local_coop_extra_rows[row + kLocalCoopExtraRowsMax];
       ppu_drawWorldRow(g_ppu, top_y, top);
-      if (coop_count)
+      if (draw_actors)
         SmwDrawCoopActorsLine(g_ppu, top_y, top, coop_sprites, coop_count);
       ppu_drawWorldRow(g_ppu, bottom_y, bottom);
-      if (coop_count)
+      if (draw_actors)
         SmwDrawCoopActorsLine(g_ppu, bottom_y, bottom, coop_sprites, coop_count);
     }
   }

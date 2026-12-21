@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "ow_inv.h"
+#include "ow_npc.h"
 #include "ow_hp.h"
 #include "ow_store.h"
 
@@ -34,6 +35,7 @@ typedef struct OwState {
   uint16_t respawn_ypos;    // That player's ypos in the new window.
   int32_t spawn_x;          // World column of the start position (ticket 027); deaths respawn there.
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
+  OwTown town;              // Residents of the village intersecting this zone.
   uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.
   uint8_t spr_hp[12];       // Enemy HP per normal sprite slot (ticket 053): set from OwEnemyBySprite when a slot becomes alive.
   uint32_t snap_head;       // Journal position, only so a snapshot carries it (ticket 107): see OwSaveLoad.
