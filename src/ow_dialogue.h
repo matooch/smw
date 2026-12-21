@@ -3,7 +3,7 @@
 #include "ow_npc.h"
 
 enum { kOwGreetings = 4, kOwNightLine = 1 + kNpcRoles * kOwGreetings,
-       kOwTradeLine, kOwBuy, kOwSell, kOwTalkSites = 64 };
+       kOwTradeLine, kOwBuy, kOwSell, kOwLiveLine, kOwTalkSites = 64 };
 typedef struct {
   uint32_t npc;
   uint16_t line, cursor;  // Zero line means closed. NPC ids can themselves be zero.

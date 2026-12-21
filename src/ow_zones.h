@@ -7,6 +7,7 @@
 struct ByteArray;
 struct OwSaveData;
 void OwZonesExport(struct OwSaveData *save);
+void OwZoneReturnHome(int player);
 int OwZoneLives(int slot);
 void OwZoneChangeLives(int slot, int delta);
 bool OwZonesOn(void);

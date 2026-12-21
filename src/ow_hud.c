@@ -4,6 +4,7 @@
 #include "ow_hud.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
+#include "ow_edit.h"
 #include "ow_craft.h"
 #include "ow_clock.h"
 #include "ow_hp.h"
@@ -203,7 +204,7 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
     for (int i = start; i < n && i < start + rows; i++) {
       int sy = y + 14 + (i - start) * 16;
       int item = sell ? v->item[o.slots[i]] : o.stock[i];
-      int price = OwPrice(item, sell);
+      int price = OwPrice(item, sell, OwIsResident(player, g_ow.town.left));
       Fill(c, x, sy, 111, kCell, i == cursor ? 0xffffd23f : 0xff3a4150);
       Fill(c, x + 1, sy + 1, 109, kCell - 2, 0xff1e222c);
       if (sell)
@@ -270,7 +271,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     int player = OwZonePlayer(i);
     if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
     int line = g_ow.dialogue.player[player].line;
-    if (line >= kOwBuy) trades++;
+    if (line == kOwBuy || line == kOwSell) trades++;
     else if (line) lines++;
   }
   // Share the screen vertically when multiple local players are talking.
@@ -280,7 +281,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     int player = OwZonePlayer(i);
     if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
     int line = g_ow.dialogue.player[player].line;
-    if (line >= kOwBuy) {
+    if (line == kOwBuy || line == kOwSell) {
       TradeBox(&c, player, i, top, rows);
       top += 30 + rows * 16;
     } else if (line) {
@@ -449,12 +450,13 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
               (*SmwPlayerCtxByte(p, &player_facing_direction) & 1), (*SmwPlayerCtxByte(p, &io_controller_hold1) & 8) != 0,
               (*SmwPlayerCtxByte(p, &io_controller_hold1) & 4) != 0, *SmwPlayerCtxByte(p, &player_current_power_up) != 0,
               &tx, &ty);
+  if (!OwEditAllowed(p, tx, ty)) return;
   int o = SelTile(tx, ty);
   uint32_t color;
   if (SelSolid(o)) {
     if (g_ow.mine_left[p])
       color = 0xffffd23f;  // The mine's own gold, as the progress bar.
-    else if (OwDigFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8),
+    else if (OwMineFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8),
                          OwInvSelectedItem(v)) >= 0)
       color = 0xffffffff;
     else

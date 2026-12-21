@@ -25,7 +25,7 @@ static const char *const kLines[] = {
 };
 
 const char *OwTalkText(uint32_t line) {
-  return line <= kOwTradeLine ? kLines[line] : "";
+  return line == kOwLiveLine ? "Live here?" : line <= kOwTradeLine ? kLines[line] : "";
 }
 
 void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint32_t clock) {
@@ -50,7 +50,9 @@ void OwTalkAdvance(OwTalk *talk) {
     talk->line = kOwTradeLine;
     return;
   }
-  if (talk->line == kOwTradeLine)
+  if (talk->line > kNpcInnkeeper * kOwGreetings && talk->line < kOwNightLine)
+    talk->line = kOwLiveLine;
+  else if (talk->line == kOwTradeLine)
     talk->line = kOwBuy;  // Keep the trader id and the conversation freeze.
   else
     *talk = (OwTalk){0};

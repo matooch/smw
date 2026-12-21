@@ -23,6 +23,10 @@ static void Run(void) {
     OwTalkStart(&d, 2, role, &npc, 0);
     CHECK(d.player[2].line == role * kOwGreetings + 2);
     OwTalkAdvance(&d.player[2]);
+    if (role == kNpcInnkeeper) {
+      CHECK(!strcmp(OwTalkText(d.player[2].line), "Live here?"));
+      OwTalkAdvance(&d.player[2]);
+    }
     CHECK(!d.player[2].line);
   }
   for (int i = 1; i <= kOwTradeLine; i++) {

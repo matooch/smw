@@ -104,6 +104,17 @@ static bool AimSolid(int o) {
   return o >= 0 && (blocks_map16_table_lo[o] != 0x25 || blocks_map16_table_hi[o] != 0);
 }
 
+bool OwEditAllowed(int slot, int tx, int ty) {
+  int x = g_ow.window_x0 + tx;
+  OwVillage v = OwVillageAt(g_ow.seed, x);
+  return OwCanBuild(&g_ow.claims, OwZonePlayer(slot), &v, x, g_ow.window_y0 + ty);
+}
+
+// Structures have no inventory item. Use dirt hardness and no drop.
+int OwMineFrames(uint8_t tile, uint8_t tool) {
+  return OwDigFrames(tile >= kOwPlank && tile <= kOwVillageBench ? kOwDirt : tile, tool);
+}
+
 // Ticket 037: a fresh Y press (press1 bit 0x40) while aiming at a solid, diggable block starts the mine.
 // The Y mask for a running mine is applied in OwPlayerInput, before SMW's player code. Returns true when a
 // mine is running (or just started).
@@ -114,12 +125,12 @@ static bool OwMineStart(int player, int tx, int ty) {
   if (!AimSolid(o))
     return false;  // Air or an unaimable tile: the press goes to the game as before (run, grab, fireball, cape).
   uint8_t tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
-  if (tile >= kOwPlank && tile <= kOwVillageBench) {
+  if (!OwEditAllowed(player, tx, ty)) {
     if (OwMineLog())
       printf("ow mine refused: protected village tile %d at %d,%d\n", tile, g_ow.window_x0 + tx, g_ow.window_y0 + ty);
     return false;
   }
-  int frames = OwDigFrames(tile, OwInvSelectedItem(&g_ow.inv[player]));
+  int frames = OwMineFrames(tile, OwInvSelectedItem(&g_ow.inv[player]));
   if (frames < 0)
     return false;  // Undiggable (hardness 0 or the tier is too low): the press goes to the game.
   g_ow.mine_x[player] = g_ow.window_x0 + tx;
@@ -143,7 +154,7 @@ static void OwMineContinue(int player, int tx, int ty) {
     return;
   }
   int o = AimTile(tx, ty);
-  if (!AimSolid(o) || OwDigFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8),
+  if (!AimSolid(o) || !OwEditAllowed(player, tx, ty) || OwMineFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8),
                                   OwInvSelectedItem(&g_ow.inv[player])) < 0) {
     if (OwMineLog())
       printf("ow mine cancel p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
@@ -157,7 +168,7 @@ static void OwMineContinue(int player, int tx, int ty) {
     g_ow.mine_left[player] = 0;
     if (OwMineLog())
       printf("ow mine break p%d x %d tile %d,%d item %d\n", player, player_xpos, tx, ty, tile), fflush(stdout);
-    if (tile)
+    if (OwItem(tile)->max_stack)
       OwInvAdd(&g_ow.inv[player], tile);  // Full: the block is lost.
   }
 }
@@ -167,7 +178,7 @@ static void OwMineContinue(int player, int tx, int ty) {
 // table, as at the window edges, counts as not solid), so no block floats in mid-air.
 static void OwPlace(int player, int tx, int ty) {
   int o = AimTile(tx, ty);
-  if (o < 0 || g_ow.dig_cooldown[player])
+  if (o < 0 || g_ow.dig_cooldown[player] || !OwEditAllowed(player, tx, ty))
     return;
   OwInv *inv = &g_ow.inv[player];
   if (g_ow.edit_mode[player] != kOwEditPlace)

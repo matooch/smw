@@ -42,12 +42,16 @@
 OwState g_ow;
 bool g_ow_zones, g_ow_zone_blob;
 
+bool OwIsResident(int player, int32_t village) {
+  return g_ow.claims.house[player] && g_ow.claims.left[player] == village;
+}
+
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp);
   if (g_ow_zone_blob) return;
-  X(dialogue);
+  X(dialogue); X(claims);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -69,7 +73,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp);
   if (g_ow_zone_blob) return h;
-  X(dialogue);
+  X(dialogue); X(claims);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -164,8 +168,15 @@ void OwBoot(void) {
   if (getenv("SMW_OW_X0"))
     g_ow.window_x0 = (int32_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(long)(kOwRebaseCols - 1));
   g_ow.spawn_x = g_ow.window_x0 + 16;
-  if (trade_script || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
+  bool settle = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 19;
+  if (settle || trade_script || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
     g_ow.spawn_x = OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
+    if (settle) {
+      OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
+      for (int x = v.left + 600; v.count < 4; x += 600)
+        v = OwVillageAt(g_ow.seed, x + 24);
+      g_ow.spawn_x = v.houses[3].left + 2;
+    }
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     printf("ow village: spawn column %d\n", g_ow.spawn_x);
   }
@@ -355,6 +366,39 @@ void OwPlayerHurt(void) {
   }
 }
 
+// Keep a nearby death in the current window. A distant home gets its own
+// window between frames, after the zone has separated the returning player.
+void OwReturnHome(int player) {
+  OwVillage v = OwVillageAt(g_ow.seed, g_ow.claims.left[player]);
+  OwHouse h = v.houses[g_ow.claims.house[player] - 1];
+  int x = h.left + (h.right - h.left) / 2;
+  bool reload = h.left < g_ow.window_x0 || h.right >= g_ow.window_x0 + kOwWindowW ||
+                v.floor < g_ow.window_y0 + 3 || v.floor >= g_ow.window_y0 + kOwWindowH - 4;
+  if (reload) {
+    if (!g_ow_zones) OwFlushWindow();  // Zones already journal each edit.
+    g_ow.window_y0 = OwStartY0(g_ow.seed, x);
+    OwLoadWindow((x & ~(kOwRebaseCols - 1)) - kOwRebaseCols);
+    for (int k = 0; k < 12; k++)
+      spr_current_status[k] = g_ow.spr_hp[k] = 0;
+  }
+  int row = v.floor - g_ow.window_y0;
+  // Prefer the centre, skipping holes and blocks placed over the floor.
+  int best = kOwHousePitch, col = x;
+  for (int c = h.left; c <= h.right; c++)
+    if (abs(c - x) < best && !OwPassable(OwTileAt(c, row)) &&
+        OwPassable(OwTileAt(c, row - 1)) && OwPassable(OwTileAt(c, row - 2)))
+      best = abs(c - x), col = c;
+  player_xpos = player_current_xpos = (col - g_ow.window_x0) * 16;
+  player_ypos = player_current_ypos = row * 16 - 32;
+  if (reload || g_ow_zones || !g_simultaneous_coop) {
+    mirror_current_layer1_xpos = misc_layer1_pos[0].x = player_xpos > 128 ? player_xpos - 128 : 0;
+    mirror_current_layer1_ypos = misc_layer1_pos[0].y = player_ypos > 112 ? player_ypos - 112 : 0;
+    InitializeLevelLayer1And2Tilemaps();
+  }
+  if (getenv("SMW_OW_LOG"))
+    printf("ow respawn p%d home house %d at %d,%d\n", player, g_ow.claims.house[player] - 1, col, v.floor), fflush(stdout);
+}
+
 // Open-world deaths (ticket 027): with the dying player loaded, put it back at the spawn point instead of
 // ending the level. g_ow.spawn_x is the world column of the start position (set in OwBoot); when it is not
 // inside the current window, respawn at the window column nearest to it. From there, search outward
@@ -365,6 +409,18 @@ void OwRespawn(void) {
   int p = SmwPlayerCtxLoaded();
   if (g_ow_zones) OwZoneChangeLives(p, -1);
   OwMineCancel(p);
+  int player = OwZonePlayer(p);
+  if (g_ow.claims.house[player]) {
+    g_ow.dialogue.player[player] = (OwTalk){0};
+    OwHpFill(&g_ow.hp[p]);
+    player_xspeed = player_yspeed = player_current_state = 0;
+    timer_player_hurt = 127;
+    if (g_ow_zones)
+      OwZoneReturnHome(player);
+    else
+      OwReturnHome(player);
+    return;
+  }
   int t;
   if (g_ow.spawn_x >= g_ow.window_x0 && g_ow.spawn_x < g_ow.window_x0 + kOwWindowW)
     t = g_ow.spawn_x - g_ow.window_x0;
@@ -472,6 +528,9 @@ void OwPlayerInput(int p) {
     v->quiet = 0;
   int player = OwZonePlayer(p);
   OwTalk *talk = &g_ow.dialogue.player[player];
+  const char *kill_frame = getenv("SMW_OW_KILL");
+  if (kill_frame && player == 0 && misc_game_mode == 20 && snes_frame_counter == strtoul(kill_frame, NULL, 10))
+    DamagePlayer_Kill();
   if (player_current_state || misc_game_mode != 20) {
     if (player_current_state == 9)
       *talk = (OwTalk){0};
@@ -481,13 +540,27 @@ void OwPlayerInput(int p) {
                                          (int16)player_xpos + 8, (int16)player_ypos + 32);
       if (npc)
         OwTalkStart(&g_ow.dialogue, player, g_ow.town.left, npc, g_ow.clock);
-    } else if (talk->line >= kOwBuy) {
+    } else if (talk->line == kOwLiveLine) {
+      if ((press | io_controller_press2) & 0x80) {
+        if ((io_controller_press2 & 0x80) && g_ow.town.count) {
+          OwVillage village = OwVillageAt(g_ow.seed, g_ow.town.left);
+          int x = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
+          bool ok = OwClaim(&g_ow.claims, player, &village, x);
+          if (getenv("SMW_OW_LOG"))
+            printf("ow claim p%d village %d house %d: %s\n", player, village.left,
+                   g_ow.claims.house[player] - 1, ok ? "claimed" : "full"), fflush(stdout);
+        }
+        *talk = (OwTalk){0};
+        v->quiet = 1;
+      }
+    } else if (talk->line == kOwBuy || talk->line == kOwSell) {
       if ((press & 0x80) && !(io_controller_press2 & 0x80)) {
         *talk = (OwTalk){0};
         v->quiet = 1;
       } else if ((press & 15) || (io_controller_press2 & 0x80)) {
         OwTradeInput(talk, g_ow.seed, v, &g_ow.coins[p], (press & 1) - (press >> 1 & 1),
-                     (press >> 2 & 1) - (press >> 3 & 1), io_controller_press2 & 0x80);
+                     (press >> 2 & 1) - (press >> 3 & 1), io_controller_press2 & 0x80,
+                     OwIsResident(player, g_ow.town.left));
       }
     } else if ((press | io_controller_press2) & 0x80) {
       if (talk->line == kOwTradeLine && !(io_controller_press2 & 0x80))

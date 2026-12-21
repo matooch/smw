@@ -452,7 +452,35 @@ static void Initialize(void) {
   SaveLive(0);
 }
 
+// Scratch for this round only. Finish all transfers before the next snapshot.
+// A distant respawn must not drag the other slots into its new window.
+static unsigned home_mask;
+void OwZoneReturnHome(int player) {
+  home_mask |= 1u << player;
+}
+
+static void ReturnHome(int player) {
+  for (int z = 0; z < kMaxZones; z++) {
+    if (!M.zone[z].used) continue;
+    for (int s = 0; s < M.zone[z].nslots; s++) {
+      if (M.zone[z].slot_player[s] != player) continue;
+      Enter(z);
+      if (M.zone[z].nslots > 1) {
+        int nz = 0;  // At most four players, so a shared zone guarantees a free one.
+        while (M.zone[nz].used) nz++;
+        Split(z, s, nz);
+        z = nz;
+      }
+      OwReturnHome(player);
+      NotePositions(z);
+      SaveLive(z);
+      return;
+    }
+  }
+}
+
 static void RunRound(const Round *r, bool replay) {
+  home_mask = 0;
   double t0 = g_stats ? Now() : 0;
   Initialize();
   int shown = ShownZone();
@@ -496,6 +524,8 @@ static void RunRound(const Round *r, bool replay) {
   double t5 = g_stats ? Now() : 0;
   RestorePlayers();
   ForceZones();
+  for (int p = 0; p < 4; p++)
+    if (home_mask & (1u << p)) ReturnHome(p);
   Topology();
   if (g_stats)
     g_t_topo += Now() - t5;
@@ -559,16 +589,17 @@ void OwZonesSave(ByteArray *out) {
   Initialize();
   uint8_t *images[4];
   for (int z = 0; z < kMaxZones; z++) images[z] = g_blob[z].data;
-  ByteArray_Resize(out, OwZoneBytes(&M, g_blob[0].size) + sizeof(g_ow.dialogue));
+  ByteArray_Resize(out, OwZoneBytes(&M, g_blob[0].size) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims));
   OwZoneTransfer(&M, images, g_blob[0].size, out->data, false);
-  memcpy(out->data + out->size - sizeof(g_ow.dialogue), &g_ow.dialogue, sizeof(g_ow.dialogue));
+  memcpy(out->data + out->size - sizeof(g_ow.claims), &g_ow.claims, sizeof(g_ow.claims));
+  memcpy(out->data + out->size - sizeof(g_ow.claims) - sizeof(g_ow.dialogue), &g_ow.dialogue, sizeof(g_ow.dialogue));
 }
 
 void OwZonesLoad(const ByteArray *in) {
   uint8_t *images[4];
   if (in->size < sizeof(M)) exit(1);
   memcpy(&M, in->data, sizeof(M));
-  if (in->size != OwZoneBytes(&M, g_blob[0].size) + sizeof(g_ow.dialogue) || !OwStoreSeek(&g_ow.edits, M.head)) {
+  if (in->size != OwZoneBytes(&M, g_blob[0].size) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) || !OwStoreSeek(&g_ow.edits, M.head)) {
     fprintf(stderr, "Open world: invalid zone snapshot or expired journal position\n");
     exit(1);
   }
@@ -577,7 +608,8 @@ void OwZonesLoad(const ByteArray *in) {
     images[z] = g_blob[z].data;
   }
   OwZoneTransfer(&M, images, g_blob[0].size, in->data, true);
-  memcpy(&g_ow.dialogue, in->data + in->size - sizeof(g_ow.dialogue), sizeof(g_ow.dialogue));
+  memcpy(&g_ow.claims, in->data + in->size - sizeof(g_ow.claims), sizeof(g_ow.claims));
+  memcpy(&g_ow.dialogue, in->data + in->size - sizeof(g_ow.claims) - sizeof(g_ow.dialogue), sizeof(g_ow.dialogue));
   g_live = -1;
   Enter(ShownZone());
 }
@@ -610,6 +642,7 @@ uint32_t OwZonesHash(void) {
       h = Fnv(h, &zh, sizeof(zh));
     }
   h = Fnv(h, &M, sizeof(M));
+  h = Fnv(h, &g_ow.claims, sizeof(g_ow.claims));
   h = Fnv(h, &g_ow.dialogue, sizeof(g_ow.dialogue));
   uint64_t store = OwStoreHash(&g_ow.edits);
   h = Fnv(h, &store, sizeof(store));

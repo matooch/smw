@@ -28,6 +28,7 @@
 #include "game_menu.h"
 #include "ow_cam.h"
 #include "ow_mode.h"
+#include "ow_village.h"
 #include "ow_zones.h"
 #include "ow_hud.h"
 #include "ow_level.h"
@@ -779,6 +780,28 @@ static bool OwScriptPad(uint32 *pad) {
     script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
   static unsigned tick;
   unsigned s = tick++ / 60 % 10;
+  if (script == 19) {  // Fresh village, SMW_OW_KILL=700. Talk, claim, mine, walk left and try the neighbour.
+    *pad = 0;
+    if (tick < 100 || g_ow.town.count < 4) return true;
+    int x = (int16)*(uint16 *)(g_ram + 0x94) - (g_ow.town.left - g_ow.window_x0) * 16;
+    OwVillage v = OwVillageAt(g_ow.seed, g_ow.town.left);
+    if (tick < 240 && !g_ow.dialogue.player[0].line) {
+      int dx = g_ow.town.actors[3].x - x;
+      *pad = dx > 10 ? 0x80 : dx < -10 ? 0x40 : tick % 4 == 0 ? 0x10 : 0;
+    } else if (tick == 250 || tick == 330) {
+      *pad = 0x100;
+    } else if (tick >= 350 && tick < 400) {
+      int dx = (v.houses[3].left + 3 - v.left) * 16 - x;
+      *pad = dx > 8 ? 0x80 : dx < -8 ? 0x40 : 0;
+    } else if (tick >= 420 && tick < 440) {
+      *pad = 2;
+    } else if (tick >= 450 && tick < 600 && x > (v.houses[2].left + 4 - v.left) * 16) {
+      *pad = 0x40;
+    } else if (tick >= 620 && tick < 640) {
+      *pad = 0x22;
+    }
+    return true;
+  }
   if (script == 17 || script == 18) {  // FINDVILLAGE: approach the trader, talk, hold right, then A and B.
     const OwTalk *talk = &g_ow.dialogue.player[0];
     int x = (int16)*(uint16 *)(g_ram + 0x94), y = (int16)*(uint16 *)(g_ram + 0x96);

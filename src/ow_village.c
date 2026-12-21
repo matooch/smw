@@ -21,6 +21,40 @@ OwVillage OwVillageAt(uint64_t seed, int x)
 	return v;
 }
 
+bool OwClaim(OwClaims *claims, int player, const OwVillage *v, int x)
+{
+	int best = -1, distance = 0;
+	for (int i = 0; i < v->count; i++) {
+		bool taken = false;
+		for (int p = 0; p < 4; p++)
+			if (claims->house[p] == i + 1 && claims->left[p] == v->left)
+				taken = true;
+		if (taken) continue;
+		OwHouse h = v->houses[i];
+		int d = x < h.left ? h.left - x : x > h.right ? x - h.right : 0;
+		if (best < 0 || d < distance)
+			best = i, distance = d;
+	}
+	if (best < 0) return false;
+	claims->left[player] = v->left;
+	claims->house[player] = best + 1;
+	return true;
+}
+
+bool OwCanBuild(const OwClaims *claims, int player, const OwVillage *v, int x, int y)
+{
+	// Protect the settlement from the highest roof through the foundations.
+	if (!v->count || x < v->left || x > v->right || y > v->floor + 2) return true;
+	int top = v->floor;
+	for (int i = 0; i < v->count; i++)
+		if (v->houses[i].top < top) top = v->houses[i].top;
+	if (y < top) return true;
+	int i = claims->house[player] - 1;
+	if (i < 0 || i >= v->count || claims->left[player] != v->left) return false;
+	OwHouse h = v->houses[i];
+	return x >= h.left && x <= h.right && y >= h.top && y <= v->floor;
+}
+
 int OwNearestVillageStart(uint64_t seed, int x)
 {
 	for (int d = 0; d < 1000000; d++) {

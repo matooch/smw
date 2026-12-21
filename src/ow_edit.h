@@ -5,6 +5,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+bool OwEditAllowed(int slot, int tx, int ty);
+int OwMineFrames(uint8_t tile, uint8_t tool);
+
 // Writes map16 0x25 (air) or 0x100 (solid) at tile column x, row y: level table and VRAM, through GenerateTile.
 // Returns false for any other map16 (not supported yet) or a position outside the window.
 bool OwSetTile(int x, int y, uint16_t map16);

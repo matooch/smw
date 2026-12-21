@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include "ow_inv.h"
 #include "ow_dialogue.h"
+#include "ow_village.h"
 #include "ow_hp.h"
 #include "ow_store.h"
 
@@ -36,6 +37,7 @@ typedef struct OwState {
   int32_t spawn_x;          // World column of the start position (ticket 027); deaths respawn there.
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   OwDialogue dialogue;
+  OwClaims claims;
   OwTown town;              // Residents of the village intersecting this zone.
   uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.
   uint8_t spr_hp[12];       // Enemy HP per normal sprite slot (ticket 053): set from OwEnemyBySprite when a slot becomes alive.
@@ -43,6 +45,7 @@ typedef struct OwState {
   OwWorldEdits edits;       // Stored edits, sparse (107). NOT in snapshots: they hold snap_head and a load seeks the journal to it. The window's own edits are in g_ram until OwFlushWindow.
 } OwState;
 extern OwState g_ow;
+bool OwIsResident(int player, int32_t village);
 // Zones: g_ow_zones is true while the zones run; g_ow_zone_blob is true while one zone's
 // state is saved, loaded or hashed, and then the world's edit store (shared by every zone) is left out.
 extern bool g_ow_zones, g_ow_zone_blob;
@@ -56,6 +59,7 @@ bool OwXHeld(void);
 // With player p loaded and its io_controller_* set: runs that player's L/R inventory input, and blanks the input while the inventory is open.
 void OwPlayerInput(int p);
 void OwPlayerHurt(void);    // Open-world hit (ticket 026): with the hit player loaded, takes kOwHitDamage HP or calls the stock kill.
+void OwReturnHome(int player);
 void OwRespawn(void);       // Open-world death (ticket 027): with the dying player loaded, puts it back at the spawn point, full HP and invulnerable.
 void OwSelfCheckFrame(uint32_t inputs);  // SMW_OW_SELFCHECK=1: after each plain frame; see ow_mode.c.
 void OwShiftWorld(int screens);        // Shift every world X by whole screens (src/ow_shift.c); the re-base and the S2 test use it.

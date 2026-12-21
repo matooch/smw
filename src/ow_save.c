@@ -46,7 +46,7 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
 }
 
 size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
-  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + 4 + (size_t)d->nregions * 8 + 4;
+  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -65,6 +65,8 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   for (int i = 0; i < kOwTalkSites; i++, p += 8)
     Put(p, (uint32_t)talk->left[i], 4), Put(p + 4, talk->count[i], 4);
   Put(p, talk->next, 4), p += 4;
+  for (int i = 0; i < 4; i++, p += 5)
+    Put(p, (uint32_t)d->claims.left[i], 4), p[4] = d->claims.house[i];
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -78,7 +80,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 1 && in[5] < 4)  // Ticket 102: versions 1-3 describe the old generator's world; their edits mean nothing now.
     return "saved by an older version, for the old world (it is kept as .bad)";
   size_t stride = in[5] == 5 ? 0 : in[5] == 6 ? 12 : kOwRecordBytes;
-  size_t records = 4 * stride + (in[5] >= 8 ? kOwDialogueBytes : 0);
+  size_t records = 4 * stride + (in[5] >= 8 ? kOwDialogueBytes : 0) + (in[5] >= 9 ? kOwClaimBytes : 0);
   if (in[5] < 5 || in[5] > kOwSaveVersion)
     return "unknown save version";
   if (n < kHead + records + 4 * kInvBytes + 4 + 4)
@@ -124,7 +126,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwTalk *t = &talk->player[i];
       t->line = Get(q + 4, 2);
       t->cursor = Get(q + 6, 2);
-      if (t->line > kOwSell || t->cursor >= kOwSlots || (t->line <= kOwTradeLine && t->cursor))
+      if (t->line > (in[5] >= 9 ? kOwLiveLine : kOwSell) || t->cursor >= kOwSlots || ((t->line <= kOwTradeLine || t->line == kOwLiveLine) && t->cursor))
         return "bad dialogue line";
     }
     for (int i = 0; i < kOwTalkSites; i++, q += 8) {
@@ -134,6 +136,20 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     talk->next = Get(q, 4);
     if (talk->next >= kOwTalkSites)
       return "bad dialogue cursor";
+  }
+  if (in[5] >= 9) {
+    const uint8_t *claim = in + kHead + records + 4 * kInvBytes - kOwClaimBytes;
+    for (int i = 0; i < 4; i++, claim += 5) {
+      if (!claim[4]) continue;
+      int32_t left = (int32_t)(uint32_t)Get(claim, 4);
+      if (left < INT32_MIN + 1024 || left > INT32_MAX - 1024) return "bad village";
+      OwVillage v = OwVillageAt(seed, left);
+      if (left != v.left || claim[4] > v.count) return "bad house";
+      for (int j = 0; j < i; j++)
+        if (out->claims.house[j] == claim[4] && out->claims.left[j] == left) return "duplicate house";
+      out->claims.left[i] = left;
+      out->claims.house[i] = claim[4];
+    }
   }
   const uint8_t *p = in + kHead + records + 4 * kInvBytes + 4;
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))
