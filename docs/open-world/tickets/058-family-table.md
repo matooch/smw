@@ -44,3 +44,10 @@ layout"). Up to 3 families are on screen at once.
       frame is byte-identical to the prototype's (build the parent commit, dump the same frame, `cmp`). Without the
       variable, the frame at 150 is byte-identical too.
 - [ ] CRLF kept.
+
+## Done (Claude, 2026-12-21)
+Done by Claude after the owner cancelled the Qwen queue (ow/058-family-table).
+- **New module:** `src/ow_family.c` and `.h`, pure, with `OwFamily`, `OwFamilyIsGround`, `OwFamilyMap16`, `OwFamilyPiece` and `OwFamilyWords`.
+- **Prototype rewired:** `ow_level.c`'s 057 code now calls the module instead of its own maths. `SMW_OW_BIOMEROW` is removed, since the row comes from the table.
+- **Tests:** `tests/ow_family_test.c` covers the round trip for all 13 pieces × 2 families, that no family number falls in 0x000-0x1FF, rejection of non-ground numbers, and the word transform (range, row, flip bits kept, pass-through). `make test` passes, and the build has no warnings.
+- **Behaviour unchanged:** the frames with `SMW_OW_BIOMEGFX=1 SMW_OW_BIOMECOL=18` at 250, and with the variable off at 150, are byte-identical to the 057 build.
