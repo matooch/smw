@@ -4,6 +4,7 @@
 //   The stock (non-Lunar-Magic) game uses this fixed layout; L1_Screen_Lo/Hi are only filled for LM ROMs.
 #include "ow_level.h"
 #include "ow_family.h"
+#include "ow_family_gfx.h"
 #include "ow_autotile.h"
 #include "ow_mode.h"
 #include "ow_rebase.h"
@@ -95,7 +96,7 @@ static uint16_t BiomeAt(int x, uint16_t m) {
   static int col = -1;
   if (col < 0)
     col = BiomeEnv("SMW_OW_BIOMECOL", 40);
-  return OwBiomeGfx() && x >= col ? OwFamilyMap16(1, m) : m;
+  return OwBiomeGfx() && x >= col ? OwFamilyMap16(BiomeEnv("SMW_OW_BIOMEFAM", 1), m) : m;  // FAM: debug, 1 cave or 2 third.
 }
 
 const uint16_t *OwBiomeMap16Words(uint16_t m) {
@@ -109,22 +110,11 @@ const uint16_t *OwBiomeMap16Words(uint16_t m) {
   return w;
 }
 
-// Called after the level's graphics upload: the cave's FG4 file (GFX 1A) is decompressed into the unused VRAM at 0x4000
-// (BG3's character area; the old contents are put back), and its core ground tiles 0x180..0x19F are copied to 0x1C0..0x1DF.
+// Called after the level's graphics upload (ticket 060): the families' tiles (ow_family_gfx.c) go to their FG4 slots. The
+// palette rows go to CGRAM only, from OwFamilyGfxApplyCgram, never into the g_ram mirror.
 void OwBiomeGfxUpload(void) {
-  if (!OwBiomeGfx())
-    return;
-  uint16_t *v = RtlGetVramAddr(), save[0x800];
-  memcpy(save, v + 0x4000, sizeof(save));
-  UploadGraphicsFiles_UploadGFXFile(0x4000, 0x1A, 5);
-  memcpy(v + 0x1C00, v + 0x4000, 32 * 16 * sizeof(uint16_t));
-  memcpy(v + 0x4000, save, sizeof(save));
-}
-
-// Called after the level palette load with the cave's foreground palette (6 colors, entries 2..7 of its row 2).
-void OwBiomeGfxPalette(const uint16_t *cave_fg_row2) {
   if (OwBiomeGfx())
-    memcpy(&palettes_palette_mirror[OwBiomePalRow() * 16 + 2], cave_fg_row2, 6 * sizeof(uint16_t));
+    memcpy(RtlGetVramAddr() + kOwFamilyGfxFirstTile * 16, OwFamilyGfxTiles(), kOwFamilyGfxTiles * 16 * sizeof(uint16_t));
 }
 
 uint16_t OwAutotileMap16(uint8_t t, uint8_t n) {

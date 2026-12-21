@@ -4,6 +4,7 @@
 #include "ow_mode.h"
 #include "ow_edit.h"
 #include "ow_level.h"
+#include "ow_family_gfx.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include "assets/smw_assets.h"
@@ -969,6 +970,7 @@ uint16 DrawLoadingLetters_Draw(uint8 k, uint8 j, uint16 r0w) {  // 0091e9
 void UpdateEntirePalette() {  // 00922f
   palettes_palette_mirror[0] = 0;
   RtlUpdatePalette(palettes_palette_mirror, 0, 0x100);
+  OwFamilyGfxApplyCgram();  // Ticket 060: the family rows are CGRAM-only.
 }
 
 void SetupHDMAWindowingEffects() {  // 009250
@@ -2424,6 +2426,7 @@ void UpdatePaletteFromIndexedTable() {  // 00a488
     RtlUpdatePalette((uint16 *)(p + 2), p[1], n >> 1);
     p += 2 + n;
   }
+  OwFamilyGfxApplyCgram();  // Ticket 060.
   UpdatePaletteFromIndexedTable_00AE47();
   if (!palettes_palette_upload_table_index) {
     palettes_dynamic_palette_upload_index = 0;
@@ -2734,7 +2737,7 @@ void UploadGraphicsFiles() {  // 00a9da
     memcpy(&misc_currently_loaded_sprite_graphics_files[4], arr, 4);
     if (lunar_magic_upload_hack)
       LmHook_UploadGraphicsFiles();
-    OwBiomeGfxUpload();  // Ticket 057 prototype (SMW_OW_BIOMEGFX): a second ground family in VRAM tiles 0x200+.
+    OwBiomeGfxUpload();  // Ticket 060 (SMW_OW_BIOMEGFX): the ground families' tiles into FG4 0x1C0-0x1FF.
   }
 }
 
@@ -2841,7 +2844,6 @@ void BufferPalettesRoutines_Levels() {  // 00abed
   BufferPalettesRoutines_LoadColors((kBufferPalettesRoutines_DATA_00ABD3[misc_bgpalette_setting & 0xF] >> 1) + kGlobalPalettes_Background, 4, 5, 1);
   BufferPalettesRoutines_LoadColors(kGlobalPalettes_YoshiBerry, 82, 6, 2);
   BufferPalettesRoutines_LoadColors(kGlobalPalettes_YoshiBerry, 306, 6, 2);
-  OwBiomeGfxPalette((kBufferPalettesRoutines_DATA_00ABD3[2] >> 1) + kGlobalPalettes_Foreground);  // Ticket 057 prototype: the cave's.
 }
 
 const uint16 *OwFgPalette(int setting) {  // Ticket 059: a foreground palette, for the family rows (ow_family_gfx.c).

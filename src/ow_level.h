@@ -42,7 +42,6 @@ bool OwBiomeGfx(void);                          // The env var is set and the op
 uint16_t OwBiomeBase(uint16_t m);               // A family Map16 (0x200..0x2FF) -> the base piece number; others unchanged.
 const uint16_t *OwBiomeMap16Words(uint16_t m);  // The 4 tile words of a family Map16 (a ring of 8 buffers).
 void OwBiomeGfxUpload(void);                    // After UploadGraphicsFiles: the family's tiles into VRAM.
-void OwBiomeGfxPalette(const uint16_t *fg6);    // After the level palette load: the family's 6 colors into its row.
 int OwBiomePalRow(void);           // Puts Mario near column 16, standing on the generated surface.
 
 #endif
