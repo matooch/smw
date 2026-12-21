@@ -1,8 +1,16 @@
 # 109b — Coins: HUD count and debug coin block
 
-Phase: villages · Depends on: 109 · Branch: ow/109b-coins-hud (from ow/109-coins) · Status: todo · Owner: Qwen
+Phase: villages · Depends on: 109 · Branch: ow/109b-coins-hud (from ow/int-1221b) · Status: todo · Owner: Codex
 
-The rest of ticket 109 (read it). `g_ow.coins[p]` already exists and is saved and hashed.
+The rest of ticket 109 (read it), plus porting 109's work onto the integration branch.
+
+**Step 0, the port.** Branch `ow/109-coins` (333b647) is based on `ow/int-1221`. Merging it into `ow/int-1221b`
+conflicts in `src/ow_mode.c`, `src/ow_save.c`, `src/ow_save.h` and `tests/ow_save_test.c`, because 117 moved player
+data into the v6 player records in `world.dat`.
+- Re-apply 109 on this branch by hand: `g_ow.coins` per **global player**, kept in 117's player records (bump the
+  record version; keep loading v6 with 0 coins), and the stock coin hooks in `smw_05.c` (CRLF).
+- With zones, a player's coins must follow the player across split and merge, like inventory and HP. Read how 117
+  copies global player state in and out of zones.
 
 ## Steps
 1. **HUD.** Show a small coin icon and the number for the local player, left of the hotbar or under the hearts.
