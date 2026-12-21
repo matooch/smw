@@ -103,6 +103,10 @@ Rules:
 $PROMPT"; }
   done
   reap "$W"
+  # `make clean` deletes the assets link and agents run it; put it back so the checks can build.
+  [ -e "$W/smw_assets.dat" ] || ln -sf "$REPO/smw_assets.dat" "$W/smw_assets.dat"
+  # Built tools (tools/ow_preview) are not work: drop untracked executables before the clean-tree check.
+  git -C "$W" ls-files --others --exclude-standard tools | while read -r f; do [ -x "$W/$f" ] && [ ! -d "$W/$f" ] && rm -f "$W/$f"; done
   if R=$(check "$W" "$BASE"); then
     log "$T: PASS checks ($(git -C "$W" rev-list --count "$BASE"..HEAD) commits) — needs Claude review"
     echo "$T" >> "$NIGHT/done.txt"; PREV=ow/$T
