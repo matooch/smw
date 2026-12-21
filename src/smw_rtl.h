@@ -81,6 +81,8 @@ void SmwShiftCoopStateY(int rows);
 bool SmwCoopLevelEdges(uint16 *left, uint16 *right);
 int SmwCoopLowestCameraY(void);
 int SmwLocalCoopZoomRows(void);
+int SmwOwZoomPct(void);  // Eased open-world zoom percent: 100 (off), 75, 66 or 50. SMW_OW_ZOOM overrides.
+void SmwOwSetZoomPct(int pct);  // The game menu's zoom setting, percent; main.c updates it every frame.
 int SmwLocalCoopZoomQ8(void);
 const uint8 *SmwLocalCoopExtraRow(int y);
 

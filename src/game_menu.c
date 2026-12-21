@@ -27,12 +27,12 @@ static void SaveSettings(const GameMenu *m) {
   fprintf(file, " %d", m->hud_edges);
   for (int i = 0; i < kGameMenuButtons; i++)
     fprintf(file, " %d", m->pad_bindings[i]);
-  fprintf(file, "\n");
+  fprintf(file, " %d\n", m->ow_zoom);
   fclose(file);
 }
 
 void GameMenuInit(GameMenu *m, int default_scale) {
-  *m = (GameMenu){.edit = -1, .scale = default_scale, .speed = 1};
+  *m = (GameMenu){.edit = -1, .scale = default_scale, .speed = 1, .ow_zoom = 100};
   m->address[0] = 0;  // Auto: a host listens on every network, and Join takes the game found on it.
   strcpy(m->port, "47861");
   strcpy(m->campaign, "campaigns/co-op.campaign");
@@ -54,6 +54,10 @@ void GameMenuInit(GameMenu *m, int default_scale) {
       m->hud_edges = hud_edges == 1;
     for (int i = 0, button; i < kGameMenuButtons && fscanf(file, "%d", &button) == 1; i++)
       m->pad_bindings[i] = (unsigned)button <= kGamepadBtn_Count ? button : 0;
+    int ow_zoom;  // Older configs have no zoom: keep the 100% default.
+    if (fscanf(file, "%d", &ow_zoom) == 1 &&
+        (ow_zoom == 100 || ow_zoom == 75 || ow_zoom == 66 || ow_zoom == 50))
+      m->ow_zoom = ow_zoom;
   }
   fclose(file);
 }
@@ -120,7 +124,7 @@ static const char *PadName(int button) {
 
 static int RowCount(const GameMenu *m, const GameMenuInfo *info) {
   switch (m->tab) {
-  case kDisplay: return 5;
+  case kDisplay: return 6;
   case kControls: return kGameMenuButtons;
   case kPlay: return info->online ? 2 : 4;
   case kOnline: return info->online ? 2 : 5;
@@ -138,12 +142,27 @@ static int Cycle(int value, int step, int count) {
   return (value + count + step) % count;
 }
 
+// The open-world zoom choices, in menu order (ticket 092).
+static const int kZoomPcts[] = {100, 75, 66, 50};
+
+static int NextZoomPct(int pct, int step) {
+  int i = 0;
+  while (i < countof(kZoomPcts) && kZoomPcts[i] != pct)
+    i++;
+  return kZoomPcts[Cycle(i, step, countof(kZoomPcts))];
+}
+
+void GameMenuCycleZoom(GameMenu *m) {  // The desktop key cycles the open-world zoom and saves it.
+  m->ow_zoom = NextZoomPct(m->ow_zoom, 1);
+  SaveSettings(m);
+}
+
 static GameMenuAction Select(GameMenu *m, const GameMenuInfo *info, int step, bool accept) {
   m->notice[0] = 0;
   if (m->tab == kDisplay) {
-    if (m->row == 4)
+    if (m->row == 5)
       return accept ? kMenuFullscreen : kMenuNone;
-    if (m->row == 3) {
+    if (m->row == 4) {
       m->hud_edges = !m->hud_edges;
       SaveSettings(m);
       return kMenuHudChanged;
@@ -152,8 +171,10 @@ static GameMenuAction Select(GameMenu *m, const GameMenuInfo *info, int step, bo
       m->scanlines = Cycle(m->scanlines, step, 3);
     else if (m->row == 1)
       m->scale = Cycle(m->scale - 1, step, 10) + 1;
-    else
+    else if (m->row == 2)
       m->framing = Cycle(m->framing, step, 3);
+    else
+      m->ow_zoom = NextZoomPct(m->ow_zoom, step);
     SaveSettings(m);
     return m->row ? kMenuWindowChanged : kMenuNone;
   }
@@ -400,7 +421,10 @@ static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row
       snprintf(buf, size, "%d x %d", GameMenuWidth(m) * m->scale, 224 * m->scale);
       return buf;
     case 2: return (const char *const[]){"Original", "16:9 native", "21:9 native"}[m->framing];
-    case 3: return m->hud_edges ? "Screen edges" : "Classic position";
+    case 3:
+      snprintf(buf, size, "%d%%", m->ow_zoom);
+      return buf;
+    case 4: return m->hud_edges ? "Screen edges" : "Classic position";
     }
     break;
   case kControls:
@@ -430,7 +454,8 @@ static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row
 }
 
 static const char *RowLabel(const GameMenu *m, const GameMenuInfo *info, int row) {
-  static const char *const display[] = {"Scan lines", "Resolution", "Viewport", "HUD placement", "Toggle fullscreen"};
+  static const char *const display[] = {"Scan lines", "Resolution", "Viewport", "Zoom", "HUD placement",
+                                        "Toggle fullscreen"};
   static const char *const play[] = {"Game speed", "Save slot", "Save snapshot", "Load snapshot"};
   static const char *const online[] = {"Address", "Port", "Save path", "Host game", "Join game"};
   switch (m->tab) {
