@@ -5,6 +5,7 @@
 #include "variables.h"
 #include "assets/smw_assets.h"
 #include "ow_enemy.h"
+#include "ow_mode.h"
 
 void (*kUnk_18137[13])(uint8) = {
     &SprStatus00_EmptySlot,   &SprStatus01_Init,         &SprStatus02_Dead,
@@ -1762,7 +1763,7 @@ void Spr01E_Lakitu(uint8 k) {  // 018f97
   GenericGFXRtDraw2Tiles16x16sStacked_Sub(k);
   if (spr_decrementing_table1558[k]) {
     OamEnt *oam = get_OamEnt(oam_buf, spr_oamindex[k]);
-    oam[65].ypos -= 3;
+    SmwOffsetOamY(&oam[65], -3);
   }
   if (spr_table151c[k])
     Spr01E_Lakitu_LakituFishingLineDraw(k);
@@ -2305,9 +2306,10 @@ LABEL_8:;
       uint8 v10 = v9[66].xpos + 2;
       v9[64].xpos = v10;
       v9[65].xpos = v10 + 4;
-      uint8 v11 = r0 + v9[66].ypos;
-      v9[64].ypos = v11;
-      v9[65].ypos = v11;
+      int16 y = GetSprYPos(k) - mirror_current_layer1_ypos;
+      y += (int8)(v9[66].ypos - y) + r0;
+      SmwSetOamY(&v9[64], y);
+      SmwSetOamY(&v9[65], y);
       uint8 v17 = v3;
       uint8 v12 = ((counter_local_frames & 0xF8) == 0) ? 77 : 100;
       OamEnt *v13 = get_OamEnt(oam_buf, v17);
@@ -2630,8 +2632,6 @@ void GenericGFXRtDraw2Tiles16x16sStacked_Sub(uint8 k) {  // 019d67
     oam[64].charnum = *((uint8 *)kGenericSpriteOAMData_Tiles + v5);
     oam[65].charnum = *((uint8 *)kGenericSpriteOAMData_Tiles + v5 + 1);
     uint8 v7 = spr_current_slotid;
-    oam[64].ypos = drt.y;
-    oam[65].ypos = drt.y + 16;
     GenericGFXRtDraw2Tiles16x16sStacked_019DA9(v7, v4, drt.x);
   } else {
     GenericGFXRtDraw2Tiles16x16sStacked_UpsideDown(k);
@@ -2656,6 +2656,9 @@ void GenericGFXRtDraw2Tiles16x16sStacked_019DA9(uint8 k, uint8 j, uint8 r0) {  /
     int16 x = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos);
     g_ppu->wideSpriteX[v5 + 64] = g_ppu->wideSpriteX[v5 + 65] = x;
   }
+  int16 y = GetSprYPos(k) - mirror_current_layer1_ypos;
+  SmwSetOamY(&oam[64], y);
+  SmwSetOamY(&oam[65], y + 16);
   GenericGFXRtMoveTileOffscreenVertically(k, v5);
 }
 
@@ -2670,8 +2673,6 @@ void GenericGFXRtDraw2Tiles16x16sStacked_UpsideDown(uint8 k) {  // 019dd9
   oam[65].charnum = *((uint8 *)kGenericSpriteOAMData_Tiles + v2);
   oam[64].charnum = *((uint8 *)kGenericSpriteOAMData_Tiles + v2 + 1);
   uint8 v4 = spr_current_slotid;
-  oam[64].ypos = drt.y;
-  oam[65].ypos = drt.y + 16;
   GenericGFXRtDraw2Tiles16x16sStacked_019DA9(v4, drt.idx + 8, drt.x);
 }
 
@@ -2690,7 +2691,7 @@ void DrawWingTiles_019E35(uint8 k, uint8 j) {  // 019e35
 void DrawWingTiles_019E37(uint8 k, uint8 r2) {  // 019e37
   if (!spr_yoffscreen_flag[k]) {
     uint16 xpos = GetSprXPos(k);
-    uint8 r1 = spr_ypos_lo[k];
+    int16 y = GetSprYPos(k) - mirror_current_layer1_ypos;
     uint8 v1 = spr_oamindex[k];
     uint8 v2 = r2 + 2 * spr_table157c[k];
     uint16 t = xpos + PAIR16(kDrawWingTiles_XDispHi[v2], kDrawWingTiles_XDispLo[v2]);
@@ -2698,7 +2699,7 @@ void DrawWingTiles_019E37(uint8 k, uint8 r2) {  // 019e37
     uint16 t2 = t - mirror_current_layer1_xpos;
     oam[64].xpos = t2;
     if (t2 < 256) {
-      oam[64].ypos = kDrawWingTiles_YDisp[v2] + r1 - mirror_current_layer1_ypos;
+      SmwSetOamY(&oam[64], y + (int8)kDrawWingTiles_YDisp[v2]);
       oam[64].charnum = kDrawWingTiles_Tiles[v2];
       oam[64].flags = kDrawWingTiles_Prop[v2] | sprites_tile_priority;
       sprites_oamtile_size_buffer[(v1 >> 2) + 64] = kDrawWingTiles_TileSize[v2];
@@ -2747,7 +2748,7 @@ void GenericGFXRtDraw1Tile16x16_019F0F(uint8 k, uint8 r4) {  // 019f0f
       *((uint8 *)kGenericSpriteOAMData_Tiles + (uint8)(kGenericSpriteOAMData_TilesOffset[fixt] + spr_table1602[k]));
   uint8 v3 = spr_current_slotid;
   oam[64].xpos = drt.x;
-  oam[64].ypos = drt.y;
+  SmwSetOamY(&oam[64], GetSprYPos(k) - mirror_current_layer1_ypos);
   uint8 a = spr_table15f6[v3];
   if (!(spr_table157c[k] & 1))
     a ^= 0x40;
@@ -2790,7 +2791,7 @@ LABEL_9:
       goto LABEL_9;
     HandleHeldPBalloonAndInLakituCloudMovement(k);
     SprStatus0B_Carried_01A0B1(k);
-    get_OamEnt(oam_buf, spr_oamindex[k])[64].ypos = -16;
+    SmwHideOamTile(&get_OamEnt(oam_buf, spr_oamindex[k])[64]);
     return;
   }
   HandleNormalSpriteLevelCollision(k);
@@ -3063,7 +3064,7 @@ GetDrawInfoRes GetDrawInfo_Bank01_ReturnsTwice(uint8 k) {  // 01a365
     uint8 v2 = (spr_current_status[k] != 9 && (spr_property_bits190f[k] & 0x20) != 0) ? 1 : 0;
     do {
       uint16 ty = GetSprYPos(k) + kGetDrawInfo_DATA_01A361[v2] - mirror_current_layer1_ypos;
-      if (ty >= 256)
+      if (!SmwSpriteYVisible(GetSprYPos(k) - mirror_current_layer1_ypos + 16 * v2, ty < 256))
         spr_yoffscreen_flag[k] |= kGetDrawInfo_DATA_01A363[v2];
     } while ((--v2 & 0x80) == 0);
     return (GetDrawInfoRes) { .idx = spr_oamindex[k], .x = r0, .y = r1 };
@@ -3780,7 +3781,7 @@ void Spr083_LeftFlyingBlock(uint8 k) {  // 01ad6e
   }
   GenericGFXRtDraw1Tile16x16(k);
   OamEnt *oam = get_OamEnt(oam_buf, spr_oamindex[k]);
-  --oam[64].ypos;
+  SmwOffsetOamY(&oam[64], -1);
   spr_table1528[k] = 0;
   if (!spr_table00c2[k]) {
     DrawWingTiles(k);
@@ -3832,7 +3833,7 @@ void Spr083_LeftFlyingBlock(uint8 k) {  // 01ad6e
   }
   uint8 r0 = kSpr083_LeftFlyingBlock_DATA_01AE7F[v6 >> 1];
   OamEnt *v10 = get_OamEnt(oam_buf, spr_oamindex[k]);
-  v10[64].ypos -= r0;
+  SmwOffsetOamY(&v10[64], -r0);
   v10[64].charnum = spr_table00c2[k] ? 46 : 42;
 }
 
@@ -4595,8 +4596,12 @@ void FinishOAMWrite(uint8 k, uint8 j, uint8 a) {  // 01b7bb
       g_ppu->wideSpriteX[v4 + 64] = (int16)(r4w - mirror_current_layer1_xpos);
     if (FinishOAMWrite_01B844(r4w))
       sprites_oamtile_size_buffer[(v3 >> 2) + 64] |= 1;
-    if (Spr05F_BrownChainedPlatform_01C9BF(r0w + (int8)(oam[64].ypos - r6)))
-      oam[64].ypos = -16;
+    // Recover each tile's signed displacement from its sprite anchor.
+    uint16 tile_y = r0w + (int8)(oam[64].ypos - r6);
+    if (Spr05F_BrownChainedPlatform_01C9BF(tile_y))
+      SmwHideOamTile(&oam[64]);
+    else
+      SmwSetOamY(&oam[64], tile_y - mirror_current_layer1_ypos);
     v3 += 4;
   } while ((--r8 & 0x80) == 0);
 }
@@ -5028,7 +5033,7 @@ void Spr01F_MagiKoopa_BE86(uint8 k, uint8 a) {  // 01be86
   GenericGFXRtDraw2Tiles16x16sStacked_Sub(k);
   if ((uint8)(spr_table1602[k] - 2) >= 2 && (spr_table1602[k] - 2) & 1) {
     OamEnt *oam = get_OamEnt(oam_buf, spr_oamindex[k]);
-    ++oam[64].ypos;
+    SmwOffsetOamY(&oam[64], 1);
     k = spr_current_slotid;
   }
   if (v6 == 1)
@@ -5037,7 +5042,7 @@ void Spr01F_MagiKoopa_BE86(uint8 k, uint8 a) {  // 01be86
     uint8 v3 = spr_oamindex[k];
     OamEnt *v4 = get_OamEnt(oam_buf, v3);
     v4[66].xpos = kSpr01F_MagiKoopa_WandXDisp[spr_table157c[k]] + spr_xpos_lo[k] - mirror_current_layer1_xpos;
-    v4[66].ypos = spr_ypos_lo[k] - mirror_current_layer1_ypos + 16;
+    SmwSetOamY(&v4[66], GetSprYPos(k) - mirror_current_layer1_ypos + 16);
     int8 v5 = 0;
     if (!(spr_table157c[k] & 1))
       v5 = 64;
@@ -5627,7 +5632,8 @@ void PowerUpAndItemGFXRt_DrawCoinSprite(uint8 k) {  // 01c645
   } else {
     v3 = 2;
   }
-  FinishOAMWrite(k, v3, 1);
+  // A full-size coin leaves the second slot unused at the 0xf0 hide value.
+  FinishOAMWrite(k, v3, g_ow.active && v3 == 2 ? 0 : 1);
 }
 
 void Spr077_Feather(uint8 k) {  // 01c6ed
@@ -5770,8 +5776,11 @@ void Spr05F_BrownChainedPlatform(uint8 k) {  // 01c773
       sprites_oamtile_size_buffer[oam_slot] = 3;
     int8 v21 = v18[64].ypos - ypos;
     uint16 r9 = r0w + (int8)v21;
-    if (Spr05F_BrownChainedPlatform_01C9BF(r9) & 1)
-      v18[64].ypos = -16;
+    // The second entry is the chain anchor, hidden even inside the band.
+    if (R8 == 8 || Spr05F_BrownChainedPlatform_01C9BF(r9))
+      SmwHideOamTile(&v18[64]);
+    else
+      SmwSetOamY(&v18[64], r9 - mirror_current_layer1_ypos);
     if (R8 == 9) {
       pt2.x = r4w;
       pt2.y = r9;
@@ -5779,7 +5788,6 @@ void Spr05F_BrownChainedPlatform(uint8 k) {  // 01c773
     v15 += 4;
   } while ((--R8 & 0x80) == 0);
   uint8 v22 = spr_current_slotid;
-  get_OamEnt(oam_buf, spr_oamindex[spr_current_slotid])[65].ypos = -16;
   if (!flag_sprites_locked) {
     Spr05F_BrownChainedPlatform_UpdateAngle(v22);
     sub_1C9EC(v22, pt2);
@@ -5787,7 +5795,8 @@ void Spr05F_BrownChainedPlatform(uint8 k) {  // 01c773
 }
 
 uint8 Spr05F_BrownChainedPlatform_01C9BF(uint16 r9) {  // 01c9bf
-  return (uint16)(r9 + 16 - mirror_current_layer1_ypos) >= 0x100;
+  int16 y = r9 - mirror_current_layer1_ypos;
+  return !SmwSpriteYVisible(y, (uint16)(y + 16) < 0x100);
 }
 
 void sub_1C9DA(uint8 k) {  // 01c9da
@@ -7580,9 +7589,9 @@ void GenericSmushedSpriteDraw(uint8 k) {  // 01e700
     OamEnt *oam = get_OamEnt(oam_buf, drt.idx);
     oam[64].xpos = drt.x;
     oam[65].xpos = v2 + 8;
-    int8 v4 = drt.y + 8;
-    oam[64].ypos = drt.y + 8;
-    oam[65].ypos = v4;
+    int16 y = GetSprYPos(k) - mirror_current_layer1_ypos + 8;
+    SmwSetOamY(&oam[64], y);
+    SmwSetOamY(&oam[65], y);
     uint8 v5 = spr_spriteid[k];
     int8 v6 = -2;
     if (v5 != 62) {
@@ -7711,7 +7720,7 @@ void Spr087_LakituCloud_Draw(uint8 k) {  // 01e8ca
     if (!spr_xoffscreen_flag[v6]) {
       OamEnt *v7 = get_OamEnt(oam_buf, 0);
       v7[2].xpos = temp14b0 + 4;
-      v7[2].ypos = temp14b2 + 7;
+      SmwSetOamY(&v7[2], GetSprYPos(k) - mirror_current_layer1_ypos + 7);
       v7[2].charnum = 77;
       v7[2].flags = 57;
       sprites_oamtile_size_buffer[2] = 0;
@@ -8075,7 +8084,7 @@ uint8 Spr035_Yoshi_01EF18(uint8 k) {  // 01ef18
   uint8 r14 = spr_oamindex[k];
   GenericGFXRtDraw1Tile16x16(k);
   OamEnt *oam = get_OamEnt(oam_buf, spr_oamindex[k]);
-  oam[64].ypos += kSpr035_Yoshi_YoshiHeadYDisp[misc_scratch7e185e];
+  SmwOffsetOamY(&oam[64], kSpr035_Yoshi_YoshiHeadYDisp[misc_scratch7e185e]);
   spr_oamindex[k] = v15 + 4;
   SetSprXPos(k, old_x);
   spr_table1602[k] = kSpr035_Yoshi_YoshiBodyTiles[misc_scratch7e185e];
@@ -8084,7 +8093,7 @@ uint8 Spr035_Yoshi_01EF18(uint8 k) {  // 01ef18
   SetSprYPos(k, old_y);
   uint8 v7 = r14;
   if ((r15 & 0x80) != 0)
-    get_OamEnt(oam_buf, r14)[64].ypos = -16;
+    SmwHideOamTile(&get_OamEnt(oam_buf, r14)[64]);
   uint8 v8 = spr_table00c2[k];
   if (!v8) {
     if ((counter_local_frames & 0x30) == 0) {
@@ -8144,10 +8153,10 @@ LABEL_34:
     uint8 r2 = v12;
     if (!CheckIfNormalSpriteOffScreen(k)) {
       uint8 r0 = spr_xpos_lo[k] - mirror_current_layer1_xpos;
-      uint8 r1 = spr_ypos_lo[k] - mirror_current_layer1_ypos;
+      int16 y = GetSprYPos(k) - mirror_current_layer1_ypos;
       OamEnt *v14 = get_OamEnt(oam_buf, 0);
       v14[64].xpos = kSpr035_Yoshi_YoshiThroatXDisp[r2] + r0;
-      v14[64].ypos = kSpr035_Yoshi_YoshiThroatYDisp[r2] + r1;
+      SmwSetOamY(&v14[64], y + kSpr035_Yoshi_YoshiThroatYDisp[r2]);
       v14[64].charnum = 63;
       v14[64].flags = get_OamEnt(oam_buf, spr_oamindex[k])[64].flags | 1;
       sprites_oamtile_size_buffer[64] = 0;
@@ -8365,7 +8374,7 @@ uint8 Spr035_Yoshi_01F3FE(uint8 k) {  // 01f3fe
     return r13;
   uint8 v1 = spr_table1602[k];
   misc_scratch7e185e = kSpr035_Yoshi_DATA_01F61A[v1];
-  uint8 r1 = spr_ypos_lo[k] + misc_scratch7e185e - mirror_current_layer1_ypos;
+  int16 y = GetSprYPos(k) + misc_scratch7e185e - mirror_current_layer1_ypos;
   if (!spr_table157c[k])
     v1 += 8;
   r13 = kSpr035_Yoshi_DATA_01F60A[v1];
@@ -8387,7 +8396,7 @@ uint8 Spr035_Yoshi_01F3FE(uint8 k) {  // 01f3fe
     r0 = t;
     if (sign8(r5) ? (t & 0x100) == 0 : (t & 0x100) != 0)
       break;
-    oam->ypos = r1;
+    SmwSetOamY(oam, y);
     int8 v6 = 118;
     if (!n)
       v6 = 102;

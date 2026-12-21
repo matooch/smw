@@ -141,7 +141,7 @@ struct Ppu {
   // ([kPpuHudLines][kPpuXPixels], 0 = transparent) instead of into the frame.
   uint32_t *hudCapture;
   int hudSpriteIndex;
-  int16_t wideSpriteX[128];
+  int16_t wideSpriteX[128], wideSpriteY[128];
   uint8_t lastMosaicModulo;
   uint8_t lastBrightnessMult;
   bool lineHasSprites;

@@ -5189,10 +5189,10 @@ uint8 PlayerGFXRt_00E45D(uint8 j, uint8 r4, uint8 r5, uint8 r6) {  // 00e45d
       oam[64].charnum = v2;
       int v4 = r5 >> 1;
       uint16 v5 = kPlayerGFXRt_YDisp[v4] + player_on_screen_pos_y;
-      if ((uint16)(v5 + 0x10) < 0x100) {
-        oam[64].ypos = v5;
+      if (SmwSpriteYVisible(v5, (uint16)(v5 + 0x10) < 0x100)) {
+        SmwSetOamY(&oam[64], v5);
         uint16 v6 = kPlayerGFXRt_XDisp[v4] + player_on_screen_pos_x;
-        if ((uint16)(v5 + 0x80) < 0x200) {
+        if (g_ow.active || (uint16)(v5 + 0x80) < 0x200) {
           oam[64].xpos = v6;
           xflag = (v6 >> 8) & 1;
         }

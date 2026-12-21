@@ -1494,7 +1494,7 @@ void Spr0B2_FallingSpike(uint8 k) {  // 039214
   GenericGFXRtDraw1Tile16x16(k);
   OamEnt *oam = get_OamEnt(oam_buf, spr_oamindex[k]);
   oam[64].charnum = -32;
-  --oam[64].ypos;
+  SmwOffsetOamY(&oam[64], -1);
   uint8 v2 = spr_decrementing_table1540[k];
   if (v2)
     oam[64].xpos += (v2 & 4) != 0;
