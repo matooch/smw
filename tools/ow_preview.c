@@ -1,9 +1,9 @@
-// World preview image tool (tickets 035, 054, 055): draws the generated open
+// World preview image tool (tickets 035, 054, 055, 056): draws the generated open
 // world to a 24-bit BMP, one pixel per tile, so the generator can be judged
 // by eye without playing. The world is unbounded across (054): full mode
 // draws kPreviewCols columns starting at X0. Standalone: links only
-// ow_gen2.c, ow_biome.c, ow_noise.c and ow_rng.c -- no game code, no ROM
-// data.
+// ow_gen2.c, ow_biome.c, ow_noise.c, ow_rng.c and ow_decor.c -- no game
+// code, no ROM data.
 //
 // Usage:
 //   ow_preview SEED OUT.bmp [scale] [x0]  full mode: kPreviewCols/scale x 512/scale px,
@@ -36,6 +36,7 @@
 
 #include "ow_gen2.h"
 #include "ow_biome.h"
+#include "ow_decor.h"
 
 // One fixed color per material (24-bit RGB). The kMatAir slot is unused:
 // air is drawn as sky or cave color depending on the surface row.
@@ -90,6 +91,26 @@ static const TColor kBiomeViewColors[kBiomeIdCount] = {
 	{ "mushroom grotto", 220, 120, 180 },
 	{ "root hollow", 110, 90, 60 },
 };
+
+// Decoration colours (ticket 056): one coloured dot per decoration kind,
+// indexed by OwDecor. Drawn over the tile colour (decorations sit on air
+// tiles; fills replace air, so their dots show against sky/cave colours).
+static const TColor kDecorColors[] = {
+	{ "none", 0, 0, 0 },                // kDecorNone: never drawn.
+	{ "bush", 30, 110, 40 },
+	{ "plant", 120, 220, 90 },
+	{ "pipe", 0, 150, 0 },
+	{ "q block", 250, 180, 40 },
+	{ "turn block", 250, 120, 60 },
+	{ "coin", 255, 230, 80 },
+	{ "trunk", 110, 70, 40 },
+	{ "column", 200, 200, 210 },
+	{ "stalk", 230, 150, 200 },
+	{ "hanging pipe", 60, 190, 170 },
+	{ "lava", 240, 90, 20 },
+	{ "water", 50, 110, 230 },
+};
+enum { kDecorColorCount = (int)(sizeof(kDecorColors) / sizeof(kDecorColors[0])) };
 
 enum { kBandRows = 4, kPreviewCols = 4096 };  // Band height; columns drawn in full mode.
 
@@ -225,6 +246,7 @@ static int RunFull(uint64_t seed, const char *out, int scale, int x0)
 		return 1;
 	}
 	static uint8_t ch[kOwChunk][kOwChunk];
+	static uint8_t decor[kOwChunk][kOwChunk];
 	int64_t counts[kMatCount];
 	int64_t airSky = 0, airUnder = 0;
 	memset(counts, 0, sizeof(counts));
@@ -233,6 +255,7 @@ static int RunFull(uint64_t seed, const char *out, int scale, int x0)
 			(int64_t)cx * kOwChunk < (int64_t)x0 + kPreviewCols;
 			cx++) {
 			OwGenChunk(seed, cx, cy, ch);
+			OwDecorate(seed, cx, cy, ch, decor);
 			int surf[kOwChunk];
 			for (int col = 0; col < kOwChunk; col++)
 				surf[col] = OwSurface2(seed, cx * kOwChunk + col);
@@ -257,7 +280,15 @@ static int RunFull(uint64_t seed, const char *out, int scale, int x0)
 					int ox = (x - x0) / scale, oy = y / scale;
 					if (ox >= width || oy >= height)
 						continue;  // Scale that does not divide the window: clip.
-					PutPixel(img, width, ox, oy, TileColor(mat, y, surf[col]));
+					const TColor *tc = TileColor(mat, y, surf[col]);
+					// Decorations draw as coloured dots over the tile (056).
+					int dv = decor[row][col];
+					if (dv != kDecorNone) {
+						int dk = OwDecorKind(dv);
+						if (dk >= 0 && dk < kDecorColorCount)
+							tc = &kDecorColors[dk];
+					}
+					PutPixel(img, width, ox, oy, tc);
 				}
 			}
 		}
@@ -299,12 +330,14 @@ static int RunCrop(uint64_t seed, const char *out, int x0, int y0, int w, int h)
 		return 1;
 	}
 	static uint8_t ch[kOwChunk][kOwChunk];
+	static uint8_t decor[kOwChunk][kOwChunk];
 	int64_t counts[kMatCount];
 	int64_t airSky = 0, airUnder = 0;
 	memset(counts, 0, sizeof(counts));
 	for (int cy = FloorDiv(y0, kOwChunk); cy <= FloorDiv(y0 + h - 1, kOwChunk); cy++) {
 		for (int cx = FloorDiv(x0, kOwChunk); cx <= FloorDiv(x0 + w - 1, kOwChunk); cx++) {
 			OwGenChunk(seed, cx, cy, ch);
+			OwDecorate(seed, cx, cy, ch, decor);
 			int surf[kOwChunk];
 			for (int col = 0; col < kOwChunk; col++)
 				surf[col] = OwSurface2(seed, cx * kOwChunk + col);
@@ -326,6 +359,13 @@ static int RunCrop(uint64_t seed, const char *out, int x0, int y0, int w, int h)
 						counts[mat]++;
 					}
 					const TColor *c = TileColor(mat, y, surf[col]);
+					// Decorations draw as coloured dots over the tile (056).
+					int dv = decor[row][col];
+					if (dv != kDecorNone) {
+						int dk = OwDecorKind(dv);
+						if (dk >= 0 && dk < kDecorColorCount)
+							c = &kDecorColors[dk];
+					}
 					int px = (x - x0) * 2, py = (y - y0) * 2;
 					PutPixel(img, width, px, py, c);
 					PutPixel(img, width, px + 1, py, c);
