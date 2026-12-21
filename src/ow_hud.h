@@ -10,4 +10,8 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
 // Inventory screen (ticket 017) of player p, if open. Display only.
 void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p);
 
+// Selector (ticket 042) of player p: the outline on the tile their next action hits - the block Y would break,
+// or the air tile X would place. Display only.
+void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p);
+
 #endif

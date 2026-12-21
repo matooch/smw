@@ -1,6 +1,7 @@
 #include "ow_save.h"
 #include <string.h>
 #include "ow_hp.h"
+#include "ow_items.h"
 #include "ow_rebase.h"
 #include "ow_world.h"
 
@@ -62,8 +63,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   for (int i = 0; i < 4; i++, p += ib) {
     memcpy(out->inv[i].item, p, kOwSlots), memcpy(out->inv[i].count, p + kOwSlots, kOwSlots), out->inv[i].selected = p[2 * kOwSlots];
     for (int s = 0; s < kOwSlots; s++)
-      if ((p[s] >= kOwTileCount && !OwItemPowerUp(p[s])) || p[kOwSlots + s] > kOwMaxStack ||
-          (OwItemPowerUp(p[s]) && p[kOwSlots + s] > 1) || (p[s] == 0) != (p[kOwSlots + s] == 0))
+      if ((p[s] && OwItem(p[s])->kind == kKindNone) || p[kOwSlots + s] > OwItem(p[s])->max_stack ||
+          (p[s] == 0) != (p[kOwSlots + s] == 0))  // Any registry item (review 036: bars, picks, ... from crafting).
         return "bad inventory";
     if (out->inv[i].selected >= kOwHotbar)
       return "bad inventory";
@@ -72,7 +73,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     else {
       out->inv[i].equip = p[2 * kOwSlots + 1];
       out->hp[i] = p[2 * kOwSlots + 2];
-      if ((out->inv[i].equip >= kOwTileCount && !OwItemPowerUp(out->inv[i].equip)) || out->hp[i] > kOwMaxHp)
+      if ((out->inv[i].equip && OwItem(out->inv[i].equip)->kind != kKindPowerUp) || out->hp[i] > kOwMaxHp)
         return "bad equip or hp";
     }
   }

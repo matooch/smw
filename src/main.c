@@ -29,6 +29,7 @@
 #include "ow_cam.h"
 #include "ow_mode.h"
 #include "ow_hud.h"
+#include "ow_level.h"
 #include "ow_saveio.h"
 #include "util.h"
 #include "smw_spc_player.h"
@@ -404,11 +405,14 @@ static void DrawPpuFrameWithPerf(bool redraw) {
 
   if (g_ow.active && g_ow.booted) {  // Display only: this machine's player online, everyone offline.
     int local = g_coop ? CoopLocalPlayer(g_coop) : -1;
+    int first = local < 0 ? 0 : local, count = g_coop ? 1 : g_simultaneous_coop ? g_simultaneous_players : 1;
+    for (int p = first; p < first + count; p++)  // Ticket 042: the aim selector, under the hotbar.
+      OwSelectorDraw(pixel_buffer, pitch, g_snes_width, render_scale, p);
     if (g_coop)
-      OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, local < 0 ? 0 : local, 1);
+      OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, first, count);
     else
-      OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, 0, g_simultaneous_coop ? g_simultaneous_players : 1);
-    for (int p = g_coop ? (local < 0 ? 0 : local) : 0; p < (g_coop ? (local < 0 ? 0 : local) + 1 : g_simultaneous_coop ? g_simultaneous_players : 1); p++)
+      OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, 0, count);
+    for (int p = first; p < first + count; p++)
       OwInvUiDraw(pixel_buffer, pitch, g_snes_width, render_scale, p);
   }
   CoopLobbyInfo lobby;
@@ -703,6 +707,13 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 // SMW_OW_SCRIPT=7: inventory screen check (use SMW_OW_GIVE=1): L+R open, Y pick up slot 0, down, Y drop in the bag, Y, up, right x3, Y drop in slot 3, hold B to close; prints the slots and Mario's y.
 // SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
 // SMW_OW_SCRIPT=10: equip cell check (use SMW_OW_GIVE=1): L+R open, down, Y pick the mushroom in slot 8, down x3 to the equip cell, Y drop it there, hold B to close; prints open/cursor/held/equip.
+// SMW_OW_SCRIPT=11: dig check (ticket 037): walk right holding Y for 60 frames (a held Y never mines), stop, then a
+//   fresh Y press with down held mines the tile under the feet; prints the mine state and the tile every 20 frames.
+// SMW_OW_SCRIPT=12: crafting page check (ticket 039, use SMW_OW_GIVE=1): L+R open, lone R flips to crafting, Down/Up
+//   move the recipe cursor, Y crafts the bench; prints page/rcursor and the inventory every 20 frames.
+// SMW_OW_SCRIPT=13: place-adjacent check (ticket 041): an X tap next to the ground places, then a jump and an X tap
+//   in mid-air is refused (no neighbour); prints Mario's position at both taps.
+// SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
 static bool OwScriptPad(uint32 *pad) {
   static int script = -1;
   if (script < 0)
@@ -740,13 +751,59 @@ static bool OwScriptPad(uint32 *pad) {
     }
     return true;
   }
-  if (script == 8 || script == 9) {  // Run right; B in bursts; stop and dig the tile under the feet for 6 frames now and then.
+  if (script == 11) {  // Dig check (ticket 037): walk right holding Y (never mines), stop and release Y, then a fresh Y
+    // press with Down held mines the tile under the feet.
     unsigned t = tick;
-    *pad = (t % (script == 8 ? 300 : 200)) < 6 ? 0x220 : 0x82 | (t % 40 < 16 ? 1 : 0);
+    *pad = t < 60 ? 0x80 : t < 100 ? 0 : t < 160 ? 0x22 : 0;  // 40 still frames: Mario must stop sliding or the aim moves.
+    if (t % 20 == 0 && t >= 40) {
+      printf("ow dig t%u: mine_left %d mine %d,%d tile %d\n", tick, g_ow.mine_left[0], g_ow.mine_x[0], g_ow.mine_y[0],
+             OwTileAt(g_ow.mine_x[0], g_ow.mine_y[0]));
+      fflush(stdout);
+    }
+    return true;
+  }
+  if (script == 12) {  // Crafting page check (ticket 039, use SMW_OW_GIVE=1): L+R open, a lone R release flips to
+    //   crafting, Down then Up move the recipe cursor (Down leaves BENCH), Y crafts; prints page/rcursor and the inventory.
+    static const unsigned t[][2] = { {200, 0xC00}, {210, 0}, {260, 0x400}, {270, 0}, {320, 0x20}, {330, 0}, {380, 0x10}, {390, 0}, {440, 0x2}, {450, 0} };
+    *pad = 0;
+    for (unsigned i = 0; i < sizeof(t) / sizeof(*t); i++)
+      if (tick > t[i][0])
+        *pad = t[i][1];
+    if (tick % 20 == 0 && tick >= 220 && tick <= 560) {
+      const OwInv *v = &g_ow.inv[0];
+      int bench = 0, stone = 0, dirt = 0;
+      for (int i = 0; i < kOwSlots; i++) {
+        if (v->item[i] == 24)
+          bench += v->count[i];
+        else if (v->item[i] == 3)
+          stone += v->count[i];
+        else if (v->item[i] == 2)
+          dirt += v->count[i];
+      }
+      printf("ow craft t%u: open %d page %d rcursor %d | bench %d stone %d dirt %d\n", tick, v->open, v->page, v->rcursor, bench, stone, dirt);
+      fflush(stdout);
+    }
+    return true;
+  }
+  if (script == 13) {  // Place-adjacent check (ticket 041, use SMW_OW_GIVE=1 SMW_OW_TRACE=1): an X tap at the spawn
+    //   ground places next to it; then a jump (B held) and an X tap near the apex is refused (no neighbour).
+    unsigned t = tick;
+    *pad = t >= 100 && t < 103 ? 0x200 : t >= 120 && t < 150 ? 1 : t >= 150 && t < 153 ? 0x200 : 0;
+    if (t == 101 || t == 151)
+      printf("ow adj t%u: mario x %d y %d\n", t, *(uint16 *)(g_ram + 0x94), *(uint16 *)(g_ram + 0x96));
+    return true;
+  }
+  if (script == 8 || script == 9) {  // Run right; B in bursts; stop and mine the tile under the feet now and then.
+    // Ticket 037: the dig uses a fresh Y press (raw 0x2), so the run phase must not hold Y (0x82 held it,
+    // which gave no edge). Run is Right (0x80) with B bursts; the mine is Down+Y (0x22) held for the block's time.
+    unsigned t = tick;
+    *pad = (t % (script == 8 ? 300 : 200)) < 24 ? 0x22 : 0x80 | (t % 40 < 16 ? 1 : 0);
     return true;
   }
   if (script == 3) {
-    static const unsigned t[][2] = { {200, 0x220}, {212, 0}, {260, 0x200}, {270, 0}, {300, 0x200}, {310, 0}, {340, 0x200}, {350, 0}, {380, 0x200}, {390, 0}, {440, 0x800}, {450, 0}, {480, 0xC00}, {490, 0}, {520, 0x200}, {530, 0}, {560, 0x400}, {563, 0xC00}, {570, 0} };
+    // Ticket 037: X only places, so the dig steps use a fresh Y press (raw 0x2/0x22). Each burst is short,
+    // with the pad 0 between them, so every burst is a fresh press edge that starts a mine.
+    static const unsigned t[][2] = { {200, 0x22}, {212, 0}, {260, 0x2}, {270, 0}, {300, 0x2}, {310, 0}, {340, 0x2}, {350, 0}, {380, 0x2}, {390, 0}, {440, 0x800}, {450, 0}, {480, 0xC00}, {490, 0}, {520, 0x2}, {530, 0}, {560, 0x400}, {563, 0xC00}, {570, 0} };
     *pad = 0;
     for (unsigned i = 0; i < sizeof(t) / sizeof(*t); i++)
       if (tick > t[i][0])
@@ -757,7 +814,9 @@ static bool OwScriptPad(uint32 *pad) {
   }
   if (script) {
     int who = script > 3 ? script - 3 : script;  // 4|5 = 1|2 plus inventory buttons: R (host) or L (joiner) tap, then an L+R chord.
-    *pad = s < 2 ? (who == 1 ? 0x80 : 0x40) : s < 4 ? 0x200 : s < 5 ? 0x220 : s < 6 ? 0x1 : s < 7 ? 0x200 : 0;
+    // Ticket 037: X only places, so the dig steps use a fresh Y press (raw 0x2) and hold. The walk phase
+    // (s<2) has no Y, so entering a dig phase is a fresh press edge that starts the mine.
+    *pad = s < 2 ? (who == 1 ? 0x80 : 0x40) : s < 4 ? 0x2 : s < 5 ? 0x22 : s < 6 ? 0x1 : s < 7 ? 0x22 : 0;
     if (script > 3 && tick % 60 < 10)
       *pad |= s == 8 ? (who == 1 ? 0x800 : 0x400) : s == 9 ? 0xC00 : 0;
   }

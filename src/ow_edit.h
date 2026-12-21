@@ -8,7 +8,10 @@
 // Writes map16 0x25 (air) or 0x100 (solid) at tile column x, row y: level table and VRAM, through GenerateTile.
 // Returns false for any other map16 (not supported yet) or a position outside the window.
 bool OwSetTile(int x, int y, uint16_t map16);
-// Per frame, with that player's context loaded: X digs a solid aimed tile or places dirt on an air one (latched on the first held frame), repeating every 12 frames.
+// Per frame, with that player's context loaded: Y mines a solid aimed tile (ticket 037), X places a block on an
+// air one (latched on the first held frame, repeating every 12 frames).
 void OwPlayerEdit(int player);
+// Ticket 037: cancel player's mine (a hit or a death does it; the player code calls this with the player loaded).
+void OwMineCancel(int player);
 
 #endif

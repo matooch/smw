@@ -20,6 +20,10 @@ bool OwDigAllowed(int x0, int tx, int ty) {
 	return tx >= 0 && tx < kOwWindowW && x0 + tx >= 2 && x0 + tx < kOwWorldW - 2 && ty >= 0 && ty < 25;
 }
 
+bool OwHasSolidNeighbour(bool l, bool r, bool u, bool d) {
+	return l || r || u || d;
+}
+
 int OwEditLatch(bool allowed, bool solid) {
 	return !allowed ? kOwEditNone : solid ? kOwEditDig : kOwEditPlace;
 }

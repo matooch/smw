@@ -3,6 +3,7 @@
 //   blocks_map16_table_lo (low bytes) / blocks_map16_table_hi (high bytes). 0x1B0 = 27 rows * 16 columns per screen.
 //   The stock (non-Lunar-Magic) game uses this fixed layout; L1_Screen_Lo/Hi are only filled for LM ROMs.
 #include "ow_level.h"
+#include "ow_items.h"
 #include "ow_mode.h"
 #include "ow_rebase.h"
 #include "ow_saveio.h"
@@ -18,27 +19,24 @@
 #include "smw_rtl.h"
 #include "variables.h"
 
-// Tileset 1 (the boot level) numbers. Each is a page-1 Map16 with acts-like low byte 0x11..0x6D: the player block code
-// treats those as flat solid on every side (0x100..0x10F are ledges, solid from above only, so not used), and none is a
-// hurt, hit or special block. Grass 0x14A is a ledge-top piece, dirt 0x14E the ground fill with a bottom band, stone 0x130
-// the gray cement block. (0x1E6, 0x1F0, 0x1EB and the level's 0x03F fill are not solid: Mario falls through them.)
+// Tileset 1 (the boot level) numbers live in the item registry (src/ow_items.c, ticket 036): each is a page-1
+// Map16 with acts-like low byte 0x11..0x6D: the player block code treats those as flat solid on every side
+// (0x100..0x10F are ledges, solid from above only, so not used), and none is a hurt, hit or special block.
+// Grass 0x14A is a ledge-top piece, dirt 0x14E the ground fill with a bottom band, stone 0x130 the gray cement
+// block. (0x1E6, 0x1F0, 0x1EB and the level's 0x03F fill are not solid: Mario falls through them.)
+// Blocks without a map16 yet place as nothing (ticket 036): they read as the blank tile.
 uint16_t OwTileToMap16(uint8_t t) {
-  switch (t) {
-  case kOwGrass: return 0x14A;
-  case kOwDirt: return 0x14E;
-  case kOwStone: return 0x130;
-  default: return 0x25;  // The level's blank tile.
-  }
+  uint16_t m = OwItem(t)->map16;
+  return m ? m : 0x25;  // The level's blank tile.
 }
 
-// Reverse of OwTileToMap16 for the level table; anything else reads as air.
+// Reverse of OwTileToMap16 for the level table; anything else reads as air. Only the three
+// tiles that exist have a map16, so only those ids are returned (ticket 036).
 uint8_t OwMap16ToTile(uint16_t m) {
-  switch (m) {
-  case 0x14A: return kOwGrass;
-  case 0x14E: return kOwDirt;
-  case 0x130: return kOwStone;
-  default: return kOwAir;
-  }
+  for (int t = 1; t <= kOwItemIdMax; t++)
+    if (OwItem(t)->map16 == m)
+      return t;
+  return kOwAir;
 }
 
 static int TableOffset(int x, int y) { return (x >> 4) * 0x1b0 + y * 16 + (x & 15); }

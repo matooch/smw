@@ -20,6 +20,11 @@ TEST_MAIN(
 	CHECK(!OwDigAllowed(512, -1, 5) && !OwDigAllowed(512, 512, 5));  // Outside the window.
 	CHECK(!OwDigAllowed(0, 20, 25) && !OwDigAllowed(0, 20, 26) && !OwDigAllowed(0, 20, -1) && !OwDigAllowed(0, 20, 27));
 	CHECK(OwEditLatch(1, 1) == kOwEditDig && OwEditLatch(1, 0) == kOwEditPlace && OwEditLatch(0, 0) == kOwEditNone);
+	// Ticket 041: a place needs at least one of the four neighbours solid; mid-air (all four false) is refused.
+	CHECK(OwHasSolidNeighbour(1, 0, 0, 0) && OwHasSolidNeighbour(0, 1, 0, 0) && OwHasSolidNeighbour(0, 0, 1, 0) &&
+	      OwHasSolidNeighbour(0, 0, 0, 1));
+	CHECK(OwHasSolidNeighbour(1, 1, 1, 1));
+	CHECK(!OwHasSolidNeighbour(0, 0, 0, 0));
 	// Small Mario at column 16, feet on row 10: occupies row 9 only, columns 16 only when aligned.
 	CHECK(OwBodyOverlapsTile(256, 128, 0, 16, 9) && !OwBodyOverlapsTile(256, 128, 0, 16, 8));
 	CHECK(!OwBodyOverlapsTile(256, 128, 0, 16, 10) && !OwBodyOverlapsTile(256, 128, 0, 17, 9));

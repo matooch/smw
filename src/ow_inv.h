@@ -2,8 +2,8 @@
 #define OW_INV_H
 
 // Open-world inventory (ticket 015). Pure: no game headers, unit-tested in tests/ow_inv_test.c.
-// 32 slots per player: 0-7 hotbar, 8-31 bag. Item ids are OwTile ids (0 = empty) plus the
-// power-up items below (ticket 029).
+// 32 slots per player: 0-7 hotbar, 8-31 bag. Item ids are the registry's (src/ow_items.h,
+// ticket 036): 1-3 the original tiles, 16-18 the power-up items (ticket 029), 0 = empty.
 #include <stdint.h>
 #include <stdbool.h>
 #include "ow_world.h"
@@ -12,6 +12,8 @@ enum { kOwHotbar = 8, kOwSlots = 32, kOwMaxStack = 99, kOwChordFrames = 4 };
 enum { kOwBtnL = 1, kOwBtnR = 2 };
 // Power-up items (ticket 029): the SMW power-up each gives, through OwItemPowerUp. They never stack.
 enum { kOwItemMushroom = 16, kOwItemCape, kOwItemFlower };
+// Materials and tools used by tests and the dig code (ticket 037); ids from src/ow_items.c.
+enum { kOwItemIronOre = 11, kOwItemGem = 14, kOwBedrock = 15, kOwBench = 24, kOwItemCopperPick = 48, kOwItemGoldPick = 51 };
 
 // All uint8, no padding: saved and hashed as raw bytes.
 typedef struct OwInv {
@@ -26,6 +28,8 @@ typedef struct OwInv {
   uint8_t hitem, hcount;  // Stack held by the screen's Y pick-up (hcount 0 = nothing held).
   uint8_t quiet;       // B closed the screen: the game gets no input until B is released (no jump).
   uint8_t equip;       // Equip slot (ticket 029): an item id, 0 = none. Its power-up is worn every frame.
+  uint8_t page;        // Screen page (ticket 039): 0 inventory, 1 crafting.
+  uint8_t rcursor;     // Crafting page (ticket 039): recipe index into kOwRecipes, wrapping.
 } OwInv;
 
 // The SMW power-up an item gives: 1 mushroom (big), 2 cape, 3 fire flower; 0 (small) for anything else.
@@ -54,5 +58,11 @@ void OwInvCursor(OwInv *v, int dx, int dy);
 void OwInvPick(OwInv *v);
 // Puts a still-held stack back (first slots that take it; blocks that find no room are lost).
 void OwInvReturnHeld(OwInv *v);
+// Ticket 039: a lone L / R release while the screen is open flips `page` (the held stack is returned first).
+void OwInvPageFlip(OwInv *v);
+// Ticket 039: Up / Down on the crafting page move `rcursor`, wrapping over the recipe count.
+void OwInvRecipeMove(OwInv *v, int dy);
+// Ticket 039: Y on the crafting page crafts the recipe at `rcursor` (see OwCraft).
+void OwInvCraftPick(OwInv *v);
 
 #endif

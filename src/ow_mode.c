@@ -14,6 +14,7 @@
 #include "ow_mode.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
+#include "ow_edit.h"
 #include "ow_level.h"
 #include "ow_world.h"
 #include "ow_rebase.h"
@@ -38,7 +39,7 @@ OwState g_ow;
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(spawn_x);
   X(edits.count);
   sli->func(sli, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));  // Only the used entries.
 #undef X
@@ -52,7 +53,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(window_x0); X(spawn_x); X(edits.count);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(spawn_x); X(edits.count);
   h = HashField(h, g_ow.edits.e, g_ow.edits.count * sizeof(OwEdit));
 #undef X
   return h;
@@ -111,12 +112,13 @@ void OwBoot(void) {
   OwCamInit();  // SMW_OW_CAMY / SMW_OW_CAMTUNE (debug camera tuning).
   g_ow.booted = true;
   // SMW_OW_X0=n starts in the window at world column n (rounded down to a multiple of kOwRebaseCols, at most kOwWorldW - kOwWindowW).
-  // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0 and one of each power-up item in
-  // bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
+  // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0, 30 stone in slot 1 (ticket 039: enough for a bench)
+  // and one of each power-up item in bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
   // SMW_OW_EQUIP=N: every player's equip slot starts as item N (debug, ticket 029).
   if (getenv("SMW_OW_GIVE"))
     for (int p = 0; p < 4; p++) {
       g_ow.inv[p].item[0] = kOwDirt, g_ow.inv[p].count[0] = kOwMaxStack;
+      g_ow.inv[p].item[1] = kOwStone, g_ow.inv[p].count[1] = 30;
       g_ow.inv[p].item[8] = kOwItemMushroom, g_ow.inv[p].count[8] = 1;
       g_ow.inv[p].item[9] = kOwItemCape, g_ow.inv[p].count[9] = 1;
       g_ow.inv[p].item[10] = kOwItemFlower, g_ow.inv[p].count[10] = 1;
@@ -215,7 +217,8 @@ void OwBoot(void) {
 }
 
 // SMW_OW_WALK=1 (one player, offline): the local pad is scripted to walk right to world column 2000, then back to
-// column 16, digging down at columns 100, 700 and 1500 on the way out. It prints whether each hole is still there when
+// column 16, digging down at columns 100, 700 and 1500 on the way out with a fresh Y press and hold (ticket 037).
+// It prints whether each hole is still there when
 // it passes it again and at the end, then exits. It only reads game state and returns pad bits, like a player would,
 // so the self-check and rollback replay the pad it produced.
 bool OwWalkPad(uint32_t *pad) {
@@ -237,7 +240,7 @@ bool OwWalkPad(uint32_t *pad) {
     dir = -1;
   for (int i = 0; i < 3; i++) {
     if (dir > 0 && !dug[i] && !dig && wx >= kHoles[i] && !player_in_air_flag) {
-      dig = 30;  // Stand still for 24 frames, then dig for 6.
+      dig = 30;  // Stand still for 24 frames, then press Y for the mine.
       hole = i;
     }
     if (dir < 0 && dug[i] && !seen[i] && wx <= hx[i] + 4) {
@@ -245,9 +248,13 @@ bool OwWalkPad(uint32_t *pad) {
       printf("ow walk: tick %u hole %d (column %d, row %d) on the way back: %s\n", f, i, hx[i], hy[i], OwTileAt(hx[i], hy[i]) == kOwAir ? "there" : "MISSING");
     }
   }
-  *pad = (dir > 0 ? 0x80 : 0x40) | 0x2 | (f % 40 < 16 ? 0x1 : 0);  // Walk, run, jump in bursts.
+  *pad = (dir > 0 ? 0x80 : 0x40) | (f % 40 < 16 ? 0x1 : 0);  // Walk, run, jump in bursts (no Y: the mine below needs a fresh press edge).
   if (dig) {
-    *pad = dig > 6 ? 0 : 0x20 | 0x200;  // Down and X: dig the tile under the feet.
+    *pad = 0;
+    if (dig > 24)
+      *pad = 0;  // Stand still, Y not held: the fresh press below is a new edge.
+    else
+      *pad = 0x20 | 0x2;  // Down + Y held: the fresh press starts the mine and the hold runs it to its end.
     if (dig == 6) {
       hx[hole] = wx;
       hy[hole] = ((int16)player_ypos + 32) >> 4;
@@ -281,9 +288,11 @@ static bool OwHurtLog(void) {
 // first, at least 1) and keeps player_current_power_up. A hit that empties HP runs the
 // stock kill; 027 will replace the death with a respawn. Otherwise the stock hurt sound
 // and the after-hit invulnerability/flash timer. No DamagePlayer_SetHurtAnimationTimer:
-// it sets flag_sprites_locked, which would freeze the world for every player.
+// it sets flag_sprites_locked, which would freeze the world for every player. A hit also
+// cancels the mining (ticket 037).
 void OwPlayerHurt(void) {
   int p = SmwPlayerCtxLoaded();
+  OwMineCancel(p);
   bool dead = OwHpDamage(&g_ow.hp[p], kOwHitDamage);
   if (OwHurtLog())
     printf("ow hurt p%d hp=%d\n", p, g_ow.hp[p].hp), fflush(stdout);
@@ -303,6 +312,7 @@ void OwPlayerHurt(void) {
 // invulnerability. Called from DamagePlayer_PitFall, so every death (HP 0, pit, crush) lands here.
 void OwRespawn(void) {
   int p = SmwPlayerCtxLoaded();
+  OwMineCancel(p);
   int t;
   if (g_ow.spawn_x >= g_ow.window_x0 && g_ow.spawn_x < g_ow.window_x0 + kOwWindowW)
     t = g_ow.spawn_x - g_ow.window_x0;
@@ -376,6 +386,15 @@ void OwPlayerInput(int p) {
   uint8_t was = v->open, press = io_controller_press1;  // Raw pad, before the mask below: the screen's controls.
   if (v->quiet && !(io_controller_hold1 & 0x80))
     v->quiet = 0;
+  // Ticket 037: while this player is mining, mask Y from the game input (before SMW's player code reads
+  // it, so Mario does not run or throw while the mine counts down). The fresh press that started the mine
+  // is already gone by the next NMI poll (the mask removed it from hold1), so only a running mine masks.
+  // mine_held remembers whether Y was held this frame, for the continue check in OwPlayerEdit.
+  g_ow.mine_held[p] = (io_controller_hold1 & 0x40) != 0;
+  if (g_ow.mine_left[p]) {
+    io_controller_hold1 &= ~0x40;
+    io_controller_press1 &= ~0x40;
+  }
   OwInvInput(v, (io_controller_hold2 >> 5 & kOwBtnL) | (io_controller_hold2 >> 3 & kOwBtnR));  // L = 0x20, R = 0x10.
   io_controller_hold2 &= ~0x30;  // L/R do nothing else in open-world mode.
   io_controller_press2 &= ~0x30;
@@ -384,9 +403,15 @@ void OwPlayerInput(int p) {
       if (q != p && g_ow.inv[q].open)
         v->open = 0;
   if (was && v->open) {  // D-pad right 1, left 2, down 4, up 8; Y 0x40; B 0x80 (A too: the game merges them).
-    OwInvCursor(v, (press & 1) - (press >> 1 & 1), (press >> 2 & 1) - (press >> 3 & 1));
-    if (press & 0x40)
-      OwInvPick(v);
+    if (v->page) {  // Crafting page (ticket 039): Up / Down move the recipe cursor, Y crafts it.
+      OwInvRecipeMove(v, (press >> 2 & 1) - (press >> 3 & 1));
+      if (press & 0x40)
+        OwInvCraftPick(v);
+    } else {
+      OwInvCursor(v, (press & 1) - (press >> 1 & 1), (press >> 2 & 1) - (press >> 3 & 1));
+      if (press & 0x40)
+        OwInvPick(v);
+    }
     if (press & 0x80)
       v->open = 0, v->quiet = 1;
   }

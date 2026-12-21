@@ -3,7 +3,12 @@
 #include <stdio.h>
 #include "ow_hud.h"
 #include "ow_cam.h"
+#include "ow_aim.h"
+#include "ow_craft.h"
 #include "ow_hp.h"
+#include "ow_inv.h"
+#include "ow_items.h"
+#include "ow_level.h"
 #include "ow_mode.h"
 #include "common_rtl.h"
 #include "smw_rtl.h"
@@ -39,10 +44,10 @@ static void Number(const Canvas *c, int x, int y, int n, uint32_t color) {
   Text(c, x, y, text, color);
 }
 
-// Original icons (ticket 029): blocks are a flat square with a darker edge (air draws nothing);
-// power-up items are simple pictures from Fill - no ROM art.
+// Original icons (ticket 029; ticket 036): blocks and other flat items are a square in the
+// registry's body/edge colors (air draws nothing); power-up items are simple pictures from
+// Fill - no ROM art.
 static void Icon(const Canvas *c, int x, int y, int item) {
-  static const uint32_t body[] = {0, 0xff5fb83c, 0xff8a5a30, 0xff8c8f96}, edge[] = {0, 0xff2f6a1a, 0xff4a2d14, 0xff4b4e55};
   switch (item) {
     case kOwItemMushroom:  // Red cap over a white stalk.
       Fill(c, x + 1, y, kIcon - 2, 6, 0xffd82800);
@@ -60,12 +65,13 @@ static void Icon(const Canvas *c, int x, int y, int item) {
     default:
       break;
   }
-  if (item <= 0 || item >= kOwTileCount)
+  const OwItemDef *def = OwItem(item);
+  if (def->kind == kKindNone)
     return;
-  Fill(c, x, y, kIcon, kIcon, edge[item]);
-  Fill(c, x + 1, y + 1, kIcon - 2, kIcon - 2, body[item]);
+  Fill(c, x, y, kIcon, kIcon, def->edge);
+  Fill(c, x + 1, y + 1, kIcon - 2, kIcon - 2, def->body);
   if (item == kOwGrass)
-    Fill(c, x + 1, y + 6, kIcon - 2, kIcon - 7, 0xff8a5a30);  // Grass on a dirt body.
+    Fill(c, x + 1, y + 6, kIcon - 2, kIcon - 7, OwItem(kOwDirt)->body);  // Grass on a dirt body.
 }
 
 // Ticket 028: HP hearts above the hotbar. Original pixel art from rectangles: a 7x6 heart,
@@ -132,6 +138,19 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
       }
     }
     Hearts(&c, x, y - 2 - kHeartH - 1, g_ow.hp[first + i].hp);  // Above the bar's backdrop, inside its width.
+    // Ticket 037: the mining progress bar, above the hearts: 24 x 3, fills as the mine goes on.
+    int p = first + i;
+    if (g_ow.mine_left[p]) {
+      int bx = x + (kBarW - 24) / 2, by = y - 2 - kHeartH - 1 - 3 - 2;
+      Fill(&c, bx - 1, by - 1, 26, 5, 0xff10141c);
+      Fill(&c, bx, by, 24, 3, 0xff3a4150);
+      int done = (int)g_ow.mine_total[p] - (int)g_ow.mine_left[p];
+      int fill = done * 24 / (g_ow.mine_total[p] ? g_ow.mine_total[p] : 1);
+      if (fill > 24)
+        fill = 24;
+      if (fill > 0)
+        Fill(&c, bx, by, fill, 3, 0xffffd23f);
+    }
   }
   const char *cam = OwCamText();
   if (cam) {  // SMW_OW_CAMTUNE: the live camera values, with lines showing the up/down thresholds.
@@ -150,14 +169,88 @@ static void Stack(const Canvas *c, int x, int y, int item, int count) {
   Number(c, nx, y + kCell - 8, count, 0xffffffff);
 }
 
-// Inventory screen (ticket 017) of player p: 4 rows x 8, hotbar on top, cursor, held stack, info strip below,
-// and the equip cell (ticket 030) under the grid.
+// Ticket 039: the same colors at 40 % brightness, and Icon drawn with them, for crafting
+// rows that cannot be made yet (the row is dimmed).
+static uint32_t DimColor(uint32_t col) {
+  return 0xff000000u | (uint32_t)(((col >> 16) & 0xff) * 40 / 100) << 16 |
+         (uint32_t)(((col >> 8) & 0xff) * 40 / 100) << 8 | (uint32_t)((col & 0xff) * 40 / 100);
+}
+
+static void IconDim(const Canvas *c, int x, int y, int item) {
+  switch (item) {
+    case kOwItemMushroom:
+      Fill(c, x + 1, y, kIcon - 2, 6, DimColor(0xffd82800));
+      Fill(c, x + 3, y + 6, 6, kIcon - 6, DimColor(0xffffffff));
+      return;
+    case kOwItemCape:
+      Fill(c, x + 4, y, 4, 3, DimColor(0xffffd800));
+      Fill(c, x + 2, y + 3, 8, 4, DimColor(0xffffd800));
+      Fill(c, x, y + 7, kIcon, 5, DimColor(0xffffd800));
+      return;
+    case kOwItemFlower:
+      Fill(c, x + 2, y, 8, 6, DimColor(0xffff8c00));
+      Fill(c, x + 5, y + 6, 2, kIcon - 6, DimColor(0xff5fb83c));
+      return;
+    default:
+      break;
+  }
+  const OwItemDef *def = OwItem(item);
+  if (def->kind == kKindNone)
+    return;
+  Fill(c, x, y, kIcon, kIcon, DimColor(def->edge));
+  Fill(c, x + 1, y + 1, kIcon - 2, kIcon - 2, DimColor(def->body));
+  if (item == kOwGrass)
+    Fill(c, x + 1, y + 6, kIcon - 2, kIcon - 7, DimColor(OwItem(kOwDirt)->body));
+}
+
+// Inventory screen (tickets 017, 030) of player p, with its two pages (ticket 039): Inventory
+// is 4 rows x 8, hotbar on top, cursor, held stack, info strip below, and the equip cell under
+// the grid. Crafting lists the recipes (8 visible rows around the recipe cursor): output icon +
+// name, inputs as icon + count, dimmed when they cannot be made yet, the cursor row highlighted.
 void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) {
   const OwInv *v = &g_ow.inv[p];
   if (!v->open)
     return;
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   int x0 = (256 - kBarW) / 2, y0 = 40;
+  char info[48];  // World tile of the player, from the saved player context (p is a game player).
+  int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8) / 16, ty = (*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16) / 16;
+  snprintf(info, sizeof(info), "SEED %llu  X %d Y %d", (unsigned long long)g_ow.seed, tx, ty);
+  if (v->page) {  // Ticket 039: the crafting page.
+    int pw = 200, px = (256 - pw) / 2, py = 26;
+    int n = kOwRecipeCount, rows = n < 8 ? n : 8;
+    int start = n > 8 ? v->rcursor - 3 : 0;  // 8 visible rows around the cursor, clamped to the list.
+    if (start < 0)
+      start = 0;
+    if (start > n - rows)
+      start = n - rows;
+    Fill(&c, px - 5, py - 4, pw + 10, 8 + rows * (kCell + 2), 0xff10141c);
+    // Ticket 051: the title above the panel, its last row 2 px clear of the panel's top edge.
+    Text(&c, px, py - 13, "CRAFTING", 0xffffffff);
+    for (int row = 0; row < rows; row++) {
+      int i = start + row, y = py + row * (kCell + 2);
+      const OwRecipe *r = &kOwRecipes[i];
+      bool can = OwCanCraft(v, r, 0xff);  // shortcut: every station counts as available, as in OwInvCraftPick.
+      Fill(&c, px, y, pw, kCell, i == v->rcursor ? 0xffffd23f : 0xff3a4150);
+      Fill(&c, px + 1, y + 1, pw - 2, kCell - 2, can ? 0xff1e222c : 0xff14161c);
+      if (can)
+        Icon(&c, px + 2, y + 1, r->out);
+      else
+        IconDim(&c, px + 2, y + 1, r->out);
+      Text(&c, px + 16, y + 4, OwItem(r->out)->name, can ? 0xffffffff : 0xff6a6e78);
+      for (int j = 0; j < 3 && r->in[j]; j++) {  // Inputs, right to left: icon + count.
+        int ix = px + pw - 27 * (j + 1) + 2;
+        if (can)
+          Icon(&c, ix, y + 1, r->in[j]);
+        else
+          IconDim(&c, ix, y + 1, r->in[j]);
+        Number(&c, ix + 13, y + 4, r->in_count[j], can ? 0xffffffff : 0xff6a6e78);
+      }
+    }
+    Text(&c, px, py + 8 + rows * (kCell + 2), info, 0xffffffff);
+    return;
+  }
+  Text(&c, x0, y0 - 16, "INVENTORY", 0xffffffff);  // Ticket 039: the page title at the top.
   int ex = x0, ey = y0 + 4 * kCell + 6;  // Equip cell: one cell below the grid, left-aligned.
   int info_y = ey + kCell + 5;
   Fill(&c, x0 - 6, y0 - 6, kBarW + 12, info_y + 13 - (y0 - 6), 0xff10141c);
@@ -178,8 +271,85 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
     Fill(&c, sx + 1, sy + 1, kCell - 2, kCell - 2, 0xff2c3040);
     Stack(&c, sx, sy, v->hitem, v->hcount);
   }
-  char info[48];  // World tile of the player, from the saved player context (p is a game player).
-  int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8) / 16, ty = (*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16) / 16;
-  snprintf(info, sizeof(info), "SEED %llu  X %d Y %d", (unsigned long long)g_ow.seed, tx, ty);
   Text(&c, x0, info_y, info, 0xffffffff);
+}
+
+// Ticket 042: the selector - the outline on the tile a player's next action hits. Read-only, like the rest of
+// this file: it recomputes the pure OwAimTarget from the player's saved context (as OwInvUiDraw reads the
+// position) and reads the level table directly, so no simulation state and no self-check hash changes.
+// White: the solid block Y would break with the selected item. Yellow: while that player is mining.
+// Light blue: the air tile X could place on (ticket 041: a solid neighbour, and a block item selected).
+// Nothing otherwise, and nothing while the inventory screen is open.
+
+// A `thick` px border of the `size`x`size` box at canvas (x, y), clipped to the 256x224 native
+// area. Ticket 051: the selector's outline is drawn with it twice - a 1 px dark outer edge plus
+// the 2 px colour border - so it reads on any tile.
+static void Border(const Canvas *c, int x, int y, int size, int thick, uint32_t color) {
+  int x0 = IntMax(x, 0), x1 = IntMin(x + size, 256), y0 = IntMax(y, 0), y1 = IntMin(y + size, 224);
+  if (x0 >= x1 || y0 >= y1)
+    return;
+  for (int ry = y0; ry < y1; ry++) {
+    if (ry - y < thick || y + size - 1 - ry < thick) {  // The box's own top/bottom band: the full visible width.
+      Fill(c, x0, ry, x1 - x0, 1, color);
+    } else {
+      for (int t = 0; t < thick; t++) {  // Left/right border columns, `thick` px in from each edge.
+        if (x + t >= x0)
+          Fill(c, x + t, ry, 1, 1, color);
+        if (x + size - 1 - t < x1)
+          Fill(c, x + size - 1 - t, ry, 1, 1, color);
+      }
+    }
+  }
+}
+
+// The level table index of window tile (tx, ty), or -1 outside the world: the dig code's AimTile.
+static int SelTile(int tx, int ty) {
+  if (!OwDigAllowed(g_ow.window_x0, tx, ty))
+    return -1;
+  return (tx >> 4) * 0x1b0 + ty * 16 + (tx & 15);
+}
+
+// True when the table entry is solid: anything but the blank tile 0x25, as in the dig code's AimSolid.
+static bool SelSolid(int o) {
+  return o >= 0 && (blocks_map16_table_lo[o] != 0x25 || blocks_map16_table_hi[o] != 0);
+}
+
+void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) {
+  const OwInv *v = &g_ow.inv[p];
+  if (v->open || !SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9)
+    return;  // The inventory screen is open, or the player is bubbled or dying.
+  int tx, ty;
+  OwAimTarget(*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), *(uint16 *)SmwPlayerCtxByte(p, &player_ypos),
+              (*SmwPlayerCtxByte(p, &player_facing_direction) & 1), (*SmwPlayerCtxByte(p, &io_controller_hold1) & 8) != 0,
+              (*SmwPlayerCtxByte(p, &io_controller_hold1) & 4) != 0, *SmwPlayerCtxByte(p, &player_current_power_up) != 0,
+              &tx, &ty);
+  int o = SelTile(tx, ty);
+  uint32_t color;
+  if (SelSolid(o)) {
+    if (g_ow.mine_left[p])
+      color = 0xffffd23f;  // The mine's own gold, as the progress bar.
+    else if (OwDigFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8),
+                         OwInvSelectedItem(v)) >= 0)
+      color = 0xffffffff;
+    else
+      return;  // Solid, but Y cannot break it with the selected item.
+  } else {
+    // Air: light blue only where X could place (ticket 041). A neighbour outside the level table reads
+    // as not solid, as in OwPlace.
+    if (!OwItemIsBlock(OwInvSelectedItem(v)) ||
+        !OwHasSolidNeighbour(SelSolid(SelTile(tx - 1, ty)), SelSolid(SelTile(tx + 1, ty)),
+                             SelSolid(SelTile(tx, ty - 1)), SelSolid(SelTile(tx, ty + 1))))
+      return;
+    color = 0xffa8d8f0;
+  }
+  // The tile's screen position: world pixels minus the layer 1 scroll the frame was drawn with. The NMI copies
+  // the mirror variables to BG1HOFS/BG1VOFS after the mode body and before the draw, so they are exactly this
+  // frame's camera (and the shake offsets BG1VOFS, exactly as it offsets the frame).
+  int sx = tx * 16 - (int16)mirror_current_layer1_xpos;  // Review 042: tx and the scroll are both window-relative.
+  int sy = ty * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  // Ticket 051: 2 px wide, with a 1 px dark outer edge so it reads on any tile (it was a hard-to-
+  // see 1 px line on grass). Dark gray, as the ticket allows for "0xff000000 at 50%".
+  Border(&c, sx, sy, 16, 1, 0xff303030);
+  Border(&c, sx + 1, sy + 1, 14, 2, color);
 }
