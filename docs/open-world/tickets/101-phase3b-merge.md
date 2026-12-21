@@ -1,6 +1,6 @@
 # 101 — Merge the reviewed chains into feat/open-world (integration)
 
-Phase: 3b · Depends on: — · Branch: ow/phase3b-int (from feat/open-world 726f0a1) · Status: todo · Owner: Claude/Sonnet
+Phase: 3b · Depends on: — · Branch: ow/phase3b-int (from feat/open-world 726f0a1) · Status: done · Owner: Sonnet
 
 ## Goal
 One integration branch that holds every accepted gameplay chain, so the deep world (102-104) builds on real items,
@@ -28,3 +28,29 @@ families; it lands with 070b.
       protocol bump.
 - [ ] A frame dump of the surface is viewed locally: autotiled ground, enemies spawn, the HUD shows the hotbar.
 - [ ] Each conflict and how it was resolved is listed in the report.
+
+## Done (Sonnet, 2026-12-21)
+Branch `ow/phase3b-int`: seven `--no-ff` merges, b4e7ec9 to d8e86dc. No fix commits were needed.
+
+**Conflicts and how they were resolved:**
+- `ow_hud.c` includes, and the HUD row: the day/night icon and the mining bar both stay.
+- `ow_level.c` `OwTileToMap16`/`OwMap16ToTile`: grass and dirt go through the autotile pieces, everything else
+  through the item registry.
+- `main.c` script comments.
+- `ow_mode.c` save and hash fields: the union of 037 (mining) and 049/050/053.
+
+The protocol is unchanged at 17 (no chain bumped it). The save format is v3 (049).
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- **Agent's checks:**
+  - `make test`: 21 sections, all pass.
+  - Self-check walk: 0 mismatches.
+  - Scripts 3, 12 and 15 match their tickets' numbers.
+  - Online 8/9: 0 divergences. The joiner stopped at about frame 3,508, when the host quit at 3,600.
+- **My check:** I viewed the walk frame: autotiled ground, an enemy, and the hotbar with hearts.
+- **Notes for follow-up:**
+  - The joiner's asset check depends on the working directory (a symlinked scratch folder was rejected).
+  - The host printed "could not write saves/…tmp" at exit after `saves/` was deleted. Check this in 102, since it
+    touches the save code.
+- Merge into feat/open-world together with 102, after 102 is reviewed.
