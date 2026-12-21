@@ -101,6 +101,16 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
     [BIOMES.md](BIOMES.md).
 - **G10 (P1) Block art.** Original pixel art for every new block (committed), or SMW tiles from the ROM where one
   exists (stays in smw_assets.dat)? **Default:** SMW tiles where they exist, original art for ores and new blocks.
+  **Superseded (2026-12-21):** terrain uses the original generated packs (TILESET_PIPELINE.md); see G12.
+
+- **G12 (P1) Commit generated terrain art.** May the original packs from `smw-work/tools/terrain` (drawn by code, no
+  ROM pixels) be committed to this public repo as `assets/ow_terrain.dat` with a provenance note? Blocks ticket 068.
+  **Default:** yes.
+
+- **G13 (P2) Biome themes vs materials.** Proposed: material packs are the default look; a biome theme reskins only
+  body materials (dirt near the surface, stone underground); ores, placed blocks and bedrock keep their own packs.
+  Desert and frozen tundra stay plains sub-themes; jungle and mushroom forest wait for generator biomes.
+  **Default:** as proposed.
 
 - **G11 (P1) Vertical camera (owner, 2026-12-20).** The camera should follow Mario more tightly in Y. Built
   (1e9e0fe): open-world mode always scrolls vertically, and `SMW_OW_CAMTUNE=1` gives live keys to tune the up/down

@@ -17,7 +17,8 @@ Rules:
 4. Stop only processes you started, by PID. Never `killall`.
 5. Do not touch any folder outside this worktree.
 6. Simulation code: integers only, no rand()/time()/floats, new state zero-initialised.
-7. Run every acceptance command in the ticket. If one fails and you cannot fix it within the ticket, stop and report.
+7. Visual tickets: read docs/open-world/TILESET_PIPELINE.md first. Never invent art or read the ROM-derived atlas.
+8. Run every acceptance command in the ticket. If one fails and you cannot fix it within the ticket, stop and report.
 
 When done, reply with exactly:
 - Branch:

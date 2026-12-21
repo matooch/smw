@@ -22,3 +22,6 @@ it.
 - [ ] Walking across a biome boundary shows the family change at the same world column after a re-base (frames
       before and after, viewed).
 - [ ] Self-check, 0 mismatches. Online 8/9 across a boundary: no divergence.
+
+## Pipeline note (Claude, 2026-12-21)
+The biome → look rule is now "biome skin over body materials" (TILESET_PIPELINE §5, QUESTIONS G13, `OwBiomeSkin` in 067). Material blending is no longer unexplored: it exists in `smw-work/tools/terrain/blend.js` and comes to the game in 073. Start 062 after 070 so it picks packs, not ROM families.

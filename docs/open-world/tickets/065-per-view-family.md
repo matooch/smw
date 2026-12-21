@@ -9,3 +9,6 @@ never affects the simulation.
 
 ## Out of scope for now
 Write the spike once the S4 per-player camera exists and 060 is in.
+
+## Pipeline note (Claude, 2026-12-21)
+Path B of spike 066 (extended renderer) would remove the 3-look limit and make this ticket unnecessary. Decide after S9.

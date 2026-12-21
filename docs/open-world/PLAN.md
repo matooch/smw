@@ -142,6 +142,10 @@ owner wants Terraria/Minecraft-style sprawl, which needs:
   data (stays in `smw_assets.dat`, never committed) plus original tiles in a committed file like
   `assets/open_world_tiles.dat` (the `coop_characters.dat` precedent).
 - New items, NPCs, UI and crafting icons are original art.
+- **Update (2026-12-21):** terrain art now comes from an original generation pipeline in `smw-work` (16 biome themes,
+  15 materials, 4 placed blocks, 47-configuration autotiling, material blending). It replaces ROM tiles for shipped
+  terrain. The three layers (world data, structural autotiling, material blending), the formats, the budgets and the
+  handoff contract are in [TILESET_PIPELINE.md](TILESET_PIPELINE.md); tickets 066-078.
 
 ### 2.5 Player physics, damage and power-ups
 - Player physics stay as-is (SMW code, per-player contexts).
@@ -308,6 +312,8 @@ Enemy stronghold region, creep spreading on a deterministic tick, pushback mecha
 **Accept:** creep advance is identical on two instances; converted tiles save and load.
 
 ### Phase 9 — Biomes
+Terrain art and rendering: [TILESET_PIPELINE.md](TILESET_PIPELINE.md), tickets 066-078 (render path spike, packs in
+the game, refresh, blending, placed blocks, walls, liquids, decorations).
 Rules from the SMW reference study: [BIOMES.md](BIOMES.md) (surface regions of 300-900 columns, underground pocket
 biomes in Worley cells, a set-dressing pass with anchors, and the one-tileset-in-VRAM constraint, spike 057).
 One ticket set per biome: grassland, forest, ghost house, cave, castle, sky, desert/cheese, ice, Star Road — tiles,

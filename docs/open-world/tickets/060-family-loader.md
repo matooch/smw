@@ -50,3 +50,6 @@ Sonnet (63a4fb7). Verdict: **accept.**
 - **Determinism:** the self-check has 0 mismatches. Online with graphics on and no split: no divergence.
 - **Expected failure:** a host with the column split and a joiner without it diverges at frame 0. The split writes different Map16 numbers into the level table; 062 fixes this by deriving the family from the seed.
 - **Not checked:** a real hurt flash or pause (only a forced full-palette update was tested); fades don't fade the family rows; Lunar Magic upload paths.
+
+## Pipeline note (Claude, 2026-12-21)
+The loader (FG4 slots, CGRAM-only rows 1-3, the re-apply after palette copies) is reused as is for generated packs in 070. Packs need up to 60 tiles each, not 13 pieces, so slot sizes change there.

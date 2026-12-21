@@ -18,3 +18,6 @@ replaces a step where the surface changes by 1 row over 1 or 2 columns.
 - proposed build tickets.
 
 No ROM-derived images in the repo.
+
+## Pipeline note (Claude, 2026-12-21)
+The generated packs have no slopes. List the slope and ceiling-slope pieces the game needs as a graphics request (TILESET_PIPELINE §9 format) in `docs/open-world/art-requests/`, so the art can be drawn in the same pipeline.

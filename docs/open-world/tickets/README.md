@@ -77,6 +77,26 @@ Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENT
 | 063 | [Spike: slopes for grassland and cave](063-spike-slopes.md) | 057 | spike (Sonnet) |
 | 064 | [Original art encoder: PNG to 3bpp](064-gfx-encode.md) | — | tooling (Qwen) |
 | 065 | [Per-view palette and tile copies](065-per-view-family.md) | 060, S4 | later |
+
+## Phase 9 — generated terrain art ([TILESET_PIPELINE.md](../TILESET_PIPELINE.md))
+
+Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains first, then 066; 067/068/069 in parallel; 072; 070 → 071/075; 074; 073.
+
+| # | Ticket | Depends on | Kind |
+|---|---|---|---|
+| 066 | [Spike: terrain render path (native or extended)](066-spike-terrain-render.md) | 057, 060 | spike (Claude/Sonnet) |
+| 067 | [Material render table](067-material-render-table.md) | — | pure (Qwen) |
+| 068 | [Import generated packs as committed assets](068-terrain-pack-import.md) | G12 | assets (Sonnet) |
+| 069 | [47-configuration autotile](069-blob-autotile.md) | — | pure (Qwen) |
+| 070 | [Generated packs drawn in the game](070-packs-in-game.md) | 066-069, 061, merges | game (Sonnet) |
+| 071 | [Dynamic terrain refresh](071-terrain-refresh.md) | 070 | game (Qwen) |
+| 072 | [Generator v2 in the game](072-gen2-in-game.md) | 054-056, re-base | to scope (Claude) |
+| 073 | [Material blending in the game](073-material-blend-game.md) | 066, 070, 071, 074 | game (Sonnet/Claude) |
+| 074 | [Visual regression against the explorer](074-terrain-visual-regression.md) | 070 | tooling (Sonnet) |
+| 075 | [Placed blocks drawn from their packs](075-placed-block-art.md) | 070, 036-042 | game (Qwen) |
+| 076 | [Background walls](076-background-walls.md) | 066, 070, art | later |
+| 077 | [Animated water and lava](077-animated-water-and-lava.md) | 066, 070, art | later |
+| 078 | [Decorations drawn in the game](078-decorations-drawn-in-the-game.md) | 066, 070, art | later |
 | 036 | [Item and block registry](036-item-registry.md) | 030 | data + refactor |
 | 037 | [Break with a held Y: mining time, hardness, picks](037-dig-hardness.md) | 036 | gameplay |
 | 038 | [Recipes and pure crafting](038-recipes.md) | 036 | pure |
@@ -90,5 +110,5 @@ Prompt for the local model and how to start it: [../IMPLEMENTER.md](../IMPLEMENT
 | 046 | [Autotiled ground in the game](046-autotile-game.md) | 044, 045 | game hook |
 | — | Chunked edit store outside the rollback snapshot | — | to write (netcode, Claude/Sonnet) |
 | — | Vertical re-base | 033 | to write |
-| — | Open-world tileset and block art | registry | to write (QUESTIONS G10) |
-| — | Generator v2 in the game (deep world) | all above | to write |
+| — | Open-world tileset and block art | registry | superseded by 066-078 |
+| — | Generator v2 in the game (deep world) | all above | see 072 |

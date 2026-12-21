@@ -80,6 +80,10 @@ Things the implementer must not do in this ticket.
 8. Run every acceptance command and paste its output in your report. If one fails and you cannot fix it within the
    ticket's scope, stop and report.
 9. Report format: branch, commits (hash + subject), acceptance output, notes/questions.
+10. **Graphics:** read [TILESET_PIPELINE.md](TILESET_PIPELINE.md) before any visual ticket. Use only the generated packs
+    in `smw-work/out/graphics-atlas/terrain/` (read-only), never the ROM-derived atlas root. Never invent art: if a pack
+    is missing, stop and report so the planner can write a graphics request. Material IDs, collision and mining stay
+    in layer 1; render-side state never enters the snapshot or hash.
 
 ## 5. How Claude reviews
 

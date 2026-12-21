@@ -138,6 +138,12 @@ A local graphics atlas (every GFX file, the Map16 blocks per tileset and the pal
 is in `smw-work/out/graphics-atlas/` (ATLAS.md). It is the reference for 057 and for picking the set-dressing tiles
 per family.
 
+**Update (2026-12-21):** shipped biome looks come from the original pipeline, not ROM tiles. Each generator biome
+maps to a theme pack, and a theme reskins only body materials; ores, placed blocks and bedrock keep their own packs.
+Mapping table, open gaps (desert, tundra, jungle, mushroom forest) and the native 3-look budget:
+[TILESET_PIPELINE.md §5-6](TILESET_PIPELINE.md). Transitions between materials use material blending (§3), not tile
+swaps.
+
 ## Tickets
 - 054: generator X unbounded (pure).
 - 055: biome map with surface regions and underground pockets (pure).
