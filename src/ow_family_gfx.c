@@ -11,8 +11,9 @@
 #include "variables.h"
 
 // Per family: the stock FG4 GFX file whose first 32 tiles are its ground core, and the stock foreground palette whose
-// first 6 colours are its ground row. Cave: tileset 3 (file 0x1A, palette 2); forest: tileset 12 (file 0x1F, palette 5).
-static const struct { uint8_t gfx, palette; } kSrc[kOwFamilyCount] = {{0, 0}, {0x1A, 2}, {0x1F, 5}};
+// first 6 colours are its ground row. Cave: tileset 3 (file 0x1A, palette 2); castle stone: tileset 1 (file 0x18,
+// palette 3; owner's pick 2026-12-21: forest's file 0x1F has no ground core, it drew as cloud).
+static const struct { uint8_t gfx, palette; } kSrc[kOwFamilyCount] = {{0, 0}, {0x1A, 2}, {0x18, 3}};
 
 static uint16_t g_tiles[kOwFamilyGfxTiles * 16];
 static uint16_t g_pal[kOwFamilyCount][6];

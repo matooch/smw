@@ -6,7 +6,7 @@
 static const OwFamilyDef kFamilies[kOwFamilyCount] = {
   {0x000, 0x180, 2},  // Grassland: the stock pieces, tiles and row.
   {0x200, 0x1C0, 3},  // Cave.
-  {0x300, 0x1E0, 1},  // Third family (forest or castle).
+  {0x300, 0x1E0, 1},  // Castle stone (owner, 2026-12-21).
 };
 
 const OwFamilyDef *OwFamily(int f) {
