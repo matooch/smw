@@ -329,7 +329,7 @@ static void CopyCoopPixels(const uint8 *ppu_pixels, uint8 *pixel_buffer, size_t 
 
 static void CopyPpuPixels(uint8 *pixel_buffer, size_t pitch) {
   const uint8 *ppu_pixels = g_other_image ? g_my_pixels : g_pixels;
-  if (g_simultaneous_coop && g_other_image) {
+  if ((g_simultaneous_coop || SmwOwZoomPct() < 100) && g_other_image) {
     CopyCoopPixels(ppu_pixels, pixel_buffer, pitch);
     return;
   }
@@ -354,11 +354,12 @@ static void CopyPpuPixels(uint8 *pixel_buffer, size_t pitch) {
 }
 
 void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
-  if (g_simultaneous_coop) {
+  if (g_simultaneous_coop || SmwOwZoomPct() < 100) {
     // Zoomed all the way out the view is wider than the window, at 4:3 too. Both PPUs draw that wide from the start
     // (the game writes wide sprite positions while it runs), so the edges never show black; the zoom crops the rest.
-    enum { kMaxZoomRows = 16 };  // smw_rtl.c's kLocalCoopZoomRows.
-    double width = g_snes_width * (g_snes_height + 2.0 * kMaxZoomRows) / g_snes_height;
+    int zoom_pct = SmwOwZoomPct();
+    double max_rows = zoom_pct < 100 ? g_snes_height * (100 - zoom_pct) / (2.0 * zoom_pct) : 16;  // kLocalCoopZoomRows.
+    double width = g_snes_width * (g_snes_height + 2.0 * max_rows) / g_snes_height;
     int extra = IntMin(kPpuExtraLeftRight, (int)ceil((width - kPpuXPixels) / 2) + 1);
     PpuSetViewport(g_snes->ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
     PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
@@ -371,7 +372,7 @@ void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
 
 static void DrawPpuFrameWithPerf(bool redraw) {
   // Co-op renders at 2x so the zoomed view can be resampled cleanly.
-  int render_scale = g_menu.scanlines || (g_simultaneous_coop && g_other_image) ? 2 : 1;
+  int render_scale = g_menu.scanlines || ((g_simultaneous_coop || SmwOwZoomPct() < 100) && g_other_image) ? 2 : 1;
   uint8 *pixel_buffer = 0;
   int pitch = 0;
 
@@ -393,6 +394,17 @@ static void DrawPpuFrameWithPerf(bool redraw) {
     history[history_pos] = v;
     history_pos = (history_pos + 1) & 63;
     g_curr_fps = average * (1.0f / 64);
+  } else if (getenv("SMW_OW_ZOOM_TIME")) {  // Spike 091: mean ms in RtlDrawPpuFrame over each 600 frames.
+    static double total;
+    static int count;
+    uint64 before = SDL_GetPerformanceCounter();
+    RtlDrawPpuFrame(pixel_buffer, pitch, g_ppu_render_flags);
+    total += (double)(SDL_GetPerformanceCounter() - before) * 1000.0 / SDL_GetPerformanceFrequency();
+    if (++count == 600) {
+      printf("draw ms/frame (600 frames): %.3f\n", total / count);
+      fflush(stdout);
+      total = 0, count = 0;
+    }
   } else {
     RtlDrawPpuFrame(pixel_buffer, pitch, g_ppu_render_flags);
   }

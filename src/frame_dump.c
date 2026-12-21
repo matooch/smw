@@ -154,6 +154,11 @@ void FrameDumpInit(void) {
 
 bool FrameDumpOnDraw(const uint8_t *pixel_buffer, size_t pitch, int width, int height, int render_scale) {
   g_drawn++;
+  if (getenv("SMW_SHOT_FULL")) {  // The whole buffer, not every render_scale-th pixel (spike 091).
+    width *= render_scale;
+    height *= render_scale;
+    render_scale = 1;
+  }
   if (g_shot.enabled && g_drawn == g_shot.frame) {
     WriteBmp(g_shot.path, pixel_buffer, pitch, width, height, render_scale);
     return g_shot.quit;  // ":quit": the caller exits with code 0 right after writing.

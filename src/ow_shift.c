@@ -187,7 +187,16 @@ static void SceneStep(void) {
     return;
   if (f == kSceneStart) {
     // Small Mario's ypos is 32 above his feet. SMW_OW_SHIFT_SCENE=1: Mario drops onto a Yoshi and rides it.
-    if (Scene() == 2) {
+    if (Scene() == 5) {  // Spike 091: 12 Goombas 40 px apart from 200 px left of the camera, on Mario's row; log who walks.
+      for (int i = 0; i < 12; i++)
+        SpawnSprite(0x0f, 8, (int16)mirror_current_layer1_xpos - 200 + 40 * i, (int16)player_ypos + 10);
+    } else if (Scene() == 4) {  // Spike 091: Boos just below the bottom edge of the native screen, 8 px apart from 224 down.
+      for (int i = 0; i < 12; i++)
+        SpawnSprite(0x37, 8, (int16)mirror_current_layer1_xpos + 24 + 20 * i, (int16)mirror_current_layer1_ypos + 224 + 8 * i);
+    } else if (Scene() == 3) {  // Spike 091: a column of still sprites from 132 px above Mario to 132 px below (Boos, 12 slots).
+      for (int i = 0; i < 12; i++)
+        SpawnSprite(0x37, 8, (int16)player_xpos + (i & 1 ? 56 : -56) + 8 * (i >> 1), (int16)player_ypos - 132 + 24 * i);
+    } else if (Scene() == 2) {
       // A zoo: one of many sprite kinds, spread over the next screen, with Mario made invincible below.
       static const uint8 kZoo[] = {0x0f, 0x0d, 0x1e, 0x37, 0x86, 0x91, 0x26, 0x1c, 0x2c, 0x3e, 0x04};
       for (int i = 0; i < (int)sizeof(kZoo); i++)
@@ -199,6 +208,25 @@ static void SceneStep(void) {
       SpawnSprite(0x04, 0xb, (int16)player_xpos, (int16)player_ypos);        // A green shell, carried (status 11).
       SpawnSprite(0x35, 8, (int16)player_xpos + 100, (int16)player_ypos);    // A Yoshi ahead.
     }
+  }
+  if ((Scene() == 3 || Scene() == 4) && f == kSceneStart + 10) {  // Spike 091: where did each Boo end up and did it get OAM tiles?
+    for (int k = 0; k < 12; k++) {
+      int sy = (int16)(GetSprYPos(k) - mirror_current_layer1_ypos), oam = spr_oamindex[k];
+      printf("cam %d,%d mario %d,%d boo %2d status %d screen_y %4d yoff %d oam_y %3d\n", (int16)mirror_current_layer1_xpos, (int16)mirror_current_layer1_ypos, (int16)player_xpos, (int16)player_ypos, k, spr_current_status[k], sy, spr_yoffscreen_flag[k],
+             g_ram[0x201 + oam]);
+    }
+    fflush(stdout);
+  }
+  if (Scene() == 5 && (f == kSceneStart + 5 || f == kSceneStart + 140)) {
+    static int r0[12];
+    for (int k = 0; k < 12; k++) {
+      int r = (int16)(GetSprXPos(k) - mirror_current_layer1_xpos);
+      if (f == kSceneStart + 5)
+        r0[k] = r;
+      else
+        printf("goomba %2d status %d rel_x %4d -> %4d (y %d)\n", k, spr_current_status[k], r0[k], r, (int16)GetSprYPos(k));
+    }
+    fflush(stdout);
   }
   if (Scene() == 2)
     timer_star_power = 0xff;

@@ -108,6 +108,7 @@ enum {
   // In a vertical level the lowest player floats up to the others when this far below the highest.
   kCoopVerticalGap = 176,
   kLocalCoopZoomRows = 16,
+  kLocalCoopExtraRowsMax = 128,  // Rows kept above and below the screen: SMW_OW_ZOOM=50 needs 113.
   kLocalCoopBaseRows = 224,
 };
 
@@ -162,7 +163,7 @@ static CoopPlayer *g_capture;
 static CollInfo *g_clip_ci;
 static uint8 g_clip_copy[6];
 static uint8 g_rescue_bubble_gfx[128 * 24];
-static uint32 g_local_coop_extra_rows[2 * kLocalCoopZoomRows][kPpuBufferWidth];
+static uint32 g_local_coop_extra_rows[2 * kLocalCoopExtraRowsMax][kPpuBufferWidth];
 
 // Palette slots 6-15 (BGR555) of players 3 and 4: Luigi's colors with the channels permuted
 // (skin and the last entry kept). Players 1 and 2 use the stock Mario and Luigi.
@@ -199,6 +200,22 @@ static int CoopLevelWidth(void) {
 static bool SmwCoopCanZoom(void) {
   return !g_lunar_magic && !(misc_level_layout_flags & 1) && (mirror_bgmode_and_tile_size_setting & 0x17) == 1 &&
          GetLayerLayoutPtr(0, misc_level_mode_setting);
+}
+
+// SMW_OW_ZOOM=75|66|50 (spike 091): the open world is drawn at that percent of its normal size. Render only: it reads
+// no simulation state except to know when a level is on screen, and it writes none.
+int SmwOwZoomPct(void) {
+  static int pct = -1;
+  if (pct < 0) {
+    const char *env = getenv("SMW_OW_ZOOM");
+    int v = env ? atoi(env) : 100;
+    pct = v == 75 || v == 66 || v == 50 ? v : 100;
+  }
+  return pct;
+}
+
+static bool SmwOwZoomRoom(void) {
+  return g_ow.active && SmwOwZoomPct() < 100 && misc_game_mode == 0x14 && SmwCoopCanZoom();
 }
 
 static bool CoopTimeUp(void) {
@@ -1304,6 +1321,8 @@ static int SmwLocalCoopZoomTargetQ8(void) {
 // Zoom in 1/256 rows. It eases toward the target once per game frame so the view glides.
 int SmwLocalCoopZoomQ8(void) {
   static int zoom, frame = -1;
+  if (SmwOwZoomRoom())  // Rows per side that make the view 100 / pct times larger.
+    return zoom = kLocalCoopBaseRows * (100 - SmwOwZoomPct()) * 256 / (2 * SmwOwZoomPct());
   if (!SmwLocalCoopRoom())
     return zoom = 0;
   if (frame != snes_frame_counter) {
@@ -1318,13 +1337,13 @@ int SmwLocalCoopZoomQ8(void) {
 // Rows rendered beyond each edge: the zoomed view plus one for filtering.
 int SmwLocalCoopZoomRows(void) {
   int zoom = SmwLocalCoopZoomQ8();
-  return zoom ? IntMin(kLocalCoopZoomRows, (zoom + 255) / 256 + 1) : 0;
+  return zoom ? IntMin(kLocalCoopExtraRowsMax, (zoom + 255) / 256 + 1) : 0;
 }
 
 static uint32 g_coop_hud[kPpuHudLines][kPpuXPixels];
 
 const uint8 *SmwLocalCoopExtraRow(int y) {
-  int index = y < 0 ? y + kLocalCoopZoomRows : y - kLocalCoopBaseRows + kLocalCoopZoomRows;
+  int index = y < 0 ? y + kLocalCoopExtraRowsMax : y - kLocalCoopBaseRows + kLocalCoopExtraRowsMax;
   assert((unsigned)index < countof(g_local_coop_extra_rows));
   return (const uint8 *)g_local_coop_extra_rows[index];
 }
@@ -1700,9 +1719,14 @@ static bool SmwWideForegroundTile(int screen_x, int scroll, int y, uint16 *tile)
   // Resolve the PPU's wrapped horizontal scroll against the level camera.
   int camera_x = (int16)mirror_current_layer1_xpos;
   int world_x = camera_x + ((scroll - camera_x + 256) & 511) - 256 + screen_x;
-  y &= 511;
+  if (SmwOwZoomRoom()) {  // Rows far above the screen must not wrap round to the bottom of the table.
+    int camera_y = (int16)mirror_current_layer1_ypos;
+    y = camera_y + ((y - camera_y + 256) & 511) - 256;
+  } else {
+    y &= 511;
+  }
   int world_width = misc_screens_in_lvl * 256;
-  if (!world_width || y >= 0x1b0)
+  if (!world_width || y < 0 || y >= 0x1b0)
     return false;
 
   const uint16 *layout = GetLayerLayoutPtr(0, misc_level_mode_setting);
@@ -1742,7 +1766,7 @@ static void SmwConfigureWideLayers(Ppu *ppu) {
   ppu->wideForegroundTile = NULL;
   ppu->fullWorldForeground = false;
   ppu->wideCandleFlames = false;
-  bool coop_room = SmwLocalCoopRoom();
+  bool coop_room = SmwLocalCoopRoom() || SmwOwZoomRoom();
   if ((!ppu->extraLeftRight && !coop_room) || !in_level)
     return;
 
@@ -1998,8 +2022,8 @@ void SmwDrawPpuFrame(void) {
     for (int row = 0; row < extra_rows; ++row) {
       int top_y = row - extra_rows;
       int bottom_y = row + kLocalCoopBaseRows;
-      uint8 *top = (uint8 *)g_local_coop_extra_rows[top_y + kLocalCoopZoomRows];
-      uint8 *bottom = (uint8 *)g_local_coop_extra_rows[row + kLocalCoopZoomRows];
+      uint8 *top = (uint8 *)g_local_coop_extra_rows[top_y + kLocalCoopExtraRowsMax];
+      uint8 *bottom = (uint8 *)g_local_coop_extra_rows[row + kLocalCoopExtraRowsMax];
       ppu_drawWorldRow(g_ppu, top_y, top);
       if (coop_count)
         SmwDrawCoopActorsLine(g_ppu, top_y, top, coop_sprites, coop_count);

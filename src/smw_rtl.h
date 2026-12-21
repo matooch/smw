@@ -80,6 +80,7 @@ void SmwShiftCoopState(int screens);
 bool SmwCoopLevelEdges(uint16 *left, uint16 *right);
 int SmwCoopLowestCameraY(void);
 int SmwLocalCoopZoomRows(void);
+int SmwOwZoomPct(void);  // SMW_OW_ZOOM: 75, 66 or 50, else 100 (off).
 int SmwLocalCoopZoomQ8(void);
 const uint8 *SmwLocalCoopExtraRow(int y);
 
