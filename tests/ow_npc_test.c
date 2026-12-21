@@ -1,0 +1,49 @@
+#include "test.h"
+#include "ow_clock.h"
+#include "ow_npc.h"
+#include "ow_village.h"
+#include "ow_world.h"
+#include <stdlib.h>
+#include <string.h>
+
+static void Run(void) {
+  uint64_t seed = 1234;
+  OwVillage v = OwVillageAt(seed, OwNearestVillageStart(seed, 0));
+  CHECK(v.count >= 3);
+  int x0 = v.left - 100, y0 = v.floor - 16;
+  OwTown town, other;
+  int seen = 0, prev[5] = {0};
+  for (int tick = 0; tick <= kOwDayFrames; tick++) {
+    OwNpcStep(&town, seed, x0, y0, tick);
+    CHECK(town.count >= 2 && town.count <= 5 && town.count <= v.count);
+    CHECK(town.left == v.left && town.floor == v.floor);
+    for (int i = 0; i < town.count; i++) {
+      const OwNpc *a = &town.actors[i];
+      CHECK(a->home == i && a->role < kNpcRoles);
+      CHECK(a->x >= 0 && a->x <= (v.right - v.left) * 16);
+      if (tick) CHECK(abs(a->x - prev[i]) <= 1);
+      prev[i] = a->x;
+      seen |= 1 << a->state;
+      if (OwIsNight(tick)) CHECK(a->state == kNpcInside);
+      if (OwDayPhase(tick) < 59) CHECK(a->state != kNpcInside);
+      if (a->state == kNpcInside || tick % kOwDayFrames == 0)
+        CHECK(a->x == (v.houses[i].left - v.left) * 16);
+      int x = (v.left - x0) * 16 + a->x + 8;
+      CHECK(OwNpcTalkTarget(&town, x0, y0, x, 256) == (a->state == kNpcInside ? NULL : a));
+    }
+    if (tick % 301 == 0) {
+      // Reconstruct from either extremity of the village, with no prior state.
+      OwNpcStep(&other, seed, v.right, y0, tick);
+      CHECK(!memcmp(&town, &other, sizeof town));
+      OwNpcStep(&other, seed, v.left - kOwWindowW + 1, y0, tick);
+      CHECK(!memcmp(&town, &other, sizeof town));
+    }
+  }
+  CHECK(seen == 15);
+  OwNpcStep(&town, seed, v.right + 1, y0, 0);
+  CHECK(!town.count);
+  OwNpcStep(&town, seed, x0, v.floor + 1, 0);
+  CHECK(!town.count);
+}
+
+TEST_MAIN(Run())
