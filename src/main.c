@@ -1056,7 +1056,9 @@ error_reading:;
   while (running) {
     bool menu_dirty = false;
     SDL_Event event;
-    SmwOwSetZoomPct(g_menu.ow_zoom);  // Render only: the menu's open-world zoom; SMW_OW_ZOOM still overrides it.
+    // Render only, and only while the open world is active: outside it the setting stays 100 (off).
+    // SMW_OW_ZOOM still overrides the setting, for tests.
+    SmwOwSetZoomPct(g_ow.active ? g_menu.ow_zoom : 100);
 
     // The player setup runs the stock two-player select during an online session, and its Online choice opens the
     // co-op menu to host or join.
