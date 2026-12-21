@@ -247,6 +247,18 @@ void OwLoadWindow(int x0) {
   // The window is 32 screens wide; let collision and the camera use all of it.
   misc_screens_in_lvl = 32;
   camera_last_screen_horiz = 32;
+
+  // Relative to each loaded window. Only replace air so flushing this debug
+  // block (which has no material ID) cannot dig a hole in saved terrain.
+  const char *block = getenv("SMW_OW_COINBLOCK");
+  int x, y;
+  char extra;
+  if (block && sscanf(block, "%d,%d%c", &x, &y, &extra) == 2 &&
+      (unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH && win[y][x] == kOwAir) {
+    int o = TableOffset(x, y);
+    blocks_map16_table_lo[o] = 0x24;  // Map16 0x124: single-coin ? block.
+    blocks_map16_table_hi[o] = 1;
+  }
 }
 
 void OwFillLevelTable(void) { OwLoadWindow(g_ow.window_x0); }
