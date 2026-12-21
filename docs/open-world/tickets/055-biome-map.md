@@ -41,3 +41,13 @@ Integer only, deterministic, and unbounded in X like 054.
   - determinism, and no seam at negative x.
 - [ ] `ow_preview` biome view writes an image (viewed by the reviewer, not committed).
 - [ ] The 048/052 asserts still pass.
+
+## Review (Claude, 2026-12-21)
+Qwen (9d68fc4). Verdict: **accept.**
+- **API matches the spec:** `OwSurfaceBiome`, `OwSurfaceBlend` (0..256), `OwLayerAt`, `OwBiomeAt`, `OwPocketCell` and `OwPocketKind`. Cell lookups round down, so negative x has no seam; integers only. `OwBiomeAt` takes the surface row as an extra argument, which is sensible since the surface lives in gen2.
+- **Viewed:** the biome map, seed 1234, 4,096 columns from x = -2,000.
+  - surface regions of plains, forest, sky and night, roughly 300-900 columns wide;
+  - upper and deep cavern bands, with about 1 in 6 cells as coloured pockets;
+  - a lava layer at the bottom.
+- **Tests:** `make test` ×11, including the new `ow_biome_test`.
+- **Not checked:** the gen2 blend change (it lerps surface height across a transition) was seen only in the test results, not on a surface frame.
