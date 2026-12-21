@@ -1,0 +1,61 @@
+#include "ow_dialogue.h"
+#include "ow_clock.h"
+
+// Four greetings per role, in ow_npc.h order. Keep each row within 28 glyphs.
+static const char *const kLines[] = {
+  "",
+  "Fresh stock! Mind the bees.",
+  "I take coins. No more eggs.",
+  "See that dent in my cart?\nNever race a rolling stone.",
+  "Just in from the hills!",
+  "Hear that ring? Good iron.",
+  "My first pick is still\nstuck in the ceiling.",
+  "Copper bends. Iron holds.",
+  "Stand back from the sparks!",
+  "The nearest minion boss?\nStill charting that trail.",
+  "Mark your way back home.",
+  "Dig steps on the way down.",
+  "The hills look different\nby moonlight.",
+  "Leave muddy boots outside.",
+  "The top bunk is free.",
+  "Breakfast is at sunrise.",
+  "The beds are soft.\nThe pillows are softer.",
+  "It's late. Come back\nin the morning.",
+  "Trade?",
+};
+
+const char *OwTalkText(uint32_t line) {
+  return line <= kOwTradeLine ? kLines[line] : "";
+}
+
+void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint32_t clock) {
+  // Bounded FIFO for an unbounded world. Never alias two villages on a hash collision.
+  int i = 0;
+  while (i < kOwTalkSites && (!d->count[i] || d->left[i] != left))
+    i++;
+  if (i == kOwTalkSites) {
+    i = d->next;
+    d->next = (i + 1) % kOwTalkSites;
+    d->left[i] = left;
+    d->count[i] = 0;
+  }
+  uint32_t line = 1 + npc->role * kOwGreetings + (npc->id + d->count[i]) % kOwGreetings;
+  d->player[player] = (OwTalk){npc->id, OwIsNight(clock) ? kOwNightLine : line};
+  if (++d->count[i] == 0)
+    d->count[i] = kOwGreetings;  // Preserve the cycle and reserve zero for unused sites.
+}
+
+void OwTradeOpen(int player, uint32_t npc) {
+  (void)player;
+  (void)npc;  // Ticket 113.
+}
+
+void OwTalkAdvance(OwTalk *talk, int player) {
+  if (talk->line && talk->line <= kOwGreetings) {
+    talk->line = kOwTradeLine;
+    return;
+  }
+  if (talk->line == kOwTradeLine)
+    OwTradeOpen(player, talk->npc);
+  *talk = (OwTalk){0};
+}
