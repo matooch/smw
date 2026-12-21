@@ -1,5 +1,6 @@
 #include "game_menu.h"
 #include "config.h"
+#include "smw_rtl.h"  // SmwOwZoomMinPct: the zoom cap label (ticket 096).
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -421,9 +422,18 @@ static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row
       snprintf(buf, size, "%d x %d", GameMenuWidth(m) * m->scale, 224 * m->scale);
       return buf;
     case 2: return (const char *const[]){"Original", "16:9 native", "21:9 native"}[m->framing];
-    case 3:
-      snprintf(buf, size, "%d%%", m->ow_zoom);
+    case 3: {
+      // Ticket 096: the applied zoom is capped to the smallest that fits this framing; say so next to
+      // the chosen value ("50% (67% at 16:9)"). The Original framing never caps (its minimum is 43).
+      int min_pct = SmwOwZoomMinPct(GameMenuWidth(m));
+      if (m->ow_zoom < min_pct) {
+        static const char *const framing_names[] = {"", "16:9", "21:9"};
+        snprintf(buf, size, "%d%% (%d%% at %s)", m->ow_zoom, min_pct, framing_names[m->framing]);
+      } else {
+        snprintf(buf, size, "%d%%", m->ow_zoom);
+      }
       return buf;
+    }
     case 4: return m->hud_edges ? "Screen edges" : "Classic position";
     }
     break;
