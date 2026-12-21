@@ -1056,6 +1056,7 @@ error_reading:;
   while (running) {
     bool menu_dirty = false;
     SDL_Event event;
+    SmwOwSetZoomPct(g_menu.ow_zoom);  // Render only: the menu's open-world zoom; SMW_OW_ZOOM still overrides it.
 
     // The player setup runs the stock two-player select during an online session, and its Online choice opens the
     // co-op menu to host or join.
@@ -1561,6 +1562,8 @@ static void HandleInput(int keyCode, int keyMod, bool pressed) {
   int j = GameMenuKeyCommand(&g_menu, keyCode, (SDL_Keymod)keyMod);
   if (j != 0)
     HandleCommand(j, pressed);
+  else if (pressed && keyCode == SDLK_g && !(keyMod & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+    GameMenuCycleZoom(&g_menu);  // Ticket 092: cycle the open-world zoom (Z is already the B control).
 }
 
 static uint32 GetActiveControllers() {
