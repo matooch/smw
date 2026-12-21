@@ -1,6 +1,6 @@
 # 108 — Day/night look: tint the picture by the clock (render only)
 
-Phase: villages · Depends on: 049 · Branch: ow/108-day-night-tint (from ow/int-1221) · Status: todo · Owner: Qwen
+Phase: villages · Depends on: 049 · Branch: ow/108-day-night-tint (from ow/int-1221) · Status: done · Owner: Qwen
 
 ## Goal
 The open world gets darker and bluer through dusk and night, and lighter again at dawn, following `g_ow.clock`.
@@ -38,3 +38,13 @@ Render only: nothing in `g_ram`, the snapshot or the hash changes.
 - [ ] Frames at `SMW_OW_CLOCK=19000` (dusk), `25000` (night) and `34000` (dawn) are viewed and listed. Never commit
       them.
 - [ ] Self-check at night (`SMW_OW_CLOCK=25000 SMW_OW_SELFCHECK=1 SMW_OW_WALK=1 ...`): 0 mismatches.
+
+## Done (Qwen via the runner, 2026-12-21, 34 min)
+cf4f595 (a pure `OwTintFor` with a unit test) and 87897de (the tint applied to the game picture before the HUD
+overlays, in open-world mode only).
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- Day (clock 1000): frame 200 is byte-identical to `ow/int-1221`.
+- I viewed night (clock 25000): the picture is darker and blue, and the HUD (hearts, moon, hotbar) is untinted.
+- Night self-check: 0 mismatches.
