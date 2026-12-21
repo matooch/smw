@@ -33,6 +33,7 @@
 
 // The Map16 a grass or dirt tile draws with from its neighbour bits (outside the window joins).
 uint16_t OwAutotileMap16(uint8_t t, uint8_t neighbours);
+uint16_t OwBeyondMap16(int wx, int y);  // Ticket 104 (render side): the look Map16 of the world tile outside the window.
 
 // Blocks without a map16 yet place as nothing (ticket 036): they read as the blank tile.
 uint16_t OwTileToMap16(uint8_t t) {
@@ -259,6 +260,52 @@ uint8_t OwTileAt(int wx, int y) {
     return OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
   }
   return OwWorldTile(&g_ow.edits, g_ow.seed, wx, y + g_ow.window_y0);
+}
+
+// Ticket 104 (draws the world beyond the window): the tile id at a world position, for the render side. Above world
+// row 0 is air (the sky); below row 511 no view reaches (the camera clamps there), so it reads air too.
+static uint8_t OwBeyondTile(int wx, int y) {
+  if (y < 0 || y >= kOwWorldRows)
+    return kOwAir;
+  return OwWorldTile(&g_ow.edits, g_ow.seed, wx, y);
+}
+
+// The look Map16 of one tile outside the window, from the world (generation plus stored edits), never from the table
+// or the VRAM. Grass and dirt pick the piece their neighbours say, by the window's own rule (the cover bits read any
+// solid, the join bits read grass or dirt, like OwAutotileAt); stone and every other tile pass through as their own
+// Map16. Air draws nothing, so the backdrop shows. A two-entry cache keyed by tile position and 16 px row (the
+// callback asks for the same tile every other pixel of a row): render-side only, nothing is stored, and a stale
+// entry is never read because the key is checked.
+uint16_t OwBeyondMap16(int wx, int y) {
+  enum { kRowCacheN = 2 };
+  static int row_wx[kRowCacheN], row_y[kRowCacheN], row_map16[kRowCacheN];
+  static int row_next;
+  for (int i = 0; i < kRowCacheN; i++)
+    if (row_wx[i] == wx && row_y[i] == y >> 4)
+      return (uint16_t)row_map16[i];
+  uint8_t centre = OwBeyondTile(wx, y);
+  uint16_t m;
+  if (centre != kOwGrass && centre != kOwDirt) {
+    m = OwTileToMap16(centre);
+  } else {
+    // The 3x3 tile neighbours, from the world: NW..SW reading order.
+    uint8_t nw = OwBeyondTile(wx - 16, y - 16), n = OwBeyondTile(wx, y - 16), ne = OwBeyondTile(wx + 16, y - 16);
+    uint8_t w = OwBeyondTile(wx - 16, y), e = OwBeyondTile(wx + 16, y);
+    uint8_t sw = OwBeyondTile(wx - 16, y + 16), s = OwBeyondTile(wx, y + 16), se = OwBeyondTile(wx + 16, y + 16);
+    uint8_t nb = 0;  // Cover bits: any solid. Join bits: grass or dirt only (OwCovered / OwJoins, ticket 103).
+    nb |= n != kOwAir ? kNbN : 0;
+    nb |= ne != kOwAir ? kNbNE : 0;
+    nb |= e == kOwGrass || e == kOwDirt ? kNbE : 0;
+    nb |= se == kOwGrass || se == kOwDirt ? kNbSE : 0;
+    nb |= s == kOwGrass || s == kOwDirt ? kNbS : 0;
+    nb |= sw == kOwGrass || sw == kOwDirt ? kNbSW : 0;
+    nb |= w == kOwGrass || w == kOwDirt ? kNbW : 0;
+    nb |= nw != kOwAir ? kNbNW : 0;
+    m = OwAutotileMap16(centre, nb);
+  }
+  row_wx[row_next] = wx, row_y[row_next] = y >> 4, row_map16[row_next] = m;
+  row_next = (row_next + 1) % kRowCacheN;
+  return m;
 }
 
 // A per-screen table (`per` bytes a screen, 32 screens) moves with the tiles: screen i takes screen i + screens,

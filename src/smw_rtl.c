@@ -1,6 +1,7 @@
 #include "smw_rtl.h"
 #include "ow_mode.h"
 #include "ow_edit.h"
+#include "ow_level.h"
 #include "variables.h"
 #include <limits.h>
 #include <time.h>
@@ -1745,6 +1746,20 @@ static bool SmwWideForegroundTile(int screen_x, int scroll, int y, uint16 *tile)
     y = camera_y + ((y - camera_y + 256) & 511) - 256;
   } else {
     y &= 511;
+  }
+  if (g_ow.active) {  // Ticket 104: outside the 27-row window the world shows, drawn from generation plus edits.
+    // y is a level-table pixel row (the camera's top is table row 0, whatever world row that is); the table holds
+    // rows 0..26 (432 px). Past them, read the world: world row y/16 + window_y0. Above world row 0 OwBeyondTile
+    // answers air, so the backdrop shows; below the world no view reaches (the re-base clamps y0).
+    if (y < 0 || y >= kOwWindowH * 16) {
+      int wx = g_ow.window_x0 + ((world_x >> 4) & (kOwWindowW - 1));
+      int wy = (y >> 4) + (int)g_ow.window_y0;
+      uint16 block = OwBeyondMap16(wx, wy);
+      if (block == kMap16Blank)
+        return false;  // Air: the backdrop shows as it does inside the window.
+      *tile = Lm_GetMap16RomAddr(block)[((world_x & 8) >> 2) | ((y & 8) >> 3)];
+      return true;
+    }
   }
   int world_width = misc_screens_in_lvl * 256;
   if (!world_width || y < 0 || y >= 0x1b0)
