@@ -11,6 +11,7 @@ int OwZoneLives(int slot);
 void OwZoneChangeLives(int slot, int delta);
 bool OwZonesOn(void);
 extern bool g_ow_hidden_draw;  // Render only, including replay.
+int OwZoneLocalPlayer(void);  // Render only.
 int OwZonePlayer(int slot);
 int OwZoneSlots(void);
 void OwZonesSave(struct ByteArray *out);

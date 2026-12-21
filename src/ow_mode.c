@@ -46,6 +46,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp);
   if (g_ow_zone_blob) return;
+  X(dialogue);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -67,6 +68,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp);
   if (g_ow_zone_blob) return h;
+  X(dialogue);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -463,6 +465,28 @@ void OwPlayerInput(int p) {
   uint8_t was = v->open, press = io_controller_press1;  // Raw pad, before the mask below: the screen's controls.
   if (v->quiet && !(io_controller_hold1 & 0x80))
     v->quiet = 0;
+  int player = OwZonePlayer(p);
+  OwTalk *talk = &g_ow.dialogue.player[player];
+  if (player_current_state || misc_game_mode != 20) {
+    if (player_current_state == 9)
+      *talk = (OwTalk){0};
+  } else if (talk->line || (!was && !v->quiet && (press & 8))) {
+    if (!talk->line) {
+      const OwNpc *npc = OwNpcTalkTarget(&g_ow.town, g_ow.window_x0, g_ow.window_y0,
+                                         (int16)player_xpos + 8, (int16)player_ypos + 32);
+      if (npc)
+        OwTalkStart(&g_ow.dialogue, player, g_ow.town.left, npc, g_ow.clock);
+    } else if ((press | io_controller_press2) & 0x80) {
+      OwTalkAdvance(talk, player);
+      v->quiet = !talk->line;
+    }
+    if (talk->line || v->quiet) {
+      g_ow.mine_held[p] = 0;
+      player_xspeed = player_yspeed = 0;
+      io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+      return;
+    }
+  }
   // Ticket 037: while this player is mining, mask Y from the game input (before SMW's player code reads
   // it, so Mario does not run or throw while the mine counts down). The fresh press that started the mine
   // is already gone by the next NMI poll (the mask removed it from hold1), so only a running mine masks.

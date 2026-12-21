@@ -74,6 +74,8 @@ int OwZoneSlots(void) {
   return g_ow_zones && g_live >= 0 ? M.zone[g_live].nslots : g_simultaneous_players;
 }
 
+int OwZoneLocalPlayer(void) { return g_local; }
+
 int OwZonePlayer(int slot) {
   return g_ow_zones && g_live >= 0 && slot >= 0 && slot < OwZoneSlots() ? M.zone[g_live].slot_player[slot] : slot;
 }
@@ -557,15 +559,16 @@ void OwZonesSave(ByteArray *out) {
   Initialize();
   uint8_t *images[4];
   for (int z = 0; z < kMaxZones; z++) images[z] = g_blob[z].data;
-  ByteArray_Resize(out, OwZoneBytes(&M, g_blob[0].size));
+  ByteArray_Resize(out, OwZoneBytes(&M, g_blob[0].size) + sizeof(g_ow.dialogue));
   OwZoneTransfer(&M, images, g_blob[0].size, out->data, false);
+  memcpy(out->data + out->size - sizeof(g_ow.dialogue), &g_ow.dialogue, sizeof(g_ow.dialogue));
 }
 
 void OwZonesLoad(const ByteArray *in) {
   uint8_t *images[4];
   if (in->size < sizeof(M)) exit(1);
   memcpy(&M, in->data, sizeof(M));
-  if (in->size != OwZoneBytes(&M, g_blob[0].size) || !OwStoreSeek(&g_ow.edits, M.head)) {
+  if (in->size != OwZoneBytes(&M, g_blob[0].size) + sizeof(g_ow.dialogue) || !OwStoreSeek(&g_ow.edits, M.head)) {
     fprintf(stderr, "Open world: invalid zone snapshot or expired journal position\n");
     exit(1);
   }
@@ -574,6 +577,7 @@ void OwZonesLoad(const ByteArray *in) {
     images[z] = g_blob[z].data;
   }
   OwZoneTransfer(&M, images, g_blob[0].size, in->data, true);
+  memcpy(&g_ow.dialogue, in->data + in->size - sizeof(g_ow.dialogue), sizeof(g_ow.dialogue));
   g_live = -1;
   Enter(ShownZone());
 }
@@ -606,6 +610,7 @@ uint32_t OwZonesHash(void) {
       h = Fnv(h, &zh, sizeof(zh));
     }
   h = Fnv(h, &M, sizeof(M));
+  h = Fnv(h, &g_ow.dialogue, sizeof(g_ow.dialogue));
   uint64_t store = OwStoreHash(&g_ow.edits);
   h = Fnv(h, &store, sizeof(store));
   Enter(ShownZone());

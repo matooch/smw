@@ -2,6 +2,7 @@
 #include "funcs.h"
 #include "ow_cam.h"
 #include "ow_mode.h"
+#include "ow_zones.h"
 #include "ow_edit.h"
 #include "ow_level.h"
 #include "ow_family_gfx.h"
@@ -3543,6 +3544,8 @@ void GameMode14_InLevel_Return00C592() {  // 00c592
 }
 
 void GameMode14_InLevel_HandlePlayerState() {  // 00c593
+  if (g_ow.active && !player_current_state && g_ow.dialogue.player[OwZonePlayer(SmwPlayerCtxLoaded())].line)
+    return;
   kGameMode14_InLevel_PlayerStatePtrs[player_current_state]();
 }
 

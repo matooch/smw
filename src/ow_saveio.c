@@ -290,6 +290,7 @@ void OwSaveBoot(void) {
     for (uint32_t i = 0; i < g_loaded.nregions; i++)
       SetHaveFile(g_loaded.regions[i][0], g_loaded.regions[i][1], true);
   }
+  g_ow.dialogue = g_loaded.dialogue;
   memcpy(g_ow.inv, g_loaded.inv, sizeof(g_ow.inv));
   for (int p = 0; p < 4; p++) {
     g_ow.coins[p] = g_loaded.player[p].coins;
@@ -323,6 +324,7 @@ void OwSaveWrite(void) {
   d.xpos = *(uint16 *)SmwPlayerCtxByte(0, &player_xpos);
   d.ypos = *(uint16 *)SmwPlayerCtxByte(0, &player_ypos);
   d.clock = g_ow.clock;  // Ticket 049: the day/night clock saves with the world.
+  d.dialogue = g_ow.dialogue;
   memcpy(d.inv, g_ow.inv, sizeof(d.inv));
   for (int p = 0; p < 4; p++) {
     d.player[p].coins = g_ow.coins[p];

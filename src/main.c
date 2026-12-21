@@ -779,6 +779,20 @@ static bool OwScriptPad(uint32 *pad) {
     script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
   static unsigned tick;
   unsigned s = tick++ / 60 % 10;
+  if (script == 17) {  // FINDVILLAGE: approach the trader, talk, hold right, then A and B.
+    const OwTalk *talk = &g_ow.dialogue.player[0];
+    int x = (int16)*(uint16 *)(g_ram + 0x94), y = (int16)*(uint16 *)(g_ram + 0x96);
+    *pad = 0;
+    if (tick >= 100 && tick < 400 && g_ow.town.count) {
+      int dx = (g_ow.town.left - g_ow.window_x0) * 16 + g_ow.town.actors[0].x - x;
+      *pad = talk->line ? 0x80 : dx > 12 ? 0x80 : dx < -12 ? 0x40 : tick % 4 == 0 ? 0x10 : 0;
+    }
+    if (tick == 410 || tick == 450)
+      *pad = tick == 410 ? 0x100 : 1;
+    if (tick % 60 == 0)
+      printf("ow talk t%u: pos %d,%d line %u\n", tick, x, y, talk->line), fflush(stdout);
+    return true;
+  }
   if (script == 6) {  // Placing check: every 60 frames nudge left 2-6 frames, tap right once, release, then tap X (place or dig). Use SMW_OW_GIVE=1 SMW_OW_TRACE=1.
     unsigned t = tick > 120 ? (tick - 120) % 60 : 99, n = tick > 120 ? (tick - 120) / 60 % 3 + 1 : 0;
     *pad = t < n * 2 ? 0x40 : t >= 10 && t < 12 ? 0x80 : t >= 30 && t < 33 ? 0x200 : 0;

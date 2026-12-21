@@ -11,6 +11,7 @@
 #include "ow_items.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_zones.h"
 #include "common_rtl.h"
 #include "smw_rtl.h"
 #include "variables.h"
@@ -149,6 +150,28 @@ static void Coins(const Canvas *c, int x, int y, uint32_t balance) {
   Text(c, x + 10, y, text, 0xffffffff);
 }
 
+static void DialogueBox(const Canvas *c, int player, int y) {
+  uint32_t line = g_ow.dialogue.player[player].line;
+  Fill(c, 21, y, 214, 30, 0xff10141c);
+  Fill(c, 22, y + 1, 212, 28, 0xffffd23f);
+  Fill(c, 23, y + 2, 210, 26, 0xff1e222c);
+  char label[] = "P1";
+  label[1] += player;
+  Text(c, 29, y + 6, label, 0xffffd23f);
+  Text(c, 29, y + 17, "A/B", 0xffa8d8f0);
+  int x = 54;
+  for (const char *s = OwTalkText(line); *s; s++) {
+    if (*s == '\n') {
+      x = 54;
+      y += 11;
+    } else {
+      char glyph[] = {*s, 0};
+      Text(c, x, y + 6, glyph, 0xffffffff);
+      x += 6;
+    }
+  }
+}
+
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   if (count > 4)
@@ -189,6 +212,14 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
         fill = 24;
       if (fill > 0)
         Fill(&c, bx, by, fill, 3, 0xffffd23f);
+    }
+  }
+  int top = 6;
+  for (int i = 0; i < count && first + i < 4; i++) {
+    int player = OwZonePlayer(first + i);
+    if ((!g_ow_zones || player == OwZoneLocalPlayer()) && g_ow.dialogue.player[player].line) {
+      DialogueBox(&c, player, top);
+      top += 32;
     }
   }
   const char *cam = OwCamText();
@@ -355,7 +386,7 @@ static bool SelSolid(int o) {
 
 void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) {
   const OwInv *v = &g_ow.inv[p];
-  if (v->open || !SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9)
+  if (v->open || g_ow.dialogue.player[OwZonePlayer(p)].line || !SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9)
     return;  // The inventory screen is open, or the player is bubbled or dying.
   int tx, ty;
   OwAimTarget(*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), *(uint16 *)SmwPlayerCtxByte(p, &player_ypos),

@@ -46,7 +46,7 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
 }
 
 size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
-  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + 4 + (size_t)d->nregions * 8 + 4;
+  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -59,6 +59,12 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p + 2, (uint32_t)r->x0, 4), Put(p + 6, r->y0, 2), Put(p + 8, r->x, 2), Put(p + 10, r->y, 2);
     Put(p + 12, r->coins, 4);
   }
+  const OwDialogue *talk = &d->dialogue;
+  for (int i = 0; i < 4; i++, p += 8)
+    Put(p, talk->player[i].npc, 4), Put(p + 4, talk->player[i].line, 4);
+  for (int i = 0; i < kOwTalkSites; i++, p += 8)
+    Put(p, (uint32_t)talk->left[i], 4), Put(p + 4, talk->count[i], 4);
+  Put(p, talk->next, 4), p += 4;
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -72,7 +78,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 1 && in[5] < 4)  // Ticket 102: versions 1-3 describe the old generator's world; their edits mean nothing now.
     return "saved by an older version, for the old world (it is kept as .bad)";
   size_t stride = in[5] == 5 ? 0 : in[5] == 6 ? 12 : kOwRecordBytes;
-  size_t records = 4 * stride;
+  size_t records = 4 * stride + (in[5] >= 8 ? kOwDialogueBytes : 0);
   if (in[5] < 5 || in[5] > kOwSaveVersion)
     return "unknown save version";
   if (n < kHead + records + 4 * kInvBytes + 4 + 4)
@@ -108,6 +114,23 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       r->coins = (uint32_t)Get(q + 12, 4);
     if (r->zone > 4 || r->x0 % kOwRebaseCols || r->y0 > kOwWorldRows - kOwWindowH)
       return "bad player window";
+  }
+  if (in[5] >= 8) {
+    const uint8_t *q = in + kHead + 4 * (kInvBytes + stride);
+    OwDialogue *talk = &out->dialogue;
+    for (int i = 0; i < 4; i++, q += 8) {
+      talk->player[i].npc = Get(q, 4);
+      talk->player[i].line = Get(q + 4, 4);
+      if (talk->player[i].line > kOwTradeLine)
+        return "bad dialogue line";
+    }
+    for (int i = 0; i < kOwTalkSites; i++, q += 8) {
+      talk->left[i] = (int32_t)(uint32_t)Get(q, 4);
+      talk->count[i] = Get(q + 4, 4);
+    }
+    talk->next = Get(q, 4);
+    if (talk->next >= kOwTalkSites)
+      return "bad dialogue cursor";
   }
   const uint8_t *p = in + kHead + records + 4 * kInvBytes + 4;
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))

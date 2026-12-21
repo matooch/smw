@@ -55,12 +55,13 @@ void OwNpcStep(OwTown *town, uint64_t seed, int x0, int y0, uint32_t clock) {
 
 const OwNpc *OwNpcTalkTarget(const OwTown *town, int x0, int y0, int x, int feet) {
   const OwNpc *target = NULL;
-  int best = 25;
+  int best = 17;
   if (!town->count || abs((town->floor - y0) * 16 - feet) > 16) return NULL;
   for (int i = 0; i < town->count; i++) {
     const OwNpc *a = &town->actors[i];
     int distance = abs((town->left - x0) * 16 + a->x + 8 - x);
-    if (a->state != kNpcInside && distance < best) {
+    // Indoor residents answer at their door.
+    if (distance < best) {
       best = distance;
       target = a;
     }

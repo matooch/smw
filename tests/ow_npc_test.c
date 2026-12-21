@@ -29,8 +29,11 @@ static void Run(void) {
       if (a->state == kNpcInside || tick % kOwDayFrames == 0)
         CHECK(a->x == (v.houses[i].left - v.left) * 16);
       int x = (v.left - x0) * 16 + a->x + 8;
-      CHECK(OwNpcTalkTarget(&town, x0, y0, x, 256) == (a->state == kNpcInside ? NULL : a));
+      CHECK(OwNpcTalkTarget(&town, x0, y0, x, 256) == a);
     }
+    int x = (town.left - x0) * 16 + town.actors[0].x + 8;
+    CHECK(OwNpcTalkTarget(&town, x0, y0, x - 16, 256) == town.actors);
+    CHECK(!OwNpcTalkTarget(&town, x0, y0, x - 17, 256));
     if (tick % 301 == 0) {
       // Reconstruct from either extremity of the village, with no prior state.
       OwNpcStep(&other, seed, v.right, y0, tick);
