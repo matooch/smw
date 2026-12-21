@@ -119,8 +119,14 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 
 | # | Ticket | Depends on | Kind |
 |---|---|---|---|
-| 091 | [Spike: in-game zoom out](091-spike-zoom.md) | — (best after the vertical re-base) | spike (Claude/Sonnet) |
-| 092 | [In-game zoom setting](092-zoom-setting.md) | 091 | game (Sonnet) — to write after S10 |
+| 091 | [Spike: in-game zoom out](091-spike-zoom.md) | — | done (Sonnet): 50% pixel-perfect, render-only plus a sprite Y draw band |
+| 092 | [In-game zoom setting](092-zoom-setting.md) (100/75/66.7/50, easing, 4x/3x scales) | 091 | game (Sonnet) — to write |
+| 095 | Zoom: world edge (fill outside the 27-row window) | 092 | render — to write |
+| 096 | Zoom: 16:9 and 21:9 framings (wider buffer or a zoom cap) | 092 | render — to write |
+| 097 | Zoom: sprite Y draw band and `wideSpriteY` (simulation; shared with S4) | 091 | game — to write |
+| 098 | Zoom: extra players, bubbles and cluster sprites in the band | 097 | game — to write |
+| 099 | Zoom as a per-player online view camera | 097, S4 view pass | netcode — to write |
+| 100 | Zoom performance on iPhone and older devices | 092 | measurement — to write |
 
 ## Phase 11 — story: the seven keys ([STORY.md](../STORY.md))
 
