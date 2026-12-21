@@ -58,7 +58,7 @@ static int OwAliveEnemies(void) {
 // Rows run 0..kOwWindowH-1, top to bottom.
 static int OwSurfaceAirRow(int wx) {
   for (int y = 0; y < kOwWindowH; y++)
-    if (OwTileAt(wx, y) != kOwAir)
+    if (!OwPassable(OwTileAt(wx, y)))
       return y > 0 ? y - 1 : -1;
   return -1;
 }
