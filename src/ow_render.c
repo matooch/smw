@@ -3,6 +3,7 @@
 #include "ow_level.h"
 #include "ow_mode.h"
 #include "ow_terrain_render.h"
+#include "ow_gen2.h"
 #include "ow_world.h"
 #include "snes/ppu.h"
 #include "common_cpu_infra.h"
@@ -22,6 +23,20 @@ static int Material(int x, int y) {
   return cells[i][j].id - 1;
 }
 
+// Ticket 118: the cave backdrop. Air below the surface shows this instead of layer 2, the sky. A flat dark colour
+// (base RGB 28, 24, 36) with a 2x2-pixel checker of +/-4 per channel (plus or minus 2 in 5-bit steps), repeating
+// every 16 pixels. Pure function of the world pixel: render-side only, nothing is stored.
+static uint16_t CaveBackdrop(int x, int y) {
+  int d = ((x >> 1) ^ (y >> 1)) & 1 ? 2 : -2;
+  return (uint16_t)((14 + d) | (12 + d) << 5 | (18 + d) << 10);  // 5-bit RGB, the order PpuDrawWholeLine reads.
+}
+
+// True when the cell's air is a cave: more than 2 rows below the surface of that column (ticket 118). Rows outside
+// the window are included, as in 104: Material reads the table inside and the world outside it.
+static bool CaveAir(OwTerrainCellFn cell, int tx, int ty) {
+  return !cell(tx, ty) && ty - OwSurface2(g_ow.seed, tx) > 2;
+}
+
 static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors, bool *in_front) {
   int camera_x = (int16_t)mirror_current_layer1_xpos;
   int x = camera_x + ((scroll - camera_x + 256) & 511) - 256 + screen_x;
@@ -31,9 +46,14 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   int wx = x + 16 * g_ow.window_x0, wy = y + 16 * g_ow.window_y0;
   bool inside = x >= 0 && x < 16 * kOwWindowW && y >= 0 && y < 16 * kOwWindowH;
   if (!OwTerrainRenderRun(Material, wx, wy, n, colors)) {
-    if (inside)
+    if (CaveAir(Material, wx >> 4, wy >> 4)) {
+      for (int i = 0; i < n; ++i)
+        colors[i] = CaveBackdrop(wx + i, wy);  // Ticket 118: cave air shows the dark rock backdrop, not the sky.
+    } else if (inside) {
       return false;  // Leave native objects to the wide foreground renderer.
-    memset(colors, 0, n * sizeof(*colors));  // Air beyond the table must not wrap to a native tile.
+    } else {
+      memset(colors, 0, n * sizeof(*colors));  // Air beyond the table must not wrap to a native tile.
+    }
   }
   *in_front = false;
   if (inside) {
