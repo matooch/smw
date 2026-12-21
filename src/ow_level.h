@@ -39,5 +39,11 @@ uint16_t OwBeyondMap16(int wx, int y); // Ticket 104 (render side): the look Map
 void OwRebaseStep(void);            // Per frame: moves the window and every position when the players are near its edge.
 void OwSpawnPlayer(void);           // Puts Mario near column 16, standing on the generated surface.
 enum { kOwSpawnRowFallback = 8 };    // Where Mario starts when the first 64 columns have no floor in the window.
+// Ticket 057 prototype, SMW_OW_BIOMEGFX=1 (see ow_level.c): a second ground family drawn from VRAM tiles 0x200+.
+bool OwBiomeGfx(void);                          // The env var is set and the open world is active.
+uint16_t OwBiomeBase(uint16_t m);               // A family Map16 (0x200..0x2FF) -> the base piece number; others unchanged.
+const uint16_t *OwBiomeMap16Words(uint16_t m);  // The 4 tile words of a family Map16 (a ring of 8 buffers).
+void OwBiomeGfxUpload(void);                    // After UploadGraphicsFiles: the family's tiles into VRAM.
+int OwBiomePalRow(void);
 
 #endif

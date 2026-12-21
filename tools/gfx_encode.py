@@ -32,12 +32,13 @@ def read_png(path):
         elif kind == b'IEND':
             break
     w, h, depth, ctype, _, _, interlace = hdr
-    if depth != 8 or ctype not in (0, 3) or interlace:
-        raise ValueError('need an 8-bit indexed or greyscale PNG, not interlaced')
-    raw, rows, prev = zlib.decompress(idat), [], bytearray(w)
+    if depth not in (1, 2, 4, 8) or ctype not in (0, 3) or interlace:
+        raise ValueError('need an indexed or greyscale PNG of 1-8 bits, not interlaced')
+    rb = (w * depth + 7) // 8  # bytes per row; the filter byte distance is 1 for depth <= 8
+    raw, rows, prev = zlib.decompress(idat), [], bytearray(rb)
     for y in range(h):
-        f, line = raw[y * (w + 1)], bytearray(raw[y * (w + 1) + 1:(y + 1) * (w + 1)])
-        for x in range(w):  # Undo the row filter (1 byte per pixel).
+        f, line = raw[y * (rb + 1)], bytearray(raw[y * (rb + 1) + 1:(y + 1) * (rb + 1)])
+        for x in range(rb):  # Undo the row filter (1 byte per pixel).
             a = line[x - 1] if x else 0
             b, c = prev[x], prev[x - 1] if x else 0
             if f == 1:
@@ -52,7 +53,8 @@ def read_png(path):
                 line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
             elif f != 0:
                 raise ValueError('bad PNG filter %d' % f)
-        rows.append(bytes(line))
+        # Unpack sub-byte pixels, leftmost in the high bits (greyscale below 8 bits is not rescaled).
+        rows.append(bytes(line) if depth == 8 else bytes((line[x * depth // 8] >> (8 - depth - x * depth % 8)) & ((1 << depth) - 1) for x in range(w)))
         prev = line
     return w, h, rows
 

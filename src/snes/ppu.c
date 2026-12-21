@@ -690,7 +690,18 @@ static void PpuDrawWideForegroundSpan(Ppu *ppu, bool sub, int y, int left, int r
     int width = mosaic ? PPU_mosaicSize(ppu) - (sx - anchor) : 8 - (x & 7);
     int end = IntMin(sx + width, right);
     uint16 tile;
-    if (ppu->wideForegroundTile(anchor, scroll, y, &tile)) {
+    uint16_t ext[8];
+    bool in_front;
+    if (ppu->extTerrainRun && ppu->extTerrainRun(anchor, scroll, y, mosaic ? 1 : end - sx, ext, &in_front)) {
+      PpuZbufType marker = in_front ? 0xc0ff : 0x80ff;
+      for (int pos = sx; pos < end; pos++) {
+        uint16_t c = ext[mosaic ? 0 : pos - sx];  // A mosaic block takes its anchor pixel's colour.
+        if (c && marker > dst[pos]) {
+          dst[pos] = marker;  // Marker: no native CGRAM entry has low 12 bits 0x0ff on layer 1.
+          ppu->extColor[sub][pos + kPpuExtraLeftRight] = c & 0x7fff;
+        }
+      }
+    } else if (ppu->wideForegroundTile(anchor, scroll, y, &tile)) {
       int row = y & 7;
       if (tile & 0x8000)
         row = 7 - row;
@@ -850,6 +861,10 @@ static void PpuDrawOverworldBackdrop(const Ppu *ppu, uint32 *dst, int left, int 
   }
 }
 
+#define PPU_COLOR(ppu, sub, i) \
+  ((ppu)->extTerrainRun && ((ppu)->bgBuffers[sub].data[i] & 0xfff) == 0x0ff ? (ppu)->extColor[sub][i] \
+                                                                           : (ppu)->cgram[(ppu)->bgBuffers[sub].data[i] & 0xff])
+
 static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest) {
   uint32 *dst = (uint32 *)dest + ppu->renderOrigin - ppu->extraLeftRight;
   if (PPU_forcedBlank(ppu)) {
@@ -897,7 +912,7 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest) {
       // Math is disabled (or has no effect), so can avoid the per-pixel maths check
       uint32 i = left;
       do {
-        uint32 color = ppu->cgram[ppu->bgBuffers[0].data[i] & 0xff];
+        uint32 color = PPU_COLOR(ppu, 0, i);
         dst[0] = ppu->brightnessMult[color & clip_color_mask] << 16 |
           ppu->brightnessMult[(color >> 5) & clip_color_mask] << 8 |
           ppu->brightnessMult[(color >> 10) & clip_color_mask];
@@ -909,7 +924,7 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest) {
       // Need to check for each pixel whether to use math or not based on the main screen layer.
       uint32 i = left;
       do {
-        uint32 color = ppu->cgram[ppu->bgBuffers[0].data[i] & 0xff], color2;
+        uint32 color = PPU_COLOR(ppu, 0, i), color2;
         uint8 main_layer = (ppu->bgBuffers[0].data[i] >> 8) & 0xf;
         uint32 r = color & clip_color_mask;
         uint32 g = (color >> 5) & clip_color_mask;
@@ -918,7 +933,7 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest) {
         if (math_enabled_cur & (1 << main_layer)) {
           if (math_enabled_cur & 0x100) {  // addSubscreen ?
             if ((ppu->bgBuffers[1].data[i] & 0xff) != 0)
-              color2 = ppu->cgram[ppu->bgBuffers[1].data[i] & 0xff], color_map = half_color_map;
+              color2 = PPU_COLOR(ppu, 1, i), color_map = half_color_map;
             else  // Don't halve if PPU_addSubscreen(ppu) && backdrop
               color2 = fixed_color;
           } else {

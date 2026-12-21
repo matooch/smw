@@ -1,0 +1,142 @@
+#include "ow_terrain_render.h"
+#include "ow_terrain_pack.h"
+#include "ow_blob.h"
+#include "ow_gen2.h"
+#include "ow_matdraw.h"
+
+static int s_state;  // 0 untried, 1 ready, -1 failed
+static uint8_t s_px[kMatCount][OW_TERRAIN_FRAMES][256];  // pixel indices 0..7 of each 16x16 frame
+static uint16_t s_col[kMatCount][8];                     // 0x8000 | BGR555; [0] unused
+
+static uint32_t Noise(int x, int y) {
+  uint32_t h = (uint32_t)x * 0x1f123bb5u ^ (uint32_t)y * 0x5f356495u;
+  h = (h ^ (h >> 16)) * 0x7feb352du;
+  return h ^ (h >> 15);
+}
+
+// Only the dirt and stone bodies participate in this seam pass. Keep each material's own frame for its detail.
+static int Blends(int body) { return body == kMatDirt || body == kMatStone; }
+static int Family(int id) { return OwMatDrawOf(id)->body; }
+
+static void DecodeTile(const uint8_t *t, int flip_h, int flip_v, uint8_t *dst /* 16-wide, 8x8 block */) {
+  for (int r = 0; r < 8; ++r) {
+    int sr = flip_v ? 7 - r : r;
+    for (int c = 0; c < 8; ++c) {
+      int bit = 7 - (flip_h ? 7 - c : c);
+      dst[r * 16 + c] = (uint8_t)(((t[2 * sr] >> bit) & 1) | (((t[2 * sr + 1] >> bit) & 1) << 1) | (((t[16 + sr] >> bit) & 1) << 2));
+    }
+  }
+}
+
+int OwTerrainRenderReady(void) {
+  if (s_state)
+    return s_state > 0;
+  s_state = -1;
+  if (!OwTerrainPackCount())
+    return 0;
+  for (int k = kMatGrass; k < kMatCount; ++k) {
+    const OwTerrainPackData *p = OwTerrainPack(OwMatPackName(OwMatDrawOf(k)->pack));
+    if (!p || p->registry_id != k)
+      return 0;
+    for (int i = 0; i < 7; ++i)
+      s_col[k][i + 1] = 0x8000 | p->palette[i];
+    for (int f = 0; f < OW_TERRAIN_FRAMES; ++f)
+      for (int q = 0; q < 4; ++q) {  // TL, BL, TR, BR
+        uint16_t w = p->frames[f * 4 + q];
+        if ((w & 0x3fff) >= p->used_tiles)
+          return 0;
+        DecodeTile(p->tiles + 24 * (w & 0x3fff), w >> 14 & 1, w >> 15 & 1,
+                   &s_px[k][f][(q & 1) * 8 * 16 + (q >> 1) * 8]);
+      }
+  }
+  s_state = 1;
+  return 1;
+}
+
+static int Fam(OwTerrainCellFn cell, int tx, int ty, int self) {
+  int v = cell(tx, ty);
+  return v == kOwTerrainOutOfRange ? self : Family(v);  // Out of range: no look of its own.
+}
+
+// blend.js field(): the material family that owns native pixel (x, y).
+static int Field(OwTerrainCellFn cell, int x, int y) {
+  int tx = x >> 4, ty = y >> 4, id = cell(tx, ty);
+  if (id == kOwTerrainOutOfRange)
+    id = kMatStone;
+  int a = Family(id);
+  if (!Blends(a))
+    return a;
+  int dx = (x & 15) < 8 ? -1 : 1, dy = (y & 15) < 8 ? -1 : 1;
+  int u = (x & 15) < 15 - (x & 15) ? (x & 15) : 15 - (x & 15), v = (y & 15) < 15 - (y & 15) ? (y & 15) : 15 - (y & 15);
+  int b = Fam(cell, tx + dx, ty, a), c = Fam(cell, tx, ty + dy, a), d = Fam(cell, tx + dx, ty + dy, a);
+  if (a == b && a == c && a == d)
+    return a;
+  // Exposed contours and grass caps keep their own look.
+  if ((!Blends(b) && u < 3) || (!Blends(c) && v < 3) || (!Blends(d) && u + v < 4) ||
+      (id == kMatGrass && !cell(tx, ty - 1) && (y & 15) < 6))
+    return a;
+  uint32_t h = Noise(x >> 2, y >> 2), j = Noise(x >> 1, y >> 1);
+  int wx = 15 - 2 * u + dx * ((int)(h % 7) - 3 + (int)(j % 5) - 2);
+  int wy = 15 - 2 * v + dy * ((int)((h >> 8) % 7) - 3 + (int)((j >> 8) % 5) - 2);
+  wx = wx < 0 ? 0 : wx;
+  wy = wy < 0 ? 0 : wy;
+  int winner = a, best = -0x40000000;
+  const int ts[4] = {a, b, c, d};
+  for (int i = 0; i < 4; ++i) {
+    int t = ts[i];
+    if (i && (!Blends(t) || t == winner))
+      continue;
+    int s = (a == t ? (32 - wx) * (32 - wy) : 0) + (b == t ? wx * (32 - wy) : 0) + (c == t ? (32 - wx) * wy : 0) +
+            (d == t ? wx * wy : 0) + OwMatDrawOf(t)->priority;
+    if (i == 0 || s > best) {
+      winner = t;
+      best = s;
+    }
+  }
+  return winner;
+}
+
+int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *out) {
+  int tx = wx >> 4, ty = wy >> 4, id = cell(tx, ty);
+  if (id == kOwTerrainOutOfRange)
+    id = kMatStone;
+  if (id <= kMatAir || id >= kMatCount || !OwTerrainRenderReady())
+    return 0;
+  int north = cell(tx, ty - 1), e = cell(tx + 1, ty), s = cell(tx, ty + 1), w = cell(tx - 1, ty);
+  int ne = cell(tx + 1, ty - 1), se = cell(tx + 1, ty + 1), sw = cell(tx - 1, ty + 1), nw = cell(tx - 1, ty - 1);
+  uint8_t mask = OwBlobMask(north, e, s, w, ne, se, sw, nw);
+  int frame = OwBlobFrame(mask, tx, ty);
+  const uint8_t *own = s_px[id][frame];
+  int ox = wx & 15, oy = wy & 15;
+  for (int i = 0; i < n; ++i)
+    out[i] = s_col[id][own[oy * 16 + ox + i]];  // s_col[][0] is 0: transparent
+  int a = Family(id);
+  if (!Blends(a))
+    return 1;
+  int other = a == kMatDirt ? kMatStone : kMatDirt;
+  if (Family(north) != other && Family(e) != other && Family(s) != other && Family(w) != other &&
+      Family(ne) != other && Family(se) != other && Family(sw) != other && Family(nw) != other)
+    return 1;
+  int interior = OwBlobFrame(255, tx, ty);
+  for (int i = 0; i < n; ++i) {
+    int x = wx + i, y = wy, t = Field(cell, x, y);
+    if (!out[i] || !Blends(t))
+      continue;
+    int l = Field(cell, x - 1, y), r = Field(cell, x + 1, y), up = Field(cell, x, y - 1), dn = Field(cell, x, y + 1);
+    if (t == a && t == l && t == r && t == up && t == dn)
+      continue;
+    if (id == kMatGrass && !north && oy < 6)
+      continue;
+    if (t != a)
+      out[i] = s_col[t][s_px[t][interior][oy * 16 + (x & 15)]];
+    // Broken one-pixel contact rim in palette colours.
+    int en = Blends(up) && up != t, el = Blends(l) && l != t, es = Blends(dn) && dn != t, er = Blends(r) && r != t;
+    if ((en || el) && (t == kMatStone))
+      out[i] = s_col[t][2];
+    else if ((es || er) && t != kMatStone)
+      out[i] = s_col[t][2];
+    else if ((en || el) && Noise(x >> 1, y >> 1) % 3 != 0)
+      out[i] = s_col[t][4];
+  }
+  return 1;
+}

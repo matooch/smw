@@ -1,5 +1,6 @@
 #include "smw_rtl.h"
 #include "ow_mode.h"
+#include "ow_render.h"
 #include "ow_edit.h"
 #include "ow_level.h"
 #include "variables.h"
@@ -2033,6 +2034,8 @@ static void SmwDrawCoopHud(void) {
 
 void SmwDrawPpuFrame(void) {
   SmwConfigureWideLayers(g_ppu);
+  if (OwRenderConfigure(g_ppu))
+    g_ppu->wideForegroundTile = SmwWideForegroundTile;
   SmwAlternatingOverworldPalettes();
   // The status bar and item box stay at their size while the world zooms.
   // From the level's fade-in to its fade-out, so the classic status bar never shows first.
