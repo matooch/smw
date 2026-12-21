@@ -78,7 +78,7 @@ static void CheckRegions(uint64_t seed)
 		while (MirBoundary(seed, b) > x) b--;
 		CHECK(OwSurfaceBiome(seed, x) == (OwSurfaceFamily)MirFamily(seed, b));
 	}
-	printf("seed %llu: %d boundaries over %d columns, widths %d..%d (target 300-900), all 4 families\n",
+	printf("seed %llu: %d boundaries over %d columns, widths %d..%d (target 300-900), all surface families\n",
 		(unsigned long long)seed, nb, MEASURE_COLS, minW, maxW);
 }
 

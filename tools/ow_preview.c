@@ -73,6 +73,7 @@ static const TColor kFamilyColors[kSurfaceFamilyCount] = {
 	{ "forest", 34, 118, 54 },
 	{ "sky", 120, 170, 230 },
 	{ "night", 90, 70, 150 },
+	{ "mushroom kingdom", 205, 85, 90 },
 };
 
 // Biome view colours (ticket 055): one per biome id.
@@ -81,6 +82,7 @@ static const TColor kBiomeViewColors[kBiomeIdCount] = {
 	{ "forest", 34, 118, 54 },
 	{ "sky", 120, 170, 230 },
 	{ "night garden", 90, 70, 150 },
+	{ "mushroom kingdom", 205, 85, 90 },
 	{ "upper caverns", 110, 110, 120 },
 	{ "deep caverns", 70, 70, 84 },
 	{ "lava layer", 210, 80, 30 },

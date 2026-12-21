@@ -265,3 +265,24 @@ OwBiomeId OwBiomeAt(uint64_t seed, int x, int y, int surfaceRow)
 	}
 	return pocket;
 }
+
+// Region k always contains [600k+150,600k+449], even at maximum
+// boundary jitter. Reserve a site at its centre in four of five regions.
+int OwVillageSite(uint64_t seed, int x, int *leftOut)
+{
+	int offset = x % 600;
+	if (offset < 0) offset += 600;
+	if (offset < 260 || offset >= 340)
+		return 0;
+	int center = x - offset + 300;
+	uint32_t h = OwHash3(seed + 110, center, 0);
+	if (h % 5 == 0 || OwSurfaceBiome(seed, center) != kSurfaceKingdom)
+		return 0;
+	int n = 3 + (h >> 8) % 4;
+	int width = OwVillageWidth(n);
+	int left = center - width / 2;
+	if (x < left || x >= left + width)
+		return 0;
+	*leftOut = left;
+	return n;
+}

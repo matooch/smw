@@ -159,7 +159,7 @@ OwSurfaceFamily OwSurfaceBiomeOf(uint64_t seed, int x)
 
 // Hill amplitude per surface family (rows). Ticket 048: real hills (surface
 // varies >= 20 rows), plains flatter than the taller families.
-static const int32_t kFamilyAmp[kSurfaceFamilyCount] = { 6, 20, 12, 32 };
+static const int32_t kFamilyAmp[kSurfaceFamilyCount] = { 6, 20, 12, 32, 4 };
 
 // Material variant of a column (ticket 055: desert and snow stay material
 // variants of plains). Plains columns keep grass/dirt; the variant only picks
@@ -181,6 +181,7 @@ static GenVariant GenColumnVariant(uint64_t seed, int x)
 	int r = (int)(((int64_t)m + rot) % 5);
 	if (r < 0)
 		r += 5;
+	if (OwSurfaceBiome(seed, x) == kSurfaceKingdom) return kVariantPlain;
 	if (r == 1)
 		return kVariantDesert;
 	if (r == 3)
@@ -190,6 +191,9 @@ static GenVariant GenColumnVariant(uint64_t seed, int x)
 
 int OwSurface2(uint64_t seed, int x)
 {
+	int left;
+	int houses = OwVillageSite(seed, x, &left);
+	if (houses) x = left + OwVillageWidth(houses) / 2;
 	int32_t v = GenFractal1(seed + 0x51ED270u, x, kGenHillScale, kGenHillOctaves);
 	int32_t amp = kFamilyAmp[OwSurfaceBiome(seed, x)];
 	// Blend the amplitude across a region transition (ticket 055): inside a

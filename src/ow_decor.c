@@ -119,6 +119,12 @@ static int FlatRunWidth(const uint8_t mid[kOwChunk][kOwChunk], int x0, int y0,
 	return width;
 }
 
+static int CanopyHeight(uint64_t seed, int x)
+{
+	uint32_t h = OwHash3(seed + 0x056C01D6u, x, 8);
+	return OwSurfaceBiome(seed, x) == kSurfaceKingdom ? 4 + h % 3 : 8 + h % 5;
+}
+
 // --- Surface decoration candidates ------------------------------------------------
 //
 // Every candidate (anchor tile) inside the chunk is tested against its
@@ -231,7 +237,7 @@ static void CollectColumn(uint64_t seed, int cx, int cy,
 		int surf = OwSurface2(seed, x);
 		int biome = OwBiomeAt(seed, x, y0 + kOwChunk / 2, surf);
 		int spanKind = -1;
-		if (biome == kBiomeIdForest) spanKind = kDecorTrunk;
+		if (biome == kBiomeIdForest || biome == kBiomeIdKingdom) spanKind = kDecorTrunk;
 		else if (biome == kBiomeIdGhostCellar) spanKind = kDecorColumn;
 		else if (biome == kBiomeIdMushroomGrotto) spanKind = kDecorStalk;
 		if (spanKind == kDecorTrunk) {
@@ -247,7 +253,7 @@ static void CollectColumn(uint64_t seed, int cx, int cy,
 			// forest floor.
 			OWDBG("trunk? x=%d surf=%d top=%d biome=%d\n", x, surf, top, biome);
 			if (top >= 0 && top == surf && OwLayerAt(x, top, surf) == kOwLayerSurface) {
-				int canopyH = 8 + (int)(OwHash3(seed + 0x056C01D6u, x, 8) % 5u);
+				int canopyH = CanopyHeight(seed, x);
 				int freeCol = 1;
 				for (int yy = top - canopyH; yy < top; yy++) {
 					if (yy < y0 || IsSolid(MatAt(mid, x0, y0, left, right, x, yy))) {
@@ -549,7 +555,7 @@ static void PlaceChunk(uint64_t seed, int cx, int cy,
 				// or stalk runs floor to ceiling.
 				int bodyLo, bodyHi;
 				if (kind == kDecorTrunk) {
-					int canopyH = 8 + (int)(OwHash3(seed + 0x056C01D6u, x, 8) % 5u);
+					int canopyH = CanopyHeight(seed, x);
 					bodyLo = floorRow - canopyH;
 					bodyHi = floorRow - 1;
 					if (bodyLo < y0) {
@@ -571,7 +577,7 @@ static void PlaceChunk(uint64_t seed, int cx, int cy,
 				// Occupancy: no tile of the column may be taken.
 				int ok = 1;
 				for (int yy = bodyLo - 1; yy <= floorRow; yy++) {
-					if (out[yy - y0][col] != kDecorNone) {
+					if (yy >= y0 && out[yy - y0][col] != kDecorNone) {
 						OWDBG("span skip: occupied x=%d yy=%d v=%d\n", x, yy, out[yy - y0][col]);
 						ok = 0; break;
 					}

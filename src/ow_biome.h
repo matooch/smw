@@ -16,16 +16,18 @@ typedef enum OwSurfaceFamily {
 	kSurfaceForest,
 	kSurfaceSky,
 	kSurfaceNight,
+	kSurfaceKingdom,
 	kSurfaceFamilyCount
 } OwSurfaceFamily;
 
-// Biome ids returned by OwBiomeAt: the four surface families, the three
+// Biome ids returned by OwBiomeAt: the five surface families, the three
 // depth-layer biomes, then the pocket biomes.
 typedef enum OwBiomeId {
 	kBiomeIdPlains = 0,
 	kBiomeIdForest,
 	kBiomeIdSky,
 	kBiomeIdNight,
+	kBiomeIdKingdom,
 	kBiomeIdUpperCaverns,
 	kBiomeIdDeepCaverns,
 	kBiomeIdLavaLayer,
@@ -51,6 +53,12 @@ typedef enum OwBiomeLayer {
 // The surface family of column x: regions of 300-900 columns along x.
 // Deterministic, unbounded in x, seamless across x = 0.
 OwSurfaceFamily OwSurfaceBiome(uint64_t seed, int x);
+
+enum { kOwHousePitch = 13 };
+static inline int OwVillageWidth(int n) { return kOwHousePitch * n + 2; }
+
+// House count (0 outside), and first column of the flat site.
+int OwVillageSite(uint64_t seed, int x, int *leftOut);
 
 // Blend of column x toward its neighbouring region: *other receives the
 // family of the region x leans toward, and the return value is the 0..256

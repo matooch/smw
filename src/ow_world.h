@@ -6,6 +6,7 @@
 // level's tile table (blocks_map16_table_lo at g_ram+0xC800).
 // Tile ids are our own; ticket 005 maps them to Map16.
 #include <stdint.h>
+#include "ow_gen2.h"
 
 enum { kOwWindowW = 512, kOwWindowH = 27, kOwWorldW = 2048 };  // World: 4 windows wide (ticket 020).
 
@@ -14,8 +15,13 @@ typedef enum OwTile {
 	kOwGrass,
 	kOwDirt,
 	kOwStone,
-	kOwTileCount
+	kOwTileCount,
+	kOwPlank = kMatPlank, kOwRoof, kOwBackWall, kOwDoor, kOwBed, kOwChest, kOwVillageBench, kOwStalk, kOwCap
 } OwTile;
+
+static inline int OwPassable(int t) {
+	return t == kOwAir || (t >= kOwBackWall && t <= kOwCap);
+}
 
 // Fills one window of tiles from a seed. Pure: same seed -> same bytes,
 // on every machine (integer-only, no state outside out).
@@ -26,7 +32,7 @@ int   OwSurfaceRow(uint64_t seed, int x); // row of the grass tile in column x
 
 // Ticket 102: the game's world is generator v2 (src/ow_gen2.c): 512 rows deep, material ids = tile ids (OwMat 0-15).
 // Ticket 107: no side walls and no width limit: any int32 column (generator v2 is valid to +-1,000,000 and beyond; see
-// tests/ow_gen2_test.c). OwGenTile is exactly OwGenChunk's output. Rows are world rows 0..511.
+// tests/ow_gen2_test.c). OwGenTile is exactly OwWorldChunk's output. Rows are world rows 0..511.
 enum { kOwWorldRows = 512 };
 // One generated tile (a chunk cache keyed by chunk, evicted first-in first-out, sits behind it: pure, same answer
 // whatever the cache holds). Rows above the world are air, below it bedrock.
