@@ -1,7 +1,7 @@
 # 113 — Trading: buy and sell with coins
 
 Phase: villages · Depends on: 109b, 112 · Branch: ow/113-trading (from ow/112-npc-dialogue, merged with
-ow/int-1221b for coins) · Status: todo · Owner: Codex
+ow/int-1221b for coins) · Status: done · Owner: Codex
 
 ## Goal
 `VILLAGES.md` §2: confirming "Trade?" on a trader (112's `OwTradeOpen(player, npc)` stub) opens a trade screen. The
@@ -30,3 +30,20 @@ player buys items for coins (`g_ow.coins`, 109b) and sells items from their inve
 - [ ] Frames of the trade screen, and of the HUD coins before and after, viewed and listed (never committed).
 - [ ] Self-check during a trade: 0 mismatches. Online 8/9 at a village with the same env on both machines: 0
       "diverged" by frame 3,600.
+
+## Done (Codex, 2026-12-21)
+Committed by Claude:
+- f932fa0: stock, prices and the buy/sell rules, with a test.
+- 66f37a5: the trade screen, per-player state (saved, hashed), and script 18.
+
+The setup merge was a no-op: 112 already contained `ow/int-1221b`.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- **Codex's checks:**
+  - 32 tests pass.
+  - Script 18 buys a gold pick (150 → 30 coins), then sells it (→ 90 coins).
+  - Self-check with zones on and off: 0 mismatches.
+  - Online 8/9 at a village to frame 7,200: 0 divergences.
+- **My check:** I viewed the buy screen: P1 BUY with gold pick 120, stone 4, mushroom 12 and flower 24, plus a SELL
+  column and the coin count.
