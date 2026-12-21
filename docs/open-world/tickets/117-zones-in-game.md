@@ -1,6 +1,6 @@
 # 117 — Independent players for real: zones in rollback, online, players as global state
 
-Phase: netcode · Depends on: 106 (S11), 107 · Branch: ow/117-zones-in-game (from ow/int-1221) · Status: todo · Owner: Codex
+Phase: netcode · Depends on: 106 (S11), 107 · Branch: ow/117-zones-in-game (from ow/int-1221) · Status: done · Owner: Codex
 
 ## Goal
 The owner wants players to roam the world fully independently (PLAN §2.3). Spike 106 proved that one game state per
@@ -48,3 +48,26 @@ It covers S11 §11 items 1, 3, 4, 6 and 8. The store journal (item 5) is already
       frames: 0 "diverged", and each machine's frame shows its own player's zone. Frames are viewed and listed, never
       committed.
 - [ ] Frame time with 1, 2 and 4 zones in the report.
+
+## Done (Codex, 2026-12-21; two runs because of a Codex usage limit)
+Committed by Claude from Codex's uncommitted work:
+- 82b1687: the merge of 106.
+- 5cce657: zones in the rollback state and online, protocol 18 with a 2 MiB buffer, and the shared journal with
+  per-zone cursors.
+- 33a0d10: player identity across zones, skip-draw for hidden zones, a per-zone HUD, and the vcxproj.
+- cd53e2b: player records in `world.dat` (v6) and save-bundle validation.
+
+## Review (Claude, 2026-12-21)
+**Accept.**
+- **Codex's checks:**
+  - With zones disabled, frame 200 is byte-identical to `ow/int-1221`.
+  - An offline two-player walk splits at frame 214 and merges at 6,964. Over 8,400 frames, 23 self-checks found 0
+    mismatches.
+  - Online 8/9 with the players walking apart: 0 divergences, and the two peers agree on both positions.
+  - A four-player online join of a saved world restores 4 zones with 0 divergences.
+  - Frame time with hidden zones skipping drawing: 0.83 ms for 1 zone, 0.92 for 2, 1.07 for 4.
+- **My checks:** I viewed the joiner's frame (Luigi in his own zone, his own HUD). I re-ran the walk self-check after
+  committing: 0 mismatches.
+- **Watch out:**
+  - **Protocol 18.** Every machine playing online must run this build.
+  - **Save-version clash.** 117's `world.dat` v6 and 109's save v6 collide. Merge them with one combined version.
