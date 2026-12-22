@@ -27,7 +27,7 @@ typedef enum OwMat {
 	kMatIce, kMatCopper, kMatIron, kMatSilver, kMatGold, kMatGem, kMatBedrock, kMatCount,
 	// Generated structures, outside the item registry. kMatCount counts natural materials.
 	kMatPlank = 52, kMatRoof, kMatBackWall, kMatDoor, kMatBed, kMatChest, kMatVillageBench,
-	kMatStalk, kMatCap, kMatEnd
+	kMatStalk, kMatCap, kMatCoinBlock, kMatUsedBlock, kMatEnd
 } OwMat;
 
 // Surface family of column x (ticket 055 biome map; the old OwBiome band
@@ -36,6 +36,7 @@ typedef enum OwMat {
 OwSurfaceFamily OwSurfaceBiomeOf(uint64_t seed, int x);
 int     OwSurface2(uint64_t seed, int x);  // Surface row (0 = top of world).
 int     OwCavern(uint64_t seed, int x, int y);  // Large cavern noise only, excluding narrow tunnels.
+int     OwCaveCoinBlock(uint64_t seed, int x, int y);
 void    OwGenChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);  // out[row][col], material ids.
 
 #endif

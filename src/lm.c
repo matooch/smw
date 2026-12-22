@@ -213,7 +213,7 @@ uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a) {
       return 0;
     }
     if (OwFamilyIsGround(t) || OwFamilyPiece(t, &fam, &piece) ||
-        (t != 0x25 && tile != kOwAir)) {  // Stock, family and registry ground.
+        (t != 0x25 && tile != kOwAir && tile != kOwCoinBlock)) {  // Stock, family and registry ground.
       blocks_currently_processed_map16_tile_lo = 0x30;
       a = 1;
     }

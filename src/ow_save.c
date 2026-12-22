@@ -256,7 +256,7 @@ const char *OwRegionParse(const uint8_t *in, size_t n, uint64_t seed, int *rx, i
   const uint8_t *p = in + 26;
   for (uint32_t i = 0; i < c; i++, p += 3) {
     OwEdit e = { *rx * kOwRegionTiles + p[0], *ry * kOwRegionTiles + p[1], p[2], { 0, 0, 0 } };
-    if (p[2] >= kMatCount || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
+    if ((e.tile >= kMatCount && e.tile != kOwCoinBlock && e.tile != kOwUsedBlock) || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
       return "bad edit list";
     out[i] = e;
   }

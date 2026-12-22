@@ -104,6 +104,8 @@ int main(void) {
 		for (int x = 0; x < 256; x++)
 			for (int y = 0; y < 256; y += 1 + (x & 1))
 				ed[m++] = (OwEdit){ rx * 256 + x, ry * 256 + y, (uint8_t)((x + y) % 15), { 0, 0, 0 } };
+		ed[0].tile = kMatCoinBlock;
+		ed[1].tile = kMatUsedBlock;
 		size_t rn = OwRegionSerialise(1234, rx, ry, ed, m, big, sizeof(big));
 		CHECK(rn == 26 + (size_t)m * 3 + 4);
 		CHECK(OwRegionParse(big, rn, 1234, &rx2, &ry2, back, &c) == NULL && rx2 == rx && ry2 == ry && c == m && !memcmp(ed, back, m * sizeof(OwEdit)));

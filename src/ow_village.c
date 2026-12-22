@@ -153,6 +153,13 @@ static int HouseTile(OwHouse h, int x, int y, int floor)
 void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 {
 	OwGenChunk(seed, cx, cy, out);
+	if (cy >= 4) {
+		for (int r = 0; r < kOwChunk; r++)
+			for (int c = 0; c < kOwChunk; c++)
+				if (out[r][c] == kMatAir && OwCaveCoinBlock(seed, cx * kOwChunk + c, cy * kOwChunk + r))
+					out[r][c] = kMatCoinBlock;
+		return;
+	}
 	// Kingdom hills (120 +/- 4), trees and foundations fit in rows 96..127.
 	int x0 = cx * kOwChunk, y0 = cy * kOwChunk;
 	if (cy >= 6) {
@@ -193,6 +200,15 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 		int floor = v.floor - y0;
 		for (int r = 0; r <= floor + 2; r++)
 			out[r][c] = r < floor ? kMatAir : r == floor ? kMatGrass : kMatDirt;
+		// Choose distinct gaps cyclically, even when the village spans chunks.
+		uint32_t roll = OwHash3(seed + 119, v.left, 0);
+		int gaps = v.count - 1;
+		int count = 1 + roll % (gaps < 3 ? gaps : 3);
+		for (int j = 0; j < count; j++) {
+			int gap = ((roll >> 8) + j) % gaps;
+			if (x == (v.houses[gap].right + v.houses[gap + 1].left) / 2)
+				out[floor - 4][c] = kMatCoinBlock;
+		}
 		for (int i = 0; i < v.count; i++) {
 			OwHouse h = v.houses[i];
 			if (x < h.left || x > h.right) continue;
