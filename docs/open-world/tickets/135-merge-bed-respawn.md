@@ -1,6 +1,6 @@
 # 135 — Merge 133 (bed respawn) into int-1222
 
-Phase: integration · Branch: ow/int-1222 (worktree /Users/bigman/Github/smw-ow-1222) · Status: todo · Owner: Codex
+Phase: integration · Branch: ow/int-1222 (worktree /Users/bigman/Github/smw-ow-1222) · Status: done · Owner: Codex
 
 ## State
 The merge of `ow/133-bed-respawn` into `ow/int-1222` is in progress, with conflicts in `src/ow_mode.c`,
@@ -24,3 +24,11 @@ The merge of `ow/133-bed-respawn` into `ow/int-1222` is in progress, with confli
 ## Acceptance
 - [ ] No conflict markers. `make -j8` (no warnings) and `make test` pass.
 - [ ] The scripts above work with 0 self-check mismatches. Online: 0 "diverged".
+
+## Done and review (Codex, Claude review, 2026-12-22)
+Codex resolved the conflicts into save v13 (respawn order: house, then bed, then spawn), and Claude committed the
+merge. **Accept.**
+- **Codex's checks:** 36 tests pass. Scripts 19 and 24-27 show "respawn p0 bed", "respawn p0 home", the cut, the
+  smith and the chest, with 0 mismatches. Online to 3,600: 0 divergences.
+- **My check:** walk self-check: 0 mismatches.
+- **Installed.**
