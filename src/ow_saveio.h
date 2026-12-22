@@ -1,7 +1,7 @@
 #ifndef OW_SAVEIO_H
 #define OW_SAVEIO_H
 
-// Open-world save file glue (ticket 022): saves/ow_<seed>.sav in the data dir. Only an offline player or the online host
+// Open-world save file glue (ticket 022): saves/ow_<seed>/ in the data dir. Only an offline player or the online host
 // reads or writes it; a joiner gets the host's save in the co-op start packet.
 #include <stdint.h>
 #include <stdbool.h>
