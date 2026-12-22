@@ -178,3 +178,4 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 143 | [Crash-safe world saves](143-crash-safe-saves.md) | 142 | Codex queue |
 | 144 | [Underground biomes and liquids](144-living-biomes.md) | 140 | Opus |
 | 145 | [PC controls: input, mouse aim, triggers](145-pc-input.md) | 140 | Opus |
+| 146 | [Villager art](146-villager-art.md), first of the art list in [ART.md](../ART.md) | 111 | Codex |
