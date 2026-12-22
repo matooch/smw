@@ -1,6 +1,6 @@
 # 082 — Stronghold room files, checker and placement
 
-Phase: 7 · Depends on: 081, 083, 144 · Branch: ow/082-stronghold-rooms (from ow/int-1222 once 144 is merged) · Status: todo · Owner: Opus
+Phase: 7 · Depends on: 081, 083, 144 · Branch: ow/082-stronghold-rooms (from ow/int-1222 once 144 is merged) · Status: accepted, merged · Owner: Opus
 
 Design: [STRONGHOLDS.md](../STRONGHOLDS.md) sections 1-5. That file is exact; follow it.
 
