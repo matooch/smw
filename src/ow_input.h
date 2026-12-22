@@ -1,0 +1,25 @@
+#ifndef OW_INPUT_H
+#define OW_INPUT_H
+
+// This machine's mouse, keyboard and controllers in the open world (ticket 145, docs CONTROLS.md section 1). It makes
+// each local player's SNES buttons and OwPad for the next frame. Nothing here is simulation state: only what it returns
+// is played, sent and recorded.
+#include <stdbool.h>
+#include <stdint.h>
+#include <SDL.h>
+#include "ow_pad.h"
+
+// Events. Each returns true if the open world uses that key.
+bool OwInputKey(SDL_Keycode key, int mod, bool pressed);
+void OwInputMouse(const SDL_Event *event, int x, int y);  // x, y: the pointer in the 256x224 picture; widescreen goes past it.
+void OwInputPadButton(int pad, int button, bool pressed);  // kGamepadBtn_*, the triggers included.
+void OwInputPadAxis(int pad, int axis, int value, int dpad);  // dpad: the left stick as SNES directions.
+void OwInputClear(void);
+bool OwInputZoom(void);  // True once for each press of the zoom button.
+
+// Local player `local` of `players` on this machine, who is player `player` in the game. Only reads, so it can run again
+// for a frame that has to wait; OwInputDone after a frame that used it drops what counts once (taps, wheel, clicks).
+uint16_t OwInputGet(int local, int players, int player, OwPad *pad);
+void OwInputDone(void);
+
+#endif

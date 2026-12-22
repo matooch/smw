@@ -1,0 +1,79 @@
+#include "test.h"
+#include "ow_aim.h"
+#include "ow_pad.h"
+#include <string.h>
+
+static uint8_t g_solid[32][32];
+static bool Blocks(int x, int y) { return x < 0 || y < 0 || x >= 32 || y >= 32 || g_solid[y][x]; }
+
+// Every picture pixel of a tile drawn at `zoom` percent must point back at that tile, the way main.c draws it.
+static bool PointerRoundTrip(int width, int pct) {
+	int zoom = 224 * (100 - pct) * 256 / (2 * pct);
+	double s = (224 + 2 * (zoom / 256.0)) / 224;
+	for (int x = 0; x < width; x++) {
+		int sx, sy;
+		OwCanvasToScreen(width, zoom, x - (width - 256) / 2, 100, &sx, &sy);
+		double nx = (x + 0.5) * s - (width * s - 256) / 2;  // CopyCoopPixels' sample point.
+		if (sx > nx || sx + 1 <= nx - 1e-9)
+			return false;
+	}
+	for (int y = 0; y < 224; y++) {
+		int sx, sy;
+		OwCanvasToScreen(width, zoom, 0, y, &sx, &sy);
+		double ny = (y + 0.5) * s - zoom / 256.0;
+		if (sy > ny || sy + 1 <= ny - 1e-9)
+			return false;
+	}
+	for (int cam = 0; cam < 16; cam++)
+		for (int ty = -4; ty < 18; ty++)
+			for (int tx = -12; tx < 28; tx++) {
+				int x, y, sx, sy;
+				OwScreenToCanvas(width, zoom, tx * 16 + 8 - cam, ty * 16 + 8 - cam, &x, &y);
+				OwCanvasToScreen(width, zoom, x, y, &sx, &sy);
+				if (OwTileOf(sx + cam) != tx || OwTileOf(sy + cam) != ty)
+					return false;
+			}
+	return true;
+}
+
+static int Run(void) {
+	// Packing: every field survives, and any bytes from the network read as a valid record.
+	uint8_t b[kOwPadBytes];
+	OwPad p = { kOwActBreak | kOwActDrop | kOwActAim, 8, 33, -127, 5 }; OwPad q;
+	OwPadWrite(b, &p); q = OwPadRead(b); CHECK(!memcmp(&p, &q, sizeof(p)));
+	CHECK(sizeof(OwPad) == kOwPadBytes);  // Compared and hashed as bytes: no padding.
+	memset(b, 0xff, sizeof(b)); q = OwPadRead(b);
+	CHECK(q.act == (kOwActButtons | kOwActAim) && q.slot == 0 && q.ax == -1);
+	b[0] = kOwActPlace; q = OwPadRead(b); CHECK(q.act == kOwActPlace && q.ax == 0 && q.ay == 0);
+	q = OwPadFromScript(0x80 | kPadBreak | 3 * kPadSlot); CHECK(q.act == kOwActBreak && q.slot == 3);
+
+	// Reach: 5 tiles straight, not 6; a circle.
+	CHECK(OwInReach(5, 0) && OwInReach(-5, 0) && OwInReach(0, 5) && OwInReach(4, 3) && OwInReach(5, 2));
+	CHECK(!OwInReach(6, 0) && !OwInReach(0, -6) && !OwInReach(4, 4) && !OwInReach(-127, 127));
+
+	// Pointer to tile at every zoom, native and widescreen.
+	CHECK(OwTileOf(-1) == -1 && OwTileOf(0) == 0 && OwTileOf(15) == 0 && OwTileOf(16) == 1 && OwTileOf(-17) == -2);
+	int pcts[] = {100, 75, 66, 50}; int widths[] = {256, 342, 398, 448};
+	for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) CHECK(PointerRoundTrip(widths[k], pcts[i]));
+
+	// Right stick: dead zone leaves the aim in front; full tilt is the edge of the reach.
+	memset(&q, 0, sizeof(q)); OwPadStick(&q, 3000, -3000); CHECK(!(q.act & kOwActAim));
+	OwPadStick(&q, 32767, 0); CHECK((q.act & kOwActAim) && q.ax == 5 && q.ay == 0);
+	OwPadStick(&q, -32768, 0); CHECK(q.ax == -5 && q.ay == 0);
+	OwPadStick(&q, 0, -16384); CHECK(q.ax == 0 && (q.ay == -2 || q.ay == -3));
+	OwPadStick(&q, 32767, 32767); CHECK(OwInReach(q.ax, q.ay) && q.ax == q.ay && q.ax >= 3);
+
+	// Line of sight from a player standing on solid ground at row 11, eyes at (8, 10).
+	for (int y = 11; y < 32; y++) memset(g_solid[y], 1, 32);
+	int px = 8 * 16 + 8; int py = 10 * 16 + 8;
+	CHECK(OwAimVisible(px, py, 10, 11, Blocks) && OwAimVisible(px, py, 13, 11, Blocks));  // Surface blocks.
+	CHECK(OwAimVisible(px, py, 8, 11, Blocks) && OwAimVisible(px, py, 8, 10, Blocks));
+	CHECK(!OwAimVisible(px, py, 8, 13, Blocks) && !OwAimVisible(px, py, 10, 12, Blocks));  // Buried.
+	g_solid[10][10] = 1; CHECK(OwAimVisible(px, py, 10, 10, Blocks) && !OwAimVisible(px, py, 11, 10, Blocks));  // Behind a block.
+	g_solid[11][8] = 0; CHECK(OwAimVisible(px, py, 8, 12, Blocks));  // Dug open.
+	return 0;
+}
+
+TEST_MAIN(
+	if (Run()) return 1;
+)

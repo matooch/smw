@@ -56,7 +56,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 18,
+  kProtocolVersion = 19,
   kMaxLinks = 3,  // The host's connections: four players.
   kNoPlayer = 0xff,
   kBufferSize = 2 * 1024 * 1024,
@@ -169,8 +169,10 @@ struct CoopSession {
   uint32 rollback_to;         // The earliest frame that ran with a wrong guess, or kNoRollback.
   uint32 received[4];         // Each player's inputs are known for the frames before this.
   uint16 pad[kRing][4];       // Each frame's known inputs, and the host's audio port sample.
+  OwPad ow[kRing][4];         // The open world's record beside each pad.
   uint8 apu[kRing];
   uint16 used_pad[kRing][4];  // What each frame ran with.
+  OwPad used_ow[kRing][4];
   uint8 used_apu[kRing];
   ByteArray snapshot[kRing];  // The game at the start of each frame.
   uint32 hash[kRing];         // The game after each hash frame.
@@ -192,6 +194,10 @@ static void Write32(uint8 *p, uint32 value) {
   for (int i = 0; i < 4; i++)
     p[i] = (uint8)(value >> (8 * i));
 }
+
+// The open world adds each player's OwPad to the end of the packets that carry inputs. The campaign's keep their size.
+static size_t FramePacketSize(void) { return kFramePacketSize + (g_ow.active ? kOwPadBytes : 0); }
+static size_t SimInputSize(void) { return kSimInputSize + (g_ow.active ? kOwPadBytes : 0); }
 
 static uint32 HashBytes(uint32 hash, const uint8 *data, size_t size) {
   for (size_t i = 0; i < size; i++)
@@ -884,6 +890,7 @@ static void StartPlay(CoopSession *s) {
       s->host_hash_frame[p] = s->own_hash_frame[p] = kNoRollback;
     }
     memset(s->pad, 0, sizeof(s->pad));
+    memset(s->ow, 0, sizeof(s->ow));
     memset(s->apu, 0, sizeof(s->apu));
     s->rollbacks = s->rerun = s->deepest = s->waits = 0;
     fprintf(stderr, "Co-op: %s at frame %u as player %d of %d, simultaneous\n", s->has_played ? "resumed" : "started",
@@ -1315,7 +1322,7 @@ static bool SkippableInCatchup(uint8 kind) {
 // Once its frame is known, wait for that checkpoint and skip the obsolete inputs.
 static bool WaitForCatchup(CoopSession *s) {
   SocketBuffer *in = &s->incoming;
-  if (in->end - in->begin < kCatchupFrames * (kHeaderSize + kFramePacketSize))
+  if (in->end - in->begin < kCatchupFrames * (kHeaderSize + FramePacketSize()))
     return false;
 
   size_t start = in->begin, pos = start;
@@ -1357,7 +1364,7 @@ static bool WaitForCatchup(CoopSession *s) {
       fprintf(stderr, "Co-op: skipped %u stale spectator frames at frame %u\n", skipped, frame);
       return false;
     }
-    if (changed || kind != kFramePacket || size != kFramePacketSize ||
+    if (changed || kind != kFramePacket || size != FramePacketSize() ||
         in->end - pos < kHeaderSize + size || Read32(data) != frame + 1 || data[9] > 1)
       break;
     frame++;
@@ -1381,8 +1388,8 @@ static bool WaitForCatchup(CoopSession *s) {
 // ---- Simultaneous play ----
 
 // A player's input for a frame: the one that arrived, or else a guess, the last one that arrived.
-static uint16 SimPad(const CoopSession *s, uint32 frame, int p) {
-  return s->pad[(frame < s->received[p] ? frame : s->received[p] - 1) % kRing][p];
+static uint32 SimPadSlot(const CoopSession *s, uint32 frame, int p) {
+  return (frame < s->received[p] ? frame : s->received[p] - 1) % kRing;
 }
 
 static uint8 SimApu(const CoopSession *s, uint32 frame) {
@@ -1404,7 +1411,7 @@ static uint32 SimReached(const CoopSession *s) {
 
 static bool SimInput(CoopSession *s, const uint8 *data, size_t size) {
   uint32 frame = Read32(data);
-  int p = size == kSimInputSize ? data[4] : kNoPlayer;
+  int p = size == SimInputSize() ? data[4] : kNoPlayer;
   if (p >= s->players || p == s->local_player || frame != s->received[p] ||
       frame >= SimReached(s) + kRing - kMaxAhead) {
     Fail(s, "Invalid frame data");
@@ -1412,14 +1419,18 @@ static bool SimInput(CoopSession *s, const uint8 *data, size_t size) {
   }
   uint16 pad = (data[5] | data[6] << 8) & 0xfff;
   uint32 slot = frame % kRing;
+  OwPad ow = {0};
+  if (g_ow.active)
+    ow = OwPadRead(data + kSimInputSize);
   s->pad[slot][p] = pad;
+  s->ow[slot][p] = ow;
   if (p == 0)
     s->apu[slot] = data[7];
   s->received[p] = frame + 1;
   s->peer_lead[p] = (int8)data[8 + s->local_player];
   // A frame that ran with a wrong guess: the game goes back to it. Frames still to run again take the input anyway.
   if (frame < s->frame && frame < s->rollback_to &&
-      (s->used_pad[slot][p] != pad || (p == 0 && s->used_apu[slot] != data[7])))
+      (s->used_pad[slot][p] != pad || memcmp(&s->used_ow[slot][p], &ow, sizeof(ow)) || (p == 0 && s->used_apu[slot] != data[7])))
     s->rollback_to = frame;
   return true;
 }
@@ -1493,14 +1504,14 @@ static CoopFrameMode SimHold(CoopSession *s) {
   return kCoopFrameStep;
 }
 
-static void SendLocalInput(CoopSession *s, uint16 pad) {
+static void SendLocalInput(CoopSession *s, uint16 pad, const OwPad *ow) {
   uint32 frame = s->frame, slot = frame % kRing;
   int p = s->local_player;
   s->pad[slot][p] = pad;
   if (s->host)
     s->apu[slot] = RtlApuPort2();
   s->received[p] = frame + 1;
-  uint8 *message = Queue(s, kInputPacket, kSimInputSize);
+  uint8 *message = Queue(s, kInputPacket, SimInputSize());
   if (!message)
     return;
   Write32(message, frame);
@@ -1511,6 +1522,10 @@ static void SendLocalInput(CoopSession *s, uint16 pad) {
   for (int q = 0; q < 4; q++) {
     int lead = (int)(frame - s->received[q]);
     message[8 + q] = (uint8)(int8)(lead < -127 ? -127 : lead > 127 ? 127 : lead);
+  }
+  if (g_ow.active) {
+    OwPadWrite(message + kSimInputSize, ow);
+    s->ow[slot][p] = OwPadRead(message + kSimInputSize);  // This machine runs with what the others will read.
   }
 }
 
@@ -1547,17 +1562,21 @@ static CoopFrameMode SimNextFrame(CoopSession *s, RtlCoopInput *input, bool loca
       Fail(s, "Game frame out of step");
       return kCoopFrameWait;
     }
-    SendLocalInput(s, input->controllers & 0xfff);
+    SendLocalInput(s, input->controllers & 0xfff, &input->ow[0]);
   }
 
   uint32 frame = s->frame, slot = frame % kRing;
   RtlSaveRollbackState(&s->snapshot[slot]);
-  for (int p = 0; p < 4; p++)
-    s->used_pad[slot][p] = p < s->players ? SimPad(s, frame, p) : 0;
+  for (int p = 0; p < 4; p++) {
+    uint32 from = p < s->players ? SimPadSlot(s, frame, p) : 0;
+    s->used_pad[slot][p] = p < s->players ? s->pad[from][p] : 0;
+    s->used_ow[slot][p] = p < s->players ? s->ow[from][p] : (OwPad){0};
+  }
   s->used_apu[slot] = SimApu(s, frame);
   const uint16 *pad = s->used_pad[slot];
   input->controllers = 0x40000000u | pad[0] | (uint32)pad[1] << 12;
   input->extra = pad[2] | (uint32)pad[3] << 12;
+  memcpy(input->ow, s->used_ow[slot], sizeof(input->ow));
   input->apu_port2 = s->used_apu[slot];
   input->rollback = mode == kCoopFrameRollback;
   return mode;
@@ -1637,7 +1656,7 @@ CoopFrameMode CoopNextFrame(CoopSession *s, RtlCoopInput *input, bool local_due)
     if (in->end - in->begin < kHeaderSize + size)
       break;
     const uint8 *data = header + kHeaderSize;
-    if (s->phase == kWatching && kind == kFramePacket && size == kFramePacketSize) {
+    if (s->phase == kWatching && kind == kFramePacket && size == FramePacketSize()) {
       s->peer_paused = false;
       if (Read32(data) != s->frame + 1 || data[9] > 1 ||
           (Read32(data + 4) & ~0xfffu) != 0x40000000u) {
@@ -1646,6 +1665,9 @@ CoopFrameMode CoopNextFrame(CoopSession *s, RtlCoopInput *input, bool local_due)
       }
       input->controllers = Read32(data + 4);
       input->apu_port2 = data[8];
+      memset(input->ow, 0, sizeof(input->ow));
+      if (g_ow.active)
+        input->ow[0] = OwPadRead(data + kFramePacketSize);
       s->expected_switch = data[9] != 0;
       s->expected_hash = Read32(data + 10);
       Consume(in, kHeaderSize + size);
@@ -1682,7 +1704,7 @@ void CoopFinishFrame(CoopSession *s, CoopFrameMode mode, const RtlCoopInput *inp
     return;
   }
 
-  uint8 *frame = Queue(s, kFramePacket, kFramePacketSize);
+  uint8 *frame = Queue(s, kFramePacket, FramePacketSize());
   if (!frame)
     return;
   Write32(frame, s->frame);
@@ -1690,6 +1712,8 @@ void CoopFinishFrame(CoopSession *s, CoopFrameMode mode, const RtlCoopInput *inp
   frame[8] = input->apu_port2;
   frame[9] = changed;
   Write32(frame + 10, hash);
+  if (g_ow.active)
+    OwPadWrite(frame + kFramePacketSize, &input->ow[0]);
   if (!changed && !s->catchup_pending) {
     if (misc_game_mode != 0x14)
       s->checkpoint_requested = false;

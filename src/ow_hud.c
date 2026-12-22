@@ -356,6 +356,20 @@ static void Stack(const Canvas *c, int x, int y, int item, int count) {
   Number(c, nx, y + kCell - 8, count, 0xffffffff);
 }
 
+// First row on screen of a list whose cursor stays in view.
+static int ListStart(int cursor, int rows) { return cursor >= rows ? cursor - rows + 1 : 0; }
+
+enum { kInvX = (256 - kBarW) / 2, kInvY = 40 };
+static void InvCell(int i, int *x, int *y) {  // Slot i of the inventory screen; kOwSlots is the equip cell.
+  *x = kInvX + i % 8 * kCell;
+  *y = kInvY + i / 8 * kCell + (i >= kOwSlots ? 6 : i >= 8 ? 3 : 0);  // A gap under the hotbar row.
+}
+
+enum { kCraftW = 200, kCraftX = (256 - kCraftW) / 2, kCraftY = 26, kCraftRows = 8 };
+static int CraftStart(const OwInv *v) {  // 8 visible rows around the cursor, clamped to the list.
+  return IntMax(0, IntMin(v->rcursor - 3, kOwRecipeCount - kCraftRows));
+}
+
 static void ChestBox(const Canvas *c, int player, int slot, int y, int rows) {
   const OwChestMenu *m = &g_ow.chests.menu[player];
   const OwChest *box = &g_ow.chests.table.entries[m->index - 1];
@@ -367,7 +381,7 @@ static void ChestBox(const Canvas *c, int player, int slot, int y, int rows) {
   Text(c, 131, y + 3, "INVENTORY", 0xffffffff);
   for (int side = 0; side < 2; side++) {
     int x = 14 + side * 117;
-    int first = side == m->side && m->row >= rows ? m->row - rows + 1 : 0;
+    int first = side == m->side ? ListStart(m->row, rows) : 0;
     for (int i = first; i < first + rows; i++) {
       int sy = y + 14 + (i - first) * 16;
       int id = side ? v->item[i] : box->item[i];
@@ -406,7 +420,7 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
     OwUpgrade list[kOwSlots];
     int n = OwUpgrades(v, list);
     int cursor = OwListMove(talk->cursor, 0, n);
-    int start = cursor >= rows ? cursor - rows + 1 : 0;
+    int start = ListStart(cursor, rows);
     Text(c, 34, y + 3, "UPGRADE", 0xffffffff);
     if (n) {
       char slot[16];
@@ -439,7 +453,7 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
   for (int sell = 0; sell <= 1; sell++) {
     int x = sell ? 131 : 14, n = sell ? o.sells : o.buys;
     int cursor = talk->line == (sell ? kOwSell : kOwBuy) ? talk->cursor : -1;
-    int start = cursor >= rows ? cursor - rows + 1 : 0;
+    int start = ListStart(cursor, rows);
     if (!n)
       Text(c, x + 3, y + 18, "EMPTY", cursor >= 0 ? 0xffffd23f : 0xffa8d8f0);
     for (int i = start; i < n && i < start + rows; i++) {
@@ -465,11 +479,91 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
   }
 }
 
+// The boxes of the players who talk, trade or have a chest open, from the top down: the top of slot `slot`'s box and the
+// rows each list shows. -1: no box.
+static int BoxTop(int first, int count, int slot, int *rows) {
+  int top = 6, found = -1, trades = 0, lines = 0;
+  for (int pass = 0; pass < 2; pass++) {
+    for (int i = first; i < first + count && i < 4; i++) {
+      int player = OwZonePlayer(i);
+      if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
+      int line = g_ow.dialogue.player[player].line;
+      bool list = g_ow.chests.menu[player].index || OwShopOpen(line);
+      if (!pass) {
+        trades += list;
+        lines += !list && line;
+      } else if (list || line) {
+        if (i == slot) found = top;
+        top += list ? 30 + *rows * 16 : 32;
+      }
+    }
+    // Share the screen vertically when multiple local players are talking.
+    *rows = trades ? IntMin(((200 - 32 * lines) / trades - 30) / 16, kOwStockMax) : 0;
+  }
+  return found;
+}
+
+// What the last frame showed, for the pointer.
+static int g_hud_width = 256, g_hud_first, g_hud_count = 1;
+int OwHudWidth(void) { return g_hud_width; }
+
+static int Row(int x, int y, int x0, int w, int y0, int start, int rows, int n) {  // Rows of 14 px, 2 px apart.
+  if (x < x0 || x >= x0 + w || y < y0 || (y - y0) % 16 >= kCell || (y - y0) / 16 >= rows)
+    return -1;
+  int i = start + (y - y0) / 16;
+  return i < n ? i : -1;
+}
+
+int OwHudCell(int x, int y) {
+  int slot = -1, rows, i;
+  for (int s = g_hud_first; s < g_hud_first + g_hud_count && s < 4 && slot < 0; s++)
+    if (!g_ow_zones || OwZonePlayer(s) == OwZoneLocalPlayer())
+      slot = s;
+  if (slot < 0)
+    return 0;
+  int player = OwZonePlayer(slot), top = BoxTop(g_hud_first, g_hud_count, slot, &rows);
+  const OwInv *v = &g_ow.inv[slot];
+  const OwTalk *talk = &g_ow.dialogue.player[player];
+  const OwChestMenu *m = &g_ow.chests.menu[player];
+  if (m->index || OwShopOpen(talk->line)) {
+    int y0 = top + 14;
+    if (!m->index && talk->line == kOwUpgrade) {
+      OwUpgrade list[kOwSlots];
+      int n = OwUpgrades(v, list);
+      return Row(x, y, 14, 228, y0, ListStart(OwListMove(talk->cursor, 0, n), rows), rows, n) + 1;
+    }
+    OwOffers o = {0};
+    if (!m->index)
+      o = OwTradeOffers(g_ow.seed, talk->npc, v);
+    int left = m->index ? kChestSlots : kOwStockMax;  // Numbers of the right-hand list go on after this.
+    for (int side = 0; side < 2; side++) {
+      bool here = m->index ? side == m->side : side == (talk->line == kOwSell);
+      int start = here ? ListStart(m->index ? m->row : talk->cursor, rows) : 0;
+      int n = m->index ? (side ? kOwSlots : kChestSlots) : side ? o.sells : o.buys;
+      if ((i = Row(x, y, 14 + side * 117, 111, y0, start, rows, n)) >= 0)
+        return i + 1 + side * left;
+    }
+    return 0;
+  }
+  if (!v->open)
+    return 0;
+  if (v->page)
+    return Row(x, y, kCraftX, kCraftW, kCraftY, CraftStart(v), kCraftRows, kOwRecipeCount) + 1;
+  for (i = 0; i <= kOwSlots; i++) {
+    int sx, sy;
+    InvCell(i, &sx, &sy);
+    if (x >= sx && x < sx + kCell && y >= sy && y < sy + kCell)
+      return i + 1;
+  }
+  return 0;
+}
+
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   DrawBombs(&c);
   if (count > 4)
     count = 4;
+  g_hud_width = width, g_hud_first = first, g_hud_count = count;
   for (int i = 0; i < count && first + i < 4; i++) {
     const OwInv *v = &g_ow.inv[first + i];
     // One bar is centred; two or more form a left/right column pair, filling rows upward.
@@ -520,31 +614,15 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     Fill(&c, 139, 31, 2, 5, 0xffffffff);
     Fill(&c, 139, 37, 2, 1, 0xffffffff);
   }
-  int top = 6, trades = 0, lines = 0;
   for (int i = first; i < first + count && i < 4; i++) {
-    int player = OwZonePlayer(i);
-    if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
-    int line = g_ow.dialogue.player[player].line;
-    if (g_ow.chests.menu[player].index || OwShopOpen(line)) trades++;
-    else if (line) lines++;
-  }
-  // Share the screen vertically when multiple local players are talking.
-  int rows = trades ? ((200 - 32 * lines) / trades - 30) / 16 : 0;
-  if (rows > kOwStockMax) rows = kOwStockMax;
-  for (int i = first; i < first + count && i < 4; i++) {
-    int player = OwZonePlayer(i);
-    if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
-    int line = g_ow.dialogue.player[player].line;
-    if (g_ow.chests.menu[player].index) {
+    int player = OwZonePlayer(i), rows, top = BoxTop(first, count, i, &rows);
+    if (top < 0) continue;
+    if (g_ow.chests.menu[player].index)
       ChestBox(&c, player, i, top, rows);
-      top += 30 + rows * 16;
-    } else if (OwShopOpen(line)) {
+    else if (OwShopOpen(g_ow.dialogue.player[player].line))
       TradeBox(&c, player, i, top, rows);
-      top += 30 + rows * 16;
-    } else if (line) {
+    else
       DialogueBox(&c, player, top);
-      top += 32;
-    }
   }
   const char *cam = OwCamText();
   if (cam) {  // SMW_OW_CAMTUNE: the live camera values, with lines showing the up/down thresholds.
@@ -696,18 +774,13 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
   if (!v->open)
     return;
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
-  int x0 = (256 - kBarW) / 2, y0 = 40;
+  int x0 = kInvX, y0 = kInvY;
   char info[48];  // World tile of the player, from the saved player context (p is a game player).
   int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8) / 16, ty = (*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16) / 16;
   snprintf(info, sizeof(info), "SEED %llu  X %d Y %d", (unsigned long long)g_ow.seed, tx, ty);
   if (v->page) {  // Ticket 039: the crafting page.
-    int pw = 200, px = (256 - pw) / 2, py = 26;
-    int n = kOwRecipeCount, rows = n < 8 ? n : 8;
-    int start = n > 8 ? v->rcursor - 3 : 0;  // 8 visible rows around the cursor, clamped to the list.
-    if (start < 0)
-      start = 0;
-    if (start > n - rows)
-      start = n - rows;
+    int pw = kCraftW, px = kCraftX, py = kCraftY;
+    int n = kOwRecipeCount, rows = n < kCraftRows ? n : kCraftRows, start = CraftStart(v);
     Fill(&c, px - 5, py - 4, pw + 10, 8 + rows * (kCell + 2), 0xff10141c);
     // Ticket 051: the title above the panel, its last row 2 px clear of the panel's top edge.
     Text(&c, px, py - 13, "CRAFTING", 0xffffffff);
@@ -740,7 +813,8 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
   int info_y = key_y + kCell + 5;
   Fill(&c, x0 - 6, y0 - 6, kBarW + 12, info_y + 13 - (y0 - 6), 0xff10141c);
   for (int i = 0; i < kOwSlots; i++) {
-    int sx = x0 + i % 8 * kCell, sy = y0 + i / 8 * kCell + (i >= 8) * 3;  // A gap under the hotbar row.
+    int sx, sy;
+    InvCell(i, &sx, &sy);
     Fill(&c, sx, sy, kCell, kCell, i == v->cursor ? 0xffffd23f : 0xff3a4150);
     Fill(&c, sx + 1, sy + 1, kCell - 2, kCell - 2, i == v->selected ? 0xff4a4220 : 0xff1e222c);
     Stack(&c, sx, sy, v->item[i], v->count[i]);
@@ -759,8 +833,9 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
     Number(&c, x + 5, key_y + 3, i + 1, held ? key->edge : 0xff757d91);
   }
   if (v->hcount) {  // The held stack rides on the cursor, offset so the slot underneath stays visible.
-    int sx = v->cursor == 32 ? ex + 5 : x0 + v->cursor % 8 * kCell + 5;
-    int sy = v->cursor == 32 ? ey + 5 : y0 + v->cursor / 8 * kCell + (v->cursor >= 8) * 3 + 5;
+    int sx, sy;
+    InvCell(v->cursor, &sx, &sy);
+    sx += 5, sy += 5;
     Fill(&c, sx, sy, kCell, kCell, 0xffffd23f);
     Fill(&c, sx + 1, sy + 1, kCell - 2, kCell - 2, 0xff2c3040);
     Stack(&c, sx, sy, v->hitem, v->hcount);
@@ -769,17 +844,16 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
 }
 
 // Ticket 042: the selector - the outline on the tile a player's next action hits. Read-only, like the rest of
-// this file: it recomputes the pure OwAimTarget from the player's saved context (as OwInvUiDraw reads the
-// position) and reads the level table directly, so no simulation state and no self-check hash changes.
-// White: the solid block Y would break with the selected item. Yellow: while that player is mining.
-// Light blue: the air tile X could place on (ticket 041: a solid neighbour, and a block item selected).
-// Nothing otherwise, and nothing while the inventory screen is open.
+// this file: it asks OwPlayerTarget from the player's saved context and reads the level table directly, so no
+// simulation state and no self-check hash changes.
+// White: the solid block break would hit with the selected item. Yellow: while that player is mining.
+// Light blue: the air tile place could fill (ticket 041: a solid neighbour, and a block item selected).
+// Red: a pointer's tile that is out of reach, hidden or not allowed. Nothing otherwise, or with a screen open.
 
-// A `thick` px border of the `size`x`size` box at canvas (x, y), clipped to the 256x224 native
-// area. Ticket 051: the selector's outline is drawn with it twice - a 1 px dark outer edge plus
+// A `thick` px border of the `size`x`size` box at canvas (x, y), clipped to the picture. Ticket 051: the selector's outline is drawn with it twice - a 1 px dark outer edge plus
 // the 2 px colour border - so it reads on any tile.
 static void Border(const Canvas *c, int x, int y, int size, int thick, uint32_t color) {
-  int x0 = IntMax(x, 0), x1 = IntMin(x + size, 256), y0 = IntMax(y, 0), y1 = IntMin(y + size, 224);
+  int x0 = IntMax(x, -c->offset), x1 = IntMin(x + size, 256 + c->offset), y0 = IntMax(y, 0), y1 = IntMin(y + size, 224);
   if (x0 >= x1 || y0 >= y1)
     return;
   for (int ry = y0; ry < y1; ry++) {
@@ -820,7 +894,7 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
     const OwItemDef *item = OwItem(swing->item);
     int phase = 6 * (item->tool.swing_frames - swing->left) / item->tool.swing_frames;
     OwToolRect box = OwToolHitBox(p);
-    int dir = (*SmwPlayerCtxByte(p, &player_facing_direction) & 1) ? 1 : -1;
+    int dir = (swing->side ? swing->side == 2 : *SmwPlayerCtxByte(p, &player_facing_direction) & 1) ? 1 : -1;
     int x = box.x + (dir < 0 ? box.w : 0) - (int16)mirror_current_layer1_xpos;
     int y = box.y + box.h / 2 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
     Canvas canvas = {pixels, pitch, pixel_scale, (width - 256) / 2};
@@ -829,40 +903,43 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
       ToolArt(&canvas, item, x, y, dir, arc[phase][0], arc[phase][1], false);
   }
   int tx, ty;
-  OwAimTarget(*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), *(uint16 *)SmwPlayerCtxByte(p, &player_ypos),
-              (*SmwPlayerCtxByte(p, &player_facing_direction) & 1), (*SmwPlayerCtxByte(p, &io_controller_hold1) & 8) != 0,
-              (*SmwPlayerCtxByte(p, &io_controller_hold1) & 4) != 0, *SmwPlayerCtxByte(p, &player_current_power_up) != 0,
-              &tx, &ty);
-  if (!OwEditAllowed(p, tx, ty)) return;
-  int o = SelTile(tx, ty);
-  uint32_t color;
-  if (OwInvSelectedItem(v) == kOwItemBomb) {
-    if (o < 0 || SelSolid(o)) return;
-    color = 0xffa8d8f0;
-  } else if (SelSolid(o)) {
-    if (g_ow.mine_left[p])
-      color = 0xffffd23f;  // The mine's own gold, as the progress bar.
-    else if (OwMineFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8),
-                         OwInvSelectedItem(v)) >= 0)
-      color = 0xffffffff;
-    else
-      return;  // Solid, but Y cannot break it with the selected item.
-  } else {
-    // Air: light blue only where X could place (ticket 041). A neighbour outside the level table reads
-    // as not solid, as in OwPlace.
-    if (OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty) || !OwItemIsBlock(OwInvSelectedItem(v)) ||
-        !OwPlaceSupported(tx, ty, OwInvSelectedItem(v)))
-      return;
-    color = 0xffa8d8f0;
+  bool aimed = g_ow.acts[p].aimed;  // A pointer always shows its tile, red when nothing can be done there.
+  uint32_t color = 0;
+  if (OwPlayerTarget(p, &tx, &ty) && OwEditAllowed(p, tx, ty)) {
+    int o = SelTile(tx, ty);
+    uint8_t item = OwInvSelectedItem(v);
+    if (SelSolid(o)) {
+      if (item == kOwItemBomb)
+        color = 0;
+      else if (g_ow.mine_left[p])
+        color = 0xffffd23f;  // The mine's own gold, as the progress bar.
+      else if (OwMineFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8), item) >= 0)
+        color = 0xffffffff;
+    } else if (item == kOwItemBomb) {
+      color = o < 0 ? 0 : 0xffa8d8f0;
+    } else if (!OwItemIsBlock(item)) {
+      if (o >= 0) return;  // Air and nothing to put there.
+    } else if (!OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty) &&
+               OwPlaceSupported(tx, ty, item)) {
+      color = 0xffa8d8f0;
+    }
+  }
+  if (!color) {
+    if (!aimed) return;
+    color = 0xffff4040;
   }
   // The tile's screen position: world pixels minus the layer 1 scroll the frame was drawn with. The NMI copies
   // the mirror variables to BG1HOFS/BG1VOFS after the mode body and before the draw, so they are exactly this
   // frame's camera (and the shake offsets BG1VOFS, exactly as it offsets the frame).
   int sx = tx * 16 - (int16)mirror_current_layer1_xpos;  // Review 042: tx and the scroll are both window-relative.
   int sy = ty * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+  // The world is drawn zoomed; this is not.
+  int x0, y0, x1, y1;
+  OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx, sy, &x0, &y0);
+  OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx + 16, sy + 16, &x1, &y1);
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   // Ticket 051: 2 px wide, with a 1 px dark outer edge so it reads on any tile (it was a hard-to-
   // see 1 px line on grass). Dark gray, as the ticket allows for "0xff000000 at 50%".
-  Border(&c, sx, sy, 16, 1, 0xff303030);
-  Border(&c, sx + 1, sy + 1, 14, 2, color);
+  Border(&c, x0, y0, x1 - x0, 1, 0xff303030);
+  Border(&c, x0 + 1, y0 + 1, x1 - x0 - 2, x1 - x0 < 12 ? 1 : 2, color);
 }

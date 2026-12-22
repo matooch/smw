@@ -1,6 +1,7 @@
 #pragma once
 #include "types.h"
 #include "snes/snes_regs.h"
+#include "ow_pad.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -128,12 +129,16 @@ void RtlPushApuState();
 bool RtlRunFrame(uint32 inputs);
 void RtlSetExtraInputs(uint32 p3_p4);
 uint16 RtlLocalPlayerInput(int player);
+// Open world: the four players' records for the next frame (ticket 145), beside the SNES buttons.
+void RtlSetOwPads(const OwPad pads[4]);
+const OwPad *RtlOwPad(int player);
 // Co-op frames and checkpoints are used at frame boundaries on the game thread.
 typedef struct RtlCoopInput {
   uint32 controllers;
   uint8 apu_port2;
   uint32 extra;   // Simultaneous play: players 3 and 4, 12 bits each, as RtlSetExtraInputs takes them.
   bool rollback;  // The frame runs again after a late input: its sounds were played the first time.
+  OwPad ow[4];    // Open world only; zero in the campaign.
 } RtlCoopInput;
 
 typedef struct ByteArray ByteArray;

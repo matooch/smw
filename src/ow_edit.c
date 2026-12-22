@@ -1,11 +1,8 @@
-// Open-world digging (ticket 008) and breaking with a held Y (ticket 037). Includes game headers, so the
+// Open-world digging (ticket 008) and breaking over time (ticket 037). Includes game headers, so the
 // Makefile keeps it out of the unit tests.
 //
-// Frame order (player 0): PollJoypadInputs (NMI, right after the previous frame's mode body) ->
-// OwPlayerInput -> ... -> OwPlayerEdit, which runs after GameMode14_InLevel_HandlePlayerState. So a
-// press/held Y that starts a mine is masked from the *next* frame's NMI poll, one frame after the game
-// state ran with the unmasked Y (the press frame itself). Extra players mask inside SmwStepExtraPlayer,
-// before GameMode14_InLevel_HandlePlayerState, so their run/fire stops the same frame.
+// Frame order: OwAimLatch (frame start) -> OwPlayerInput -> OwPlayerEdit, which runs after
+// GameMode14_InLevel_HandlePlayerState. Player 0's OwPlayerInput is in the NMI poll at the end of the frame before.
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_edit.h"
@@ -163,20 +160,43 @@ bool OwEditAllowed(int slot, int tx, int ty) {
   return OwCanBuild(&g_ow.claims, OwZonePlayer(slot), &v, x, g_ow.window_y0 + ty);
 }
 
+static bool AimBlocks(int tx, int ty) { return !OwPassable(OwTileAt(g_ow.window_x0 + tx, ty)); }
+
+bool OwPlayerTarget(int p, int *tx, int *ty) {
+  const OwActs *a = &g_ow.acts[p];
+  int x = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), y = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos);
+  if (!a->aimed) {
+    uint8_t hold = *SmwPlayerCtxByte(p, &io_controller_hold1);
+    OwAimTarget(x, y, *SmwPlayerCtxByte(p, &player_facing_direction) & 1, (hold & 8) != 0, (hold & 4) != 0,
+                *SmwPlayerCtxByte(p, &player_current_power_up) != 0, tx, ty);
+    return true;
+  }
+  int cx, cy;
+  OwAimAnchor(x, y, &cx, &cy);
+  *tx = a->wx - g_ow.window_x0;
+  *ty = a->wy - g_ow.window_y0;
+  return OwInReach(*tx - cx, *ty - cy) && OwAimVisible(x + 8, y + 24, *tx, *ty, AimBlocks);
+}
+
+uint8_t OwAimSide(int p) {
+  const OwActs *a = &g_ow.acts[p];
+  if (!a->aimed)
+    return 0;
+  return (a->wx - g_ow.window_x0) * 16 + 8 < (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 ? 1 : 2;
+}
+
 // Structures have no inventory item. Use dirt hardness and no drop.
 int OwMineFrames(uint8_t tile, uint8_t tool) {
   return OwDigFrames(tile >= kOwPlank && tile <= kOwVillageBench ? kOwDirt : OwMineAs(tile), tool);
 }
 
-// Ticket 037: a fresh Y press (press1 bit 0x40) while aiming at a solid, diggable block starts the mine.
-// The Y mask for a running mine is applied in OwPlayerInput, before SMW's player code. Returns true when a
-// mine is running (or just started).
+// Ticket 037: break on a solid, diggable block starts the mine. Returns true when it did.
 static bool OwMineStart(int player, int tx, int ty) {
   if (player_current_state || g_ow.inv[player].open)
     return false;
   int o = AimTile(tx, ty);
   if (!AimSolid(o))
-    return false;  // Air or an unaimable tile: the press goes to the game as before (run, grab, fireball, cape).
+    return false;  // Air or an unaimable tile.
   uint8_t tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
   if (!OwEditAllowed(player, tx, ty)) {
     if (OwMineLog())
@@ -185,10 +205,11 @@ static bool OwMineStart(int player, int tx, int ty) {
   }
   int frames = OwMineFrames(tile, OwInvSelectedItem(&g_ow.inv[player]));
   if (frames < 0)
-    return false;  // Undiggable (hardness 0 or the tier is too low): the press goes to the game.
+    return false;  // Undiggable (hardness 0 or the tier is too low).
   if (tile == kOwTorch) {
     if (BreakTile(player, tx, ty)) OwInvAdd(&g_ow.inv[player], tile);
     g_ow.mine_left[player] = 0;
+    g_ow.dig_cooldown[player] = kOwMineGapFrames;
     return true;
   }
   g_ow.mine_x[player] = g_ow.window_x0 + tx;
@@ -200,13 +221,14 @@ static bool OwMineStart(int player, int tx, int ty) {
   return true;
 }
 
-// Ticket 037: Y held and the aim still the same tile: count down. At 0 the tile breaks and the item is added.
-// Releasing Y, aiming elsewhere, the tile vanishing or a hurt cancel the mine.
+// Ticket 037: break held and the aim still the same tile: count down. At 0 the tile breaks and the item is added.
+// Releasing it, aiming elsewhere, the tile vanishing or a hurt cancel the mine.
 static void OwMineContinue(int player, int tx, int ty) {
   int wx = g_ow.window_x0 + tx, wy = ty;
-  if (!g_ow.mine_held[player] || player_current_state || g_ow.inv[player].open ||
+  bool held = g_ow.acts[player].held & kOwActBreak;
+  if (!held || player_current_state || g_ow.inv[player].open ||
       wx != (int)g_ow.mine_x[player] || wy != (int)g_ow.mine_y[player]) {
-    if (OwMineLog() && !g_ow.mine_held[player])
+    if (OwMineLog() && !held)
       printf("ow mine cancel p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
     g_ow.mine_left[player] = 0;
     return;
@@ -223,7 +245,7 @@ static void OwMineContinue(int player, int tx, int ty) {
     return;
   uint8_t tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
   if (BreakTile(player, tx, ty)) {
-    g_ow.mine_left[player] = 0;
+    g_ow.dig_cooldown[player] = kOwMineGapFrames;
     if (OwMineLog())
       printf("ow mine break p%d x %d tile %d,%d item %d\n", player, player_xpos, tx, ty, tile), fflush(stdout);
     if (tile == kOwChest)
@@ -234,7 +256,7 @@ static void OwMineContinue(int player, int tx, int ty) {
   }
 }
 
-// Ticket 037: X only places, with today's latch and cooldown. X toward a solid tile does nothing; a place
+// Place, once per cooldown while held. On a solid tile it does nothing; a place
 // needs air. Ticket 041: and at least one of the four neighbours solid (a neighbour outside the level
 // table, as at the window edges, counts as not solid), so no block floats in mid-air.
 static void OwPlace(int player, int tx, int ty) {
@@ -242,9 +264,7 @@ static void OwPlace(int player, int tx, int ty) {
   if (o < 0 || g_ow.dig_cooldown[player] || !OwEditAllowed(player, tx, ty))
     return;
   OwInv *inv = &g_ow.inv[player];
-  if (g_ow.edit_mode[player] != kOwEditPlace)
-    return;
-  if (AimSolid(o) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029); X toward a solid does nothing.
+  if (AimSolid(o) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029).
     return;
   if (OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty)) {
     if (OwMineLog() || getenv("SMW_OW_TRACE"))
@@ -280,7 +300,8 @@ OwToolRect OwToolHitBox(int player) {
     return (OwToolRect){0};
   int x = *(uint16 *)SmwPlayerCtxByte(player, &player_xpos);
   int y = *(uint16 *)SmwPlayerCtxByte(player, &player_ypos);
-  int right = *SmwPlayerCtxByte(player, &player_facing_direction) & 1;
+  int side = g_ow.swing[player].side;
+  int right = side ? side == 2 : *SmwPlayerCtxByte(player, &player_facing_direction) & 1;
   int reach = OwItem(g_ow.swing[player].item)->tool.reach;
   int center = y + (*SmwPlayerCtxByte(player, &player_current_power_up) ? 16 : 24);
   return (OwToolRect){right ? x + 14 : x + 2 - reach, center - 8, reach, 16};
@@ -335,7 +356,7 @@ static void StepThrows(int player) {
     t->cooldown--;
   uint32_t x = (uint32_t)g_ow.window_x0 * 16 + player_xpos + 8;
   int y = g_ow.window_y0 * 16 + player_ypos + (player_current_power_up ? 16 : 24);
-  int dir = player_facing_direction & 1 ? 1 : -1;
+  int side = OwAimSide(player), dir = (side ? side == 2 : player_facing_direction & 1) ? 1 : -1;
   if (t->pending && !player_current_state) {
     if (t->pending == kOwItemHammer && !t->cooldown) {
       t->hammer = (OwFlight){x, y, 0, dir, 0};
@@ -491,20 +512,23 @@ void OwPuzzleStep(void) {
 
 bool OwPuzzleInteract(int player, uint8_t press) {
   OwPuzzle *q = &g_ow.puzzle;
+  const OwActs *a = &g_ow.acts[player];
   int feet = player_ypos + 32, center = player_xpos + 8;
   for (int i = 0; i < q->count; i++) {
     OwPart *p = &q->parts[i];
     int dx = (p->x - g_ow.window_x0) * 16 + 8 - center;
     int dy = feet - (p->y - g_ow.window_y0) * 16;
-    if (abs(dx) > 24) continue;
-    if (p->kind == kPuzzleSwitch && (press & 0x40) && dy >= 0 && dy <= 36) {
+    // Parts keep their short reach (ticket 083); a pointer also has to be on the part.
+    bool on = a->wx == p->x && a->wy <= p->y && a->wy > p->y - OwPartHeight(p);
+    if (abs(dx) > 24 || (a->aimed && !on)) continue;
+    if (p->kind == kPuzzleSwitch && dy >= 0 && dy <= 36) {
       OwPuzzleToggle(q, p->channel);
       for (int j = 0; j < q->count; j++)
         if (q->parts[j].channel == p->channel) PuzzleRefresh(&q->parts[j]);
       if (getenv("SMW_OW_SCRIPT")) printf("ow puzzle f%u switch channels %u\n", g_ow.clock, q->channels);
       return true;
     }
-    if (p->kind == kPuzzleLock && (press & 8) && dy >= -12 && dy <= 24 &&
+    if (p->kind == kPuzzleLock && (press & kOwActPlace) && dy >= -12 && dy <= 24 &&
         OwPuzzleUnlock(p, &g_ow.inv[player])) {
       PuzzleRefresh(p);
       if (getenv("SMW_OW_SCRIPT")) printf("ow puzzle f%u unlocked with key\n", g_ow.clock);
@@ -541,20 +565,16 @@ void OwPlayerEdit(int player) {
     g_ow.dig_cooldown[player]--;
   if (player_current_state) {  // Hurt or dying: the mine is cancelled (the hurt path also clears it).
     OwMineCancel(player);
-    g_ow.edit_mode[player] = kOwEditIdle;
     return;
   }
   if (g_ow.puzzle.count && !g_ow.inv[player].open) PuzzleWalk();
   if (player_current_power_up == 2 && timer_active_cape_spin)
     CutFoliage((OwToolRect){player_xpos - 16, player_ypos + 8, 48, 24});
   int tx, ty;
-  OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, (io_controller_hold1 & 8) != 0,
-              (io_controller_hold1 & 4) != 0, player_current_power_up != 0, &tx, &ty);
-  if (OwInvSelectedItem(&g_ow.inv[player]) == kOwItemBomb) {
+  if (!OwPlayerTarget(player, &tx, &ty))
+    tx = ty = -1;  // Not a tile: nothing below acts on it, and a running mine stops.
+  if (g_ow.bombs[player].pending)
     PlaceBomb(player, tx, ty);
-    g_ow.edit_mode[player] = kOwEditIdle;
-    return;
-  }
   if (OwItem(swing->item)->tool.kind == kToolMelee) {
     if (!swing->left)
       swing->left = OwItem(swing->item)->tool.swing_frames;
@@ -563,26 +583,17 @@ void OwPlayerEdit(int player) {
     CutFoliage(box);
     return;
   }
-  // A fresh Y press starts the mine; a running mine only continues (no restart on a re-run frame).
-  if (io_controller_press1 & 0x40) {
-    uint8_t item = OwInvSelectedItem(&g_ow.inv[player]);
-    if (!g_ow.inv[player].open && OwItem(item)->tool.kind == kToolDig)
-      *swing = (OwSwing){item, OwItem(item)->tool.swing_frames, 0};
-    if (OwMineStart(player, tx, ty))
-      return;
-    OwMineContinue(player, tx, ty);  // A press that cannot mine (air, undiggable) keeps the game's press.
-  } else if (g_ow.mine_left[player]) {
+  const OwActs *a = &g_ow.acts[player];
+  bool press = a->press & kOwActBreak;
+  if (press && OwItem(OwInvSelectedItem(&g_ow.inv[player]))->tool.kind == kToolDig)
+    *swing = (OwSwing){ .item = OwInvSelectedItem(&g_ow.inv[player]),
+                        .left = OwItem(OwInvSelectedItem(&g_ow.inv[player]))->tool.swing_frames, .side = OwAimSide(player) };
+  if (g_ow.mine_left[player])
     OwMineContinue(player, tx, ty);
-  }
-  if (OwXHeld()) {
-    if (g_ow.edit_mode[player] == kOwEditIdle) {
-      bool allowed = OwDigAllowed(g_ow.window_x0, tx, ty);
-      g_ow.edit_mode[player] = OwEditLatch(allowed, allowed && AimSolid(AimTile(tx, ty)));
-    }
+  else if (press || ((a->held & kOwActBreak) && !g_ow.dig_cooldown[player]))  // Held: on to the next block, after a gap.
+    OwMineStart(player, tx, ty);
+  if (a->held & kOwActPlace)
     OwPlace(player, tx, ty);
-  } else {
-    g_ow.edit_mode[player] = kOwEditIdle;
-  }
 }
 
 // Ticket 037: a hit cancels the mining of the hit player (loaded context, as in OwPlayerHurt).

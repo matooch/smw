@@ -1,0 +1,209 @@
+#include "ow_input.h"
+#include "ow_mode.h"
+#include "ow_aim.h"
+#include "ow_hud.h"
+#include "ow_zones.h"
+#include "common_rtl.h"
+#include "smw_rtl.h"
+#include "variables.h"
+#include "config.h"
+
+// Buttons are kept as scripted pads are written: SNES bits 0-11, kOwAct* from bit 12 (ow_pad.h).
+enum {
+  kJump = 0x1, kRun = 0x2, kUp = 0x10, kDown = 0x20, kLeft = 0x40, kRight = 0x80, kDirs = 0xf0, kSpin = 0x100,
+  kDrop = kOwActDrop << 12, kZoom = 1 << 24, kNextSlot = 1 << 25, kPrevSlot = 1 << 26, kRunToggle = 1 << 27,
+};
+
+typedef struct Device {
+  uint32_t held, tap;  // tap: pressed since the last frame, so a press shorter than a frame still counts.
+  int steps;           // Hotbar steps to the right, or rows down on a screen.
+  uint8_t slot, cell;
+  uint8_t dirs;        // Left stick.
+  bool run;            // Left stick click.
+  int rx, ry;
+} Device;
+
+static Device g_keys, g_pads[kMaxLocalPlayers];
+static int g_mouse_x, g_mouse_y;
+static bool g_mouse;        // The mouse was used last; false after its player used a controller.
+static bool g_zoom;
+static bool g_screen[kMaxLocalPlayers];  // Local player has a screen open, as of the last frame.
+static bool g_row_gap;      // A frame without a direction between two wheel rows, so each is a new press.
+static int g_players = 1;
+
+static const struct { SDL_Keycode key; uint32_t bit; } kKeys[] = {
+  {SDLK_w, kUp}, {SDLK_s, kDown}, {SDLK_a, kLeft}, {SDLK_d, kRight}, {SDLK_SPACE, kJump},
+  {SDLK_LSHIFT, kRun}, {SDLK_RSHIFT, kRun}, {SDLK_r, kSpin}, {SDLK_f, kPadPower},
+  {SDLK_e, kPadInv}, {SDLK_c, kPadCraft}, {SDLK_q, kDrop}, {SDLK_z, kZoom},
+};
+
+static const uint32_t kPadBits[kGamepadBtn_Count] = {
+  [kGamepadBtn_A] = kJump, [kGamepadBtn_B] = kSpin, [kGamepadBtn_X] = kPadCraft, [kGamepadBtn_Y] = kPadInv,
+  [kGamepadBtn_L3] = kRunToggle, [kGamepadBtn_R3] = kPadPower, [kGamepadBtn_L1] = kPrevSlot, [kGamepadBtn_R1] = kNextSlot,
+  [kGamepadBtn_L2] = kPadPlace, [kGamepadBtn_R2] = kPadBreak, [kGamepadBtn_DpadUp] = kZoom, [kGamepadBtn_DpadDown] = kDrop,
+};
+
+static void Press(Device *d, uint32_t bit, bool pressed) {
+  if (!pressed) {
+    d->held &= ~bit;
+    return;
+  }
+  if (d->held & bit)
+    return;  // Key repeat.
+  d->held |= bit;
+  d->tap |= bit;
+  g_zoom |= (bit & kZoom) != 0;
+  d->run ^= (bit & kRunToggle) != 0;
+  d->steps += ((bit & kNextSlot) != 0) - ((bit & kPrevSlot) != 0);
+}
+
+bool OwInputKey(SDL_Keycode key, int mod, bool pressed) {
+  if (pressed && (mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+    return false;  // The window and debug keys.
+  if (key >= SDLK_1 && key <= SDLK_8) {
+    if (pressed)
+      g_keys.slot = key - SDLK_1 + 1;
+    return true;
+  }
+  for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); i++)
+    if (kKeys[i].key == key) {
+      Press(&g_keys, kKeys[i].bit, pressed);
+      return true;
+    }
+  return false;
+}
+
+static int LocalSlot(int player) {  // The slot of a player in the zone on screen, or -1.
+  for (int s = 0; s < OwZoneSlots() && s < 4; s++)
+    if (OwZonePlayer(s) == player)
+      return s;
+  return -1;
+}
+
+void OwInputMouse(const SDL_Event *event, int x, int y) {
+  if (event->type == SDL_MOUSEWHEEL) {
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    static float turned;  // Smooth wheels and trackpads send parts of a step.
+    turned += event->wheel.preciseY;
+    int whole = (int)turned;
+    turned -= whole;
+    g_keys.steps -= whole;
+#else
+    g_keys.steps -= event->wheel.y;
+#endif
+    return;
+  }
+  g_mouse = true;
+  g_mouse_x = x;
+  g_mouse_y = y;
+  if (event->type != SDL_MOUSEBUTTONDOWN && event->type != SDL_MOUSEBUTTONUP)
+    return;
+  uint32_t bit = event->button.button == SDL_BUTTON_LEFT ? kPadBreak : event->button.button == SDL_BUTTON_RIGHT ? kPadPlace : 0;
+  bool pressed = event->type == SDL_MOUSEBUTTONDOWN;
+  if (pressed && bit == kPadBreak)  // The row under this click; a list may scroll before the button is up.
+    g_keys.cell = OwHudCell(x, y);
+  Press(&g_keys, bit, pressed);
+}
+
+static int PadPlayer(int pad) {  // With a controller too few, player 1 has mouse and keyboard and the rest the controllers.
+  int n = 0;
+  for (int i = 0; i < kMaxLocalPlayers; i++)
+    n += GamepadConnected(i);
+  return pad + (g_players > 1 && n < g_players);
+}
+
+void OwInputPadButton(int pad, int button, bool pressed) {
+  Device *d = &g_pads[pad];
+  int p = PadPlayer(pad);
+  if (button >= kGamepadBtn_DpadUp && button <= kGamepadBtn_DpadRight) {
+    uint32_t dir = kUp << (button - kGamepadBtn_DpadUp);
+    if (!pressed || (p < kMaxLocalPlayers && g_screen[p])) {
+      Press(d, dir, pressed);
+      if (pressed)
+        return;
+    }
+  }
+  Press(d, kPadBits[button], pressed);
+  if (p == 0)
+    g_mouse = false;
+}
+
+void OwInputPadAxis(int pad, int axis, int value, int dpad) {
+  Device *d = &g_pads[pad];
+  if (axis == SDL_CONTROLLER_AXIS_RIGHTX)
+    d->rx = value;
+  else if (axis == SDL_CONTROLLER_AXIS_RIGHTY)
+    d->ry = value;
+  d->dirs = dpad;
+  if ((value > 12000 || value < -12000) && PadPlayer(pad) == 0)
+    g_mouse = false;
+}
+
+void OwInputClear(void) {  // Everything held; a toggled run stays.
+  g_keys = (Device){0};
+  for (int i = 0; i < kMaxLocalPlayers; i++)
+    g_pads[i] = (Device){ .run = g_pads[i].run };
+}
+
+bool OwInputZoom(void) {
+  bool z = g_zoom;
+  g_zoom = false;
+  return z;
+}
+
+uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
+  g_players = players;
+  Device all = {0};
+  for (int i = -1; i < kMaxLocalPlayers; i++) {
+    const Device *d = i < 0 ? &g_keys : &g_pads[i];
+    if ((i < 0 ? 0 : PadPlayer(i)) != local)
+      continue;
+    all.held |= d->held | d->tap | d->dirs | (d->run ? kRun : 0);
+    all.steps += d->steps;
+    if (d->slot) all.slot = d->slot;
+    if (d->cell) all.cell = d->cell;
+    if (d->rx || d->ry) all.rx = d->rx, all.ry = d->ry;
+  }
+  *pad = OwPadFromScript(all.held & 0xfffff);
+  g_screen[local] = false;
+  int s = LocalSlot(player);
+  if (s < 0 || misc_game_mode != 20)
+    return all.held & 0xfff;
+  g_screen[local] = g_ow.inv[s].open || g_ow.dialogue.player[player].line || g_ow.chests.menu[player].index;
+  if (g_screen[local]) {
+    pad->cell = all.cell;
+    if (all.steps && !(all.held & kDirs) && !g_row_gap)
+      all.held |= all.steps > 0 ? kDown : kUp;
+    return all.held & 0xfff;
+  }
+  pad->slot = all.slot;
+  if (all.steps && !pad->slot)
+    pad->slot = ((g_ow.inv[s].selected + all.steps) % kOwHotbar + kOwHotbar) % kOwHotbar + 1;
+  OwPadStick(pad, all.rx, all.ry);
+  if (local == 0 && g_mouse && !(pad->act & kOwActAim)) {
+    int sx, sy, cx, cy;
+    OwCanvasToScreen(OwHudWidth(), SmwLocalCoopZoomQ8(), g_mouse_x, g_mouse_y, &sx, &sy);
+    OwAimAnchor((int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos), (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos), &cx, &cy);
+    OwPadAim(pad, OwTileOf(sx + (int16)mirror_current_layer1_xpos),
+             OwTileOf(sy + (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y)), cx, cy);
+  }
+  return all.held & 0xfff;
+}
+
+void OwInputDone(void) {
+  bool rows = false;
+  for (int i = -1; i < kMaxLocalPlayers; i++) {
+    Device *d = i < 0 ? &g_keys : &g_pads[i];
+    int p = i < 0 ? 0 : PadPlayer(i);
+    d->tap = 0;
+    d->slot = d->cell = 0;
+    if (p >= kMaxLocalPlayers || !g_screen[p]) {
+      d->steps = 0;
+    } else if (d->steps) {
+      if (!g_row_gap)
+        d->steps -= d->steps > 0 ? 1 : -1;
+      rows = true;
+    }
+  }
+  g_row_gap = rows && !g_row_gap;
+}
