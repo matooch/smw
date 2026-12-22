@@ -13,8 +13,51 @@
 #include "funcs.h"
 #include "variables.h"
 
+#include "assets/art/crops.inc"
+
+// Bucket by world column once per draw. Runs are at most eight pixels and never cross a tile.
+static int plot_head[64], plot_next[kFarmMax];
+
+static bool FarmRun(bool passable, int wx, int wy, int n, uint16_t *colors) {
+  int tx = wx >> 4, ty = wy >> 4;
+  for (int i = plot_head[tx & 63]; i >= 0; i = plot_next[i]) {
+    const OwPlot *p = &g_ow.farm.plots[i];
+    int dy = p->y - ty;
+    if (p->x != tx || dy < 0 || dy > 2 || (dy && !passable))
+      continue;
+    int y = wy & 15, shift = 0;
+    const uint8_t *row;
+    if (!dy) {
+      if (y >= 8) return false;
+      row = (p->flags & kWet ? kCropWet : kCropDry)[y];
+    } else {
+      int stage = OwCropStage(p, g_ow.clock);
+      if (!stage) continue;
+      int height = dy * 16 - y;
+      row = kCropStages[p->seed][stage - 1][32 - height];
+      // Move the crown one pixel either way, leaving the stem anchored.
+      static const int sway[] = {0, 1, 0, -1};
+      if (stage == 3 && height > 5)
+        shift = sway[(g_ow.clock / 24) & 3];
+    }
+    bool painted = false;
+    for (int j = 0; j < n; j++) {
+      int x = (wx & 15) + j - shift;
+      int ink = (unsigned)x < 16 ? row[x] : 0;
+      if (!dy && (p->flags & kCompost) && kCropCompost[y][x])
+        ink = kCropCompost[y][x];
+      if (ink) {
+        colors[j] = kCropColors[ink];
+        painted = true;
+      }
+    }
+    if (painted) return true;
+  }
+  return false;
+}
+
 // The blend field samples the same few cells many times per pixel. Memoize material reads for this draw only.
-static struct { int x, y, id, biome; bool wood; OwFortLook fort; } cells[32][64];
+static struct { int x, y, id, biome; bool wood, passable; OwFortLook fort; } cells[32][64];
 
 static int DrawTile(int x, int y) {
   int i = y & 31, j = x & 63;
@@ -22,6 +65,7 @@ static int DrawTile(int x, int y) {
     cells[i][j].x = x;
     cells[i][j].y = y;
     int tile = OwTileAt(x, y - g_ow.window_y0);
+    cells[i][j].passable = OwPassable(tile);
     // Render only (ticket 144): the rock, ledges and stalks of an underground biome have its look.
     int depth;
     cells[i][j].biome = OwDeepBiomeAt(g_ow.seed, x, y, &depth);
@@ -80,8 +124,6 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
                            OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors))) ||
                OwTerrainRenderRun(DrawTile, wx, wy, n, g_ow.clock, colors);
   bool cave = (drawn || !id) && (cells[(wy >> 4) & 31][(wx >> 4) & 63].wood || Cave(wx >> 4, wy >> 4));
-  if (!drawn && !cave && inside)
-    return false;  // Leave native objects to the wide foreground renderer.
   if (!drawn)
     memset(colors, 0, n * sizeof(*colors));  // Air beyond the table must not wrap to a native tile.
   if (cave) {
@@ -90,6 +132,12 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
       if (!colors[i])
         colors[i] = part.number ? OwFortBackdrop(part.number, wx + i, wy, g_ow.clock) : OwPocketBackdrop(biome, wx + i, wy);
   }
+  if (FarmRun(cells[(wy >> 4) & 31][(wx >> 4) & 63].passable, wx, wy, n, colors)) {
+    *in_front = false;
+    return true;
+  }
+  if (!drawn && !cave && inside)
+    return false;  // Leave native objects to the wide foreground renderer.
   *in_front = false;
   if (inside && !OwPassable(id) && id < kMatWater) {
     int o = (x >> 8) * 0x1b0 + (y & ~15) + ((x >> 4) & 15);
@@ -110,6 +158,14 @@ bool OwRenderConfigure(Ppu *ppu) {
   cache_enabled = OwTerrainBeginDraw(DrawTile);
   memset(surface, 0, sizeof(surface));
   memset(cells, 0, sizeof(cells));
+  memset(plot_head, -1, sizeof(plot_head));
+  for (int i = 0; i < kFarmMax; i++) {
+    const OwPlot *p = &g_ow.farm.plots[i];
+    if (!p->flags) continue;
+    int bucket = p->x & 63;
+    plot_next[i] = plot_head[bucket];
+    plot_head[bucket] = i;
+  }
   ppu->extTerrainRun = TerrainRun;
   ppu->fullWorldForeground = true;
   return true;
