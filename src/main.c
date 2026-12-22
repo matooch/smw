@@ -1224,26 +1224,27 @@ static uint32 OwFortScript(int script) {
     {'w', 3}, {'R', 1}, {'q', 0}, {'j', 6}, {'w', 9}, {'B', 12}, {'j', 12}, {'w', 15}, {'B', 18}, {'j', 18}, {'w', 21}, {'B', 24}, {'j', 24}, {'w', 27}, {'j', 28}, {'h', 26},
     {'R', 2}, {'w', 23}, {'j', 22}, {'w', 21}, {'j', 18}, {'l', 14}, {'w', 15}, {'l', 2}, {'j', 1}, {'h', 3},
     {'q', 18}, {'j', 7}, {'w', 8}, {'B', 10}, {'j', 11}, {'w', 12}, {'j', 14}, {'w', 15}, {'q', 9}, {'j', 19}, {'w', 21}, {'B', 24}, {'j', 24}, {'w', 27}, {'j', 28}, {'h', 26},
-    {'w', 25}, {'p', 0}, {'w', 22}, {'b', 0}, {'j', 21}, {'j', 18}, {'w', 16}, {'l', 12}, {'j', 13}, {'l', 4}, {'w', 2}, {'j', 1}, {'h', 3},
+    {'w', 25}, {'p', 0}, {'w', 22}, {'b', 0}, {'j', 21}, {'j', 18}, {'w', 17}, {'l', 12}, {'j', 13}, {'l', 4}, {'w', 2}, {'j', 1}, {'h', 3},
     {'R', 5}, {'l', 2}, {'j', 3}, {'l', 7}, {'j', 11}, {'l', 15}, {'B', 19}, {'j', 20}, {'w', 22}, {'w', 27}, {'j', 28}, {'h', 26},
     {'w', 24}, {'w', 21}, {'q', 13}, {'b', 0}, {'B', 22}, {'j', 23}, {'B', 26}, {'j', 27}, {'l', 23}, {'j', 24}, {'l', 13}, {'w', 12}, {'p', 0}, {'w', 15},
     {'w', 11}, {'p', 0}, {'w', 7}, {'w', 3}, {'p', 0}, {'w', 5}, {'p', 0}, {'R', 7}, {'t', 12},
   };
   static const Step tower_partner[] = {
-    {'w', 1}, {'r', 2}, {'j', 7}, {'j', 13}, {'j', 19}, {'j', 25}, {'w', 27}, {'j', 28}, {'h', 26}, {'w', 23}, {'j', 22}, {'w', 21}, {'j', 18}, {'l', 14}, {'w', 14}, {'l', 2}, {'j', 1}, {'h', 3},
-    {'r', 4}, {'j', 7}, {'j', 11}, {'j', 14}, {'w', 16}, {'j', 20}, {'j', 25}, {'w', 27}, {'j', 28}, {'h', 26},
-    {'r', 5}, {'w', 22}, {'j', 21}, {'j', 18}, {'w', 16}, {'l', 12}, {'j', 13}, {'l', 4}, {'w', 2}, {'j', 1}, {'h', 3},
+    {'w', 1}, {'r', 2}, {'w', 3}, {'j', 6}, {'w', 9}, {'j', 12}, {'w', 15}, {'j', 18}, {'w', 21}, {'j', 24}, {'w', 27}, {'j', 28}, {'h', 26}, {'w', 23}, {'j', 22}, {'w', 21}, {'j', 18}, {'l', 14}, {'w', 15}, {'l', 2}, {'j', 1}, {'h', 3},
+    {'r', 4}, {'j', 7}, {'w', 8}, {'j', 11}, {'w', 12}, {'j', 14}, {'w', 15}, {'j', 19}, {'w', 21}, {'j', 24}, {'w', 27}, {'j', 28}, {'h', 26},
+    {'r', 5}, {'w', 22}, {'j', 21}, {'j', 18}, {'w', 17}, {'l', 12}, {'j', 13}, {'l', 4}, {'w', 2}, {'j', 1}, {'h', 3},
     {'l', 2}, {'j', 3}, {'l', 7}, {'j', 11}, {'l', 15}, {'B', 19}, {'j', 20}, {'w', 22}, {'w', 27}, {'j', 28}, {'h', 26},
     {'r', 7}, {'w', 21}, {'j', 18}, {'w', 11}, {'w', 6}, {'t', 60},
   };
   static const Step tower_again[] = {  // Down a floor and up again: the lift is home and the door is shut.
-    {'w', 26}, {'w', 27}, {'t', 12}, {'w', 27}, {'j', 28}, {'h', 26}, {'l', 4}, {'t', 60},
+    {'w', 26}, {'w', 27}, {'t', 12}, {'w', 17}, {'j', 19}, {'w', 21}, {'j', 24}, {'w', 27}, {'j', 28}, {'h', 26}, {'l', 4}, {'t', 60},
   };
   static unsigned at, t;
   static int stuck;
   static bool was_fast;
   bool fast;
-  static int row, wet, longest, from_y;
+  static int row, wet, longest, from_y, rests;
+  static bool seen;
   const Step *steps = script == 90 || script == 92 ? tower : script == 91 ? tower_partner : script == 63 ? sunken : script == 64 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
   unsigned count = script == 90 || script == 92 ? countof(tower) : script == 91 ? countof(tower_partner) : script == 63 ? countof(sunken) : script == 64 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
   unsigned first = script == 45 ? 0 : script == 43 ? count - 4 : count;  // 40 ends by looking into the boss's room.
@@ -1299,7 +1300,10 @@ static uint32 OwFortScript(int script) {
     break;
   case 'w': done = !pad && !air; break;
   case 'B': pad = 0, done = beat; break;
-  case 'l': pad = 0, done = lift; break;
+  case 'l':  // It has just come, or it does not leave.
+    pad = 0, rests = lift ? rests + 1 : 0, seen |= !lift;
+    done = lift && (seen || rests > kFortLiftWait);
+    break;
   case 'q': pad = 0, done = over || (use && use->clock % 720 / 10 == s.n); break;
   case 'h':  // Up through a hole, and then to the side.
     if (t < 3) from_y = m->y;
@@ -1342,7 +1346,7 @@ static uint32 OwFortScript(int script) {
   if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && t == 900 && ++stuck)) {
     printf("ow fort script f%u step %u (%c %d) %s: room %d, %d.%d,%d\n", g_ow.clock, at, s.op, s.n, done ? "done" : "STUCK", m->room, m->x >> 4, m->x & 15, (m->y + 31) >> 4);
     fflush(stdout);
-    at++, t = 0;
+    at++, t = 0, rests = 0, seen = false;
     if (at == count)
       printf("ow fort script finished, %d stuck, finished rooms %03x, longest swim %d frames\n", stuck, g_ow.forts.save[m->fort - 1].finished, longest), fflush(stdout);
   }

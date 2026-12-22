@@ -166,6 +166,8 @@ bool OwRenderConfigure(Ppu *ppu) {
     plot_next[i] = plot_head[bucket];
     plot_head[bucket] = i;
   }
+  if (ppu->vScroll[1] & 0x200)  // So high up that the backdrop would come round to its blank rows: it stays at its top.
+    ppu->vScroll[1] = 0;
   ppu->extTerrainRun = TerrainRun;
   ppu->fullWorldForeground = true;
   return true;
