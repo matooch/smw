@@ -167,6 +167,8 @@ void ppu_drawWorldRow(Ppu *ppu, int row, uint8 *dest) {
   bool sprites = ppu->lineHasSprites, range_over = ppu->rangeOver, time_over = ppu->timeOver;
   ppu->vScroll[0] += delta;
   ppu->vScroll[1] += delta;
+  if ((v1 & 0x3ff) + row + 1 < 0)  // Above the picture: repeat its top tile row, not the wrapped-round bottom.
+    ppu->vScroll[1] = ((row + 1) & 7) - y;
   ppu->lineHasSprites = false;
   ppu->extendedWorldRow = true;
   if (!PPU_forcedBlank(ppu)) {
