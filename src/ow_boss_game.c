@@ -63,7 +63,6 @@ static void StepFight(OwBoss *b) {
   b->minions = b->minion_count;
   b->minion_count = 0;
   OwBossStep(b);
-  if (!b->kind) b->players &= b->dead;  // Someone may still be falling: they come back to the lantern.
   if (state == kBossWipe && !b->kind) Gate(&b->arena, b->arena.gate_in, false);
   if (b->kind && b->state == kBossIntro && !b->timer) Gate(&b->arena, b->arena.gate_in, true);
   if (b->state == kBossBeaten && b->timer == kBossExitFrame) {
@@ -159,7 +158,11 @@ bool OwBossInput(int slot) {
       return true;
   }
   const OwBoss *b = FightOf(player);
-  return b && b->state == kBossIntro && b->timer < kBossFreezeFrames;
+  if (!b || b->state != kBossIntro || b->timer >= kBossFreezeFrames) return false;
+  int x = (int16)player_xpos + 8 - OriginX(b);
+  if (x < 0 || x >= OwBossWidth(b))  // Before the player moves: the gate has just closed, on anyone standing in it.
+    Place(b, b->arena.gate_in < b->arena.x0 ? b->arena.x0 + 4 + player : b->arena.x1 - 4 - player);
+  return true;
 }
 
 bool OwBossShield(int slot) {
@@ -185,16 +188,8 @@ void OwBossPlayer(int slot) {
     if (!b->kind) continue;
     bool in = OwBossAlive(b) >> player & 1;
     int x = (int16)player_xpos + 8 - OriginX(b), y = (int16)player_ypos + 32 - OriginY(b);
-    if (in && b->state == kBossIntro && b->timer < kBossFreezeFrames && (x < 0 || x >= OwBossWidth(b))) {
-      Place(b, b->arena.gate_in < b->arena.x0 ? b->arena.x0 + 4 + player : b->arena.x1 - 4 - player);
-      x = (int16)player_xpos + 8 - OriginX(b), y = 0;
-    }
     b->px[player] = x, b->py[player] = y, b->away[player] = 0;
-    if (!in || !OwBossFighting(b) || (OwBossFlags(b, 0) & kBossSafe)) continue;
-    if (player_current_state) {
-      if (player_current_state == 9) b->dead |= 1 << player;
-      continue;
-    }
+    if (!in || !OwBossFighting(b) || (OwBossFlags(b, 0) & kBossSafe) || player_current_state) continue;
     int head = y - (player_current_power_up && !player_ducking_flag ? 26 : 14);
     const OwBossDef *def = &kOwBossDefs[b->kind];
     for (int j = 0; j < kOwBossShots; j++) {
@@ -202,10 +197,11 @@ void OwBossPlayer(int slot) {
       if (!s->life || (s->hit >> player & 1) || abs(s->x - x) >= 12 || y <= -10) continue;
       s->hit |= 1 << player;
       OwPlayerHurt(def->touch);
+      if (!(OwBossAlive(b) >> player & 1)) return;  // Dead, and already back at the lantern.
     }
     for (int j = 0; j < 2; j++) {
       int x0, y0, x1, y1;
-      if (!b->body[j].alive || b->calm[player]) continue;
+      if (!b->body[j].alive || b->calm[player] || !b->hp) continue;
       OwBossBox(b, j, &x0, &y0, &x1, &y1);
       if (x + 5 <= x0 || x - 5 >= x1 || y <= y0 || head >= y1) continue;
       if (player_in_air_flag && (int8)player_yspeed > 0 && y <= y0 + 16) {
@@ -217,6 +213,7 @@ void OwBossPlayer(int slot) {
         if (!open) player_xspeed = x < (x0 + x1) / 2 ? -32 : 32;  // His thorns throw the player off.
       } else if (!player_in_air_flag || (int8)player_yspeed >= 0 || y > y0 + 16) {  // Rising past his head is no touch.
         OwPlayerHurt(OwBossFlags(b, j) & kBossHeavy ? def->heavy : def->touch);
+        if (!(OwBossAlive(b) >> player & 1)) return;
       }
     }
   }
@@ -258,20 +255,18 @@ bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h) {
 // Returns a dead fighter to the lantern, where it waits for the end of the fight.
 bool OwBossRespawn(int slot) {
   int player = OwZonePlayer(slot);
-  for (int i = 0; i < kOwBossSlots; i++) {
-    OwBoss *b = &g_ow.bosses[i];
-    int col = b->arena.lantern - g_ow.window_x0, row = b->arena.floor - g_ow.window_y0;
-    if (!(b->players >> player & 1) || (unsigned)col >= kOwWindowW || (unsigned)row >= kOwWindowH) continue;
-    b->players &= ~(1 << player);  // The lantern is for one death.
-    Place(b, b->arena.lantern);
-    OwHpFill(&g_ow.hp[slot]);
-    player_current_state = 0;
-    timer_player_hurt = 127;
-    if (Log())
-      printf("ow boss f%u p%d back at the lantern\n", g_ow.clock, player), fflush(stdout);
-    return true;
-  }
-  return false;
+  OwBoss *b = FightOf(player);
+  if (!b) return false;
+  b->dead |= 1 << player;
+  int col = b->arena.lantern - g_ow.window_x0, row = b->arena.floor - g_ow.window_y0;
+  if ((unsigned)col >= kOwWindowW || (unsigned)row >= kOwWindowH) return false;
+  Place(b, b->arena.lantern);
+  OwHpFill(&g_ow.hp[slot]);
+  player_current_state = 0;
+  timer_player_hurt = 127;
+  if (Log())
+    printf("ow boss f%u p%d back at the lantern\n", g_ow.clock, player), fflush(stdout);
+  return true;
 }
 
 bool OwBossQuiet(void) {
