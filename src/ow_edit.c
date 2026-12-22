@@ -222,7 +222,75 @@ static void CutFoliage(OwToolRect box) {
     }
 }
 
+static bool HammerImpact(OwFlight *f, OwToolRect box) {
+  if (OwToolAttack(kOwItemHammer, &f->hits, box))
+    return true;
+  for (int y = box.y >> 4; y <= (box.y + box.h - 1) >> 4; y++)
+    for (int x = box.x >> 4; x <= (box.x + box.w - 1) >> 4; x++) {
+      if ((unsigned)x >= kOwWindowW || y >= kOwWindowH)
+        return true;
+      if (y < 0)
+        continue;
+      int wx = g_ow.window_x0 + x;
+      int tile = OwTileAt(wx, y);
+      if (tile == kOwAir) {
+        if (AimTile(x, y) >= 0 && OwHasFoliage(&g_ow.edits, g_ow.seed, wx, g_ow.window_y0 + y)) {
+          CutFoliage((OwToolRect){x * 16, y * 16, 16, 16});
+          return true;
+        }
+        continue;
+      }
+      if (OwPassable(tile))
+        continue;
+      if (AimTile(x, y) >= 0 && (tile == kOwGrass || tile == kOwDirt || tile == kOwItemGlass)) {
+        if (OwSetTile(x, y, kMap16Blank) && OwMineLog())
+          printf("ow hammer break f%u tile %d at %d,%d\n", g_ow.clock, tile, x, y);
+      }
+      return true;
+    }
+  return false;
+}
+
+static OwToolRect FlightBox(const OwFlight *f) {
+  int x = (int32_t)(f->x - (uint32_t)g_ow.window_x0 * 16);
+  return (OwToolRect){x - 5, f->y - g_ow.window_y0 * 16 - 5, 10, 10};
+}
+
+static void StepThrows(int player) {
+  OwThrows *t = &g_ow.throws[player];
+  if (t->cooldown)
+    t->cooldown--;
+  uint32_t x = (uint32_t)g_ow.window_x0 * 16 + player_xpos + 8;
+  int y = g_ow.window_y0 * 16 + player_ypos + (player_current_power_up ? 16 : 24);
+  int dir = player_facing_direction & 1 ? 1 : -1;
+  if (t->pending && !player_current_state) {
+    if (t->pending == kOwItemHammer && !t->cooldown) {
+      t->hammer = (OwFlight){x, y, 0, dir, 0};
+      t->cooldown = kHammerCooldown;
+    } else if (t->pending == kOwItemBoomerang && !t->boomerang.dir) {
+      t->boomerang = (OwFlight){x, y, 0, dir, 0};
+    }
+  }
+  t->pending = 0;
+  OwFlight *h = &t->hammer, *b = &t->boomerang;
+  if (h->dir) {
+    OwHammerStep(h);
+    if (h->age >= 64 || HammerImpact(h, FlightBox(h)))
+      *h = (OwFlight){0};
+  }
+  if (b->dir) {
+    bool caught = OwBoomerangStep(b, x, y);
+    OwToolAttack(kOwItemBoomerang, &b->hits, FlightBox(b));
+    if (caught) {
+      if (OwMineLog())
+        printf("ow boomerang caught f%u p%d\n", g_ow.clock, player);
+      *b = (OwFlight){0};
+    }
+  }
+}
+
 void OwPlayerEdit(int player) {
+  StepThrows(player);
   OwSwing *swing = &g_ow.swing[player];
   if (swing->left && !--swing->left)
     *swing = (OwSwing){0};
@@ -240,7 +308,7 @@ void OwPlayerEdit(int player) {
     if (!swing->left)
       swing->left = OwItem(swing->item)->tool.swing_frames;
     OwToolRect box = OwToolHitBox(player);
-    OwSwordAttack(swing, box);
+    OwToolAttack(swing->item, &swing->hits, box);
     CutFoliage(box);
     return;
   }

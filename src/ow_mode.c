@@ -46,7 +46,7 @@ bool g_ow_zones, g_ow_zone_blob;
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp);
   if (g_ow_zone_blob) return;
   X(dialogue);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
@@ -68,7 +68,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp);
   if (g_ow_zone_blob) return h;
   X(dialogue);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
@@ -141,6 +141,10 @@ void OwBoot(void) {
   bool trade_script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 18;
   if (getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 19)
     OwInvAdd(&g_ow.inv[0], kOwItemCopperSword);
+  if (getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 20) {
+    OwInvAdd(&g_ow.inv[0], kOwItemHammer);
+    OwInvAdd(&g_ow.inv[0], kOwItemBoomerang);
+  }
   if (trade_script)
     g_ow.coins[0] = 150;
   if (getenv("SMW_OW_GIVE"))
@@ -549,14 +553,18 @@ void OwPlayerInput(int p) {
   }
   if (was && !v->open)
     OwInvReturnHeld(v);
-  // Consume the sword press before SMW can also fire or spin. Latch it
+  // Consume the tool press before SMW can also fire or spin. Latch it
   // until OwPlayerEdit runs with the updated position and facing.
   uint8_t selected = OwInvSelectedItem(v);
   if (!was && !v->open && !v->quiet && !player_current_state && misc_game_mode == 20 &&
-      OwItem(selected)->tool.kind == kToolMelee) {
+      (OwItem(selected)->tool.kind == kToolMelee || OwItem(selected)->tool.kind == kToolThrow)) {
     g_ow.mine_left[p] = 0;
-    if ((press & 0x40) && !g_ow.swing[p].left)
-      g_ow.swing[p].item = selected;
+    if ((press & 0x40) && !g_ow.swing[p].left) {
+      if (OwItem(selected)->tool.kind == kToolThrow)
+        g_ow.throws[p].pending = selected;
+      else
+        g_ow.swing[p].item = selected;
+    }
     io_controller_press1 &= ~0x40;
   }
   if (was || v->open || v->quiet)  // The close frame and the frames until B is up reach the game as no input.

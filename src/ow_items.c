@@ -49,9 +49,9 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [24] = { "BENCH", kKindBlock, 99, 15, 0, 0, 0, 0xffa06830u, 0xff684018u },
   [25] = { "FURNACE", kKindBlock, 99, 15, 0, 0, 0, 0xffd05020u, 0xff802810u },
   [26] = { "BRICK", kKindBlock, 99, 15, 0, 0, 0, 0xffb04830u, 0xff702818u },
-  [27] = { "GLASS", kKindBlock, 99, 15, 0, 0, 0, 0xffc8e8f0u, 0xff88b0c0u },
-  [28] = kNone,
-  [29] = kNone,
+  [kOwItemGlass] = { "GLASS", kKindBlock, 99, 15, 0, 0, 0x136, 0xffc8e8f0u, 0xff88b0c0u },
+  [kOwItemHammer] = { "HAMMER", kKindTool, 1, 0, 0, 0, 0, 0xffb0b8c0u, 0xff404858u, { kToolThrow, kDigNone, 0, 0, 2 } },
+  [kOwItemBoomerang] = { "BOOMERANG", kKindTool, 1, 0, 0, 0, 0, 0xffcdf6ffu, 0xff264472u, { kToolThrow, kDigNone, 96, 0, 1 } },
   [30] = kNone,
   [31] = kNone,
   [32] = { "COPPER BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffd08040u, 0xff905020u },
@@ -88,7 +88,7 @@ int OwDigFrames(uint8_t block, uint8_t selected_item) {
   const OwItemDef *b = OwItem(block), *item = OwItem(selected_item);
   const OwToolDef *tool = &item->tool;
   int pick = tool->dig_kind == kDigPick ? item->tool_tier : 0;
-  if (tool->kind == kToolMelee || !b->hardness || b->tool_tier > pick)
+  if (tool->kind == kToolMelee || tool->kind == kToolThrow || !b->hardness || b->tool_tier > pick)
     return -1;
   if (block >= 64 || !(tool->fast_on & MAT(block)))
     return b->hardness;

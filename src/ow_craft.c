@@ -34,6 +34,8 @@ const OwRecipe kOwRecipes[] = {
   { kOwItemCopperAxe + 2, 1, kStationBench, { kItemSilverBar, kItemStone }, { 2, 1 } },
   { kOwItemCopperShovel + 3, 1, kStationBench, { kItemGoldBar, kItemStone }, { 2, 1 } },
   { kOwItemCopperAxe + 3, 1, kStationBench, { kItemGoldBar, kItemStone }, { 2, 1 } },
+  { kOwItemHammer, 1, kStationBench, { kItemIronBar }, { 2 } },
+  { kOwItemBoomerang, 1, kStationBench, { kItemSilverBar }, { 2 } },
   { kOwItemCopperSword + 0, 1, kStationBench, { kItemCopperBar }, { 2 } },
   { kOwItemCopperSword + 1, 1, kStationBench, { kItemIronBar }, { 2 } },
   { kOwItemCopperSword + 2, 1, kStationBench, { kItemSilverBar }, { 2 } },

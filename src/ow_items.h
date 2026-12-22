@@ -10,7 +10,7 @@
 
 typedef enum OwKind { kKindNone, kKindBlock, kKindMaterial, kKindPowerUp, kKindTool } OwKind;
 
-enum { kOwItemCopperSword = 36, kOwItemCopperShovel = 40, kOwItemCopperAxe = 44 };
+enum { kOwItemGlass = 27, kOwItemHammer, kOwItemBoomerang, kOwItemCopperSword = 36, kOwItemCopperShovel = 40, kOwItemCopperAxe = 44 };
 typedef enum OwToolKind { kToolNone, kToolDig, kToolMelee, kToolThrow, kToolBomb } OwToolKind;
 typedef enum OwDigKind { kDigNone, kDigPick, kDigShovel, kDigAxe } OwDigKind;
 

@@ -25,6 +25,20 @@ TEST_MAIN(
 			CHECK(OwItem(r->in[j])->kind != kKindNone);
 	}
 
+	for (int id = kOwItemHammer; id <= kOwItemBoomerang; id++) {
+		const OwRecipe *r = Recipe(id);
+		CHECK(r && r->station == kStationBench);
+		if (!r) continue;
+		memset(&v, 0, sizeof(v));
+		v.item[0] = id == kOwItemHammer ? 33 : 34;  // Iron, silver.
+		v.count[0] = 1;
+		CHECK(!OwCraft(&v, r, BENCH_MASK));
+		v.count[0] = 2;
+		CHECK(!OwCraft(&v, r, FURNACE_MASK));
+		CHECK(OwCraft(&v, r, BENCH_MASK));
+		CHECK(v.item[0] == id && v.count[0] == 1);
+	}
+
 	// Swords need two bars. Shovels and axes also need one stone.
 	for (int id = kOwItemCopperSword; id <= 47; id++) {
 		const OwRecipe *r = Recipe(id);

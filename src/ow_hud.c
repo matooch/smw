@@ -16,6 +16,7 @@
 #include "ow_mode.h"
 #include "ow_zones.h"
 #include "common_rtl.h"
+#include "snes/ppu.h"
 #include "smw_rtl.h"
 #include "variables.h"
 
@@ -54,6 +55,58 @@ static void Number(const Canvas *c, int x, int y, int n, uint32_t color) {
 // Fill - no ROM art.
 static uint32_t DimColor(uint32_t col);
 
+// Original silver chevron, shared between the icon and the spinning projectile.
+static void Boomerang(const Canvas *c, int x, int y, int phase, bool dim) {
+  const OwItemDef *item = OwItem(kOwItemBoomerang);
+  for (int i = 0; i < 12; i++)
+    for (int j = 0; j < 11; j++) {
+      int d = j - abs(i - 6);
+      if (d < 0 || d > 4)
+        continue;
+      uint32_t color = d == 0 || d == 4 || !i || i == 11 ? item->edge :
+                       i == 3 || i == 8 ? 0xffed9020 : item->body;
+      int u = phase & 1 ? 11 - j : i, v = phase & 1 ? i : j;
+      Fill(c, x + (phase & 2 ? 11 - u : u), y + (phase & 2 ? 11 - v : v),
+           1, 1, dim ? DimColor(color) : color);
+    }
+}
+
+// Read the stock extended hammer's SP3 tile directly from the live OBJ bank.
+static void Hammer(const Canvas *c, int x, int y, int phase) {
+  for (int j = 0; j < 16; j++)
+    for (int i = 0; i < 16; i++) {
+      int tile = 8 + (i >> 3) + (j >> 3) * 16;
+      const uint16 *row = &g_ppu->vram[(PPU_objTileAdr2(g_ppu) + tile * 16 + (j & 7)) & 0x7fff];
+      int shift = 7 - (i & 7);
+      int index = ((row[0] >> shift) & 1) | ((row[0] >> (shift + 7)) & 2) |
+                  (((row[8] >> shift) & 1) << 2) | (((row[8] >> (shift + 8)) & 1) << 3);
+      if (!index)
+        continue;
+      uint32_t rgb = g_ppu->cgram[0xb0 + index];
+      int u = phase & 1 ? 15 - j : i, v = phase & 1 ? i : j;
+      Fill(c, x + (phase & 2 ? 15 - u : u), y + (phase & 2 ? 15 - v : v), 1, 1,
+           0xff000000 | ((rgb & 31) << 19) | ((rgb & 992) << 6) | ((rgb & 31744) >> 7));
+    }
+}
+
+static void DrawThrows(const Canvas *c, int p) {
+  const OwThrows *t = &g_ow.throws[p];
+  for (int i = 0; i < 2; i++) {
+    const OwFlight *f = i ? &t->boomerang : &t->hammer;
+    if (!f->dir)
+      continue;
+    int x = (int32_t)(f->x - (uint32_t)g_ow.window_x0 * 16) - (int16)mirror_current_layer1_xpos;
+    int y = f->y - g_ow.window_y0 * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    if (x < 8 - c->offset || x > 248 + c->offset || y < 8 || y > 216)
+      continue;
+    int phase = (g_ow.clock / 4) & 3;
+    if (i)
+      Boomerang(c, x - 6, y - 6, phase, false);
+    else
+      Hammer(c, x - 8, y - 8, phase);
+  }
+}
+
 // Original pixel art shared by the hotbar, crafting page and held tools.
 // The head moves from above the hand to below it, mirrored for left-facing players.
 static void ToolArt(const Canvas *c, const OwItemDef *item, int x, int y, int dir, int dx, int dy, bool dim) {
@@ -66,6 +119,18 @@ static void ToolArt(const Canvas *c, const OwItemDef *item, int x, int y, int di
   if (dim)
     for (int i = 0; i < 5; i++)
       colors[i] = DimColor(colors[i]);
+  if (item == OwItem(kOwItemBoomerang)) {
+    Boomerang(c, x - 1, y - 10, 0, dim);
+    return;
+  }
+  if (item == OwItem(kOwItemHammer)) {
+    Fill(c, x + 3, y - 7, 3, 9, colors[0]);
+    Fill(c, x + 4, y - 6, 1, 7, colors[1]);
+    Fill(c, x, y - 10, 10, 6, colors[2]);
+    Fill(c, x + 1, y - 9, 8, 4, colors[3]);
+    Fill(c, x + 1, y - 9, 7, 1, colors[4]);
+    return;
+  }
   int steps = IntMax(dx, abs(dy));
   if (item->tool.kind == kToolMelee) {
     // Short grip, brass crossguard and a tapered blade along the swing vector.
@@ -502,6 +567,7 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
   const OwInv *v = &g_ow.inv[p];
   if (v->open || g_ow.dialogue.player[OwZonePlayer(p)].line || !SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9)
     return;  // The inventory screen is open, or the player is bubbled or dying.
+  DrawThrows(&(Canvas){pixels, pitch, pixel_scale, (width - 256) / 2}, p);
   if (OwToolSwingActive(p)) {
     static const int8_t arc[][2] = {{3, -13}, {7, -11}, {11, -8}, {13, -4}, {13, 1}, {11, 7}};
     const OwSwing *swing = &g_ow.swing[p];

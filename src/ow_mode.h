@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "ow_inv.h"
+#include "ow_throw.h"
 #include "ow_dialogue.h"
 #include "ow_hp.h"
 #include "ow_store.h"
@@ -29,6 +30,7 @@ typedef struct OwState {
   uint16_t dig_cooldown[4];
   uint8_t edit_mode[4];     // Latched X action per player (kOwEdit*), cleared on release.
   OwSwing swing[4];
+  OwThrows throws[4];
   int32_t mine_x[4];        // World column of the tile being mined (ticket 037).
   uint8_t mine_y[4];        // Row of the tile being mined (ticket 037).
   uint8_t mine_left[4];     // Frames left to mine it; 0 = not mining.
