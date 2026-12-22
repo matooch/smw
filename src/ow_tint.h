@@ -16,4 +16,9 @@ typedef struct OwTint {
 // factor that falls to about 0.6 at 40 rows and stays there.
 OwTint OwTintFor(int phase, int depth_rows);
 
+// Source strength at a tile offset, 0..256. Overlapping lights use max.
+enum { kOwLightRadius = 7 };
+int OwLightStrength(int dx, int dy);
+OwTint OwLitTint(OwTint ambient, int strength);
+
 #endif

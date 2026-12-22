@@ -219,6 +219,7 @@ int main(void) {
 		ed[1].tile = kMatUsedBlock;
 		ed[2].tile = kMatCoal;
 		ed[3].tile = kMatCastleStone;
+		ed[4].tile = kOwTorch;
 		size_t rn = OwRegionSerialise(1234, rx, ry, ed, m, big, sizeof(big));
 		CHECK(rn == 26 + (size_t)m * 3 + 4);
 		CHECK(OwRegionParse(big, rn, 1234, &rx2, &ry2, back, &c) == NULL && rx2 == rx && ry2 == ry && c == m && !memcmp(ed, back, m * sizeof(OwEdit)));

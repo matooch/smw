@@ -14,6 +14,16 @@ enum { kOwBiomePlains = 0, kOwBiomeForest, kOwBiomeDesert, kOwBiomeSnow, kOwBiom
 // World coordinates, independent of the current terrain window and edits.
 int OwSpawnBiome(uint64_t seed, int x, int y);
 
+// Euclidean tile radius, inclusive. The reader also sees pending edits.
+enum { kOwSafeRadius = 8 };
+static inline bool OwSpawnNearTorch(int x, int y, bool (*torch)(int, int)) {
+  for (int dy = -kOwSafeRadius; dy <= kOwSafeRadius; dy++)
+    for (int dx = -kOwSafeRadius; dx <= kOwSafeRadius; dx++)
+      if (dx * dx + dy * dy <= kOwSafeRadius * kOwSafeRadius && torch(x + dx, y + dy))
+        return true;
+  return false;
+}
+
 // One off-camera column. Protected cells cannot support or contain a spawn.
 enum { kSpawnBlocked, kSpawnFree, kSpawnSolid };
 int OwCaveSpawnRow(const uint8_t *column, int height, int playerRow, bool ceiling);

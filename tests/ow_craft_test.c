@@ -28,6 +28,19 @@ TEST_MAIN(
 
 	memset(&v, 0, sizeof(v));
 	OwInvAdd(&v, kMatCoal);
+	CHECK(Recipe(kOwItemTorch) && !OwCraft(&v, Recipe(kOwItemTorch), 0));
+	OwInvAdd(&v, kMatStalk);
+	CHECK(OwCraft(&v, Recipe(kOwItemTorch), 0));
+	CHECK(v.item[0] == kOwItemTorch && v.count[0] == 4 && !v.count[1]);
+	CHECK(OwItemIsBlock(kOwItemTorch) && OwPassable(kOwTorch) && OwDigFrames(kOwTorch, 0) == 1);
+	CHECK(OwTorchSupported(0, 0, 0, kOwStone));
+	CHECK(OwTorchSupported(kOwDirt, 0, 0, 0));
+	CHECK(OwTorchSupported(0, kOwBackWall, 0, 0));
+	CHECK(!OwTorchSupported(kOwTorch, kOwPlant, kOwStone, kOwDoor));
+	CHECK(!OwTorchSupported(0, 0, 0, 0));
+
+	memset(&v, 0, sizeof(v));
+	OwInvAdd(&v, kMatCoal);
 	OwInvAdd(&v, 33);
 	CHECK(Recipe(kOwItemBomb) && OwCraft(&v, Recipe(kOwItemBomb), BENCH_MASK));
 	CHECK(v.item[0] == kOwItemBomb && v.count[0] == 3 && !v.count[1]);

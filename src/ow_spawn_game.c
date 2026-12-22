@@ -169,6 +169,7 @@ void OwSpawnGameStep(void) {
     if (airrow < 0 || OwSpawnBiome(g_ow.seed, wx, g_ow.window_y0 + airrow) != kOwBiomeCave)
       return;
   }
+  if (OwSpawnNearTorch(wx, airrow, OwTorchAt)) return;
   // Sprite coordinates are the top left. Align with the checked column.
   int offset = sparring ? 8 : 0;  // Preserve the scripted encounter coordinates.
   int x = (wx - g_ow.window_x0) * 16 + offset;
@@ -238,7 +239,7 @@ static void SendRaiders(OwRaid *r, OwVillage v, unsigned missing) {
     int col = wx - g_ow.window_x0, row = v.floor - 1 - g_ow.window_y0;
     if ((unsigned)col >= kOwWindowW || (unsigned)row >= kOwWindowH) continue;
     while (row >= 0 && !OwPassable(OwTileAt(wx, row))) row--;
-    if (row < 0) continue;
+    if (row < 0 || OwSpawnNearTorch(wx, row, OwTorchAt)) continue;
     const OwEnemyDef *def = &defs[i ? OwHash3(g_ow.seed + i, v.left, r->night) % 2 : 1];
     SetSprXYPos(k, col * 16, row * 16);
     spr_current_status[k] = 1;
