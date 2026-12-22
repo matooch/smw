@@ -19,6 +19,7 @@
 #include "ow_items.h"
 #include "ow_gen2.h"
 #include "ow_village.h"
+#include "ow_clock.h"
 #include "ow_level.h"
 #include "ow_world.h"
 #include "ow_rebase.h"
@@ -52,7 +53,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(raids);
+  X(dialogue); X(claims); X(sleeping); X(raids);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -74,7 +75,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(raids);
+  X(dialogue); X(claims); X(sleeping); X(raids);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -436,6 +437,7 @@ void OwRespawn(void) {
   if (g_ow_zones) OwZoneChangeLives(p, -1);
   OwMineCancel(p);
   int player = OwZonePlayer(p);
+  g_ow.sleeping[player] = 0;  // Ticket 126: death ends the sleep.
   if (g_ow.claims.house[player]) {
     g_ow.dialogue.player[player] = (OwTalk){0};
     OwHpFill(&g_ow.hp[p]);
@@ -552,6 +554,18 @@ void OwBootStep(void) {
 bool OwXPressed(void) { return (io_controller_press2 & 0x40) != 0; }
 bool OwXHeld(void) { return (io_controller_hold2 & 0x40) != 0; }
 
+// Ticket 126: a bed tile at the loaded player's feet or directly beside them. Beds stand in village houses
+// one tile above the floor (ow_village.c HouseTile), and are passable, so the player can stand in one.
+static bool OwAtBed(void) {
+  int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
+  int row = ((int16)player_ypos + 32) >> 4;  // The floor row under the feet; the bed is one row above it.
+  for (int dy = -1; dy <= 0; dy++)
+    for (int dx = -1; dx <= 1; dx++)
+      if (OwTileAt(col + dx, row + dy) == kOwBed)
+        return true;
+  return false;
+}
+
 void OwPlayerInput(int p) {
   g_ow.bombs[p].pending = 0;
   if (OwBlastHitsPlayer())
@@ -569,6 +583,36 @@ void OwPlayerInput(int p) {
   const char *kill_frame = getenv("SMW_OW_KILL");
   if (kill_frame && player == 0 && misc_game_mode == 20 && snes_frame_counter == strtoul(kill_frame, NULL, 10))
     DamagePlayer_Kill();
+  // Ticket 126 (VILLAGES.md §2/§7): at night, a player on or next to a bed who presses Up sleeps; while
+  // sleeping the input is ignored and any button press wakes them. When every player in the zone sleeps, the
+  // clock jumps to dawn - the next multiple of kOwDayFrames, where the phase is 0 and OwIsNight is false -
+  // and everyone wakes (default V5). The respawn is untouched: a claimed house already respawns there (114).
+  if (g_ow.sleeping[player]) {
+    if (io_controller_press1 || io_controller_press2) {
+      g_ow.sleeping[player] = 0;  // Woken by a button; that press reaches the game.
+    } else {
+      g_ow.mine_held[p] = 0;
+      player_xspeed = player_yspeed = 0;
+      io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+      return;
+    }
+  } else if (!player_current_state && misc_game_mode == 20 && OwIsNight(g_ow.clock) &&
+             (press & 8) && OwAtBed()) {
+    g_ow.sleeping[player] = 1;
+    bool all = true;
+    for (int q = 0; q < OwZoneSlots(); q++)
+      if (!g_ow.sleeping[OwZonePlayer(q)])
+        all = false;
+    if (all) {
+      g_ow.clock = (g_ow.clock / kOwDayFrames + 1) * kOwDayFrames;
+      for (int q = 0; q < OwZoneSlots(); q++)
+        g_ow.sleeping[OwZonePlayer(q)] = 0;
+    }
+    g_ow.mine_held[p] = 0;
+    player_xspeed = player_yspeed = 0;
+    io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+    return;
+  }
   if (player_current_state || misc_game_mode != 20) {
     if (player_current_state == 9)
       *talk = (OwTalk){0};
