@@ -3,6 +3,7 @@
 #include "ow_level.h"
 #include "ow_mode.h"
 #include "ow_pocket_draw.h"
+#include "ow_scene_draw.h"
 #include "ow_terrain_render.h"
 #include "ow_gen2.h"
 #include "ow_world.h"
@@ -29,7 +30,7 @@ static int DrawTile(int x, int y) {
     // Render only (ticket 144): the rock, ledges and stalks of an underground biome have its look.
     int depth;
     cells[i][j].biome = OwDeepBiomeAt(g_ow.seed, x, y, &depth);
-    cells[i][j].id = 1 + OwPocketLook(cells[i][j].biome, tile);
+    cells[i][j].id = 1 + (cells[i][j].biome == kBiomeIdCount ? OwSceneLook(g_ow.seed, x, tile) : OwPocketLook(cells[i][j].biome, tile));
   }
   return cells[i][j].id - 1;
 }
@@ -91,7 +92,7 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   int frame = (g_ow.clock / 7 + (unsigned)(wx >> 4)) % 3;
   for (int i = 0; torch && i < n; i++)
     colors[i] = TorchPixel((wx + i) & 15, wy & 15, frame);
-  bool drawn = torch || OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors) || OwTerrainRenderRun(Material, wx, wy, n, colors);
+  bool drawn = torch || OwSceneDrawRun(Material, wx, wy, n, colors) || OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors) || OwTerrainRenderRun(Material, wx, wy, n, colors);
   bool cave = (drawn || !id) && Cave(wx >> 4, wy >> 4);
   if (!drawn && !cave && inside)
     return false;  // Leave native objects to the wide foreground renderer.
