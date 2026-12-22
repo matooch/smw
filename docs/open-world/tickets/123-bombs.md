@@ -1,6 +1,6 @@
 # 123 — Bombs
 
-Phase: 5b · Depends on: 120 · Branch: ow/123-bombs (from ow/122-thrown-tools) · Status: todo · Owner: Codex
+Phase: 5b · Depends on: 120 · Branch: ow/123-bombs (from ow/122-thrown-tools) · Status: done · Owner: Codex
 
 Read `docs/open-world/TOOLS.md` and the default T3.
 
@@ -39,3 +39,14 @@ claims and 116's outposts.
 - **Protection.** Put the blast rule behind one function, `OwBlastProtected(x, y)`. It covers bedrock and the
   village protection that exists on this branch. 114's claims and 116's outposts are added when the branches are
   merged: leave a comment there.
+
+## Done and review (Codex run 2 via the queue, Claude review, 2026-12-22)
+The queue committed fc9af78, marked UNREVIEWED, gate pass. **Accept.**
+- **Script 21:** a lit bomb breaks 4 tiles at the blast.
+  - Self-check: 0 mismatches. World check after the blast: 0 differing tiles.
+  - Online: 0 divergences.
+- **My frame (360):** a crater in the ground after the blast.
+- **Codex's choices:**
+  - Blasts give no drops.
+  - Coal is material 19, drawn with a darkened iron-ore stand-in.
+- **Follow-up:** coal art.
