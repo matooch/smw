@@ -6,6 +6,7 @@
 #include "variables.h"
 #include "ow_mode.h"
 #include "ow_enemy.h"
+#include "ow_power.h"
 
 void (*kProcessMinorExtendedSprites_MinorExtendedSpritesPtrs[12])(uint8 k) = {
     &ProcessMinorExtendedSprites_Return, &MExtSpr01_BrickPiece,  &MExtSpr02_SmallStar,   &MExtSpr03_EggShell,
@@ -2495,6 +2496,8 @@ void ExtSpr05_MarioFireball(uint8 k) {  // 029faf
     ExtSpr05_MarioFireball_02A02C(k);
     return;
   }
+  if (OwFireballWorld(k))  // Ticket 124: fireballs melt snow and ice; the hook removed the fireball like a wall hit.
+    return;
   if (ext_spr_ypos_hi[k] != (uint8)((ext_spr_ypos_lo[k] < (uint8)mirror_current_layer1_ypos) + HIBYTE(mirror_current_layer1_ypos))) {
     EraseExtSprite(k);
     return;
