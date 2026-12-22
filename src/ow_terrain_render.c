@@ -3,13 +3,14 @@
 #include "ow_blob.h"
 #include "ow_gen2.h"
 #include "ow_matdraw.h"
+#include "ow_pocket_draw.h"
 #include <stdlib.h>
 #include <string.h>
 
 static int s_cache_enabled;
 static int s_state;  // 0 untried, 1 ready, -1 failed
-static uint8_t s_px[kMatEnd][OW_TERRAIN_FRAMES][256];  // pixel indices 0..7 of each 16x16 frame
-static uint16_t s_col[kMatEnd][8];                     // 0x8000 | BGR555; [0] unused
+static uint8_t s_px[kLookRockEnd][OW_TERRAIN_FRAMES][256];  // pixel indices 0..7 of each 16x16 frame
+static uint16_t s_col[kLookRockEnd][8];                    // 0x8000 | BGR555; [0] unused
 
 static uint32_t Noise(int x, int y) {
   uint32_t h = (uint32_t)x * 0x1f123bb5u ^ (uint32_t)y * 0x5f356495u;
@@ -17,9 +18,11 @@ static uint32_t Noise(int x, int y) {
   return h ^ (h >> 15);
 }
 
-// Only the dirt and stone bodies participate in this seam pass. Keep each material's own frame for its detail.
-static int Blends(int body) { return body == kMatDirt || body == kMatStone; }
-static int Family(int id) { return OwMatDrawOf(id == kMatCoal ? kMatIron : id)->body; }
+static int BiomeRock(int id) { return id >= kMatEnd && id < kLookRockEnd; }
+
+// Only the dirt, stone and underground-biome bodies participate in this seam pass. Keep each material's own frame for its detail.
+static int Blends(int body) { return body == kMatDirt || body == kMatStone || BiomeRock(body); }
+static int Family(int id) { return BiomeRock(id) ? id : OwMatDrawOf(id == kMatCoal ? kMatIron : id)->body; }
 
 static void DecodeTile(const uint8_t *t, int flip_h, int flip_v, uint8_t *dst /* 16-wide, 8x8 block */) {
   for (int r = 0; r < 8; ++r) {
@@ -40,11 +43,14 @@ int OwTerrainRenderReady(void) {
   // Temporary pack aliases in material order: plank, roof, wall, frame,
   // bed, chest, bench, stalk, cap. Never write these aliases into the world.
   static const int packs[] = {kMatClay, 26, kMatMud, 27, kMatSnow, 25, 24, kMatSand, OW_TERRAIN_THEME};
-  for (int k = kMatGrass; k <= kMatCap; ++k) {
+  static const char *const rocks[] = {"volcanic", "flooded-crystal-maze", "lava-cave", "ghost-cellar", "castle-ruins",
+                                      "mushroom-grotto", "forest-root-hollow"};  // In OwBiomeId order.
+  for (int k = kMatGrass; k < kLookRockEnd; ++k) {
+    if (k > kMatCap && k < kMatEnd) continue;
     if (k != kMatCastleStone && !OwNaturalMaterial(k) && k < kMatPlank) continue;
     // Stand-ins until castle stone and coal has its own terrain pack.
-    int pack = k == kMatCastleStone ? kMatStone : k == kMatCoal ? kMatIron : k < kMatCount ? k : packs[k - kMatPlank];
-    const OwTerrainPackData *p = OwTerrainPack(k == kMatCap ? "mushroom-forest" : OwMatPackName(OwMatDrawOf(pack)->pack));
+    int pack = k >= kMatEnd ? OW_TERRAIN_THEME : k == kMatCastleStone ? kMatStone : k == kMatCoal ? kMatIron : k < kMatCount ? k : packs[k - kMatPlank];
+    const OwTerrainPackData *p = OwTerrainPack(k >= kMatEnd ? rocks[k - kMatEnd] : k == kMatCap ? "mushroom-forest" : OwMatPackName(OwMatDrawOf(pack)->pack));
     if (!p || p->registry_id != pack)
       return 0;
     for (int i = 0; i < 7; ++i)
@@ -67,6 +73,9 @@ int OwTerrainRenderReady(void) {
   return 1;
 }
 
+// Foliage, liquids and ledges never join terrain edges or participate in blending.
+static int Ground(int id) { return OwFoliage(id) || (id >= kMatWater && id != kOwTerrainOutOfRange) ? kMatAir : id; }
+
 static int Fam(OwTerrainCellFn cell, int tx, int ty, int self) {
   int v = cell(tx, ty);
   return v == kOwTerrainOutOfRange ? self : Family(v);  // Out of range: no look of its own.
@@ -87,7 +96,7 @@ static int Field(OwTerrainCellFn cell, int x, int y) {
     return a;
   // Exposed contours and grass caps keep their own look.
   if ((!Blends(b) && u < 3) || (!Blends(c) && v < 3) || (!Blends(d) && u + v < 4) ||
-      (id == kMatGrass && (!cell(tx, ty - 1) || OwFoliage(cell(tx, ty - 1))) && (y & 15) < 6))
+      ((id == kMatGrass || BiomeRock(id)) && !Ground(cell(tx, ty - 1)) && (y & 15) < 6))
     return a;
   uint32_t h = Noise(x >> 2, y >> 2), j = Noise(x >> 1, y >> 1);
   int wx = 15 - 2 * u + dx * ((int)(h % 7) - 3 + (int)(j % 5) - 2);
@@ -158,7 +167,7 @@ static void ComposeRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
     int l = Field(cell, x - 1, y), r = Field(cell, x + 1, y), up = Field(cell, x, y - 1), dn = Field(cell, x, y + 1);
     if (t == a && t == l && t == r && t == up && t == dn)
       continue;
-    if (id == kMatGrass && !north && oy < 6)
+    if ((id == kMatGrass || BiomeRock(id)) && !north && oy < 6)
       continue;
     if (t != a)
       out[i] = s_col[t][s_px[t][interior][oy * 16 + (x & 15)]];
@@ -223,9 +232,6 @@ static void FoliageRun(int id, int x, int y, int n, uint16_t *out) {
   }
 }
 
-// Foliage never joins terrain edges or participates in blending.
-static int Ground(int id) { return OwFoliage(id) ? kMatAir : id; }
-
 int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *out) {
   int tx = wx >> 4, ty = wy >> 4;
   TerrainCell *entry = &s_cache[ty & 31][tx & 127];
@@ -244,7 +250,7 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
   // The overhang is visual only. Neighbour reads work across chunk seams.
   if (id == kMatAir && (cell(tx - 1, ty) == kMatCap || cell(tx + 1, ty) == kMatCap))
     id = kMatCap;
-  if (id <= kMatAir || (id != kMatCastleStone && !OwNaturalMaterial(id) && id < kMatPlank) || id > kMatCap || !OwTerrainRenderReady())
+  if (id <= kMatAir || (id != kMatCastleStone && !OwNaturalMaterial(id) && id < kMatPlank) || (id > kMatCap && !BiomeRock(id)) || !OwTerrainRenderReady())
     return 0;
   int north = cell(tx, ty - 1), e = cell(tx + 1, ty), s = cell(tx, ty + 1), w = cell(tx - 1, ty);
   int ne = cell(tx + 1, ty - 1), se = cell(tx + 1, ty + 1), sw = cell(tx - 1, ty + 1), nw = cell(tx - 1, ty - 1);
@@ -259,9 +265,10 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
   if (id == kMatCap)
     mask = OwBlobMask(0, e == kMatCap || s == kMatStalk, 0, w == kMatCap || s == kMatStalk, 0, 0, 0, 0);
   int frame = OwBlobFrame(mask, tx, ty);
-  int a = Family(id), other = a == kMatDirt ? kMatStone : kMatDirt;
-  int blend = Blends(a) && (Family(north) == other || Family(e) == other || Family(s) == other || Family(w) == other ||
-                            Family(ne) == other || Family(se) == other || Family(sw) == other || Family(nw) == other);
+  int a = Family(id);
+  int blend = 0;
+  for (int i = 1; i < 9 && Blends(a); i++)
+    blend |= Blends(Family(materials[i])) && Family(materials[i]) != a;
   if (!s_cache_enabled) {
     ComposeRun(cell, wx, wy, n, out, id, frame, north, blend);
     return 1;

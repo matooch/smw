@@ -2,6 +2,7 @@
 #include "ow_render.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_pocket_draw.h"
 #include "ow_terrain_render.h"
 #include "ow_gen2.h"
 #include "ow_world.h"
@@ -11,7 +12,7 @@
 #include "variables.h"
 
 // The blend field samples the same few cells many times per pixel. Memoize material reads for this draw only.
-static struct { int x, y, id; } cells[32][64];
+static struct { int x, y, id, biome; } cells[32][64];
 
 static int Material(int x, int y) {
   int i = y & 31, j = x & 63;
@@ -25,28 +26,21 @@ static int Material(int x, int y) {
       static const int look[kPuzzleKinds] = {kMatGem, kMatCopper, kMatRoof, kMatGold, kMatVillageBench, kMatIce};
       if (p) tile = p->kind == kPuzzleSwitch && (g_ow.puzzle.channels >> p->channel & 1) ? kMatGold : look[p->kind];
     }
-    cells[i][j].id = 1 + tile;
+    // Render only (ticket 144): the rock, ledges and stalks of an underground biome have its look.
+    int depth;
+    cells[i][j].biome = OwDeepBiomeAt(g_ow.seed, x, y, &depth);
+    cells[i][j].id = 1 + OwPocketLook(cells[i][j].biome, tile);
   }
   return cells[i][j].id - 1;
-}
-
-// Ticket 118: the cave backdrop. Air below the surface shows this instead of layer 2, the sky. A flat dark colour
-// (base RGB 28, 24, 36) with a 2x2-pixel checker of +/-4 per channel (plus or minus 2 in 5-bit steps), repeating
-// every 16 pixels. Pure function of the world pixel: render-side only, nothing is stored.
-static uint16_t CaveBackdrop(int x, int y) {
-  int d = ((x >> 1) ^ (y >> 1)) & 1 ? 2 : -2;
-  return (uint16_t)((14 + d) | (12 + d) << 5 | (18 + d) << 10);  // 5-bit RGB, the order PpuDrawWholeLine reads.
 }
 
 // Air runs have no pack pixels. Cache their surface boundary per column for this draw.
 static struct { int x, row; } surface[64];
 static bool cache_enabled;
 
-// True when the cell's air is a cave: more than 2 rows below the surface of that column (ticket 118). Rows outside
-// the window are included, as in 104: Material reads the table inside and the world outside it.
-static bool CaveAir(OwTerrainCellFn cell, int tx, int ty) {
-  if (cell(tx, ty))
-    return false;
+// True when a hole in the cell shows a cave wall, not the sky: more than 2 rows below the surface of that column
+// (ticket 118). The wall is OwPocketBackdrop; rows outside the window are included, as in 104.
+static bool Cave(int tx, int ty) {
   int i = tx & 63;
   if (!cache_enabled || !surface[i].row || surface[i].x != tx) {
     surface[i].x = tx;
@@ -63,18 +57,21 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   y = center + ((y - center + 256) & 511) - 256;
   int wx = x + 16 * g_ow.window_x0, wy = y + 16 * g_ow.window_y0;
   bool inside = x >= 0 && x < 16 * kOwWindowW && y >= 0 && y < 16 * kOwWindowH;
-  if (!OwTerrainRenderRun(Material, wx, wy, n, colors)) {
-    if (CaveAir(Material, wx >> 4, wy >> 4)) {
-      for (int i = 0; i < n; ++i)
-        colors[i] = CaveBackdrop(wx + i, wy);  // Ticket 118: cave air shows the dark rock backdrop, not the sky.
-    } else if (inside) {
-      return false;  // Leave native objects to the wide foreground renderer.
-    } else {
-      memset(colors, 0, n * sizeof(*colors));  // Air beyond the table must not wrap to a native tile.
-    }
+  int id = Material(wx >> 4, wy >> 4);
+  bool drawn = OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors) || OwTerrainRenderRun(Material, wx, wy, n, colors);
+  bool cave = (drawn || !id) && Cave(wx >> 4, wy >> 4);
+  if (!drawn && !cave && inside)
+    return false;  // Leave native objects to the wide foreground renderer.
+  if (!drawn)
+    memset(colors, 0, n * sizeof(*colors));  // Air beyond the table must not wrap to a native tile.
+  if (cave) {
+    OwBiomeId biome = cells[(wy >> 4) & 31][(wx >> 4) & 63].biome;
+    for (int i = 0; i < n; ++i)
+      if (!colors[i])
+        colors[i] = OwPocketBackdrop(biome, wx + i, wy);
   }
   *in_front = false;
-  if (inside && !OwPassable(Material(wx >> 4, wy >> 4))) {
+  if (inside && !OwPassable(id) && id < kMatWater) {
     int o = (x >> 8) * 0x1b0 + (y & ~15) + ((x >> 4) & 15);
     uint16_t block = blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8;
     const uint16_t *words = Lm_GetMap16RomAddr(block);
