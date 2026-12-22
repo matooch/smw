@@ -50,7 +50,7 @@ BROKEN_CLOUDS = [
     ('a lift too short', '#.............LLL###.........#', '#..............LL###.........#', 'lift must be 3 cells wide'),
     ('a lift askew', '  L lift 2,4 ', '  L lift 2,5 ', 'straight across or straight up'),
     ('a lift under a ledge', '##.oo........................#', '##.oo...#....................#', 'would crush its rider'),
-    ('a lift nobody calls', '  L lift 13,3 0\n', '  L lift 13,3 1\n', 'cannot get into room 5'),
+    ('a lift nobody calls', '  L lift 12,3 0\n', '  L lift 12,3 1\n', 'cannot get into room 5'),
     ('a lift nobody needs', '#...............####.........#', '#..........##...####.........#', 'an expert gets past without the'),
     ('two paces on one channel', '  M lift 10,5 ', '  M lift 3,5 ', 'must go equally far'),
     ('a lift out of step with the clock', '  M lift 10,5 ', '  M lift 11,5 ', 'go 5, 6, 12 or 19 cells'),
