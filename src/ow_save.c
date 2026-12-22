@@ -46,7 +46,9 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
 }
 
 size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
-  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + 4 + (size_t)d->nregions * 8 + 4;
+  if (d->refill.count > kOwRefillN)
+    return 0;
+  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -72,6 +74,11 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p, (uint32_t)r->left, 4), Put(p + 4, r->night, 4), Put(p + 8, r->survivors, 4);
   }
   Put(p, d->raids.forced, 4), p += 4;
+  Put(p, d->refill.day, 4), Put(p + 4, d->refill.count, 4), p += 8;  // Ticket 132: the coin block refill table.
+  for (uint32_t i = 0; i < d->refill.count; i++, p += 12) {
+    const OwRefillEntry *e = &d->refill.e[i];
+    Put(p, (uint32_t)e->x, 4), Put(p + 4, (uint32_t)e->y, 4), Put(p + 8, e->day, 4);
+  }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -91,8 +98,16 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     return "unknown save version";
   if (n < kHead + records + 4 * kInvBytes + 4 + 4)
     return "not an open-world save (or truncated)";
-  uint32_t count = (uint32_t)Get(in + kHead + records + 4 * kInvBytes, 4);
-  if (count > 1u << 24 || n != kHead + records + 4 * kInvBytes + 4 + (size_t)count * 8 + 4)
+  size_t refill_bytes = 0;
+  uint32_t refill_n = 0;
+  if (in[5] >= 11) {  // Ticket 132: the refill table sits between the raids and the region list.
+    refill_n = (uint32_t)Get(in + kHead + records + 4 * kInvBytes + 4, 4);
+    if (refill_n > kOwRefillN)
+      return "wrong size (truncated or damaged)";
+    refill_bytes = kOwRefillHeadBytes + (size_t)refill_n * kOwRefillEntryBytes;
+  }
+  uint32_t count = (uint32_t)Get(in + kHead + records + refill_bytes + 4 * kInvBytes, 4);
+  if (count > 1u << 24 || n != kHead + records + refill_bytes + 4 * kInvBytes + 4 + (size_t)count * 8 + 4)
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
     return "checksum mismatch";
@@ -168,7 +183,17 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     }
     out->raids.forced = Get(q, 4);
   }
-  const uint8_t *p = in + kHead + records + 4 * kInvBytes + 4;
+  if (in[5] >= 11) {
+    const uint8_t *q = in + kHead + records + 4 * kInvBytes;
+    out->refill.day = (uint32_t)Get(q, 4), q += 8;
+    for (uint32_t i = 0; i < refill_n; i++, q += 12) {
+      out->refill.e[i].x = (int32_t)Get(q, 4);
+      out->refill.e[i].y = (int32_t)Get(q + 4, 4);
+      out->refill.e[i].day = (uint32_t)Get(q + 8, 4);
+    }
+    out->refill.count = refill_n;
+  }
+  const uint8_t *p = in + kHead + records + refill_bytes + 4 * kInvBytes + 4;
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))
     return "out of memory";
   out->nregions = count;
