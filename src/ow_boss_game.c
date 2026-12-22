@@ -64,7 +64,8 @@ static void StepFight(OwBoss *b) {
   b->minion_count = 0;
   OwBossStep(b);
   if (state == kBossWipe && !b->kind) Gate(&b->arena, b->arena.gate_in, false);
-  if (b->kind && b->state == kBossIntro && !b->timer) Gate(&b->arena, b->arena.gate_in, true);
+  // Not on frame 0: the first player's pad is read a frame late, and the stone would crush them in the gateway.
+  if (b->kind && b->state == kBossIntro && b->timer == 4) Gate(&b->arena, b->arena.gate_in, true);
   if (b->state == kBossBeaten && b->timer == kBossExitFrame) {
     Gate(&b->arena, b->arena.gate_in, false);
     Gate(&b->arena, b->arena.gate_out, false);
@@ -160,7 +161,7 @@ bool OwBossInput(int slot) {
   const OwBoss *b = FightOf(player);
   if (!b || b->state != kBossIntro || b->timer >= kBossFreezeFrames) return false;
   int x = (int16)player_xpos + 8 - OriginX(b);
-  if (x < 0 || x >= OwBossWidth(b))  // Before the player moves: the gate has just closed, on anyone standing in it.
+  if (x < 0 || x >= OwBossWidth(b))
     Place(b, b->arena.gate_in < b->arena.x0 ? b->arena.x0 + 4 + player : b->arena.x1 - 4 - player);
   return true;
 }
