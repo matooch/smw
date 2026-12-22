@@ -1,6 +1,6 @@
 # 127 — Coin blocks refill once per day
 
-Phase: villages · Depends on: 119 · Branch: ow/127-coin-block-refill (from ow/int-1222) · Status: todo · Owner: Qwen
+Phase: villages · Depends on: 119 · Branch: ow/127-coin-block-refill (from ow/int-1222) · Status: done · Owner: Qwen
 
 `VILLAGES.md` §3: coin blocks refill slowly, once per in-game day, so they can't be farmed.
 
@@ -27,3 +27,16 @@ Phase: villages · Depends on: 119 · Branch: ow/127-coin-block-refill (from ow/
       next dawn in the same run (add a debug env if needed, e.g. `SMW_OW_CLOCK_JUMP=frame:value`). The block is a coin
       block again. Viewed, never committed.
 - [ ] Self-check: 0 mismatches.
+
+## Done and review (Qwen via the runner, Claude review, 2026-12-22)
+- 4147775: the pure refill table, with a test.
+- 3328af1: the game wiring and `SMW_OW_CLOCK_JUMP`.
+
+**Accept.**
+- **My run:** `SMW_OW_FINDVILLAGE=1 SMW_OW_WALK=1 SMW_OW_LOG=1 SMW_OW_SELFCHECK=1 SMW_OW_CLOCK_JUMP=900:36000`,
+  seed 7:
+  - "coin block hit at 886,117 day 0" at frame 200, then "back at 886,117 on day 1" at frame 900.
+  - Self-checks: 0 mismatches.
+- **Gap:** `g_ow.refill` is in the snapshot and the hash but **not in the save file**. After a save and reload, a
+  block that's waiting stays used forever. This is ticket 132.
+- Merged into `ow/int-1222` (d64f715). `make test` passes and the build is installed.
