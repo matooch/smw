@@ -64,7 +64,7 @@ typedef struct OwFortUse {
   uint8_t fresh;                  // The room has just started.
   uint8_t dirty;                  // Some tiles do not match the state yet.
   uint16_t level;                 // The water's surface, in pixels from the sheet's top.
-  uint16_t phase[kFortChannels + 1];  // How far the lifts on each channel, and those on none, are on their round. Not saved.
+  uint16_t phase[kFortChannels];  // How far the lifts on each channel are on their round. Not saved. Those on none follow the clock.
 } OwFortUse;
 
 // Where a global player is, noted by the zone that runs them each frame.
@@ -104,6 +104,8 @@ const OwFortSite *OwFortRect(uint64_t seed, int x, int y);
 int OwFortAt(uint64_t seed, int x, int y, int *sx, int *sy);
 // True in the stump and shaft of a stronghold, walls included.
 bool OwFortShaft(uint64_t seed, int x, int y);
+// The beanstalk up to the cloud tower: 1 its stem, 2..6 its leaves from the left, 0 elsewhere.
+int OwFortBeanstalk(uint64_t seed, int x, int y);
 void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);  // Writes the strongholds over a finished chunk.
 
 // State.

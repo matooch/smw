@@ -200,6 +200,17 @@ static int StalkTile(uint64_t seed, const OwFortDef *d, int x, int sx, int sy, i
   return kMatAir;
 }
 
+int OwFortBeanstalk(uint64_t seed, int x, int y) {
+  for (int f = 0; f < kFortCount; f++) {
+    const OwFortSite *s = OwFortSiteAt(seed, f);
+    if (!kPlace[kOwForts[f].number].tower || x < s->x - kStalkLeft || x >= s->x - kFortApron || y < s->y + kOwForts[f].entry)
+      continue;
+    int t = StalkTile(seed, &kOwForts[f], x, x - s->x, y - s->y, y, kMatAir);
+    return t == kMatStalk ? 1 : t == kMatCap ? 2 + x - s->x + kStalkLeft : 0;
+  }
+  return 0;
+}
+
 // The air over the well, open to the cavern over the lake.
 static bool OverWell(const OwFortDef *d, int sx, int sy) {
   return kPlace[d->number].well && sx >= -kFortApron && sx < 8 && sy >= d->entry - 9 && sy < d->entry - 5;
@@ -415,15 +426,17 @@ int OwFortBeatLeft(const OwForts *s, int f, int room, const OwFortPart *p) {
 
 static int Travel(const OwFortPart *p) { return 16 * (abs(p->a - p->x) + abs(p->b - p->y)); }
 
+static int Round(const OwFortPart *p) { return 2 * (kFortLiftWait + Travel(p)); }
+
 // Its way from the first cell after t frames of a round.
 static int Way(const OwFortPart *p, int t) {
-  int d = Travel(p), back = 2 * (kFortLiftWait + d) - 1 - t;
+  int d = Travel(p), back = Round(p) - 1 - t;
   return t < kFortLiftWait ? 0 : t < kFortLiftWait + d ? t - kFortLiftWait + 1 : back < d ? back : d;
 }
 
 int OwFortLiftAt(const OwForts *s, int f, int room, const OwFortPart *p, int *x, int *y) {
   const OwFortUse *u = OwFortUseOf(s, f, room);
-  int t = u ? u->phase[p->channel] : 0, way = Way(p, t), dx = (p->a > p->x) - (p->a < p->x), dy = (p->b > p->y) - (p->b < p->y);
+  int t = !u ? 0 : p->channel < kFortChannels ? u->phase[p->channel] : u->clock % Round(p), way = Way(p, t), dx = (p->a > p->x) - (p->a < p->x), dy = (p->b > p->y) - (p->b < p->y);
   *x = p->x * 16 + dx * way, *y = p->y * 16 + dy * way;
   return t ? dx * (way - Way(p, t - 1)) : 0;
 }
@@ -447,20 +460,20 @@ static bool Empty(const OwForts *s, const OwFortUse *u) {
 static void Beat(const OwForts *s, OwFortUse *u) {
   int f = u->fort - 1;
   const OwFortRoom *r = &kOwForts[f].room[u->room - 1];
-  bool done = OwFortDone(s, f, u->room), moved[kFortChannels + 1] = {0};
-  u->clock = u->clock == 65519 ? 0 : u->clock + 1;  // Every beat's period divides 65520 (build.py).
+  bool done = OwFortDone(s, f, u->room), moved[kFortChannels] = {0};
+  u->clock = u->clock == 65519 ? 0 : u->clock + 1;  // The periods of beats and lifts divide 65520 (build.py).
   for (int i = r->first; i < r->first + r->count; i++) {
     const OwFortPart *p = &kOwForts[f].parts[i];
     if (p->kind == kFortBeat && !done && ((u->clock + p->c) % p->a == 0 || (u->clock + p->c) % p->a == p->b))
       u->dirty = 1;
-    if (p->kind != kFortLift || moved[p->channel])
+    if (p->kind != kFortLift || p->channel >= kFortChannels || moved[p->channel])
       continue;
     moved[p->channel] = true;  // Lifts that share a channel share their round (build.py).
     uint16_t *t = &u->phase[p->channel];
-    if (done || p->channel == kFortChannels || u->channels >> p->channel & 1)
-      *t = (*t + 1) % (2 * (kFortLiftWait + Travel(p)));
+    if (done || u->channels >> p->channel & 1)
+      *t = (*t + 1) % Round(p);
     else
-      *t = *t < kFortLiftWait || *t + 1 == 2 * (kFortLiftWait + Travel(p)) ? 0 : *t + 1;
+      *t = *t < kFortLiftWait || *t + 1 == Round(p) ? 0 : *t + 1;
   }
 }
 

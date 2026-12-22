@@ -44,15 +44,16 @@ BROKEN_WATER = [
 ]
 
 BROKEN_CLOUDS = [
-    ('a beat out of step with the clock', '  A beat 180 100 0\n', '  A beat 190 100 0\n', 'the period must divide'),
-    ('a beat too far away', '.......o....BBB...CCC........#', '.......o....BBB.......CCC....#', 'cannot get into room 2'),
-    ('a beat nobody needs', '#....................BBB...###', '#...................#BBB...###', 'an expert gets past without the beat'),
-    ('a lift too short', '#...............LLL#####.....#', '#................LL#####.....#', 'lift must be 3 cells wide'),
-    ('a lift askew', '  L lift 2,4\n', '  L lift 2,5\n', 'straight across or straight up'),
+    ('a beat out of step with the clock', '  A beat 180 120 0\n', '  A beat 190 120 0\n', 'the period must divide'),
+    ('a beat too far away', '####..AAAA........CCCC.......#', '####..AAAA..................C#', 'cannot get into room 2'),
+    ('a beat nobody needs', '#..................BBBBCCCC###', '#.................#BBBBCCCC###', 'an expert gets past without the beat'),
+    ('a lift too short', '#.............LLL###.........#', '#..............LL###.........#', 'lift must be 3 cells wide'),
+    ('a lift askew', '  L lift 2,4 ', '  L lift 2,5 ', 'straight across or straight up'),
     ('a lift under a ledge', '##.oo........................#', '##.oo...#....................#', 'would crush its rider'),
     ('a lift nobody calls', '  L lift 13,3 0\n', '  L lift 13,3 1\n', 'cannot get into room 5'),
-    ('a lift nobody needs', '#................####........#', '#..........##....####........#', 'an expert gets past without the'),
-    ('two paces on one channel', '  M lift 11,5\n', '  M lift 12,5\n', 'must go equally far'),
+    ('a lift nobody needs', '#...............####.........#', '#..........##...####.........#', 'an expert gets past without the'),
+    ('two paces on one channel', '  M lift 10,5 ', '  M lift 3,5 ', 'must go equally far'),
+    ('a lift out of step with the clock', '  M lift 10,5 ', '  M lift 11,5 ', 'go 5, 6, 12 or 19 cells'),
 ]
 
 

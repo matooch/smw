@@ -1148,6 +1148,20 @@ static uint32 OwShaftScript(void) {
   return pad;
 }
 
+// SMW_OW_SCRIPT=93 (with SMW_OW_FINDFORT=4): off the apron, down to the ground, and up the beanstalk again.
+static uint32 OwBeanScript(void) {
+  static int phase;
+  const OwFortSite *site = OwFortSiteAt(g_ow.seed, 3);
+  int x = (g_ow.window_x0 - site->x) * 16 + (int16)player_xpos, goal = phase == 0 ? -15 * 16 : phase == 1 ? -12 * 16 : -5 * 16;
+  int row = g_ow.window_y0 + ((int16)player_ypos + 32) / 16 - site->y;
+  uint32 pad = x > goal + 2 ? 0x40 : x < goal - 2 ? 0x80 : 0;
+  if (phase == 0 && !pad && !player_in_air_flag)
+    phase = 1, printf("ow bean script f%u on the ground, row %d\n", g_ow.clock, row), fflush(stdout);
+  else if (phase == 1 && !player_in_air_flag && row <= OwFortDefAt(3)->entry + 1)
+    phase = 2, printf("ow bean script f%u at the top\n", g_ow.clock), fflush(stdout);
+  return pad | (phase == 1 && g_ow.clock % 60 < 30 ? 1 : 0);
+}
+
 static uint32 OwFortScript(int script) {
   typedef struct Step { char op; signed char n; } Step;
   static const Step solo[] = {
@@ -1206,16 +1220,39 @@ static uint32 OwFortScript(int script) {
     {'w', -7}, {'r', 2}, {'w', 11}, {'w', 24}, {'r', 3}, {'w', 27}, {'j', 29}, {'w', 30}, {'j', 33}, {'w', 34}, {'j', 36}, {'w', 41},
     {'r', 4}, {'w', 45}, {'w', 57}, {'w', 56}, {'t', 60},
   };
+  static const Step tower[] = {
+    {'w', 3}, {'R', 1}, {'q', 0}, {'j', 6}, {'w', 9}, {'B', 12}, {'j', 12}, {'w', 15}, {'B', 18}, {'j', 18}, {'w', 21}, {'B', 24}, {'j', 24}, {'w', 27}, {'j', 28}, {'h', 26},
+    {'R', 2}, {'w', 23}, {'j', 22}, {'w', 21}, {'j', 18}, {'l', 14}, {'w', 15}, {'l', 2}, {'j', 1}, {'h', 3},
+    {'q', 18}, {'j', 7}, {'w', 8}, {'B', 10}, {'j', 11}, {'w', 12}, {'j', 14}, {'w', 15}, {'q', 9}, {'j', 19}, {'w', 21}, {'B', 24}, {'j', 24}, {'w', 27}, {'j', 28}, {'h', 26},
+    {'w', 25}, {'p', 0}, {'w', 22}, {'b', 0}, {'j', 21}, {'j', 18}, {'w', 16}, {'l', 12}, {'j', 13}, {'l', 4}, {'w', 2}, {'j', 1}, {'h', 3},
+    {'R', 5}, {'l', 2}, {'j', 3}, {'l', 7}, {'j', 11}, {'l', 15}, {'B', 19}, {'j', 20}, {'w', 22}, {'w', 27}, {'j', 28}, {'h', 26},
+    {'w', 24}, {'w', 21}, {'q', 13}, {'b', 0}, {'B', 22}, {'j', 23}, {'B', 26}, {'j', 27}, {'l', 23}, {'j', 24}, {'l', 13}, {'w', 12}, {'p', 0}, {'w', 15},
+    {'w', 11}, {'p', 0}, {'w', 7}, {'w', 3}, {'p', 0}, {'w', 5}, {'p', 0}, {'R', 7}, {'t', 12},
+  };
+  static const Step tower_partner[] = {
+    {'w', 1}, {'r', 2}, {'j', 7}, {'j', 13}, {'j', 19}, {'j', 25}, {'w', 27}, {'j', 28}, {'h', 26}, {'w', 23}, {'j', 22}, {'w', 21}, {'j', 18}, {'l', 14}, {'w', 14}, {'l', 2}, {'j', 1}, {'h', 3},
+    {'r', 4}, {'j', 7}, {'j', 11}, {'j', 14}, {'w', 16}, {'j', 20}, {'j', 25}, {'w', 27}, {'j', 28}, {'h', 26},
+    {'r', 5}, {'w', 22}, {'j', 21}, {'j', 18}, {'w', 16}, {'l', 12}, {'j', 13}, {'l', 4}, {'w', 2}, {'j', 1}, {'h', 3},
+    {'l', 2}, {'j', 3}, {'l', 7}, {'j', 11}, {'l', 15}, {'B', 19}, {'j', 20}, {'w', 22}, {'w', 27}, {'j', 28}, {'h', 26},
+    {'r', 7}, {'w', 21}, {'j', 18}, {'w', 11}, {'w', 6}, {'t', 60},
+  };
+  static const Step tower_again[] = {  // Down a floor and up again: the lift is home and the door is shut.
+    {'w', 26}, {'w', 27}, {'t', 12}, {'w', 27}, {'j', 28}, {'h', 26}, {'l', 4}, {'t', 60},
+  };
   static unsigned at, t;
   static int stuck;
   static bool was_fast;
   bool fast;
-  static int row, wet, longest;
-  const Step *steps = script == 63 ? sunken : script == 64 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
-  unsigned count = script == 63 ? countof(sunken) : script == 64 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
+  static int row, wet, longest, from_y;
+  const Step *steps = script == 90 || script == 92 ? tower : script == 91 ? tower_partner : script == 63 ? sunken : script == 64 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
+  unsigned count = script == 90 || script == 92 ? countof(tower) : script == 91 ? countof(tower_partner) : script == 63 ? countof(sunken) : script == 64 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
   unsigned first = script == 45 ? 0 : script == 43 ? count - 4 : count;  // 40 ends by looking into the boss's room.
   if (script >= 43 && script <= 45)
     count = first + countof(ending);
+  if (script == 92) {
+    for (first = 0; steps[first].op != 'b'; first++) {}
+    count = ++first + countof(tower_again);
+  }
   if (script == 74 || script == 75)  // Without the short way out, and the partner's wait.
     first -= script == 74 ? 3 : 1, count = first + countof(iggy);
   if (script == 62) {
@@ -1229,11 +1266,25 @@ static uint32 OwFortScript(int script) {
   const OwFortMan *m = &g_ow.forts.man[player < 0 ? 0 : player];
   if (at == count || (!m->fort && !g_ow.arena))
     return 0;
-  Step s = at < first ? steps[at] : script == 62 ? again[at - first] : script >= 74 ? iggy[at - first] : ending[at - first];
+  Step s = at < first ? steps[at] : script == 62 ? again[at - first] : script == 92 ? tower_again[at - first] : script >= 74 ? iggy[at - first] : ending[at - first];
   bool air = *SmwPlayerCtxByte(slot, &player_in_air_flag) != 0, done = false;
   int dx = s.n * 16 - m->x;
   uint32 pad = dx > 2 ? 0x80 : dx < -2 ? 0x40 : 0;
   bool water = *SmwPlayerCtxByte(slot, &player_swimming_flag) != 0;
+  const OwFortUse *use = OwFortUseOf(&g_ow.forts, m->fort - 1, m->room);
+  bool over = OwFortDone(&g_ow.forts, m->fort - 1, m->room), lift = false, beat = over;
+  if (m->room && strchr("lB", s.op)) {
+    int from = s.op == 'B' && at && steps[at - 1].op == 'l' ? steps[at - 1].n : s.n, left, top;  // Off a lift onto a beat: both at once.
+    const OwFortRoom *r = &OwFortDefAt(m->fort - 1)->room[m->room - 1];
+    for (int i = r->first; i < r->first + r->count; i++) {
+      const OwFortPart *p = &OwFortDefAt(m->fort - 1)->parts[i];
+      if (p->kind == kFortBeat && p->x == s.n)
+        beat |= OwFortBeatLeft(&g_ow.forts, m->fort - 1, m->room, p) > 60;
+      if (p->kind == kFortLift && (OwFortLiftAt(&g_ow.forts, m->fort - 1, m->room, p, &left, &top), left == from * 16))
+        lift = true;
+    }
+    beat &= from == s.n || lift;
+  }
   wet = water ? wet + 1 : 0, longest = IntMax(longest, wet);
   t++;
   switch (s.op) {
@@ -1247,6 +1298,16 @@ static uint32 OwFortScript(int script) {
     pad |= 0x10 | (pad && t % 24 < 20);
     break;
   case 'w': done = !pad && !air; break;
+  case 'B': pad = 0, done = beat; break;
+  case 'l': pad = 0, done = lift; break;
+  case 'q': pad = 0, done = over || (use && use->clock % 720 / 10 == s.n); break;
+  case 'h':  // Up through a hole, and then to the side.
+    if (t < 3) from_y = m->y;
+    if (from_y - m->y < 47 && abs(dx) < 16)
+      pad = 0;
+    pad = t < 3 ? 0 : pad | (t < 40 ? 1 : 0);
+    done = t > 10 && !air;
+    break;
   case 'j':
     pad = t < 3 ? 0 : pad | (t < 30 ? 1 : 0);
     done = t > 10 && !air;
@@ -1302,6 +1363,10 @@ static bool OwScriptPad(uint32 *pad) {
     return OwBossScript(script, pad);
   if ((script >= 70 && script <= 73) || (script >= 76 && script <= 79))  // SMW_OW_ARENA=lemmy or iggy; see OwArenaScript.
     return OwArenaScript(script, tick, pad);
+  if (script == 93) {
+    *pad = OwBeanScript();
+    return true;
+  }
   if (script == 54) {  // Seed 1. Till, sow grain, water, compost, sleep, harvest, bake and eat.
     *pad = 0;
     int side = g_coop && CoopLocalPlayer(g_coop) ? -2 : 2;
@@ -1351,7 +1416,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = tick < 200 ? 0 : tick % 120 < 20 ? 1 : tick % 120 == 26 ? 0x20 : 0;
     return true;
   }
-  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 65) || script == 74 || script == 75) {
+  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 65) || script == 74 || script == 75 || (script >= 90 && script <= 92)) {
     *pad = script == 42 ? OwShaftScript() : OwFortScript(script);
     return true;
   }

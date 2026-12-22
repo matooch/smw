@@ -5,8 +5,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+// lift_x, lift_y: from the cell's corner to the lift's, in pixels. outside: the sky shows behind it, no wall.
 // art 0: nothing. row 1: the upper cell of a two-high part. water, raft: their tops in pixels below the top of the cell.
-typedef struct OwFortLook { uint8_t art, row, state, number, crate, raft_x; int16_t water, raft; } OwFortLook;
+typedef struct OwFortLook { uint8_t art, row, state, number, crate, raft_x; int16_t water, raft, lift_x, lift_y; bool outside; } OwFortLook;
 
 // True inside a stronghold or its apron, with the part at world cell (x, y) if there is one.
 bool OwFortLookAt(int x, int y, OwFortLook *look);

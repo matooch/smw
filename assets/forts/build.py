@@ -169,6 +169,9 @@ def build_part(fort, room, letter, cells):
                 raise Bad(where + 'lift: it goes straight across or straight up')
             p.channel = number(1, 3) if len(args) > 1 else NO_CHANNEL
             p.c = number(2, 60, 1) if len(args) > 2 else 0
+            tiles = abs(p.a - x) + abs(p.b - y)
+            if p.channel == NO_CHANNEL and CLOCK % (120 + 32 * tiles):
+                raise Bad(where + 'lift: its round must divide %d: go 5, 6, 12 or 19 cells' % CLOCK)
         elif kind == 'timed':
             p.a = number(1, 60, 1)
         elif kind == 'cap':  # One part a cell. a: its right half. b: asleep while its channel is off.
@@ -371,6 +374,11 @@ class Search:
             self.lifts[p, run] = {(x + i, y) for x, y in (track(p) if run else [(p.x, p.y)]) for i in range(RAFT)}
         return self.lifts[p, run]
 
+    def lifted(self, x, y, dyn):
+        p = self.part_cells.get((x, y))
+        room = self.fort.owner.get((x, y))
+        return bool(room) and (p and p.kind == 'beat' and room.n > dyn[0] or any(p.kind == 'lift' and (x, y) in self.lift(p, dyn) for p in room.parts))
+
     def flow(self, state):
         """The water moves one row, or None: it is where it belongs, or someone is in a push block's way."""
         x, y, up, across, dyn = state
@@ -473,6 +481,10 @@ class Search:
         for p in self.fort.owner[x, y].parts:
             if p.kind == 'lift' and p.a == p.x and (x, y + 1) in self.lift(p, dyn):
                 steps += [(x, y + d, 0, 0) for d in (-1, 1) if (x, y + 1 + d) in self.lift(p, dyn)]
+        if self.lifted(x, y + 1, dyn):  # Lifts leave, and beats end: whoever stays or comes too late falls.
+            down = y + 1 + (self.tall if self.solid(x, y + 1, dyn) else 0)
+            if all(not self.solid(x, i, dyn) for i in range(y + 2, down)):
+                steps.append((x, down, 0, across))
         if ground:
             steps += [(x + d, y, 0, across) for d in (-1, 1)]  # Walking, also off an edge.
         if not ground:
