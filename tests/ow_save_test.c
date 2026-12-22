@@ -46,19 +46,23 @@ int main(void) {
 	OwRefillAdd(&a.refill, -1234, 56, 7);
 	OwRefillAdd(&a.refill, 0, 300, 6);
 	OwRefillAdd(&a.refill, 999999, -2, 7);
+	a.beds.x[1] = v.houses[0].left + 1, a.beds.y[1] = v.floor, a.beds.valid[1] = 1;  // Ticket 133: two bed respawn points.
+	a.beds.x[3] = 999999, a.beds.y[3] = 300, a.beds.valid[3] = 1;
 	a.player[1] = (OwPlayerRecord){ 3, 4, -1024, 88, 123, 234, 0x87654321u };
 	a.player[3].coins = 100;
 	a.chests.used = 1;
 	a.chests.entries[0] = (OwChest){-84, 105, {kChestCoins}, {7}};
 	a.nregions = 2, a.regions = regs;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 13);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + kOwBedBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(!memcmp(&a.raids, &b.raids, sizeof(a.raids)));
 	CHECK(!memcmp(&a.claims, &b.claims, sizeof(a.claims)));
 	CHECK(!memcmp(&a.chests, &b.chests, sizeof(a.chests)));
 	CHECK(!memcmp(&a.refill, &b.refill, sizeof(a.refill)));  // Round trip: day, count and the three entries.
+	CHECK(!memcmp(&a.beds, &b.beds, sizeof(a.beds)));  // Ticket 133: round trip: both bed points and the other two invalid.
 	CHECK(!memcmp(&a.dialogue, &b.dialogue, sizeof(a.dialogue)));
 	CHECK(b.player[1].zone == 3 && b.player[1].lives == 4 && b.player[1].x0 == -1024 && b.player[1].y == 234);
 	CHECK(b.player[1].coins == 0x87654321u && b.player[3].coins == 100);
@@ -100,24 +104,40 @@ int main(void) {
 		else CHECK(!b.dialogue.player[2].line && !b.dialogue.next && !b.dialogue.count[0]);
 		for (int i = 0; i < 4; i++) CHECK(b.player[i].coins == (version < 7 ? 0 : a.player[i].coins));
 		CHECK(!b.refill.count && !b.refill.day);  // Ticket 132: an older save loads with an empty refill table.
+		for (int i = 0; i < 4; i++) CHECK(!b.beds.valid[i] && !b.beds.x[i] && !b.beds.y[i]);  // Ticket 133: an older save loads with no bed points.
 		OwSaveFree(&b);
 	}
-	// Each v11 branch wrote just one table before the same region list.
-	for (int chest = 0; chest <= 1; chest++) {
-		size_t tables = start + 4 * 16 + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes;
-		size_t refill = kOwRefillHeadBytes + 3 * kOwRefillEntryBytes;
-		size_t cut = tables + (chest ? 0 : refill);
-		size_t skip = chest ? refill : 4 + kChestBytes;
-		size_t len = n - skip;
-		memcpy(again, buf, cut);
-		memcpy(again + cut, buf + cut + skip, len - cut);
-		again[5] = 11;
-		SetChecksum(again, len);
-		CHECK(OwSaveParse(again, len, 1234, &b) == NULL);
-		CHECK(b.nregions == 2 && !memcmp(b.regions, regs, sizeof(regs)));
-		CHECK(chest ? !memcmp(&a.chests, &b.chests, sizeof(a.chests)) : !b.chests.used);
-		CHECK(chest ? !b.refill.count && !b.refill.day : !memcmp(&a.refill, &b.refill, sizeof(a.refill)));
-		OwSaveFree(&b);
+	// v11 wrote refills or chests. Both v12 layouts wrote refills, then chests or beds.
+	for (int version = 11; version <= 12; version++) {
+		for (int chest = 0; chest <= 1; chest++) {
+			size_t tables = start + 4 * 16 + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes;
+			size_t refill = kOwRefillHeadBytes + 3 * kOwRefillEntryBytes;
+			size_t len = tables;
+			memcpy(again, buf, tables);
+			again[5] = version;
+			if (version == 12 || !chest) {
+				memcpy(again + len, buf + tables, refill);
+				len += refill;
+			}
+			if (chest) {
+				memcpy(again + len, buf + tables + refill, 4 + kChestBytes);
+				len += 4 + kChestBytes;
+			} else if (version == 12) {
+				memcpy(again + len, buf + n - tail - kOwBedBytes, kOwBedBytes);
+				again[len + kOwBedEntryBytes + 4] = 16;  // Ticket 133 saved a window-relative floor.
+				len += kOwBedBytes;
+			}
+			memcpy(again + len, buf + n - tail, tail);
+			len += tail;
+			SetChecksum(again, len);
+			CHECK(OwSaveParse(again, len, 1234, &b) == NULL);
+			CHECK(b.nregions == 2 && !memcmp(b.regions, regs, sizeof(regs)));
+			CHECK(chest ? !memcmp(&a.chests, &b.chests, sizeof(a.chests)) : !b.chests.used);
+			CHECK(version == 11 && chest ? !b.refill.count && !b.refill.day : !memcmp(&a.refill, &b.refill, sizeof(a.refill)));
+			if (version == 12 && !chest) CHECK(!memcmp(&a.beds, &b.beds, sizeof(a.beds)));
+			else for (int i = 0; i < 4; i++) CHECK(!b.beds.valid[i]);
+			OwSaveFree(&b);
+		}
 	}
 	// Rejections: wrong seed, every truncation, trailing byte, any single flipped byte, empty.
 	CHECK(OwSaveParse(buf, n, 99, &b) != NULL);

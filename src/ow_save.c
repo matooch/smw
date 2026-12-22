@@ -49,7 +49,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->refill.count > kOwRefillN || d->chests.used > kChestMax)
     return 0;
   size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
-             4 + d->chests.used * kChestBytes + 4 + (size_t)d->nregions * 8 + 4;
+             4 + d->chests.used * kChestBytes + kOwBedBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -86,6 +86,11 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p, (uint32_t)c->x, 4), Put(p + 4, c->y, 4);
     memcpy(p + 8, c->item, kChestSlots);
     memcpy(p + 8 + kChestSlots, c->count, kChestSlots);
+  }
+  for (int i = 0; i < 4; i++, p += kOwBedEntryBytes) {  // Ticket 133: the bed respawn points.
+    Put(p, (uint32_t)d->beds.x[i], 4);
+    Put(p + 4, (uint32_t)d->beds.y[i], 4);
+    p[8] = d->beds.valid[i];
   }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
@@ -127,13 +132,21 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     if (refill_n > kOwRefillN) return "too many refills";
     if (has_refill) offset += kOwRefillHeadBytes + (size_t)refill_n * kOwRefillEntryBytes;
   }
+  bool has_beds = in[5] >= 13;
   size_t regions = offset;
   if (in[5] >= 12 || (in[5] == 11 && !has_refill)) {
     if (n < offset + 4) return "truncated tables";
     used = Get(in + offset, 4);
-    if (used > kChestMax) return "too many chests";
-    regions += 4 + used * kChestBytes;
+    // Prefer installed v12 when both layouts fit. Ticket 133 wrote beds instead of chests.
+    if (in[5] == 12 && (used > kChestMax || !RegionListFits(in, n, offset + 4 + used * kChestBytes))) {
+      used = 0;
+      has_beds = true;
+    } else {
+      if (used > kChestMax) return "too many chests";
+      regions += 4 + used * kChestBytes;
+    }
   }
+  if (has_beds) regions += kOwBedBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -241,6 +254,26 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;
+  if (has_beds) {  // Ticket 133: the bed respawn points.
+    const uint8_t *q = in + regions - kOwBedBytes;
+    for (int i = 0; i < 4; i++, q += kOwBedEntryBytes) {
+      out->beds.x[i] = (int32_t)(uint32_t)Get(q, 4);
+      out->beds.y[i] = (int32_t)(uint32_t)Get(q + 4, 4);
+      out->beds.valid[i] = q[8];
+      if (out->beds.valid[i] > 1 || out->beds.y[i] < 0 || out->beds.y[i] >= kOwWorldRows)
+        return "bad bed";
+      // Ticket 133 recorded the window row. Recover the generated floor even if
+      // the player moved to a different window before saving.
+      if (in[5] == 12 && q[8] && out->beds.y[i] < kOwWindowH) {
+        int32_t x = out->beds.x[i];
+        if (x < INT32_MIN + 1024 || x > INT32_MAX - 1024) return "bad bed";
+        OwVillage site = OwVillageAt(seed, x);
+        if (!site.count) site = OwOutpostAt(seed, x);
+        for (int j = 0; j < site.count; j++)
+          if (site.houses[j].left + 1 == x) out->beds.y[i] = site.floor;
+      }
+    }
+  }
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))
     return "out of memory";
   out->nregions = count;
