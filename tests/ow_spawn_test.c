@@ -27,10 +27,10 @@ static int InTable(int biome, bool underground, uint8_t sprite)
 
 static bool Torch(int x, int y) { return x == -32 && y == -1; }
 
-// The first column of seed 1 in a desert or snow region.
+// The first column of seed 1 in a plains region with this look.
 static int Column(OwGenVariant v) {
 	int x = 0;
-	while (x < 100000 && OwColumnVariant(1, x) != v) x++;
+	while (x < 100000 && (OwSurfaceBiome(1, x) != kSurfacePlains || OwColumnVariant(1, x) != v)) x++;
 	return x;
 }
 
@@ -43,7 +43,8 @@ TEST_MAIN(
 	const OwEnemyDef *t;
 
 	// Seed 1: plains variants and non-plains families with the same variants.
-	CHECK(OwSpawnBiome(1, 400, 119) == kOwBiomePlains);
+	int meadow = Column(kVariantPlain);
+	CHECK(OwSpawnBiome(1, meadow, OwSurface2(1, meadow)) == kOwBiomePlains);
 	int desert = Column(kVariantDesert);
 	int snow = Column(kVariantSnow);
 	CHECK(OwSpawnBiome(1, desert, OwSurface2(1, desert)) == kOwBiomeDesert);
