@@ -157,7 +157,7 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 079 | [Spike: which stock bosses run in the open world; arena rooms for the rest](079-spike-bosses.md) | 053 | spike (Claude/Sonnet) — Codex queue |
 | 080 | [Story state: keys, beaten bosses, castle open (in `g_ow`, saved, hashed)](080-story-state.md) | 036 | pure — Codex queue |
 | 081 | [Protected castle stone (unmineable; no placing in arenas and on puzzle cells)](081-castle-stone.md) | 037, 041 | gameplay — Codex queue |
-| 082 | [Stronghold room files, checker and placement](082-stronghold-rooms.md) | 081, 083, 144 | generation — Codex, after 144 |
+| 082 | [Stronghold room files, checker and placement](082-stronghold-rooms.md) | 081, 083, 144 | generation — Opus |
 | 083 | [Puzzle parts: switches, doors, locked doors, push blocks, timed platforms](083-puzzle-parts.md) | 080 | gameplay — Codex queue |
 | 084 | [Boss framework and Bramblebrow, the giant Goomba](084-boss-framework.md) | 079, 080, 083 | game — Opus |
 | 085 | [Stronghold 1, playable from start to key](085-stronghold-1.md) | 082, 084 | content — Opus |
@@ -188,3 +188,7 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 157 | [UI pass 1: audit, style, mock-ups of every screen](157-ui-design-pass.md) | 146 | Codex (Astra) queue |
 | 158 | [UI pass 2: rebuild today's UI](158-ui-rebuild.md) | 157 approved, 145, 155 | waiting |
 | 159 | [UI pass 3: start screen, pause, settings, rebinding](159-ui-new-screens.md) | 158 | waiting |
+| 160 | [Villagers: personality, relationships, permanent death (R1-R3)](160-villager-lives.md) | 145, 146 | Opus |
+| 161 | [Super Mario Biome as its own app (A1)](161-standalone-app.md) | 143, 145 | Codex queue |
+| 162 | [Eating, planting and harvest (F1, F2, F4, F5)](162-farming-and-food.md) | 155 | Codex, after 155 |
+| 163 | [Spike: Yoshis in the open world (F7)](163-spike-yoshi.md) | 145 | Codex queue |
