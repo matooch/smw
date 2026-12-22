@@ -70,6 +70,35 @@ static void Spore(void) {
   for (int y = s->ground - 20; y < s->y; y++) CHECK(!OwFortShaft(seed, s->stump, y));
 }
 
+// Stronghold 3 lies in a flooded maze. Its apron is a well with air over it, and everything is as wet as a fresh room says.
+static void Sunken(void) {
+  const OwFortSite *s = OwFortSiteAt(seed, 2);
+  const OwFortDef *d = OwFortDefAt(2);
+  int distance = s->left + 40 - 16, sx, sy, depth, ways = 0;
+  CHECK(d->number == 3 && d->w == 60 && d->h == 30 && d->rooms == 7);
+  CHECK((distance >= 500 && distance <= 900) || (distance <= -500 && distance >= -900));
+  CHECK(s->top == 265);
+  for (int f = 0; f < 2; f++) {
+    const OwFortSite *a = OwFortSiteAt(seed, f);
+    CHECK(s->left >= a->left + 80 || a->left >= s->left + 80 || s->top >= a->top + 60);
+  }
+  OwForts fresh = {0};
+  for (int y = 0; y < d->h; y++)
+    for (int x = -kFortApron; x < d->w; x++) {
+      if (OwFortRoomAt(2, x, y) < 0) continue;
+      CHECK(OwFortAt(seed, s->x + x, s->y + y, &sx, &sy) == 3 && sx == x && sy == y);
+      if (x >= 0) CHECK(OwDeepBiomeAt(seed, s->x + x, s->y + y, &depth) == kBiomeIdFloodedMaze);
+      int t = Tile(s->x + x, s->y + y);
+      CHECK(t == OwFortTile(&fresh, 2, x, y) || (x >= 0 && d->map[y][x] == 'o' && t == kMatCoin) || (x <= -6 && y == d->entry - 2 && t == kMatLedge));
+    }
+  // Air over the well, and a way there from the cavern around it.
+  for (int y = d->entry - 9; y <= d->entry; y++)
+    for (int x = -kFortApron + 1; x < -1; x++) CHECK(Tile(s->x + x, s->y + y) != kMatWater && OwPassable(Tile(s->x + x, s->y + y)));
+  for (int y = d->entry - 9; y < d->entry - 5; y++) ways += OwPassable(Tile(s->x - kFortApron - 1, s->y + y)) + OwPassable(Tile(s->x + 8, s->y + y));
+  for (int x = -kFortApron; x < 8; x++) ways += OwPassable(Tile(s->x + x, s->y + d->entry - 10));
+  CHECK(ways >= 2);
+}
+
 static int g_dug_x, g_dug_y;
 static int Dug(int x0, int y0, int x1, int y1) { return g_dug_x >= x0 && g_dug_x <= x1 && g_dug_y >= y0 && g_dug_y <= y1; }
 static int Everywhere(int x0, int y0, int x1, int y1) { return (void)y0, (void)y1, 100000 - (x0 + x1) / 2; }
@@ -91,6 +120,9 @@ static void Old(void) {
   CHECK(place[1] >= 1 && place[1] <= kFortPlaces);
   OwFortSetPlaces((uint16_t[kFortMax]){0}), OwWorldForget();
 }
+
+static bool g_body;
+static bool Body(int f, int sx, int sy) { return (void)f, (void)sx, (void)sy, g_body; }
 
 static const OwFortPart *Part(int f, int room, int kind) {
   const OwFortRoom *r = &OwFortDefAt(f)->room[room - 1];
@@ -246,12 +278,81 @@ static void Caps(void) {
   CHECK(OwFortStalk(1, 5, 28) == 0 && OwFortStalk(1, 28, 28) == 1 && OwFortStalk(1, 29, 27) == 2 && !OwFortStalk(1, 30, 27));
 }
 
+static void Water(void) {
+  OwForts s = {0}, copy;
+  uint8_t bytes[kFortSaveBytes];
+  s.man[0] = (OwFortMan){3, 1, 1, 0, 0, 0};
+  OwFortTick(&s, 1);
+  const OwFortUse *u = OwFortUseOf(&s, 2, 1);
+  const OwFortPart *valve = Part(2, 1, kFortSwitch), *raft = Part(2, 1, kFortRaft);
+  CHECK(valve->a && OwFortLevel(&s, 2, 1) == 12 * 16 && OwFortTile(&s, 2, 7, 11) == kMatAir && OwFortTile(&s, 2, 7, 12) == kMatWater);
+  CHECK(OwFortLevel(&s, 2, 0) == kFortDry && OwFortLevel(&s, 2, 7) == kFortDry && OwFortLevel(&s, 0, 1) == kFortDry);
+  OwFortFlow(&s, 2, 1, Body);
+  CHECK(u->level == 12 * 16);  // It rests.
+  // Six rows at a row per 16 frames, with the raft on it, and the same from a save in between.
+  OwFortToggle(&s, 2, 1, valve);
+  for (int i = 0; i < 40; i++) OwFortFlow(&s, 2, 1, Body);
+  CHECK(u->level == 12 * 16 - 40 && OwFortTile(&s, 2, 7, 10) == kMatWater && OwFortTile(&s, 2, 7, 9) == kMatAir);
+  CHECK(OwFortRaftTop(&s, 2, 1, raft) == u->level && OwFortRaftUnder(&s, 2, 1, raft->x * 16, u->level) == u->level);
+  CHECK(OwFortRaftUnder(&s, 2, 1, raft->x * 16 - 12, u->level) < 0 && OwFortRaftUnder(&s, 2, 1, raft->x * 16, u->level + 8) < 0);
+  OwFortPut(&s, bytes);
+  CHECK(OwFortGet(&copy, bytes) && OwFortLevelRow(copy.use[0].level) == OwFortLevelRow(u->level));
+  CHECK(bytes[8 * kFortMax + 31] == 10);
+  bytes[8 * kFortMax + 31] = 13;
+  CHECK(!OwFortGet(&copy, bytes));
+  for (int i = 0; i < 56; i++) OwFortFlow(&s, 2, 1, Body);
+  CHECK(u->level == 6 * 16);
+  OwFortFlow(&s, 2, 1, Body);
+  CHECK(u->level == 6 * 16);
+  // Left alone, the room starts over. Finished, the water still goes where it stays.
+  s.man[0].room = 0;
+  for (int i = 0; i < kFortEmptyFrames; i++) OwFortTick(&s, 1);
+  CHECK(OwFortLevel(&s, 2, 1) == 12 * 16 && !OwFortOn(&s, 2, 1, 0));
+  Settled(&s), OwFortTick(&s, 1);
+  s.man[0].room = 1, OwFortTick(&s, 1);
+  s.man[0].room = 2, OwFortTick(&s, 1);
+  for (int i = 0; i < 95; i++) OwFortFlow(&s, 2, 1, Body), Settled(&s), OwFortTick(&s, 1);
+  CHECK(OwFortDone(&s, 2, 1) && OwFortUseOf(&s, 2, 1) && OwFortLevel(&s, 2, 1) == 6 * 16 + 1);
+  OwFortFlow(&s, 2, 1, Body), Settled(&s), OwFortTick(&s, 1);
+  CHECK(!OwFortUseOf(&s, 2, 1) && OwFortLevel(&s, 2, 1) == 6 * 16);
+
+  // A push block on the raft goes with it, lifts who stands on it, and waits for a body in its way.
+  s.man[0].room = 5, OwFortTick(&s, 1);
+  OwFortUse *w = (OwFortUse *)OwFortUseOf(&s, 2, 5);
+  raft = Part(2, 5, kFortRaft);
+  w->push[0][0] = raft->x + 1, w->push[0][1] = raft->y - 1;
+  CHECK(!OwFortMove(&s, 2, 5, 0, 0, 1, false));  // The raft holds it.
+  int start = w->level, x = (raft->x + 1) * 16;
+  CHECK(OwFortRaftUnder(&s, 2, 5, x, start - 16) == start - 16 && OwFortRaftUnder(&s, 2, 5, x, start) == start);
+  OwFortToggle(&s, 2, 5, Part(2, 5, kFortSwitch));
+  g_body = true;
+  for (int i = 0; i < 40; i++) OwFortFlow(&s, 2, 5, Body);
+  CHECK(w->level == start - 15 && w->push[0][1] == raft->y - 1);
+  g_body = false;
+  OwFortFlow(&s, 2, 5, Body);
+  CHECK(w->level == start - 16 && w->push[0][1] == raft->y - 2);
+  CHECK(OwFortRaftUnder(&s, 2, 5, x, w->level - 16) == w->level - 16);
+
+  // The door of room 6 shuts by itself after 8 seconds.
+  s.man[0].room = 6, OwFortTick(&s, 1);
+  const OwFortPart *door = Part(2, 6, kFortDoor), *sw = NULL;
+  const OwFortRoom *r = &OwFortDefAt(2)->room[5];
+  for (int i = r->first; i < r->first + r->count; i++)
+    if (OwFortDefAt(2)->parts[i].kind == kFortSwitch && OwFortDefAt(2)->parts[i].channel == door->channel) sw = &OwFortDefAt(2)->parts[i];
+  CHECK(door->a == 8 && OwFortCell(&s, 2, door->x, door->y) && OwFortToggle(&s, 2, 6, sw) && !OwFortCell(&s, 2, door->x, door->y));
+  for (int i = 0; i < 479; i++) OwFortTick(&s, 1);
+  CHECK(!OwFortCell(&s, 2, door->x, door->y));
+  OwFortTick(&s, 1);
+  CHECK(OwFortCell(&s, 2, door->x, door->y));
+}
+
 int main(void) {
-  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Old();
+  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Old();
   seed = 1234;
-  Place(), Spore();
+  Place(), Spore(), Sunken();
   Rooms();
   Caps();
+  Water();
   if (g_fail) { printf("%d failed\n", g_fail); return 1; }
   puts("ok");
   return 0;
