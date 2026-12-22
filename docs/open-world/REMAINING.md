@@ -6,6 +6,9 @@ play test.
 - **[B]** is designed well enough to write a ticket and build.
 - **[A]** needs original art.
 
+**Numbers and biomes are now designed** in [BALANCE.md](BALANCE.md) and [BIOME_SHEETS.md](BIOME_SHEETS.md), which settle
+most [D] items in sections 4-8.
+
 ## 0. Gaps in what is already built
 These make the world feel emptier than the docs suggest. Fix them first.
 - [ ] **[B] One enemy table everywhere.** `OwSpawnGameStep` always passes "plains, not underground" to `OwSpawnPick`, so

@@ -180,3 +180,5 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 145 | [PC controls: input, mouse aim, triggers](145-pc-input.md) | 140 | Opus |
 | 146 | [Villager art](146-villager-art.md), first of the art list in [ART.md](../ART.md) | 111 | Codex |
 | 153 | [Every enemy's graphics available at once](153-enemy-graphics.md) | 141 | Codex queue |
+| 154 | [Working stations, placeable blocks, enemy damage](154-working-stations.md) | 141 | Codex queue |
+| 155 | [The full item list and recipe table](155-items-and-recipes.md) | 154 | Codex queue |

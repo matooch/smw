@@ -193,3 +193,7 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 
 **Still open**
 - **Armor on the character:** waiting for the mock-up.
+- **B1, economy.** Each trader has a daily purse, and traders stop buying stone, dirt and wood. Default: yes.
+- **B2, star wells.** An original travel network replaces Star Road. Default: yes.
+- **B3, health.** 10 hearts forever; armor is the growth. Default: yes.
+- **B4, boss rewards.** Two accessory slots, so you choose which rewards to wear. Default: yes.
