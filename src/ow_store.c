@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ow_store.h"
+#include "ow_decor.h"
 
 static uint64_t Mix(int x, int y, uint8_t tile) {
   uint64_t h = (uint64_t)(uint32_t)x * 0x9E3779B97F4A7C15ULL ^ ((uint64_t)(uint32_t)y + 1) * 0xC2B2AE3D27D4EB4FULL ^ ((uint64_t)tile + 1) * 0x165667B19E3779F9ULL;
@@ -112,6 +113,32 @@ bool OwStoreSeek(OwWorldEdits *s, uint32_t pos) {
     Put(s, e->x, e->y, e->new_tile, true, &old);
   }
   return true;
+}
+
+bool OwHasFoliage(const OwWorldEdits *s, uint64_t seed, int x, int y) {
+  uint8_t tile;
+  if ((unsigned)y >= kOwWorld2H || OwStoreFind(s, x, y, &tile) || OwGenTile(seed, x, y) != kOwAir)
+    return false;
+  // Cache only the pure generator output. Recheck edits even on a cache hit
+  // so a journal seek immediately restores a cut plant.
+  static struct {
+    uint64_t seed;
+    int cx, cy;
+    bool valid;
+    uint8_t decor[kOwChunk][kOwChunk];
+  } cache;
+  int cx = x >> 5, cy = y >> 5;
+  if (!cache.valid || cache.seed != seed || cache.cx != cx || cache.cy != cy) {
+    uint8_t mat[kOwChunk][kOwChunk];
+    OwGenChunk(seed, cx, cy, mat);
+    OwDecorate(seed, cx, cy, mat, cache.decor);
+    cache.seed = seed;
+    cache.cx = cx;
+    cache.cy = cy;
+    cache.valid = true;
+  }
+  OwDecor kind = OwDecorKind(cache.decor[y & 31][x & 31]);
+  return kind == kDecorBush || kind == kDecorPlant;
 }
 
 uint8_t OwWorldTile(const OwWorldEdits *s, uint64_t seed, int x, int y) {

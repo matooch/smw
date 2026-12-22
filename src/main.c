@@ -802,6 +802,30 @@ static bool OwScriptPad(uint32 *pad) {
     }
     return true;
   }
+  if (script == 21) {  // Tap X, then retreat. The blast falls inside the rollback check.
+    unsigned f = g_ow.clock;
+    *pad = f == 150 ? 0x200 : f >= 165 && f < 190 ? 0x40 : 0;
+    return true;
+  }
+  if (script == 20) {  // Hammer at enemy, hammer at dirt, R then boomerang.
+    unsigned f = g_ow.clock;
+    *pad = f == 295 || f == 425 || f == 665 ? 2 : f == 465 ? 0x800 : 0;
+    return true;
+  }
+  if (script == 22) {  // Copper sword: close to striking distance, tap Y each swing.
+    *pad = 0;
+    for (int k = 0; k < 12; k++) {
+      if (!g_ow.spr_hp[k] || g_ram[0x14C8 + k] != 8)
+        continue;
+      int dx = (int)GetSprXPos(k) - *(uint16 *)(g_ram + 0x94);
+      if (abs(dx) > 26)
+        *pad = dx < 0 ? 0x40 : 0x80;
+      else if (!g_ow.swing[0].left)
+        *pad = 2;
+      break;
+    }
+    return true;
+  }
   if (script == 17 || script == 18) {  // FINDVILLAGE: approach the trader, talk, hold right, then A and B.
     const OwTalk *talk = &g_ow.dialogue.player[0];
     int x = (int16)*(uint16 *)(g_ram + 0x94), y = (int16)*(uint16 *)(g_ram + 0x96);

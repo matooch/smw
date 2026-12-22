@@ -1,7 +1,9 @@
 // Open-world hotbar HUD (ticket 016). Not part of the ROM-free unit tests: it uses the menu's font and g_ow.
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "ow_hud.h"
+#include "ow_edit.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
 #include "ow_edit.h"
@@ -15,6 +17,7 @@
 #include "ow_mode.h"
 #include "ow_zones.h"
 #include "common_rtl.h"
+#include "snes/ppu.h"
 #include "smw_rtl.h"
 #include "variables.h"
 
@@ -51,6 +54,151 @@ static void Number(const Canvas *c, int x, int y, int n, uint32_t color) {
 // Original icons (ticket 029; ticket 036): blocks and other flat items are a square in the
 // registry's body/edge colors (air draws nothing); power-up items are simple pictures from
 // Fill - no ROM art.
+static uint32_t DimColor(uint32_t col);
+
+// Original silver chevron, shared between the icon and the spinning projectile.
+static void Boomerang(const Canvas *c, int x, int y, int phase, bool dim) {
+  const OwItemDef *item = OwItem(kOwItemBoomerang);
+  for (int i = 0; i < 12; i++)
+    for (int j = 0; j < 11; j++) {
+      int d = j - abs(i - 6);
+      if (d < 0 || d > 4)
+        continue;
+      uint32_t color = d == 0 || d == 4 || !i || i == 11 ? item->edge :
+                       i == 3 || i == 8 ? 0xffed9020 : item->body;
+      int u = phase & 1 ? 11 - j : i, v = phase & 1 ? i : j;
+      Fill(c, x + (phase & 2 ? 11 - u : u), y + (phase & 2 ? 11 - v : v),
+           1, 1, dim ? DimColor(color) : color);
+    }
+}
+
+// Read the stock extended hammer's SP3 tile directly from the live OBJ bank.
+static void Hammer(const Canvas *c, int x, int y, int phase) {
+  for (int j = 0; j < 16; j++)
+    for (int i = 0; i < 16; i++) {
+      int tile = 8 + (i >> 3) + (j >> 3) * 16;
+      const uint16 *row = &g_ppu->vram[(PPU_objTileAdr2(g_ppu) + tile * 16 + (j & 7)) & 0x7fff];
+      int shift = 7 - (i & 7);
+      int index = ((row[0] >> shift) & 1) | ((row[0] >> (shift + 7)) & 2) |
+                  (((row[8] >> shift) & 1) << 2) | (((row[8] >> (shift + 8)) & 1) << 3);
+      if (!index)
+        continue;
+      uint32_t rgb = g_ppu->cgram[0xb0 + index];
+      int u = phase & 1 ? 15 - j : i, v = phase & 1 ? i : j;
+      Fill(c, x + (phase & 2 ? 15 - u : u), y + (phase & 2 ? 15 - v : v), 1, 1,
+           0xff000000 | ((rgb & 31) << 19) | ((rgb & 992) << 6) | ((rgb & 31744) >> 7));
+    }
+}
+
+// Original 12x12 bomb icon. The fuse and highlights blink faster near detonation.
+static void BombArt(const Canvas *c, int x, int y, bool flash, bool dim) {
+  static const char art[][13] = {
+    "........ss.s", "......ff.ss.", ".....f..s.s.", "...#####....",
+    "..#+++++#...", ".#+**++++#..", "#+*+++++++#.", "#+++++++++#.",
+    "#+++++++++#.", ".#+++++++#..", "..#+++++#...", "...#####....",
+  };
+  for (int j = 0; j < 12; j++)
+    for (int i = 0; i < 12; i++) {
+      char v = art[j][i];
+      if (v == '.') continue;
+      uint32_t color = v == '#' ? OwItem(kOwItemBomb)->edge : v == '*' ? 0xffffffff :
+          v == 's' ? 0xffffce30 : v == 'f' ? 0xffb26424 : flash ? 0xffff4832 : OwItem(kOwItemBomb)->body;
+      Fill(c, x + i, y + j, 1, 1, dim ? DimColor(color) : color);
+    }
+}
+
+static void DrawBombs(const Canvas *c) {
+  for (int p = 0; p < (g_simultaneous_coop ? OwZoneSlots() : 1); p++)
+    for (int i = 0; i < kBombSlots; i++) {
+      const OwBomb *b = &g_ow.bombs[p].lit[i];
+      if (b->fuse <= 1) continue;
+      int x = (b->x - g_ow.window_x0) * 16 + 2 - (int16)mirror_current_layer1_xpos;
+      int y = (b->y - g_ow.window_y0) * 16 + 2 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+      if (x >= -c->offset && x <= 244 + c->offset && y >= 0 && y <= 212)
+        BombArt(c, x, y, (b->fuse / (b->fuse > 60 ? 12 : 4)) & 1, false);
+    }
+}
+
+static void DrawThrows(const Canvas *c, int p) {
+  const OwThrows *t = &g_ow.throws[p];
+  for (int i = 0; i < 2; i++) {
+    const OwFlight *f = i ? &t->boomerang : &t->hammer;
+    if (!f->dir)
+      continue;
+    int x = (int32_t)(f->x - (uint32_t)g_ow.window_x0 * 16) - (int16)mirror_current_layer1_xpos;
+    int y = f->y - g_ow.window_y0 * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    if (x < 8 - c->offset || x > 248 + c->offset || y < 8 || y > 216)
+      continue;
+    int phase = (g_ow.clock / 4) & 3;
+    if (i)
+      Boomerang(c, x - 6, y - 6, phase, false);
+    else
+      Hammer(c, x - 8, y - 8, phase);
+  }
+}
+
+// Original pixel art shared by the hotbar, crafting page and held tools.
+// The head moves from above the hand to below it, mirrored for left-facing players.
+static void ToolArt(const Canvas *c, const OwItemDef *item, int x, int y, int dir, int dx, int dy, bool dim) {
+  static const char heads[][8][9] = {
+    [kDigPick]   = {"####....", ".#++#...", "..#*+#..", "...#++#.", "....#+#.", ".....#+#", "......##", ".......#"},
+    [kDigShovel] = {"....####", "..##**+#", ".#++*++#", ".#+++++#", "..#+++#.", "...#++#.", "....##..", "........"},
+    [kDigAxe]    = {"...##...", "..#++#..", ".#++#.#.", "..#+++#.", "...#+++#", "...#++*#", "..#++*#.", "..####.."},
+  };
+  uint32_t colors[] = {0xff482718, 0xffdc9144, item->edge, item->body, 0xfffffadc};
+  if (dim)
+    for (int i = 0; i < 5; i++)
+      colors[i] = DimColor(colors[i]);
+  if (item == OwItem(kOwItemBomb)) {
+    BombArt(c, x - 1, y - 10, false, dim);
+    return;
+  }
+  if (item == OwItem(kOwItemBoomerang)) {
+    Boomerang(c, x - 1, y - 10, 0, dim);
+    return;
+  }
+  if (item == OwItem(kOwItemHammer)) {
+    Fill(c, x + 3, y - 7, 3, 9, colors[0]);
+    Fill(c, x + 4, y - 6, 1, 7, colors[1]);
+    Fill(c, x, y - 10, 10, 6, colors[2]);
+    Fill(c, x + 1, y - 9, 8, 4, colors[3]);
+    Fill(c, x + 1, y - 9, 7, 1, colors[4]);
+    return;
+  }
+  int steps = IntMax(dx, abs(dy));
+  if (item->tool.kind == kToolMelee) {
+    // Short grip, brass crossguard and a tapered blade along the swing vector.
+    int guard = steps / 3;
+    for (int i = 0; i <= steps + 2; i++) {
+      int sx = x + dir * (i * dx / steps), sy = y + i * dy / steps;
+      int radius = i < guard || i >= steps ? 1 : 2;
+      Fill(c, sx - radius, sy - radius, 2 * radius + 1, 2 * radius + 1, colors[i < guard ? 0 : 2]);
+    }
+    for (int i = guard + 1; i <= steps + 1; i++) {
+      int sx = x + dir * (i * dx / steps), sy = y + i * dy / steps;
+      if (i < steps)
+        Fill(c, sx - 1, sy - 1, 3, 3, colors[3]);
+      Fill(c, sx, sy, 1, 1, colors[4]);
+    }
+    for (int j = -3; j <= 3; j++)
+      Fill(c, x + dir * ((guard * dx - j * dy) / steps), y + (guard * dy + j * dx) / steps,
+           2, 2, colors[1]);
+    return;
+  }
+  for (int i = 0; i <= steps; i++) {
+    int sx = x + dir * (i * dx / steps), sy = y + i * dy / steps;
+    Fill(c, sx - 1, sy - 1, 3, 3, colors[0]);
+    Fill(c, sx, sy, 2, 1, colors[1]);
+  }
+  for (int r = 0; r < 8; r++)
+    for (int col = 0; col < 8; col++) {
+      char ch = heads[item->tool.dig_kind][r][col];
+      if (ch != '.')
+        Fill(c, x + dir * (dx + col - 3), y + dy + r - 4, 1, 1,
+             colors[ch == '#' ? 2 : ch == '+' ? 3 : 4]);
+    }
+}
+
 static void Icon(const Canvas *c, int x, int y, int item) {
   switch (item) {
     case kOwItemMushroom:  // Red cap over a white stalk.
@@ -70,6 +218,10 @@ static void Icon(const Canvas *c, int x, int y, int item) {
       break;
   }
   const OwItemDef *def = OwItem(item);
+  if (def->kind == kKindTool) {
+    ToolArt(c, def, x + 1, y + 10, 1, 6, -6, false);
+    return;
+  }
   if (def->kind == kKindNone)
     return;
   Fill(c, x, y, kIcon, kIcon, def->edge);
@@ -230,6 +382,7 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
 
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  DrawBombs(&c);
   if (count > 4)
     count = 4;
   for (int i = 0; i < count && first + i < 4; i++) {
@@ -335,6 +488,10 @@ static void IconDim(const Canvas *c, int x, int y, int item) {
       break;
   }
   const OwItemDef *def = OwItem(item);
+  if (def->kind == kKindTool) {
+    ToolArt(c, def, x + 1, y + 10, 1, 6, -6, true);
+    return;
+  }
   if (def->kind == kKindNone)
     return;
   Fill(c, x, y, kIcon, kIcon, DimColor(def->edge));
@@ -458,6 +615,21 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
   const OwInv *v = &g_ow.inv[p];
   if (v->open || g_ow.dialogue.player[OwZonePlayer(p)].line || !SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9)
     return;  // The inventory screen is open, or the player is bubbled or dying.
+  DrawThrows(&(Canvas){pixels, pitch, pixel_scale, (width - 256) / 2}, p);
+  if (OwToolSwingActive(p)) {
+    static const int8_t arc[][2] = {{3, -13}, {7, -11}, {11, -8}, {13, -4}, {13, 1}, {11, 7}};
+    const OwSwing *swing = &g_ow.swing[p];
+    const OwItemDef *item = OwItem(swing->item);
+    int phase = 6 * (item->tool.swing_frames - swing->left) / item->tool.swing_frames;
+    OwToolRect box = OwToolHitBox(p);
+    int dir = (*SmwPlayerCtxByte(p, &player_facing_direction) & 1) ? 1 : -1;
+    int x = box.x + (dir < 0 ? box.w : 0) - (int16)mirror_current_layer1_xpos;
+    int y = box.y + box.h / 2 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    Canvas canvas = {pixels, pitch, pixel_scale, (width - 256) / 2};
+    // Fill is unclipped. Keep the entire sweep inside the viewport.
+    if (x >= 18 - canvas.offset && x < 256 + canvas.offset - 18 && y >= 17 && y < 212)
+      ToolArt(&canvas, item, x, y, dir, arc[phase][0], arc[phase][1], false);
+  }
   int tx, ty;
   OwAimTarget(*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), *(uint16 *)SmwPlayerCtxByte(p, &player_ypos),
               (*SmwPlayerCtxByte(p, &player_facing_direction) & 1), (*SmwPlayerCtxByte(p, &io_controller_hold1) & 8) != 0,
@@ -466,7 +638,10 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
   if (!OwEditAllowed(p, tx, ty)) return;
   int o = SelTile(tx, ty);
   uint32_t color;
-  if (SelSolid(o)) {
+  if (OwInvSelectedItem(v) == kOwItemBomb) {
+    if (o < 0 || SelSolid(o)) return;
+    color = 0xffa8d8f0;
+  } else if (SelSolid(o)) {
     if (g_ow.mine_left[p])
       color = 0xffffd23f;  // The mine's own gold, as the progress bar.
     else if (OwMineFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8),

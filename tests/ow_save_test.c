@@ -2,6 +2,7 @@
 #include "ow_hp.h"
 #include "ow_save.h"
 #include "ow_gen2.h"
+#include "ow_items.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,6 +19,11 @@ int main(void) {
 	a.inv[1].open = 1, a.inv[1].cursor = 9;  // Transient: not saved.
 	a.inv[2].item[4] = 32, a.inv[2].count[4] = 5, a.inv[2].item[5] = 48, a.inv[2].count[5] = 1;  // Review 036: crafted items save.
 	a.inv[0].equip = kOwItemFlower, a.hp[1] = 13, a.hp[2] = kOwMaxHp;  // Ticket 029: equip and hp are saved.
+	// The v8 tools branch and v10 settlements share the same inventory layout.
+	a.inv[2].item[6] = kOwItemCopperSword, a.inv[2].count[6] = 1;
+	a.inv[2].item[7] = kOwItemBomb, a.inv[2].count[7] = 20;
+	a.inv[2].item[8] = kOwItemTorch, a.inv[2].count[8] = 3;
+	a.inv[2].item[9] = kMatCoal, a.inv[2].count[9] = 2;
 	a.clock = 30000;
 	OwVillage v = OwVillageAt(a.seed, OwNearestVillageStart(a.seed, 16));
 	CHECK(OwClaim(&a.claims, 2, &v, v.houses[1].left));
@@ -106,6 +112,7 @@ int main(void) {
 				ed[m++] = (OwEdit){ rx * 256 + x, ry * 256 + y, (uint8_t)((x + y) % 15), { 0, 0, 0 } };
 		ed[0].tile = kMatCoinBlock;
 		ed[1].tile = kMatUsedBlock;
+		ed[2].tile = kMatCoal;
 		size_t rn = OwRegionSerialise(1234, rx, ry, ed, m, big, sizeof(big));
 		CHECK(rn == 26 + (size_t)m * 3 + 4);
 		CHECK(OwRegionParse(big, rn, 1234, &rx2, &ry2, back, &c) == NULL && rx2 == rx && ry2 == ry && c == m && !memcmp(ed, back, m * sizeof(OwEdit)));

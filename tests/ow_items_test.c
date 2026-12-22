@@ -1,10 +1,90 @@
 #include "test.h"
 #include "ow_items.h"
+#include "ow_throw.h"
+#include "ow_bomb.h"
 #include "ow_inv.h"
 #include "ow_world.h"
 #include <string.h>
 
+static void TestTools(void) {
+	OwInv bombs = {0};
+	for (int i = 0; i < 21; i++)
+		CHECK(OwInvAdd(&bombs, kOwItemBomb));
+	CHECK(bombs.count[0] == 20 && bombs.count[1] == 1);
+	CHECK(OwDigFrames(kMatStone, kOwItemBomb) == -1);
+	int cells = 0;
+	for (int y = -3; y <= 3; y++)
+		for (int x = -3; x <= 3; x++)
+			cells += OwInBlast(16 * x, 16 * y);
+	CHECK(cells == 13 && OwInBlast(32, 0) && !OwInBlast(32, 1) && OwInBlast(-16, -16));
+	CHECK(OwBlastProtectedTile(kMatBedrock) && !OwBlastProtectedTile(kMatStone));
+	for (int t = kMatPlank; t <= kMatVillageBench; t++)
+		CHECK(OwBlastProtectedTile(t));
+	for (int id = 40; id <= 51; id++) {
+		const OwItemDef *item = OwItem(id);
+		int tier = id % 4 + 1;
+		CHECK(item->kind == kKindTool && item->max_stack == 1 && item->tool_tier == tier);
+		CHECK(item->tool.kind == kToolDig && item->tool.reach && item->tool.swing_frames);
+		for (int m = 0; m <= kOwItemIdMax; m++) {
+			int hard = OwItem(m)->hardness;
+			int gate = m >= 11 && m <= 14 ? m - 10 : 0;
+			int soft = m == 1 || m == 2 || (m >= 4 && m <= 8);
+			int wood = m == kMatStalk || m == kMatCap || m == kOwBench;
+			int expected = hard;
+			if (!hard || gate > (id >= 48 ? tier : 0))
+				expected = -1;
+			else if (id >= 48 && m <= 27) {
+				expected /= 1 + tier;
+				if (expected < 2) expected = 2;
+			} else if (id < 48 && (id < 44 ? soft : wood)) {
+				expected /= 1 + 2 * tier;
+				if (!expected) expected = 1;
+			}
+			CHECK(OwDigFrames(m, id) == expected);
+		}
+	}
+	CHECK(OwDigFrames(kMatStalk, 44) == 4 && OwDigFrames(kMatCap, 44) == 2);
+}
+
+static void TestThrows(void) {
+	const OwToolDef *hammer = &OwItem(kOwItemHammer)->tool;
+	const OwToolDef *boom = &OwItem(kOwItemBoomerang)->tool;
+	CHECK(hammer->kind == kToolThrow && hammer->damage == 2);
+	CHECK(boom->kind == kToolThrow && boom->damage == 1);
+	CHECK(OwDigFrames(kOwDirt, kOwItemHammer) == -1 && OwDigFrames(kOwDirt, kOwItemBoomerang) == -1);
+	for (int dir = -1; dir <= 1; dir += 2) {
+		OwFlight h = {0, 100, 0, dir, 0}, b = h;
+		for (int i = 1; i <= 24; i++) {
+			OwHammerStep(&h);
+			CHECK((int32_t)h.x == dir * 3 * i);
+			CHECK(h.y == 64 + (i - 12) * (i - 12) / 4 + (i % 2));
+			CHECK(!OwBoomerangStep(&b, 0, 100));
+			CHECK(OwSwingDamage(boom, &b.hits, 3) == (i == 1));
+		}
+		CHECK((int32_t)b.x == dir * 96);
+		for (int i = 1; i <= 17; i++) {
+			CHECK(OwBoomerangStep(&b, -12 * dir, 124) == (i == 17));
+			CHECK(OwSwingDamage(boom, &b.hits, 3) == (i == 1));
+		}
+		CHECK(b.y == 124);
+	}
+}
+
 TEST_MAIN(
+	TestThrows();
+	TestTools();
+	for (int tier = 1; tier <= 4; tier++) {
+		int id = kOwItemCopperSword + tier - 1;
+		const OwToolDef *sword = &OwItem(id)->tool;
+		CHECK(sword->kind == kToolMelee && OwDigFrames(kOwDirt, id) == -1);
+		for (int swing = 0; swing < 2; swing++) {
+			uint16_t hits = 0;
+			CHECK(OwSwingDamage(sword, &hits, 11) == tier);
+			CHECK(OwSwingDamage(sword, &hits, 0) == tier);
+			for (int frame = 1; frame < sword->swing_frames; frame++)
+				CHECK(OwSwingDamage(sword, &hits, 11) == 0);
+		}
+	}
 	// Blocks 1-3: the original tile ids keep today's map16 numbers and icon colors.
 	CHECK(OwItem(1)->kind == kKindBlock && OwItem(1)->map16 == 0x14A);
 	CHECK(OwItem(2)->kind == kKindBlock && OwItem(2)->map16 == 0x14E);
@@ -27,9 +107,9 @@ TEST_MAIN(
 	CHECK(OwItem(16)->kind == kKindPowerUp && OwItem(16)->power_up == 1 && OwItem(16)->max_stack == 1);
 	CHECK(OwItem(17)->kind == kKindPowerUp && OwItem(17)->power_up == 2 && OwItem(17)->max_stack == 1);
 	CHECK(OwItem(18)->kind == kKindPowerUp && OwItem(18)->power_up == 3 && OwItem(18)->max_stack == 1);
-	// Crafted blocks 24-27: hardness 15, no game tile yet.
+	// Crafted blocks 24-27: hardness 15, glass has a solid tile.
 	for (int id = 24; id <= 27; id++)
-		CHECK(OwItem(id)->kind == kKindBlock && OwItem(id)->hardness == 15 && !OwItem(id)->map16);
+		CHECK(OwItem(id)->kind == kKindBlock && OwItem(id)->hardness == 15 && !!OwItem(id)->map16 == (id == kOwItemGlass));
 	// Bars 32-35: materials, stack 99.
 	for (int id = 32; id <= 35; id++)
 		CHECK(OwItem(id)->kind == kKindMaterial && OwItem(id)->max_stack == 99);
@@ -47,9 +127,9 @@ TEST_MAIN(
 		CHECK(m && owners == 1);
 	}
 	// Unknown ids (the gaps, above the table, 0) are kKindNone rows, never NULL.
-	CHECK(OwItem(0)->kind == kKindNone && OwItem(19)->kind == kKindNone && OwItem(23)->kind == kKindNone);
-	CHECK(OwItem(28)->kind == kKindNone && OwItem(31)->kind == kKindNone && OwItem(36)->kind == kKindNone);
-	CHECK(OwItem(47)->kind == kKindNone && OwItem(52)->kind == kKindNone && OwItem(255)->kind == kKindNone);
+	CHECK(OwItem(0)->kind == kKindNone && OwItem(kMatCoal)->kind == kKindMaterial && OwItem(23)->kind == kKindNone);
+	CHECK(OwItem(31)->kind == kKindNone && OwItem(kOwItemBomb)->max_stack == 20);
+	CHECK(OwItem(52)->kind == kKindNone && OwItem(255)->kind == kKindNone);
 	CHECK(OwItem(255) != NULL);
 	// OwDigFrames (ticket 037): -1 when undiggable, otherwise hardness / (1 + pick tier), at least 2.
 	CHECK(OwDigFrames(kOwDirt, 0) == 8);          // Dirt, bare hands.

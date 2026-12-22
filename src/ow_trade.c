@@ -10,8 +10,13 @@ int OwPrice(uint8_t item, bool sell, bool resident) {
     [16] = 12, 32, 24,                // power-ups
     [kOwItemTorch] = 4,
     [24] = 16, 24, 6, 6,              // crafted blocks
+    [kMatCoal] = 6, [kOwItemBomb] = 12, [kOwItemHammer] = 50, [kOwItemBoomerang] = 80,
     [32] = 12, 20, 32, 48,            // bars
-    [48] = 30, 50, 80, 120,           // picks
+    [kOwItemCopperSword] = 30, 50, 80, 120,
+    [kOwItemCopperShovel] = 30, 50, 80, 120,
+    [kOwItemCopperAxe] = 30, 50, 80, 120,
+    [kOwItemCopperPick] = 30, 50, 80, 120,
+    [kMatStalk] = 4, [kMatCap] = 2,
   };
   int buy = item <= kOwItemIdMax ? prices[item] : 0;
   return sell ? buy / 2 : resident ? buy * 9 / 10 : buy;
@@ -22,7 +27,7 @@ OwOffers OwTradeOffers(uint64_t seed, uint32_t npc, const OwInv *v) {
   if (npc == kOwCaveTrader) {
     o = (OwOffers){.stock = {kOwItemTorch, kMatCopper, kMatIron, kMatSilver, kMatGold}, .buys = 5};
   } else {
-    uint8_t pool[] = {1, 2, 3, 16, 17, 18, 24, 25, 26, 27, 48, 49, 50, 51};
+    uint8_t pool[] = {1, 2, 3, 16, 17, 18, 24, 25, 26, 27, 48, 49, 50, 51, kOwItemCopperSword, kOwItemBomb};
     OwRng rng;
     OwRngSeed(&rng, seed ^ ((uint64_t)npc << 32));
     o.buys = 4 + OwRngRange(&rng, 3);

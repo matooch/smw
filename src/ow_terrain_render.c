@@ -16,7 +16,7 @@ static uint32_t Noise(int x, int y) {
 
 // Only the dirt and stone bodies participate in this seam pass. Keep each material's own frame for its detail.
 static int Blends(int body) { return body == kMatDirt || body == kMatStone; }
-static int Family(int id) { return OwMatDrawOf(id)->body; }
+static int Family(int id) { return OwMatDrawOf(id == kMatCoal ? kMatIron : id)->body; }
 
 static void DecodeTile(const uint8_t *t, int flip_h, int flip_v, uint8_t *dst /* 16-wide, 8x8 block */) {
   for (int r = 0; r < 8; ++r) {
@@ -38,13 +38,17 @@ int OwTerrainRenderReady(void) {
   // bed, chest, bench, stalk, cap. Never write these aliases into the world.
   static const int packs[] = {kMatClay, 26, kMatMud, 27, kMatSnow, 25, 24, kMatSand, OW_TERRAIN_THEME};
   for (int k = kMatGrass; k <= kMatCap; ++k) {
-    if (k >= kMatCount && k < kMatPlank) continue;
-    int pack = k < kMatCount ? k : packs[k - kMatPlank];
+    if (!OwNaturalMaterial(k) && k < kMatPlank) continue;
+    // Stand-in until coal has its own terrain pack.
+    int pack = k == kMatCoal ? kMatIron : k < kMatCount ? k : packs[k - kMatPlank];
     const OwTerrainPackData *p = OwTerrainPack(k == kMatCap ? "mushroom-forest" : OwMatPackName(OwMatDrawOf(pack)->pack));
     if (!p || p->registry_id != pack)
       return 0;
     for (int i = 0; i < 7; ++i)
       s_col[k][i + 1] = 0x8000 | p->palette[i];
+    if (k == kMatCoal)
+      for (int i = 1; i <= 7; i++)
+        s_col[k][i] = 0x8000 | ((s_col[k][i] & 0x7bde) >> 1);
     for (int f = 0; f < OW_TERRAIN_FRAMES; ++f)
       for (int q = 0; q < 4; ++q) {  // TL, BL, TR, BR
         uint16_t w = p->frames[f * 4 + q];
@@ -108,7 +112,7 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
   // The overhang is visual only. Neighbour reads work across chunk seams.
   if (id == kMatAir && (cell(tx - 1, ty) == kMatCap || cell(tx + 1, ty) == kMatCap))
     id = kMatCap;
-  if (id <= kMatAir || (id >= kMatCount && id < kMatPlank) || id > kMatCap || !OwTerrainRenderReady())
+  if (id <= kMatAir || (!OwNaturalMaterial(id) && id < kMatPlank) || id > kMatCap || !OwTerrainRenderReady())
     return 0;
   int north = cell(tx, ty - 1), e = cell(tx + 1, ty), s = cell(tx, ty + 1), w = cell(tx - 1, ty);
   int ne = cell(tx + 1, ty - 1), se = cell(tx + 1, ty + 1), sw = cell(tx - 1, ty + 1), nw = cell(tx - 1, ty - 1);

@@ -240,6 +240,8 @@ static OwMat GenBaseMat(uint64_t seed, int x, int y, int surf, GenVariant varian
 // ~2-3.5% of the whole underground since snow is only ~16-27% of columns).
 static OwMat GenStonePatch(uint64_t seed, int x, int y, GenVariant variant)
 {
+	if (y >= 40 && y <= 150 && OwHash3(seed + 0xC0A1u, x, y) % 128 == 0)
+		return kMatCoal;
 	int32_t g = GenFractal2(seed + 0x6A09E667u, x, y, kGenPatchScale, 2);
 	if (g > 23424) return kMatGravel;
 	int32_t c = GenFractal2(seed + 0xBB67AE85u, x, y, kGenPatchScale, 2);

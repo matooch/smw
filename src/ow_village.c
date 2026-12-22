@@ -158,7 +158,7 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 			for (int c = 0; c < kOwChunk; c++)
 				if (out[r][c] == kMatAir && OwCaveCoinBlock(seed, cx * kOwChunk + c, cy * kOwChunk + r))
 					out[r][c] = kMatCoinBlock;
-		return;
+		// Outposts below take precedence over cave blocks.
 	}
 	// Kingdom hills (120 +/- 4), trees and foundations fit in rows 96..127.
 	int x0 = cx * kOwChunk, y0 = cy * kOwChunk;

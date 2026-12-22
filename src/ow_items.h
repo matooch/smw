@@ -10,22 +10,41 @@
 
 typedef enum OwKind { kKindNone, kKindBlock, kKindMaterial, kKindPowerUp, kKindTool } OwKind;
 
+enum { kOwItemGlass = 27, kOwItemHammer, kOwItemBoomerang, kOwItemBomb, kOwItemCopperSword = 36, kOwItemCopperShovel = 40, kOwItemCopperAxe = 44 };
+typedef enum OwToolKind { kToolNone, kToolDig, kToolMelee, kToolThrow, kToolBomb } OwToolKind;
+typedef enum OwDigKind { kDigNone, kDigPick, kDigShovel, kDigAxe } OwDigKind;
+
+typedef struct OwToolDef {
+  uint8_t kind, dig_kind, reach, swing_frames, damage, knockback;
+  uint64_t fast_on;  // Bit per material id.
+} OwToolDef;
+
 typedef struct OwItemDef {
   const char *name;    // Upper case, <= 12 chars, drawn by the HUD font.
   uint8_t kind, max_stack, hardness;  // hardness: dig frames with bare hands (0 = cannot dig, e.g. bedrock).
   uint8_t power_up;    // SMW power-up 1/2/3 for kKindPowerUp.
-  uint8_t tool_tier;   // picks: 1 copper .. 4 gold; ores/blocks: tier needed to dig (0 = any).
+  uint8_t tool_tier;   // tools: 1 copper .. 4 gold; ores/blocks: tier needed to dig (0 = any).
   uint16_t map16;      // game tile for blocks that have one today (0 = none yet).
   uint32_t body, edge;  // icon colors 0xAARRGGBB.
+  OwToolDef tool;
 } OwItemDef;
 
-enum { kOwItemIdMax = 51 };  // The highest id with a row; above it OwItem returns a kKindNone row.
+enum { kOwItemIdMax = 60 };  // The highest id with a row; above it OwItem returns a kKindNone row.
 
 const OwItemDef *OwItem(uint8_t id);  // Never NULL: unknown ids return a kKindNone row.
 
+// Claim an overlapping normal sprite once per swing. The caller owns the mask.
+static inline int OwSwingDamage(const OwToolDef *tool, uint16_t *hits, int slot) {
+  uint16_t bit = 1u << slot;
+  if (*hits & bit)
+    return 0;
+  *hits |= bit;
+  return tool->damage;
+}
+
 // Ticket 037: frames to dig `block` with the selected hotbar item `selected_item`, or -1 when it cannot be
-// dug at all (hardness 0, or the block's tool_tier is above the selected tool's tier; bare hands are tier 0).
-// Otherwise the hardness divided by (1 + pick tier), at least 2.
+// dug at all (hardness 0, or the block's tool_tier is above the selected pick's tier; bare hands are tier 0).
+// Unmatched tools dig at bare-hand speed.
 int OwDigFrames(uint8_t block, uint8_t selected_item);
 
 #endif

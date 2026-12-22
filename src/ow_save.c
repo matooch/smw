@@ -216,7 +216,7 @@ const char *OwSaveParseV4(const uint8_t *in, size_t n, uint64_t seed, OwSaveData
   const uint8_t *p = in + kHeadV4 + 4 * kInvBytes + 4;
   for (uint32_t i = 0; i < c; i++, p += kEditBytesV4) {
     OwEdit e = { (int32_t)Get(p, 2), (int32_t)Get(p + 2, 2), p[4], { 0, 0, 0 } };
-    if (e.x >= 2048 || e.y >= kOwWorldRows || e.tile >= kMatCount || (i && (e.x << 16 | e.y) <= (edits[i - 1].x << 16 | edits[i - 1].y)))
+    if (e.x >= 2048 || e.y >= kOwWorldRows || e.tile > kMatBedrock || (i && (e.x << 16 | e.y) <= (edits[i - 1].x << 16 | edits[i - 1].y)))
       return "bad edit list";
     edits[i] = e;
   }
@@ -256,7 +256,7 @@ const char *OwRegionParse(const uint8_t *in, size_t n, uint64_t seed, int *rx, i
   const uint8_t *p = in + 26;
   for (uint32_t i = 0; i < c; i++, p += 3) {
     OwEdit e = { *rx * kOwRegionTiles + p[0], *ry * kOwRegionTiles + p[1], p[2], { 0, 0, 0 } };
-    if ((e.tile >= kMatCount && e.tile != kOwCoinBlock && e.tile != kOwUsedBlock) || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
+    if ((!OwNaturalMaterial(e.tile) && e.tile != kOwCoinBlock && e.tile != kOwUsedBlock) || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
       return "bad edit list";
     out[i] = e;
   }

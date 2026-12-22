@@ -6,6 +6,17 @@
 // path B packs replace them (070b). The game makes every registry map16 collide as solid cement (LmHook_Modify...). Icon colors are original rectangle art
 // (ticket 029): body over a darker edge; the HUD's grass icon adds its dirt band.
 #include "ow_items.h"
+#include "ow_gen2.h"
+
+#define MAT(id) (UINT64_C(1) << (id))
+#define SOFT (MAT(kMatGrass) | MAT(kMatDirt) | MAT(kMatSand) | MAT(kMatGravel) | \
+              MAT(kMatClay) | MAT(kMatMud) | MAT(kMatSnow))
+#define WOOD (MAT(kMatStalk) | MAT(kMatCap) | MAT(24) | MAT(kMatPlank) | MAT(kMatDoor) | \
+              MAT(kMatBed) | MAT(kMatChest) | MAT(kMatVillageBench))
+// Preserve the pick bonus on all previously mineable blocks, including the crafted blocks.
+#define PICK (SOFT | MAT(kMatStone) | MAT(kMatIce) | MAT(kMatCopper) | MAT(kMatIron) | \
+              MAT(kMatSilver) | MAT(kMatGold) | MAT(kMatGem) | MAT(kMatCoal) | MAT(24) | MAT(25) | MAT(26) | MAT(27))
+#define DIG(type, mask) { kToolDig, type, 16, 12, 0, 0, mask }
 
 // The row for ids with no item: empty name, nothing stackable, no colors, nothing drawable.
 static const OwItemDef kNone = { "", kKindNone, 0, 0, 0, 0, 0, 0, 0 };
@@ -30,7 +41,7 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [16] = { "MUSHROOM", kKindPowerUp, 1, 0, 1, 0, 0, 0xffd82800u, 0xff801000u },
   [17] = { "CAPE", kKindPowerUp, 1, 0, 2, 0, 0, 0xffffd800u, 0xffb09000u },
   [18] = { "FLOWER", kKindPowerUp, 1, 0, 3, 0, 0, 0xffff8c00u, 0xff5fb83cu },
-  [19] = kNone,
+  [kMatCoal] = { "COAL", kKindMaterial, 99, 25, 0, 0, 0x169, 0xff484859u, 0xff181822u },
   [20] = { "TORCH", kKindMaterial, 99, 0, 0, 0, 0, 0xffff8c00u, 0xff684018u },
   [21] = kNone,
   [22] = kNone,
@@ -38,45 +49,51 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [24] = { "BENCH", kKindBlock, 99, 15, 0, 0, 0, 0xffa06830u, 0xff684018u },
   [25] = { "FURNACE", kKindBlock, 99, 15, 0, 0, 0, 0xffd05020u, 0xff802810u },
   [26] = { "BRICK", kKindBlock, 99, 15, 0, 0, 0, 0xffb04830u, 0xff702818u },
-  [27] = { "GLASS", kKindBlock, 99, 15, 0, 0, 0, 0xffc8e8f0u, 0xff88b0c0u },
-  [28] = kNone,
-  [29] = kNone,
-  [30] = kNone,
+  [kOwItemGlass] = { "GLASS", kKindBlock, 99, 15, 0, 0, 0x136, 0xffc8e8f0u, 0xff88b0c0u },
+  [kOwItemHammer] = { "HAMMER", kKindTool, 1, 0, 0, 0, 0, 0xffb0b8c0u, 0xff404858u, { kToolThrow, kDigNone, 0, 0, 2 } },
+  [kOwItemBoomerang] = { "BOOMERANG", kKindTool, 1, 0, 0, 0, 0, 0xffcdf6ffu, 0xff264472u, { kToolThrow, kDigNone, 96, 0, 1 } },
+  [kOwItemBomb] = { "BOMB", kKindTool, 20, 0, 0, 0, 0, 0xff42425cu, 0xff131326u, { kToolBomb, kDigNone, 32, 0, 3 } },
   [31] = kNone,
   [32] = { "COPPER BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffd08040u, 0xff905020u },
   [33] = { "IRON BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffb0b8c0u, 0xff707880u },
   [34] = { "SILVER BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffe0e8f0u, 0xffa0a8b0u },
   [35] = { "GOLD BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffe8c030u, 0xffa88010u },
-  [36] = kNone,
-  [37] = kNone,
-  [38] = kNone,
-  [39] = kNone,
-  [40] = kNone,
-  [41] = kNone,
-  [42] = kNone,
-  [43] = kNone,
-  [44] = kNone,
-  [45] = kNone,
-  [46] = kNone,
-  [47] = kNone,
-  [48] = { "COPPER PICK", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u },
-  [49] = { "IRON PICK", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u },
-  [50] = { "SILVER PICK", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u },
-  [51] = { "GOLD PICK", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u },
+  [36] = { "COPPER SWORD", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u, { kToolMelee, kDigNone, 18, 12, 1, 32, 0 } },
+  [37] = { "IRON SWORD", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u, { kToolMelee, kDigNone, 18, 12, 2, 32, 0 } },
+  [38] = { "SILVER SWORD", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u, { kToolMelee, kDigNone, 18, 12, 3, 32, 0 } },
+  [39] = { "GOLD SWORD", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u, { kToolMelee, kDigNone, 18, 12, 4, 32, 0 } },
+  [40] = { "COP. SHOVEL", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u, DIG(kDigShovel, SOFT) },
+  [41] = { "IRON SHOVEL", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u, DIG(kDigShovel, SOFT) },
+  [42] = { "SIL. SHOVEL", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u, DIG(kDigShovel, SOFT) },
+  [43] = { "GOLD SHOVEL", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u, DIG(kDigShovel, SOFT) },
+  [44] = { "COPPER AXE", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u, DIG(kDigAxe, WOOD) },
+  [45] = { "IRON AXE", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u, DIG(kDigAxe, WOOD) },
+  [46] = { "SILVER AXE", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u, DIG(kDigAxe, WOOD) },
+  [47] = { "GOLD AXE", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u, DIG(kDigAxe, WOOD) },
+  [48] = { "COPPER PICK", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u, DIG(kDigPick, PICK) },
+  [49] = { "IRON PICK", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u, DIG(kDigPick, PICK) },
+  [50] = { "SILVER PICK", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u, DIG(kDigPick, PICK) },
+  [51] = { "GOLD PICK", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u, DIG(kDigPick, PICK) },
+  [52] = kNone, [53] = kNone, [54] = kNone, [55] = kNone,
+  [56] = kNone, [57] = kNone, [58] = kNone,  // Protected village structures.
+  [kMatStalk] = { "STALK", kKindMaterial, 99, 12, 0, 0, 0, 0xfff0d998u, 0xffaa7946u },
+  [kMatCap] = { "CAP", kKindMaterial, 99, 8, 0, 0, 0, 0xffed5748u, 0xff913635u },
 };
 
 const OwItemDef *OwItem(uint8_t id) {
   return id <= kOwItemIdMax ? &kTable[id] : &kNone;
 }
 
-// Ticket 037: bare hands are tool tier 0; only kKindTool items carry a tier.
 int OwDigFrames(uint8_t block, uint8_t selected_item) {
-  const OwItemDef *b = OwItem(block);
-  if (!b->hardness)
+  const OwItemDef *b = OwItem(block), *item = OwItem(selected_item);
+  const OwToolDef *tool = &item->tool;
+  int pick = tool->dig_kind == kDigPick ? item->tool_tier : 0;
+  if (tool->kind == kToolMelee || tool->kind == kToolThrow || tool->kind == kToolBomb || !b->hardness || b->tool_tier > pick)
     return -1;
-  uint8_t tier = OwItem(selected_item)->kind == kKindTool ? OwItem(selected_item)->tool_tier : 0;
-  if (b->tool_tier > tier)
-    return -1;
-  int frames = b->hardness / (1 + tier);
-  return frames < 2 ? 2 : frames;
+  if (block >= 64 || !(tool->fast_on & MAT(block)))
+    return b->hardness;
+  // Specialists beat same-tier picks even on soft blocks where picks hit their two-frame floor.
+  int frames = b->hardness / (1 + (pick ? pick : 2 * item->tool_tier));
+  int minimum = pick ? 2 : 1;
+  return frames < minimum ? minimum : frames;
 }

@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_edit.h"
+#include "ow_enemy.h"
 #include "ow_aim.h"
 #include "ow_inv.h"
 #include "ow_items.h"
@@ -204,19 +205,209 @@ static void OwPlace(int player, int tx, int ty) {
   }
 }
 
+bool OwToolSwingActive(int player) {
+  return g_ow.swing[player].left != 0;
+}
+
+OwToolRect OwToolHitBox(int player) {
+  if (!OwToolSwingActive(player))
+    return (OwToolRect){0};
+  int x = *(uint16 *)SmwPlayerCtxByte(player, &player_xpos);
+  int y = *(uint16 *)SmwPlayerCtxByte(player, &player_ypos);
+  int right = *SmwPlayerCtxByte(player, &player_facing_direction) & 1;
+  int reach = OwItem(g_ow.swing[player].item)->tool.reach;
+  int center = y + (*SmwPlayerCtxByte(player, &player_current_power_up) ? 16 : 24);
+  return (OwToolRect){right ? x + 14 : x + 2 - reach, center - 8, reach, 16};
+}
+
+// Bush and plant are the ground foliage kinds in OwDecorate. They occupy
+// generated air, so an explicit air edit marks a cut across window reloads.
+static void CutFoliage(OwToolRect box) {
+  for (int y = box.y >> 4; y <= (box.y + box.h - 1) >> 4; y++)
+    for (int x = box.x >> 4; x <= (box.x + box.w - 1) >> 4; x++) {
+      if ((unsigned)x >= kOwWindowW || (unsigned)y >= kOwWindowH)
+        continue;
+      int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
+      if (OwTileAt(wx, y) == kOwAir && OwHasFoliage(&g_ow.edits, g_ow.seed, wx, wy))
+        OwStoreSet(&g_ow.edits, wx, wy, kOwAir);
+    }
+}
+
+static bool HammerImpact(int player, OwFlight *f, OwToolRect box) {
+  if (OwToolAttack(kOwItemHammer, &f->hits, box))
+    return true;
+  for (int y = box.y >> 4; y <= (box.y + box.h - 1) >> 4; y++)
+    for (int x = box.x >> 4; x <= (box.x + box.w - 1) >> 4; x++) {
+      if ((unsigned)x >= kOwWindowW || y >= kOwWindowH)
+        return true;
+      if (y < 0)
+        continue;
+      int wx = g_ow.window_x0 + x;
+      int tile = OwTileAt(wx, y);
+      if (tile == kOwAir) {
+        if (AimTile(x, y) >= 0 && OwEditAllowed(player, x, y) && OwHasFoliage(&g_ow.edits, g_ow.seed, wx, g_ow.window_y0 + y)) {
+          CutFoliage((OwToolRect){x * 16, y * 16, 16, 16});
+          return true;
+        }
+        continue;
+      }
+      if (OwPassable(tile))
+        continue;
+      if (AimTile(x, y) >= 0 && OwEditAllowed(player, x, y) && (tile == kOwGrass || tile == kOwDirt || tile == kOwItemGlass)) {
+        if (OwSetTile(x, y, kMap16Blank) && OwMineLog())
+          printf("ow hammer break f%u tile %d at %d,%d\n", g_ow.clock, tile, x, y);
+      }
+      return true;
+    }
+  return false;
+}
+
+static OwToolRect FlightBox(const OwFlight *f) {
+  int x = (int32_t)(f->x - (uint32_t)g_ow.window_x0 * 16);
+  return (OwToolRect){x - 5, f->y - g_ow.window_y0 * 16 - 5, 10, 10};
+}
+
+static void StepThrows(int player) {
+  OwThrows *t = &g_ow.throws[player];
+  if (t->cooldown)
+    t->cooldown--;
+  uint32_t x = (uint32_t)g_ow.window_x0 * 16 + player_xpos + 8;
+  int y = g_ow.window_y0 * 16 + player_ypos + (player_current_power_up ? 16 : 24);
+  int dir = player_facing_direction & 1 ? 1 : -1;
+  if (t->pending && !player_current_state) {
+    if (t->pending == kOwItemHammer && !t->cooldown) {
+      t->hammer = (OwFlight){x, y, 0, dir, 0};
+      t->cooldown = kHammerCooldown;
+    } else if (t->pending == kOwItemBoomerang && !t->boomerang.dir) {
+      t->boomerang = (OwFlight){x, y, 0, dir, 0};
+    }
+  }
+  t->pending = 0;
+  OwFlight *h = &t->hammer, *b = &t->boomerang;
+  if (h->dir) {
+    OwHammerStep(h);
+    if (h->age >= 64 || HammerImpact(player, h, FlightBox(h)))
+      *h = (OwFlight){0};
+  }
+  if (b->dir) {
+    bool caught = OwBoomerangStep(b, x, y);
+    OwToolAttack(kOwItemBoomerang, &b->hits, FlightBox(b));
+    if (caught) {
+      if (OwMineLog())
+        printf("ow boomerang caught f%u p%d\n", g_ow.clock, player);
+      *b = (OwFlight){0};
+    }
+  }
+}
+
+static int BombPlayers(void) {
+  return g_simultaneous_coop ? OwZoneSlots() : 1;
+}
+
+// The rack follows its owner between zones. Recheck current claims at detonation.
+static bool OwBlastProtected(int slot, int x, int y) {
+  return !OwEditAllowed(slot, x - g_ow.window_x0, y - g_ow.window_y0) ||
+         OwBlastProtectedTile(OwTileAt(x, y - g_ow.window_y0));
+}
+
+static void Detonate(int slot, const OwBomb *b) {
+  int x = b->x - g_ow.window_x0, y = b->y - g_ow.window_y0;
+  uint16_t hits = 0;
+  OwToolAttack(kOwItemBomb, &hits, (OwToolRect){x * 16 - 24, y * 16 - 24, 65, 65});
+  for (int dy = -2; dy <= 2; dy++) {
+    for (int dx = -2; dx <= 2; dx++) {
+      int wx = b->x + dx, wy = b->y + dy;
+      if (!OwInBlast(dx * 16, dy * 16) || (unsigned)wy >= kOwWorldRows || OwBlastProtected(slot, wx, wy))
+        continue;
+      uint8_t tile = OwTileAt(wx, y + dy);
+      if (!OwItem(tile)->hardness)
+        continue;
+      // No drops. A rebase during the fuse can put cells outside the level table.
+      if ((unsigned)(x + dx) < kOwWindowW && (unsigned)(y + dy) < kOwWindowH)
+        OwSetTile(x + dx, y + dy, kMap16Blank);
+      else
+        OwStoreSet(&g_ow.edits, wx, wy, OwGenTile(g_ow.seed, wx, wy) == kOwAir ? kOwNoEdit : kOwAir);
+      if (OwMineLog() || getenv("SMW_OW_SCRIPT"))
+        printf("ow bomb f%u broke tile %d at %d,%d\n", g_ow.clock, tile, wx, wy);
+    }
+  }
+}
+
+void OwStepBombs(void) {
+  for (int p = 0; p < BombPlayers(); p++)
+    for (int i = 0; i < kBombSlots; i++) {
+      OwBomb *b = &g_ow.bombs[p].lit[i];
+      if (!b->fuse)
+        continue;
+      if (--b->fuse == 1)
+        Detonate(p, b);
+      else if (!b->fuse)
+        *b = (OwBomb){0};
+    }
+}
+
+// Fuse 1 marks this frame's blast until every player context has run.
+bool OwBlastHitsPlayer(void) {
+  for (int p = 0; p < BombPlayers(); p++)
+    for (int i = 0; i < kBombSlots; i++) {
+      const OwBomb *b = &g_ow.bombs[p].lit[i];
+      if (b->fuse == 1 && OwInBlast(player_xpos - (b->x - g_ow.window_x0) * 16,
+                                     player_ypos + (player_current_power_up ? 8 : 16) - (b->y - g_ow.window_y0) * 16))
+        return true;
+    }
+  return false;
+}
+
+static void PlaceBomb(int p, int x, int y) {
+  int o = AimTile(x, y);
+  if (!g_ow.bombs[p].pending || g_ow.dig_cooldown[p] || o < 0 || AimSolid(o))
+    return;
+  for (int i = 0; i < kBombSlots; i++) {
+    OwBomb *b = &g_ow.bombs[p].lit[i];
+    if (!b->fuse) {
+      *b = (OwBomb){g_ow.window_x0 + x, g_ow.window_y0 + y, kBombFuse + 1};
+      OwInvTakeSelected(&g_ow.inv[p]);
+      g_ow.dig_cooldown[p] = kOwDigCooldownFrames;
+      if (OwMineLog())
+        printf("ow bomb f%u lit p%d at %d,%d\n", g_ow.clock, p, b->x, b->y);
+      return;
+    }
+  }
+}
+
 void OwPlayerEdit(int player) {
+  StepThrows(player);
+  OwSwing *swing = &g_ow.swing[player];
+  if (swing->left && !--swing->left)
+    *swing = (OwSwing){0};
   if (g_ow.dig_cooldown[player])
     g_ow.dig_cooldown[player]--;
   if (player_current_state) {  // Hurt or dying: the mine is cancelled (the hurt path also clears it).
-    g_ow.mine_left[player] = 0;
+    OwMineCancel(player);
     g_ow.edit_mode[player] = kOwEditIdle;
     return;
   }
   int tx, ty;
   OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, (io_controller_hold1 & 8) != 0,
               (io_controller_hold1 & 4) != 0, player_current_power_up != 0, &tx, &ty);
+  if (OwInvSelectedItem(&g_ow.inv[player]) == kOwItemBomb) {
+    PlaceBomb(player, tx, ty);
+    g_ow.edit_mode[player] = kOwEditIdle;
+    return;
+  }
+  if (OwItem(swing->item)->tool.kind == kToolMelee) {
+    if (!swing->left)
+      swing->left = OwItem(swing->item)->tool.swing_frames;
+    OwToolRect box = OwToolHitBox(player);
+    OwToolAttack(swing->item, &swing->hits, box);
+    CutFoliage(box);
+    return;
+  }
   // A fresh Y press starts the mine; a running mine only continues (no restart on a re-run frame).
   if (io_controller_press1 & 0x40) {
+    uint8_t item = OwInvSelectedItem(&g_ow.inv[player]);
+    if (!g_ow.inv[player].open && OwItem(item)->tool.kind == kToolDig)
+      *swing = (OwSwing){item, OwItem(item)->tool.swing_frames, 0};
     if (OwMineStart(player, tx, ty))
       return;
     OwMineContinue(player, tx, ty);  // A press that cannot mine (air, undiggable) keeps the game's press.
@@ -236,5 +427,6 @@ void OwPlayerEdit(int player) {
 
 // Ticket 037: a hit cancels the mining of the hit player (loaded context, as in OwPlayerHurt).
 void OwMineCancel(int player) {
+  g_ow.swing[player] = (OwSwing){0};
   g_ow.mine_left[player] = 0;
 }

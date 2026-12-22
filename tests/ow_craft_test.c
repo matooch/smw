@@ -1,6 +1,7 @@
 #include "test.h"
 #include "ow_craft.h"
 #include "ow_items.h"
+#include "ow_gen2.h"
 #include <string.h>
 
 // The recipe producing `out`, or 0 when the table has none.
@@ -23,6 +24,43 @@ TEST_MAIN(
 		CHECK(r->out && OwItem(r->out)->kind != kKindNone);
 		for (int j = 0; j < 3 && r->in[j]; j++)
 			CHECK(OwItem(r->in[j])->kind != kKindNone);
+	}
+
+	memset(&v, 0, sizeof(v));
+	OwInvAdd(&v, kMatCoal);
+	OwInvAdd(&v, 33);
+	CHECK(Recipe(kOwItemBomb) && OwCraft(&v, Recipe(kOwItemBomb), BENCH_MASK));
+	CHECK(v.item[0] == kOwItemBomb && v.count[0] == 3 && !v.count[1]);
+
+	for (int id = kOwItemHammer; id <= kOwItemBoomerang; id++) {
+		const OwRecipe *r = Recipe(id);
+		CHECK(r && r->station == kStationBench);
+		if (!r) continue;
+		memset(&v, 0, sizeof(v));
+		v.item[0] = id == kOwItemHammer ? 33 : 34;  // Iron, silver.
+		v.count[0] = 1;
+		CHECK(!OwCraft(&v, r, BENCH_MASK));
+		v.count[0] = 2;
+		CHECK(!OwCraft(&v, r, FURNACE_MASK));
+		CHECK(OwCraft(&v, r, BENCH_MASK));
+		CHECK(v.item[0] == id && v.count[0] == 1);
+	}
+
+	// Swords need two bars. Shovels and axes also need one stone.
+	for (int id = kOwItemCopperSword; id <= 47; id++) {
+		const OwRecipe *r = Recipe(id);
+		CHECK(r && r->station == kStationBench);
+		if (!r) continue;
+		memset(&v, 0, sizeof(v));
+		v.item[0] = 32 + id % 4;
+		v.count[0] = 2;
+		if (id >= kOwItemCopperShovel) {
+			v.item[1] = kOwStone;
+			v.count[1] = 1;
+		}
+		CHECK(!OwCraft(&v, r, FURNACE_MASK));
+		CHECK(OwCraft(&v, r, BENCH_MASK));
+		CHECK(OwInvCount(&v, id) == 1 && !OwInvCount(&v, kOwStone) && !OwInvCount(&v, 32 + id % 4));
 	}
 
 	// OwInvCount counts over all 32 slots, hotbar and bag together.

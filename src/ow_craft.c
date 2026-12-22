@@ -1,6 +1,7 @@
 // Open-world recipes and pure crafting (ticket 038). Pure; see ow_craft.h.
 #include "ow_craft.h"
 #include "ow_items.h"
+#include "ow_gen2.h"
 
 // Item ids from the registry (src/ow_items.c); named here so the table reads clearly.
 enum { kItemDirt = 2, kItemStone = 3, kItemSand = 4, kItemClay = 6, kItemMud = 7,
@@ -26,6 +27,21 @@ const OwRecipe kOwRecipes[] = {
   { 49,                1, kStationBench, { kItemIronBar, kOwItemCopperPick }, { 6, 1, 0 } },
   { 50,                1, kStationBench, { kItemSilverBar, 49 },           { 6, 1, 0 } },
   { kOwItemGoldPick,   1, kStationBench, { kItemGoldBar, 50 },             { 6, 1, 0 } },
+  { kOwItemCopperShovel + 0, 1, kStationBench, { kItemCopperBar, kItemStone }, { 2, 1 } },
+  { kOwItemCopperAxe + 0, 1, kStationBench, { kItemCopperBar, kItemStone }, { 2, 1 } },
+  { kOwItemCopperShovel + 1, 1, kStationBench, { kItemIronBar, kItemStone }, { 2, 1 } },
+  { kOwItemCopperAxe + 1, 1, kStationBench, { kItemIronBar, kItemStone }, { 2, 1 } },
+  { kOwItemCopperShovel + 2, 1, kStationBench, { kItemSilverBar, kItemStone }, { 2, 1 } },
+  { kOwItemCopperAxe + 2, 1, kStationBench, { kItemSilverBar, kItemStone }, { 2, 1 } },
+  { kOwItemCopperShovel + 3, 1, kStationBench, { kItemGoldBar, kItemStone }, { 2, 1 } },
+  { kOwItemCopperAxe + 3, 1, kStationBench, { kItemGoldBar, kItemStone }, { 2, 1 } },
+  { kOwItemBomb, 3, kStationBench, { kMatCoal, kItemIronBar }, { 1, 1 } },
+  { kOwItemHammer, 1, kStationBench, { kItemIronBar }, { 2 } },
+  { kOwItemBoomerang, 1, kStationBench, { kItemSilverBar }, { 2 } },
+  { kOwItemCopperSword + 0, 1, kStationBench, { kItemCopperBar }, { 2 } },
+  { kOwItemCopperSword + 1, 1, kStationBench, { kItemIronBar }, { 2 } },
+  { kOwItemCopperSword + 2, 1, kStationBench, { kItemSilverBar }, { 2 } },
+  { kOwItemCopperSword + 3, 1, kStationBench, { kItemGoldBar }, { 2 } },
   // Power-ups at the bench.
   { kOwItemMushroom, 1, kStationBench, { kItemCopperBar, kItemMud }, { 2, 1, 0 } },
   { kOwItemFlower,   1, kStationBench, { kItemGoldBar, kOwItemGem }, { 3, 1, 0 } },

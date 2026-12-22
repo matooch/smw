@@ -21,6 +21,21 @@ static uint32_t g_rng = 12345;
 static uint32_t Rand(void) { return g_rng = g_rng * 1664525u + 1013904223u; }
 
 static void Run(void) {
+  // Script 19's surface. Cutting foliage leaves air and is reversible.
+  {
+    OwWorldEdits s = {0};
+    int cuts = 0;
+    for (int x = 0; x < 64; x++) {
+      int y = OwSurface2(1, x) - 1;
+      if (!OwHasFoliage(&s, 1, x, y)) continue;
+      OwStoreSet(&s, x, y, kOwAir);
+      CHECK(!OwHasFoliage(&s, 1, x, y) && OwWorldTile(&s, 1, x, y) == kOwAir);
+      CHECK(OwStoreSeek(&s, 0) && OwHasFoliage(&s, 1, x, y));
+      cuts++;
+    }
+    CHECK(cuts > 0);
+    OwStoreFree(&s);
+  }
   // With no edits OwWorldTile is OwWorldChunk's output at every column (no walls, ticket 107), also far out and negative.
   {
     static uint8_t ch[kOwChunk][kOwChunk];
