@@ -10,6 +10,7 @@
 #include "ow_puzzle.h"
 #include <stdbool.h>
 #include "ow_inv.h"
+#include "ow_pad.h"
 #include "ow_raid.h"
 #include "ow_throw.h"
 #include "ow_bomb.h"
@@ -23,7 +24,16 @@
 typedef struct OwSwing {
   uint8_t item, left;  // Latch the starting tool through hotbar changes.
   uint16_t hits;  // One bit per normal sprite slot.
+  uint8_t side, reserved;  // Toward the pointer: 1 left, 2 right. 0 follows the player's facing.
 } OwSwing;
+
+// One player's open-world buttons this frame (ticket 145), from their OwPad.
+typedef struct OwActs {
+  uint8_t held, press;  // kOwAct* buttons; press is the first frame.
+  uint8_t used;         // Buttons a screen, a talk or a tool has taken: ignored until released.
+  uint8_t aimed;        // wx, wy is the target; otherwise it is the block in front.
+  int32_t wx, wy;       // World tile under the pointer, set before anything moves in the frame.
+} OwActs;
 
 // All open-world state outside g_ram. Saved with rollback states and co-op checkpoints
 // (OwSaveLoad) and folded into the gameplay hash (OwHash), only while active. Later
@@ -36,7 +46,7 @@ typedef struct OwState {
   uint32_t coins[4];        // Balance follows the player in each live zone slot.
   OwHp hp[4];               // Per-player HP and armor (ticket 025). Filled by OwBoot; nothing calls it yet (026).
   uint16_t dig_cooldown[4];
-  uint8_t edit_mode[4];     // Latched X action per player (kOwEdit*), cleared on release.
+  OwActs acts[4];
   OwSwing swing[4];
   OwThrows throws[4];
   OwBombRack bombs[4];
@@ -44,7 +54,6 @@ typedef struct OwState {
   uint8_t mine_y[4];        // Row of the tile being mined (ticket 037).
   uint8_t mine_left[4];     // Frames left to mine it; 0 = not mining.
   uint8_t mine_total[4];    // Frames the mine started with (ticket 037): the progress bar's denominator.
-  uint8_t mine_held[4];     // Y was held this frame (ticket 037), saved before the mask removes it from the pad.
   int32_t window_x0;        // First world column in the level table (ticket 020); any int32, a multiple of kOwRebaseCols (107).
   uint16_t window_y0;       // World row of the level table's row 0 (ticket 102): fixed after the boot until the vertical re-base (103).
   uint8_t respawn_who;      // Player + 1 whose respawn needs the window moved to the surface (ticket 103), done at the next frame start; 0 = none.
@@ -119,9 +128,7 @@ void OwSaveLoad(struct SaveLoadInfo *sli);
 uint32_t OwHash(uint32_t h);  // FNV-1a continuation of h over the state.
 void OwBoot(void);            // Runs the whole boot-to-level sequence once.
 static inline uint8_t OwMergeMask(uint8_t m) { return g_ow.active ? m & ~0x40 : m; }  // Drops X from the X-into-Y merge.
-bool OwXPressed(void);        // X of the loaded player context (io_controller_press2 / hold2 bit 0x40).
-bool OwXHeld(void);
-// With player p loaded and its io_controller_* set: runs that player's L/R inventory input, and blanks the input while the inventory is open.
+// With player p loaded and its io_controller_* set: that player's buttons, screens and talks. Blanks the game's input while a screen is open.
 void OwPlayerInput(int p);
 void OwReturnHome(int player);
 void OwPlayerHurt(int damage);    // Open-world hit (ticket 026): with the hit player loaded, takes damage HP or calls the stock kill.

@@ -60,6 +60,8 @@ With a shared campaign, every game window automatically tries to reconnect when 
 
 In online simultaneous play (`--simultaneous` with `--coop-host` from the terminal), everyone plays the level together, each machine controlling its own player. Your own input takes effect at once. Every machine runs the whole game; another player's input is guessed until it arrives, and when a guess was wrong the game goes back to that frame and runs again with the real input (rollback), so a remote player can jump a little on screen. The host saves the shared campaign about every ten seconds. Opening the game menu does not pause simultaneous play. Add `--open-world SEED` to the host's command line to play the generated open world together: a plain `--coop-join` receives the mode and seed from the host.
 
+The open world has its own controls. Mouse and keyboard: WASD moves, Space jumps, R spin jumps, Shift runs (hold it to carry a shell, let go to throw), the pointer aims within 5 tiles, left click breaks or hits, right click places, talks and opens, the wheel or 1-8 choose the hotbar slot, E is the inventory, C crafting, F the power-up, Z the zoom, Esc the menu. Controller: left stick moves (click it to run), A jumps, B spin jumps, the right trigger breaks, the left trigger places, talks and opens, the right stick aims (click it for the power-up), the bumpers choose the slot, Y is the inventory, X crafting, D-pad up the zoom, Menu the menu. In local co-op with fewer controllers than players, player 1 has the mouse and keyboard.
+
 Without a shared campaign, a dropped connection ends the session. A sync error stops play. Share the terminal output when reporting a test failure.
 
 ## Local multiplayer

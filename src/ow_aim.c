@@ -24,10 +24,6 @@ bool OwHasSolidNeighbour(bool l, bool r, bool u, bool d) {
 	return l || r || u || d;
 }
 
-int OwEditLatch(bool allowed, bool solid) {
-	return !allowed ? kOwEditNone : solid ? kOwEditDig : kOwEditPlace;
-}
-
 void OwAimAnchor(int xpos, int ypos, int *cx, int *cy) {
 	*cx = (xpos + 8) >> 4;
 	*cy = (ypos + 24) >> 4;

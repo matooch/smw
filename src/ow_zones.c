@@ -203,7 +203,7 @@ static void SwapOwSlot(int a, int b) {
   g_ow.f[a] = g_ow.f[b]; \
   memcpy(&g_ow.f[b], tmp, sizeof(tmp)); \
 } while (0)
-  SW(inv); SW(hp); SW(coins); SW(dig_cooldown); SW(edit_mode); SW(mine_x); SW(mine_y); SW(mine_left); SW(mine_total); SW(mine_held); SW(swing); SW(throws); SW(bombs);
+  SW(inv); SW(hp); SW(coins); SW(dig_cooldown); SW(acts); SW(mine_x); SW(mine_y); SW(mine_left); SW(mine_total); SW(swing); SW(throws); SW(bombs);
 #undef SW
 }
 
@@ -271,13 +271,14 @@ static void Merge(int a, int b) {
     OwInv inv = g_ow.inv[i];
     uint32_t coins = g_ow.coins[i];
     OwHp hp = g_ow.hp[i];
-    int cooldown = g_ow.dig_cooldown[i], mode = g_ow.edit_mode[i], mx = g_ow.mine_x[i];
+    OwActs acts = g_ow.acts[i];
+    int cooldown = g_ow.dig_cooldown[i], mx = g_ow.mine_x[i];
     int my = g_ow.mine_y[i] + src->y0 - dst->y0;
     OwSwing swing = g_ow.swing[i];
     OwBombRack bombs = g_ow.bombs[i];
     OwThrows throws = g_ow.throws[i];
     throws.boomerang.hits = 0;  // Sprite slots belong to the destination zone.
-    int left = g_ow.mine_left[i], total = g_ow.mine_total[i], held = g_ow.mine_held[i];
+    int left = g_ow.mine_left[i], total = g_ow.mine_total[i];
     Enter(a);
     int s = dst->nslots++;
     dst->slot_player[s] = src->slot_player[i];
@@ -287,13 +288,13 @@ static void Merge(int a, int b) {
     *(uint16 *)SmwPlayerCtxByte(s, &player_ypos) = *(uint16 *)SmwPlayerCtxByte(s, &player_current_ypos) = src->wy[i] - dst->y0 * 16;
     g_ow.coins[s] = coins;
     g_ow.inv[s] = inv, g_ow.hp[s] = hp;
-    g_ow.dig_cooldown[s] = cooldown, g_ow.edit_mode[s] = mode;
+    g_ow.dig_cooldown[s] = cooldown, g_ow.acts[s] = acts;
     g_ow.mine_x[s] = mx, g_ow.mine_y[s] = my;
     g_ow.mine_left[s] = (unsigned)my < kOwWindowH ? left : 0;
     g_ow.swing[s] = swing;
     g_ow.throws[s] = throws;
     g_ow.bombs[s] = bombs;
-    g_ow.mine_total[s] = total, g_ow.mine_held[s] = held;
+    g_ow.mine_total[s] = total;
     SaveLive(a);
   }
   memset(src, 0, sizeof(*src));
@@ -767,8 +768,14 @@ bool OwZonesPad(uint32_t *inputs) {
   for (int p = 0; p < 2; p++) {
     unsigned d = t - kDig[p];
     if (t >= kDig[p] && d < 70)
-      pad[p] = d < 24 ? 0 : (d < 60 ? 0x22 : 0);
+      pad[p] = d < 24 ? 0 : (d < 60 ? 0x20 | kPadBreak : 0);
   }
+  OwPad ow[4];
+  for (int p = 0; p < 4; p++) {
+    ow[p] = OwPadFromScript(pad[p]);
+    pad[p] &= 0xfff;
+  }
+  RtlSetOwPads(ow);
   *inputs = (*inputs & 0xC0000000u) | pad[0] | pad[1] << 12;
   RtlSetExtraInputs(pad[2] | pad[3] << 12);
   return true;

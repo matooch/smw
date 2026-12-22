@@ -19,7 +19,6 @@ TEST_MAIN(
 	CHECK(OwDigAllowed(512, 0, 5) && OwDigAllowed(512, 1, 5) && OwDigAllowed(512, 510, 5) && OwDigAllowed(512, 511, 5));  // Mid-world window edges are not walls.
 	CHECK(!OwDigAllowed(512, -1, 5) && !OwDigAllowed(512, 512, 5));  // Outside the window.
 	CHECK(OwDigAllowed(0, 20, 24) && !OwDigAllowed(0, 20, 26) && !OwDigAllowed(0, 20, 0) && !OwDigAllowed(0, 20, -1) && !OwDigAllowed(0, 20, 27));
-	CHECK(OwEditLatch(1, 1) == kOwEditDig && OwEditLatch(1, 0) == kOwEditPlace && OwEditLatch(0, 0) == kOwEditNone);
 	// Ticket 041: a place needs at least one of the four neighbours solid; mid-air (all four false) is refused.
 	CHECK(OwHasSolidNeighbour(1, 0, 0, 0) && OwHasSolidNeighbour(0, 1, 0, 0) && OwHasSolidNeighbour(0, 0, 1, 0) &&
 	      OwHasSolidNeighbour(0, 0, 0, 1));

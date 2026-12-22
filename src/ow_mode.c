@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "ow_craft.h"
 #include "ow_trade.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
@@ -51,7 +52,7 @@ bool OwIsResident(int player, int32_t village) {
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return;
   X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(no_build); X(puzzle); X(raids);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
@@ -73,7 +74,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return h;
   X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(no_build); X(puzzle); X(raids);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
@@ -429,13 +430,13 @@ bool OwWalkPad(uint32_t *pad) {
       printf("ow walk: tick %u hole %d (column %d, row %d) on the way back: %s\n", f, i, hx[i], hy[i], OwTileAt(hx[i], hy[i]) == kOwAir ? "there" : "MISSING");
     }
   }
-  *pad = (dir > 0 ? 0x80 : 0x40) | (f % 40 < 16 ? 0x1 : 0);  // Walk, run, jump in bursts (no Y: the mine below needs a fresh press edge).
+  *pad = (dir > 0 ? 0x80 : 0x40) | (f % 40 < 16 ? 0x1 : 0);  // Walk, run, jump in bursts (no break: the mine below needs a fresh press edge).
   if (dig) {
     *pad = 0;
     if (dig > 24)
-      *pad = 0;  // Stand still, Y not held: the fresh press below is a new edge.
+      *pad = 0;  // Stand still: the fresh press below is a new edge.
     else
-      *pad = 0x20 | 0x2;  // Down + Y held: the fresh press starts the mine and the hold runs it to its end.
+      *pad = 0x20 | kPadBreak;  // Down + break held: the fresh press starts the mine and the hold runs it to its end.
     if (dig == 6) {
       hx[hole] = wx;
       hy[hole] = ((int16)player_ypos + 32) >> 4;
@@ -665,6 +666,20 @@ static void OwRefillStep(void) {
   }
 }
 
+// Ticket 145: the pointer is an offset from where each player stood when their machine drew the last frame, so it is
+// made a world tile here, before the window or anyone moves.
+static void OwAimLatch(void) {
+  for (int p = 0; p < 4; p++) {
+    const OwPad *in = RtlOwPad(p);
+    OwActs *a = &g_ow.acts[p];
+    int cx, cy;
+    a->aimed = (in->act & kOwActAim) != 0;
+    OwAimAnchor((int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos), &cx, &cy);
+    a->wx = a->aimed ? g_ow.window_x0 + cx + in->ax : 0;
+    a->wy = a->aimed ? g_ow.window_y0 + cy + in->ay : 0;
+  }
+}
+
 // Called every frame from InitAndMainLoop_ProcessGameMode while g_ow.active. The first
 // frame runs OwBoot (which leaves misc_game_mode at 18); later frames return at once, so
 // the stock mode dispatch runs the level load unchanged.
@@ -700,6 +715,7 @@ void OwBootStep(void) {
     player_yspeed = 0;
   }
   if (misc_game_mode == 20) {
+    OwAimLatch();
     OwRebaseStep();
     if (g_ow.clock == 120 && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21) {
       int x, y;
@@ -717,8 +733,19 @@ void OwBootStep(void) {
   }
 }
 
-bool OwXPressed(void) { return (io_controller_press2 & 0x40) != 0; }
-bool OwXHeld(void) { return (io_controller_hold2 & 0x40) != 0; }
+// The game gets no input this frame, and buttons held now do nothing until they are pressed again.
+static void OwTakeInput(int p) {
+  OwActs *a = &g_ow.acts[p];
+  a->used |= a->held;
+  a->held = a->press = 0;
+  io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+}
+
+// A pointer uses what it is on; without one, the nearest thing beside the player.
+static bool OwAimOn(int p, uint8_t tile) {
+  int tx, ty;
+  return !g_ow.acts[p].aimed || (OwPlayerTarget(p, &tx, &ty) && OwTileAt(g_ow.window_x0 + tx, ty) == tile);
+}
 
 // Ticket 126: a bed tile at the loaded player's feet or directly beside them. Beds stand in village houses
 // one tile above the floor (ow_village.c HouseTile), and are passable, so the player can stand in one.
@@ -737,7 +764,7 @@ static bool OwAtBed(int *col, int *row) {
   return false;
 }
 
-static bool ChestInput(int player, int slot, bool open, uint8_t press) {
+static bool ChestInput(int player, int slot, bool open, uint8_t press, uint8_t cell, bool confirm, bool back) {
   OwChests *s = &g_ow.chests;
   OwChestMenu *m = &s->menu[player];
   if (player_current_state || misc_game_mode != 20) {
@@ -745,15 +772,19 @@ static bool ChestInput(int player, int slot, bool open, uint8_t press) {
     return false;
   }
   if (!m->index && !open) return false;
-  int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
-  int row = ((int16)player_ypos + 32) >> 4;
+  int col = (((int16)player_xpos + 8) >> 4), row = ((int16)player_ypos + 32) >> 4;
   if (!m->index) {
-    for (int dy = -1; dy <= 0; dy++)
-      for (int dx = -1; dx <= 1; dx++) {
-        int x = col + dx, y = g_ow.window_y0 + row + dy;
-        if (OwTileAt(x, row + dy) != kOwChest || !OwChestAccess(&g_ow.claims, player, g_ow.seed, x, y))
+    int tx, ty, x0 = col - 1, x1 = col + 1, y0 = row - 1, y1 = row;
+    if (g_ow.acts[slot].aimed) {
+      if (!OwPlayerTarget(slot, &tx, &ty)) return false;
+      x0 = x1 = tx, y0 = y1 = ty;
+    }
+    for (int y = y0; y <= y1; y++)
+      for (int x = x0; x <= x1; x++) {
+        int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
+        if (OwTileAt(wx, y) != kOwChest || !OwChestAccess(&g_ow.claims, player, g_ow.seed, wx, wy))
           continue;
-        OwChest *c = OwChestOpen(&s->table, g_ow.seed, x, y);
+        OwChest *c = OwChestOpen(&s->table, g_ow.seed, wx, wy);
         if (c) m->index = c - s->table.entries + 1;
         return true;
       }
@@ -762,12 +793,15 @@ static bool ChestInput(int player, int slot, bool open, uint8_t press) {
   OwChest *c = &s->table.entries[m->index - 1];
   OwInv *v = &g_ow.inv[slot];
   int y = c->y - g_ow.window_y0;
-  bool confirm = io_controller_press2 & 0x80;
-  if (((press & 0x80) && !confirm) || abs(c->x - col) > 1 || y < row - 1 || y > row ||
+  if (back || !OwInReach(c->x - g_ow.window_x0 - col, y - (row - 1)) ||
       OwTileAt(c->x, y) != kOwChest || !OwChestAccess(&g_ow.claims, player, g_ow.seed, c->x, c->y)) {
     *m = (OwChestMenu){0};
     v->quiet = 1;
   } else {
+    if (cell && cell <= kChestSlots + kOwSlots) {
+      m->side = cell > kChestSlots;
+      m->row = cell - 1 - (m->side ? kChestSlots : 0);
+    }
     if (press & 3) m->side = press & 1;
     int n = m->side ? kOwSlots : kChestSlots;
     m->row = (m->row + n + (press >> 2 & 1) - (press >> 3 & 1)) % n;
@@ -777,6 +811,18 @@ static bool ChestInput(int player, int slot, bool open, uint8_t press) {
 }
 
 void OwPlayerInput(int p) {
+  // Ticket 145: move and jump are SNES buttons (Y only runs), the rest comes in the player's OwPad.
+  OwActs *a = &g_ow.acts[p];
+  const OwPad *in = RtlOwPad(p);
+  uint8_t held = in->act & kOwActButtons;
+  a->used &= held;
+  held &= ~a->used;
+  a->press = held & ~a->held;
+  a->held = held;
+  // The game fires, spins the cape and sends out Yoshi's tongue on a new Y; that is the power-up button now.
+  io_controller_press1 = (io_controller_press1 & ~0x40) | (a->press & kOwActPower ? 0x40 : 0);
+  io_controller_hold2 &= 0x80;  // X, L and R do nothing.
+  io_controller_press2 &= 0x80;
   g_ow.bombs[p].pending = 0;
   if (OwBlastHitsPlayer())
     OwPlayerHurt(2);
@@ -785,7 +831,12 @@ void OwPlayerInput(int p) {
   OwInv *v = &g_ow.inv[p];
   if (g_ow.active && !player_current_state)  // The equip slot is the power-up, every frame (ticket 029): hits never take it away.
     player_current_power_up = OwItemPowerUp(v->equip);
-  uint8_t was = v->open, press = io_controller_press1;  // Raw pad, before the mask below: the screen's controls.
+  uint8_t was = v->open, press = io_controller_press1;
+  // Screens and talks: jump or a click on a row confirms, spin jump or an inventory button closes.
+  bool use = (a->press & kOwActPlace) != 0;
+  bool spin = io_controller_press2 & 0x80;  // Spin jump also sets the jump bit.
+  bool confirm = ((press & 0x80) && !spin) || (a->press & kOwActBreak && in->cell);
+  bool back = spin || (a->press & (kOwActInv | kOwActCraft));
   int bed_col, bed_row;  // The bed tile the sleep press finds (ticket 133).
   if (v->quiet && !(io_controller_hold1 & 0x80))
     v->quiet = 0;
@@ -794,28 +845,26 @@ void OwPlayerInput(int p) {
   const char *kill_frame = getenv("SMW_OW_KILL");
   if (kill_frame && player == 0 && misc_game_mode == 20 && snes_frame_counter == strtoul(kill_frame, NULL, 10))
     DamagePlayer_Kill();
-  if (ChestInput(player, p, !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && (press & 8), press)) {
-    g_ow.mine_held[p] = 0;
+  if (ChestInput(player, p, !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && use, press, in->cell, confirm, back)) {
     player_xspeed = player_yspeed = 0;
-    io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+    OwTakeInput(p);
     return;
   }
-  // Ticket 126 (VILLAGES.md §2/§7): at night, a player on or next to a bed who presses Up sleeps; while
+  // Ticket 126 (VILLAGES.md §2/§7): at night, a player on or next to a bed who uses it sleeps; while
   // sleeping the input is ignored and any button press wakes them. When every player in the zone sleeps, the
   // clock jumps to dawn - the next multiple of kOwDayFrames, where the phase is 0 and OwIsNight is false -
   // and everyone wakes (default V5). Sleeping also sets the bed respawn point (ticket 133); on respawn
   // the claimed house still comes first (114), then the bed, then the world spawn.
   if (g_ow.sleeping[player]) {
-    if (io_controller_press1 || io_controller_press2) {
+    if (press || io_controller_press2 || a->press) {
       g_ow.sleeping[player] = 0;  // Woken by a button; that press reaches the game.
     } else {
-      g_ow.mine_held[p] = 0;
       player_xspeed = player_yspeed = 0;
-      io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+      OwTakeInput(p);
       return;
     }
   } else if (!player_current_state && misc_game_mode == 20 && OwIsNight(g_ow.clock) &&
-             (press & 8) && OwAtBed(&bed_col, &bed_row)) {
+             use && !was && OwAimOn(p, kOwBed) && OwAtBed(&bed_col, &bed_row)) {
     // Ticket 133: the bed the player slept in becomes their bed respawn point (the innkeeper's bed
     // sets the respawn, VILLAGES.md §2). A claimed house still takes precedence on respawn (114).
     g_ow.beds.x[player] = bed_col, g_ow.beds.y[player] = bed_row, g_ow.beds.valid[player] = 1;
@@ -829,23 +878,28 @@ void OwPlayerInput(int p) {
       for (int q = 0; q < OwZoneSlots(); q++)
         g_ow.sleeping[OwZonePlayer(q)] = 0;
     }
-    g_ow.mine_held[p] = 0;
     player_xspeed = player_yspeed = 0;
-    io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+    OwTakeInput(p);
     return;
   }
   if (player_current_state || misc_game_mode != 20) {
     if (player_current_state == 9)
       *talk = (OwTalk){0};
-  } else if (talk->line || (!was && !v->quiet && (press & 8))) {
+  } else if (talk->line || (!was && !v->quiet && use)) {
+    bool click = confirm || (a->press & (kOwActBreak | kOwActPlace));  // A line of talk goes on with a click anywhere.
     if (!talk->line) {
-      const OwNpc *npc = OwNpcTalkTarget(&g_ow.town, g_ow.window_x0, g_ow.window_y0,
-                                         (int16)player_xpos + 8, (int16)player_ypos + 32);
+      int x = (int16)player_xpos + 8, feet = (int16)player_ypos + 32, tx, ty;
+      bool ok = true;
+      if (a->aimed) {
+        ok = OwPlayerTarget(p, &tx, &ty);
+        x = tx * 16 + 8, feet = ty * 16 + 16;
+      }
+      const OwNpc *npc = ok ? OwNpcTalkTarget(&g_ow.town, g_ow.window_x0, g_ow.window_y0, x, feet) : NULL;
       if (npc)
         OwTalkStart(&g_ow.dialogue, player, g_ow.town.left, npc, npc->id == kOwCaveTrader ? 0 : g_ow.clock);
     } else if (talk->line == kOwLiveLine) {
-      if ((press | io_controller_press2) & 0x80) {
-        if ((io_controller_press2 & 0x80) && g_ow.town.count) {
+      if (click || back) {
+        if (!back && g_ow.town.count) {
           OwVillage village = OwVillageAt(g_ow.seed, g_ow.town.left);
           int x = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
           bool ok = OwClaim(&g_ow.claims, player, &village, x);
@@ -857,87 +911,99 @@ void OwPlayerInput(int p) {
         v->quiet = 1;
       }
     } else if (OwShopOpen(talk->line)) {
-      if ((press & 0x80) && !(io_controller_press2 & 0x80)) {
+      if (back) {
         *talk = (OwTalk){0};
         v->quiet = 1;
-      } else if (!OwRaidClosed(&g_ow.raids, g_ow.town.left, g_ow.clock) &&
-                 ((press & 15) || (io_controller_press2 & 0x80))) {
+      } else if (!OwRaidClosed(&g_ow.raids, g_ow.town.left, g_ow.clock) && ((press & 15) || in->cell || confirm)) {
+        if (in->cell && talk->line == kOwUpgrade)
+          talk->cursor = in->cell - 1;
+        else if (in->cell)
+          talk->line = in->cell > kOwStockMax ? kOwSell : kOwBuy,
+          talk->cursor = in->cell - 1 - (in->cell > kOwStockMax ? kOwStockMax : 0);
         OwTradeInput(talk, g_ow.seed, v, &g_ow.coins[p], (press & 1) - (press >> 1 & 1),
-                     (press >> 2 & 1) - (press >> 3 & 1), io_controller_press2 & 0x80,
+                     (press >> 2 & 1) - (press >> 3 & 1), confirm,
                      OwIsResident(player, g_ow.town.left));
       }
-    } else if ((press | io_controller_press2) & 0x80) {
-      if ((talk->line == kOwTradeLine || talk->line == kOwUpgradeLine) && !(io_controller_press2 & 0x80))
+    } else if (click || back) {
+      if ((talk->line == kOwTradeLine || talk->line == kOwUpgradeLine) && back)
         *talk = (OwTalk){0};
       else
         OwTalkAdvance(talk);
       v->quiet = !talk->line;
     }
     if (talk->line || v->quiet) {
-      g_ow.mine_held[p] = 0;
       player_xspeed = player_yspeed = 0;
-      io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+      OwTakeInput(p);
       return;
     }
   }
+  // Run held picks up a shell and letting go throws it, as in SMW. Break throws it too: a controller's run is a toggle.
+  if (player_carrying_something_flag1 && !was && !player_current_state && (a->press & kOwActBreak)) {
+    io_controller_hold1 &= ~0x40;
+    a->used |= kOwActBreak;
+    a->held &= ~kOwActBreak, a->press &= ~kOwActBreak;
+  }
   // Give nearby parts priority over mining, bombs and held tools.
-  if (g_ow.puzzle.count && !was && !v->quiet && !player_current_state && (press & 0x48) &&
-      OwPuzzleInteract(p, press)) {
+  if (g_ow.puzzle.count && !was && !v->quiet && !player_current_state &&
+      (a->press & (kOwActBreak | kOwActPlace)) && OwPuzzleInteract(p, a->press)) {
     OwMineCancel(p);
-    press &= ~0x48;
-    io_controller_press1 &= ~0x48;
-    io_controller_hold1 &= ~0x40;
+    a->used |= a->held & (kOwActBreak | kOwActPlace);
+    a->held &= ~a->used, a->press &= ~a->used;
   }
-  // Ticket 037: while this player is mining, mask Y from the game input (before SMW's player code reads
-  // it, so Mario does not run or throw while the mine counts down). The fresh press that started the mine
-  // is already gone by the next NMI poll (the mask removed it from hold1), so only a running mine masks.
-  // mine_held remembers whether Y was held this frame, for the continue check in OwPlayerEdit.
-  g_ow.mine_held[p] = (io_controller_hold1 & 0x40) != 0;
-  if (g_ow.mine_left[p]) {
-    io_controller_hold1 &= ~0x40;
-    io_controller_press1 &= ~0x40;
+  if (in->slot && !was)
+    v->selected = (in->slot - 1) % kOwHotbar;
+  if (a->press & (kOwActInv | kOwActCraft)) {
+    uint8_t page = (a->press & kOwActCraft) != 0;
+    if (was && page && !v->page) {
+      OwInvPageFlip(v);
+    } else {
+      v->open = !was;
+      v->quiet = was;
+      if (!was) v->page = page;
+    }
   }
-  OwInvInput(v, (io_controller_hold2 >> 5 & kOwBtnL) | (io_controller_hold2 >> 3 & kOwBtnR));  // L = 0x20, R = 0x10.
-  io_controller_hold2 &= ~0x30;  // L/R do nothing else in open-world mode.
-  io_controller_press2 &= ~0x30;
   if (v->open && !was)  // Offline: one screen at a time.
     for (int q = 0; q < 4; q++)
       if (q != p && g_ow.inv[q].open)
         v->open = 0;
-  if (was && v->open) {  // D-pad right 1, left 2, down 4, up 8; Y 0x40; B 0x80 (A too: the game merges them).
-    if (v->page) {  // Crafting page (ticket 039): Up / Down move the recipe cursor, Y crafts it.
+  if (was && v->open) {  // D-pad right 1, left 2, down 4, up 8.
+    if (v->page) {  // Crafting page (ticket 039).
+      if (in->cell && in->cell <= kOwRecipeCount)
+        v->rcursor = in->cell - 1;
       OwInvRecipeMove(v, (press >> 2 & 1) - (press >> 3 & 1));
-      if (press & 0x40)
+      if (confirm)
         OwInvCraftPick(v);
     } else {
+      if (in->cell && in->cell <= kOwSlots + 1)  // The equip cell comes after the slots.
+        v->cursor = in->cell - 1;
       OwInvCursor(v, (press & 1) - (press >> 1 & 1), (press >> 2 & 1) - (press >> 3 & 1));
-      if (press & 0x40)
+      if (confirm)
         OwInvPick(v);
     }
-    if (press & 0x80)
+    if (io_controller_press2 & 0x80)
       v->open = 0, v->quiet = 1;
   }
   if (was && !v->open)
     OwInvReturnHeld(v);
-  // Consume the tool press before SMW can also fire or spin. Latch it
-  // until OwPlayerEdit runs with the updated position and facing.
-  uint8_t selected = OwInvSelectedItem(v);
-  if (!was && !v->open && !v->quiet && !player_current_state && misc_game_mode == 20 && selected == kOwItemBomb) {
-    g_ow.mine_left[p] = 0;
-    g_ow.bombs[p].pending = (press & 0x40) || OwXPressed();
-    io_controller_press1 &= ~0x40;
+  if (was || v->open || v->quiet) {  // The close frame and the frames until jump is up reach the game as no input.
+    OwTakeInput(p);
+    return;
   }
-  if (!was && !v->open && !v->quiet && !player_current_state && misc_game_mode == 20 &&
-      (OwItem(selected)->tool.kind == kToolMelee || OwItem(selected)->tool.kind == kToolThrow)) {
+  // Latch the held item's use until OwPlayerEdit runs with the updated position.
+  uint8_t selected = OwInvSelectedItem(v), kind = OwItem(selected)->tool.kind;
+  if (player_current_state || misc_game_mode != 20)
+    return;
+  if (kind == kToolBomb)
+    g_ow.bombs[p].pending = (a->press & kOwActPlace) != 0;
+  if (kind == kToolMelee || kind == kToolThrow) {
     g_ow.mine_left[p] = 0;
-    if ((press & 0x40) && !g_ow.swing[p].left) {
-      if (OwItem(selected)->tool.kind == kToolThrow)
+    if ((a->press & kOwActBreak) && !g_ow.swing[p].left) {
+      if (kind == kToolThrow)
         g_ow.throws[p].pending = selected;
       else
-        g_ow.swing[p].item = selected;
+        g_ow.swing[p] = (OwSwing){ .item = selected, .side = OwAimSide(p) };
     }
-    io_controller_press1 &= ~0x40;
+    a->used |= a->held & kOwActBreak;  // These never mine.
+    a->held &= ~kOwActBreak, a->press &= ~kOwActBreak;
   }
-  if (was || v->open || v->quiet)  // The close frame and the frames until B is up reach the game as no input.
-    io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
 }

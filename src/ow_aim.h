@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-enum { kOwDigCooldownFrames = 12 };
+enum { kOwDigCooldownFrames = 12, kOwMineGapFrames = 6 };  // Between two placed blocks; between two blocks mined with one press.
 
 // Target tile (column tx, row ty) from the player's pixel position. ypos is the game's player_ypos
 // (feet = ypos + 32); big = power-up != 0 (small Mario's head is 16 lower). Up beats Down; neither = in front.
@@ -17,10 +17,6 @@ bool OwDigAllowed(int x0, int tx, int ty);
 // Ticket 041: a place is allowed only where the new block touches an existing solid tile (Minecraft/Terraria).
 // True when at least one of the four neighbours (left, right, above, below) is solid.
 bool OwHasSolidNeighbour(bool l, bool r, bool u, bool d);
-
-// Edit action latched on the first frame of an X press (stays until X is released).
-enum { kOwEditIdle = 0, kOwEditDig, kOwEditPlace, kOwEditNone };
-int OwEditLatch(bool allowed, bool solid);
 
 // Ticket 145: an aim is a tile offset from the player's own tile, in reach up to 5 tiles away (a circle, 5.5 tiles).
 enum { kOwReach = 5 };

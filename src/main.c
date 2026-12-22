@@ -31,6 +31,8 @@
 #include "ow_village.h"
 #include "ow_zones.h"
 #include "ow_hud.h"
+#include "ow_aim.h"
+#include "ow_input.h"
 #include "ow_level.h"
 #include "ow_saveio.h"
 #include "ow_clock.h"
@@ -205,6 +207,8 @@ static SDL_HitTestResult HitTestCallback(SDL_Window *win, const SDL_Point *pt, v
 
   if ((SDL_GetModState() & KMOD_CTRL) != 0)
     return SDL_HITTEST_DRAGGABLE;
+  if (g_ow.active)
+    return SDL_HITTEST_NORMAL;  // The mouse aims all the way to the edge.
 
   int w, h;
   SDL_GetWindowSize(win, &w, &h);
@@ -615,6 +619,7 @@ void MkDir(const char *s) {
 
 static void ClearInputState(void) {
   g_input_state = g_turbo = 0;
+  OwInputClear();
   for (int i = 0; i < kMaxLocalPlayers; i++) {
     g_gamepad[i].axis_buttons = 0;
     g_gamepad[i].modifiers = 0;
@@ -780,31 +785,234 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 // and SMW_OW_LOG this checks enemy HP (ticket 053).
 // SMW_OW_SCRIPT=24: sleep check (ticket 126; use SMW_OW_FINDVILLAGE=1 SMW_OW_CLOCK=24000): walk left from the
 //   village spawn to the bed in house 0, tap Up at night; prints the clock before and after the jump to dawn.
+static OwPad g_script_aim;  // The aim that goes with the script pad.
+
+static OwPad OwScriptRecord(uint32 pad) {
+  OwPad ow = OwPadFromScript(pad);
+  ow.act |= g_script_aim.act, ow.ax = g_script_aim.ax, ow.ay = g_script_aim.ay;
+  return ow;
+}
+
+// SMW_OW_SCRIPT=30: synthetic mouse, key and wheel events, to test the way from the window to the simulation at any
+// zoom, window size and width. Use SMW_OW_GIVE=1.
+static void PushMouse(uint32 type, int button, int x, int y) {  // At picture pixel (x, y), as MenuMousePosition gives.
+  int w, h;
+  SDL_GetWindowSize(g_window, &w, &h);
+  int fw = g_config.ignore_aspect_ratio ? w : IntMin(w, h * g_snes_width / g_snes_height);
+  int fh = g_config.ignore_aspect_ratio ? h : IntMin(h, w * g_snes_height / g_snes_width);
+  SDL_Event e = { .type = type };
+  int wx = (w - fw) / 2 + (2 * (x + (g_snes_width - 256) / 2) + 1) * fw / (2 * g_snes_width);
+  int wy = (h - fh) / 2 + (2 * y + 1) * fh / (2 * g_snes_height);
+  if (type == SDL_MOUSEMOTION) {
+    e.motion.windowID = SDL_GetWindowID(g_window);
+    e.motion.x = wx, e.motion.y = wy;
+  } else {
+    e.button.windowID = SDL_GetWindowID(g_window);
+    e.button.button = button;
+    e.button.state = type == SDL_MOUSEBUTTONDOWN;
+    e.button.x = wx, e.button.y = wy;
+  }
+  SDL_PushEvent(&e);
+}
+
+static void PushKey(SDL_Keycode key, bool down) {
+  SDL_Event e = { .type = down ? SDL_KEYDOWN : SDL_KEYUP };
+  e.key.windowID = SDL_GetWindowID(g_window);
+  e.key.keysym.sym = key;
+  SDL_PushEvent(&e);
+}
+
+// SMW_OW_SCRIPT=31 (keys) and 32 (controller 1, through its handlers) with SMW_OW_SPAWN=id,x,y: stun the spawned
+// enemy, run into it to pick it up, carry it and throw it. 32 also aims, mines and places with the stick and triggers.
+static void HandleGamepadInput(GamepadInfo *gi, int button, bool pressed);
+static void HandleGamepadAxisInput(GamepadInfo *gi, int axis, Sint16 value);
+static void OwCarryScript(unsigned tick, bool pad) {
+  static int k = -1, carried;
+  GamepadInfo *gi = &g_gamepad[0];
+  for (int i = 0; i < 12 && k < 0 && tick > 370; i++)
+    if (spr_current_status[i] == 8)
+      k = i;
+  // Hold it stunned where it stands, until it is carried. After the first self-check, whose replay has no such write.
+  if (k >= 0 && !carried && tick > 370) {
+    if (spr_current_status[k] == 11) {
+      carried = tick;
+      printf("ow carry t%u: slot %d id %02x picked up\n", tick, k, spr_spriteid[k]);
+    } else {
+      spr_current_status[k] = 9;
+      spr_decrementing_table1540[k] = 255;
+    }
+  }
+  if (tick == 380) {
+    if (pad) {
+      HandleGamepadInput(gi, kGamepadBtn_L3, true), HandleGamepadInput(gi, kGamepadBtn_L3, false);
+      HandleGamepadAxisInput(gi, SDL_CONTROLLER_AXIS_LEFTX, 30000);
+    } else {
+      PushKey(SDLK_LSHIFT, true), PushKey(SDLK_d, true);
+    }
+  }
+  if (!carried && tick == 600)
+    printf("ow carry t%u: FAIL, never picked up (slot %d status %d)\n", tick, k, k < 0 ? 0 : spr_current_status[k]);
+  if (carried && tick == carried + 30u) {
+    printf("ow carry t%u: status %d, letting go\n", tick, spr_current_status[k]);
+    if (pad)
+      HandleGamepadAxisInput(gi, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 30000);
+    else
+      PushKey(SDLK_LSHIFT, false);
+  }
+  if (carried && tick == carried + 34u) {
+    printf("ow carry t%u: status %d speed %d\n", tick, spr_current_status[k], (int8)spr_xspeed[k]);
+    if (pad)
+      HandleGamepadAxisInput(gi, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 0), HandleGamepadAxisInput(gi, SDL_CONTROLLER_AXIS_LEFTX, 0);
+    else
+      PushKey(SDLK_d, false);
+  }
+  if (pad) {
+    static const struct { uint16 tick; uint8 axis; int16 value; } kAxes[] = {
+      {200, SDL_CONTROLLER_AXIS_RIGHTX, 15000}, {200, SDL_CONTROLLER_AXIS_RIGHTY, 9000},  // Two right, one down.
+      {210, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 30000}, {240, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 0},
+      {250, SDL_CONTROLLER_AXIS_TRIGGERLEFT, 30000}, {254, SDL_CONTROLLER_AXIS_TRIGGERLEFT, 0},
+      {260, SDL_CONTROLLER_AXIS_RIGHTX, 0}, {260, SDL_CONTROLLER_AXIS_RIGHTY, 0} };
+    for (size_t i = 0; i < sizeof(kAxes) / sizeof(kAxes[0]); i++)
+      if (kAxes[i].tick == tick)
+        HandleGamepadAxisInput(gi, kAxes[i].axis, kAxes[i].value);
+    if (tick == 230 || tick == 258 || tick == 265)
+      printf("ow pad t%u: aimed %d at %d,%d tile %d, slot 1 %dx%d\n", tick, g_ow.acts[0].aimed, g_ow.acts[0].wx - g_ow.window_x0 - ((player_xpos + 8) >> 4),
+             g_ow.acts[0].wy - g_ow.window_y0 - ((player_ypos + 24) >> 4), OwTileAt(g_ow.window_x0 + ((player_xpos + 8) >> 4) + 2, ((player_ypos + 24) >> 4) + 1), g_ow.inv[0].item[0], g_ow.inv[0].count[0]);
+    if (tick == 270 || tick == 285)
+      HandleGamepadInput(gi, tick == 270 ? kGamepadBtn_R1 : kGamepadBtn_Y, true);
+    if (tick == 272 || tick == 287)
+      HandleGamepadInput(gi, tick == 272 ? kGamepadBtn_R1 : kGamepadBtn_Y, false);
+    if (tick == 290 || tick == 292)
+      HandleGamepadInput(gi, kGamepadBtn_DpadRight, tick == 290);
+    if (tick == 295 || tick == 297)
+      HandleGamepadInput(gi, kGamepadBtn_B, tick == 295);
+    if (tick == 294 || tick == 305)
+      printf("ow pad t%u: sel %d open %d cur %d\n", tick, g_ow.inv[0].selected, g_ow.inv[0].open, g_ow.inv[0].cursor);
+  }
+  fflush(stdout);
+}
+
+static void ClickAt(int x, int y) {
+  PushMouse(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT, x, y);
+  PushMouse(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT, x, y);
+}
+
+static void OwDeviceScript(unsigned tick) {
+  enum { kPoint, kDown, kUp, kClickAt, kKeyDown, kKeyUp, kWheel, kShow };
+  // kPoint: a tile from the player's. kClickAt: a picture pixel, left button.
+  static const struct { uint16 tick; uint8 what; int a, b; } kSteps[] = {
+    {200, kPoint, 2, 1}, {205, kDown, SDL_BUTTON_LEFT}, {245, kUp, SDL_BUTTON_LEFT}, {246, kShow},      // Mines the ground.
+    {250, kDown, SDL_BUTTON_RIGHT}, {252, kUp, SDL_BUTTON_RIGHT}, {256, kShow},                         // Puts dirt there.
+    {260, kPoint, 7, 2}, {262, kDown, SDL_BUTTON_LEFT}, {295, kUp, SDL_BUTTON_LEFT}, {296, kShow},      // Out of reach.
+    {300, kPoint, 0, 4}, {302, kDown, SDL_BUTTON_LEFT}, {335, kUp, SDL_BUTTON_LEFT}, {336, kShow},      // Buried.
+    {340, kWheel, -1}, {345, kShow}, {350, kKeyDown, SDLK_5}, {351, kKeyUp, SDLK_5}, {355, kShow},      // Slots 2 and 5.
+    {360, kKeyDown, SDLK_e}, {362, kKeyUp, SDLK_e}, {370, kClickAt, 72 + 7, 40 + 7}, {375, kShow},      // Takes slot 1.
+    {380, kClickAt, 72 + 14 * 2 + 7, 40 + 14 + 3 + 7}, {385, kShow}, {390, kKeyDown, SDLK_c}, {392, kKeyUp, SDLK_c},
+    {400, kClickAt, 128, 26 + 7}, {405, kShow}, {410, kWheel, -2}, {420, kShow},                        // Bench; two rows down.
+    {430, kKeyDown, SDLK_c}, {432, kKeyUp, SDLK_c}, {440, kShow},
+    {450, kKeyDown, SDLK_LSHIFT}, {450, kKeyDown, SDLK_d}, {490, kShow}, {500, kKeyUp, SDLK_d}, {500, kKeyUp, SDLK_LSHIFT},
+    {520, kKeyDown, SDLK_SPACE}, {530, kShow}, {532, kKeyUp, SDLK_SPACE},
+  };
+  static int tx, ty;
+  int left = (int16)mirror_current_layer1_xpos, top = (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+  for (size_t i = 0; i < sizeof(kSteps) / sizeof(kSteps[0]); i++) {
+    int a = kSteps[i].a, b = kSteps[i].b;
+    if (kSteps[i].tick != tick)
+      continue;
+    static int mx, my;
+    switch (kSteps[i].what) {
+    case kPoint:
+      OwAimAnchor((int16)player_xpos, (int16)player_ypos, &tx, &ty);
+      tx += a, ty += b;
+      OwScreenToCanvas(g_snes_width, SmwLocalCoopZoomQ8(), tx * 16 + 8 - left, ty * 16 + 8 - top, &mx, &my);
+      PushMouse(SDL_MOUSEMOTION, 0, mx, my);
+      break;
+    case kDown: PushMouse(SDL_MOUSEBUTTONDOWN, a, mx, my); break;
+    case kUp: PushMouse(SDL_MOUSEBUTTONUP, a, mx, my); break;
+    case kClickAt: ClickAt(a, b); break;
+    case kKeyDown: PushKey(a, true); break;
+    case kKeyUp: PushKey(a, false); break;
+    case kWheel: {
+      SDL_Event e = { .type = SDL_MOUSEWHEEL };
+      e.wheel.windowID = SDL_GetWindowID(g_window);
+      e.wheel.y = a;
+      e.wheel.preciseY = a;  // The one that sdl2-compat reads.
+      SDL_PushEvent(&e);
+      break;
+    }
+    case kShow: {
+      const OwInv *v = &g_ow.inv[0];
+      const OwActs *act = &g_ow.acts[0];
+      printf("ow devices t%u: aim %d,%d want %d,%d tile %d | sel %d open %d page %d cur %d row %d held %dx%d s0 %dx%d s10 %dx%d | speed %d air %d\n",
+             tick, act->wx - g_ow.window_x0, act->wy - g_ow.window_y0, tx, ty, OwTileAt(g_ow.window_x0 + tx, ty), v->selected, v->open,
+             v->page, v->cursor, v->rcursor, v->hitem, v->hcount, v->item[0], v->count[0], v->item[10], v->count[10],
+             (int8)player_xspeed, player_in_air_flag);
+      fflush(stdout);
+    }
+    }
+  }
+}
+
+// SMW_OW_SCRIPT=29: hold aims from SMW_OW_AIM; 30: synthetic mouse, wheel and keys; 31, 32: carry and throw with keys or
+//   with controller 1. SMW_OW_MOUSE=1: scripts 18 (shop) and 27 (chest) click their lists.
 static bool OwScriptPad(uint32 *pad) {
   static int script = -1;
   if (script < 0)
     script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
   static unsigned tick;
   unsigned s = tick++ / 60 % 10;
-  if (script == 28) {  // SMW_OW_PUZZLEROOM=1. Y, walk across the bridge, Up, exit.
-    *pad = tick == 310 ? 2 : tick >= 330 && tick < 510 ? 0x80 :
-           tick == 520 ? 0x10 : tick >= 540 && tick < 565 ? 0x80 : 0;
+  g_script_aim = (OwPad){0};
+  bool mouse = getenv("SMW_OW_MOUSE") != NULL;  // Scripts 18 and 27: the lists by mouse.
+  if (script == 30)
+    OwDeviceScript(tick);  // Real events: they take the players' own way in.
+  if (script == 31 || script == 32)
+    OwCarryScript(tick, script == 32);
+  if (script >= 30 && script <= 32)
+    return false;
+  if (script == 29) {  // SMW_OW_AIM="x,y,act,frames ...": from step 200, aim at each tile offset in turn; act b(reak), p(lace) or n.
+    static const char *at;
+    static int left, x, y;
+    static char act;
+    *pad = 0;
+    if (tick == 200)
+      at = getenv("SMW_OW_AIM");
+    int n;
+    if (!left && at && sscanf(at, " %d,%d,%c,%d%n", &x, &y, &act, &left, &n) == 4)
+      at += n;
+    if (tick >= 200 && act)
+      OwPadAim(&g_script_aim, x, y, 0, 0);
+    if (left > 0 && --left)  // The last frame of each step lets go.
+      *pad = act == 'b' ? kPadBreak : act == 'p' ? kPadPlace : 0;
+    return true;
+  }
+  if (script == 28) {  // SMW_OW_PUZZLEROOM=1. Break (the switch), walk across the bridge, place (the lock), exit.
+    *pad = tick == 310 ? kPadBreak : tick >= 330 && tick < 510 ? 0x80 :
+           tick == 520 ? kPadPlace : tick >= 540 && tick < 565 ? 0x80 : 0;
     return true;
   }
   if (script == 27) {  // Fresh world: open during the rollback check, empty four possible rows, close and reload.
     *pad = 0;
-    if (tick == 310) *pad = 0x10;
-    if (tick >= 390 && tick <= 450 && tick % 10 == 0) *pad = tick % 20 ? 0x100 : 0x20;
-    if (tick == 470) *pad = 1;
+    if (tick == 310) *pad = kPadPlace;
+    if (tick >= 390 && tick <= 450 && tick % 10 == 0) *pad = tick % 20 ? 1 : 0x20;
+    if (tick == 470) *pad = 0x100;
     if (tick == 350 || tick == 490) {
       printf("ow chest t%u open %u records %u first stack %u\n", tick, g_ow.chests.menu[0].index,
              g_ow.chests.table.used, g_ow.chests.table.entries[0].count[0]);
       fflush(stdout);
     }
-    if (tick == 490) {
+    if (tick == 490 && !mouse) {
       OwSaveWrite();
       printf("ow chest reload empty: %s\n", !g_ow.chests.menu[0].index && OwCheckChestSave() ? "ok" : "FAILED");
       fflush(stdout);
+    }
+    if (mouse && tick >= 390) {  // Take the second row, put it back from the first inventory row, close with E.
+      if (tick == 400) ClickAt(60, 6 + 14 + 16 + 7);
+      if (tick == 420) ClickAt(180, 6 + 14 + 7);
+      if (tick == 440 || tick == 442) PushKey(SDLK_e, tick == 440);
+      if (tick % 20 == 10 && tick < 460)
+        printf("ow chest t%u open %u side %u row %u, chest row 2 %dx%d, slot 1 %dx%d\n", tick, g_ow.chests.menu[0].index, g_ow.chests.menu[0].side,
+               g_ow.chests.menu[0].row, g_ow.chests.table.entries[0].item[1], g_ow.chests.table.entries[0].count[1], g_ow.inv[0].item[0], g_ow.inv[0].count[0]), fflush(stdout);
+      return false;
     }
     return true;
   }
@@ -815,32 +1023,32 @@ static bool OwScriptPad(uint32 *pad) {
     OwVillage v = OwVillageAt(g_ow.seed, g_ow.town.left);
     if (tick < 240 && !g_ow.dialogue.player[0].line) {
       int dx = g_ow.town.actors[3].x - x;
-      *pad = dx > 10 ? 0x80 : dx < -10 ? 0x40 : tick % 4 == 0 ? 0x10 : 0;
+      *pad = dx > 10 ? 0x80 : dx < -10 ? 0x40 : tick % 4 == 0 ? kPadPlace : 0;
     } else if (tick == 250 || tick == 330) {
-      *pad = 0x100;
+      *pad = 1;
     } else if (tick >= 350 && tick < 400) {
       int dx = (v.houses[3].left + 3 - v.left) * 16 - x;
       *pad = dx > 8 ? 0x80 : dx < -8 ? 0x40 : 0;
     } else if (tick >= 420 && tick < 440) {
-      *pad = 2;
+      *pad = kPadBreak;
     } else if (tick >= 450 && tick < 600 && x > (v.houses[2].left + 4 - v.left) * 16) {
       *pad = 0x40;
     } else if (tick >= 620 && tick < 640) {
-      *pad = 0x22;
+      *pad = 0x20 | kPadBreak;
     }
     return true;
   }
-  if (script == 21) {  // Tap X, then retreat. The blast falls inside the rollback check.
+  if (script == 21) {  // Tap place, then retreat. The blast falls inside the rollback check.
     unsigned f = g_ow.clock;
-    *pad = f == 150 ? 0x200 : f >= 165 && f < 190 ? 0x40 : 0;
+    *pad = f == 150 ? kPadPlace : f >= 165 && f < 190 ? 0x40 : 0;
     return true;
   }
-  if (script == 20) {  // Hammer at enemy, hammer at dirt, R then boomerang.
+  if (script == 20) {  // Hammer at enemy, hammer at dirt, slot 2 then boomerang.
     unsigned f = g_ow.clock;
-    *pad = f == 295 || f == 425 || f == 665 ? 2 : f == 465 ? 0x800 : 0;
+    *pad = f == 295 || f == 425 || f == 665 ? kPadBreak : f == 465 ? 2 * kPadSlot : 0;
     return true;
   }
-  if (script == 22) {  // Copper sword: close to striking distance, tap Y each swing.
+  if (script == 22) {  // Copper sword: close to striking distance, tap break each swing.
     *pad = 0;
     for (int k = 0; k < 12; k++) {
       if (!g_ow.spr_hp[k] || g_ram[0x14C8 + k] != 8)
@@ -849,13 +1057,13 @@ static bool OwScriptPad(uint32 *pad) {
       if (abs(dx) > 26)
         *pad = dx < 0 ? 0x40 : 0x80;
       else if (!g_ow.swing[0].left)
-        *pad = 2;
+        *pad = kPadBreak;
       break;
     }
     return true;
   }
   if (script == 24) {  // Sleep check (ticket 126; use SMW_OW_FINDVILLAGE=1 SMW_OW_CLOCK=24000): walk left from
-    //   the village spawn (2 columns right of house 0's bed) to the bed, tap Up at night, and print the clock
+    //   the village spawn (2 columns right of house 0's bed) to the bed, use it at night, and print the clock
     //   before and after the jump to dawn.
     *pad = 0;
     if (!g_ow.booted || misc_game_mode != 20)  // The boot takes ~100 frames; no bed check before it ends.
@@ -873,7 +1081,7 @@ static bool OwScriptPad(uint32 *pad) {
       if (bed) {
         up = g_ow.clock;
         utick = tick;
-        *pad = 0x10;  // Up: sleep, and with everyone in bed the night is skipped.
+        *pad = kPadPlace;  // Sleep, and with everyone in bed the night is skipped.
       } else {
         *pad = 0x40;  // Walk left toward the bed.
         if (tick > 600) {
@@ -892,14 +1100,14 @@ static bool OwScriptPad(uint32 *pad) {
         exit(0);  // Stayed on for the self-check (frame 300 plus its 60 replay frames); done.
       }
     } else if (tick - utick > 600) {
-      printf("ow sleep t%u: FAIL Up at the bed did not skip the night (clock %u, sleeping %d)\n", tick,
+      printf("ow sleep t%u: FAIL using the bed did not skip the night (clock %u, sleeping %d)\n", tick,
              g_ow.clock, g_ow.sleeping[0]);
       fflush(stdout);
       exit(1);
     }
     return true;
   }
-  if (script == 17 || script == 18 || script == 26) {  // FINDVILLAGE: approach the trader, talk, hold right, then A and B.
+  if (script == 17 || script == 18 || script == 26) {  // FINDVILLAGE: approach the trader, talk, hold right, then confirm and close.
     const OwTalk *talk = &g_ow.dialogue.player[0];
     int x = (int16)*(uint16 *)(g_ram + 0x94), y = (int16)*(uint16 *)(g_ram + 0x96);
     *pad = 0;
@@ -907,40 +1115,49 @@ static bool OwScriptPad(uint32 *pad) {
     int target = script == 26 ? 1 : 0;
     if (tick >= 100 && tick < 400 && g_ow.town.count > target) {
       int dx = (g_ow.town.left - g_ow.window_x0) * 16 + g_ow.town.actors[target].x - x;
-      *pad = talk->line ? 0x80 : dx > 12 ? 0x80 : dx < -12 ? 0x40 : tick % 4 == 0 ? 0x10 : 0;
+      *pad = talk->line ? 0x80 : dx > 12 ? 0x80 : dx < -12 ? 0x40 : tick % 4 == 0 ? kPadPlace : 0;
     }
     if (script == 26) {
-      if (tick == 410 || tick == 450 || tick == 680 || tick == 780) *pad = 0x100;
-      if (tick == 860) *pad = 1;
+      if (tick == 410 || tick == 450 || tick == 680 || tick == 780) *pad = 1;
+      if (tick == 860) *pad = 0x100;
       if (tick % 60 == 0)
         printf("ow smith t%u: line %u coins %u tool %u bars %u\n", tick, talk->line, g_ow.coins[0],
                g_ow.inv[0].item[0], g_ow.inv[0].count[1]), fflush(stdout);
       return true;
     }
+    if (script == 18 && mouse && tick >= 500) {  // Buy the second row, sell it again, close with E.
+      if (tick == 550) ClickAt(60, 6 + 14 + 16 + 7);
+      if (tick == 680) ClickAt(180, 6 + 14 + 7);
+      if (tick == 740 || tick == 742) PushKey(SDLK_e, tick == 740);
+      if (tick % 60 == 0)
+        printf("ow trade t%u: line %u cursor %u coins %u slot0 %u x%u\n", tick, talk->line, talk->cursor, g_ow.coins[0],
+               g_ow.inv[0].item[0], g_ow.inv[0].count[0]), fflush(stdout);
+      return false;
+    }
     if (script == 18) {  // Fresh world: confirm, buy, move to Sell, sell one, close.
       if (tick == 410 || tick == 450 || tick == 550 || tick == 680)
-        *pad = 0x100;
+        *pad = 1;
       if (tick == 580) *pad = 0x80;
-      if (tick == 740) *pad = 1;
+      if (tick == 740) *pad = 0x100;
       if (tick % 60 == 0)
         printf("ow trade t%u: line %u coins %u slot0 %u x%u\n", tick, talk->line, g_ow.coins[0],
                g_ow.inv[0].item[0], g_ow.inv[0].count[0]), fflush(stdout);
       return true;
     }
     if (tick == 410 || tick == 450)
-      *pad = tick == 410 ? 0x100 : 1;
+      *pad = tick == 410 ? 1 : 0x100;
     if (tick % 60 == 0)
       printf("ow talk t%u: pos %d,%d line %u\n", tick, x, y, talk->line), fflush(stdout);
     return true;
   }
-  if (script == 6) {  // Placing check: every 60 frames nudge left 2-6 frames, tap right once, release, then tap X (place or dig). Use SMW_OW_GIVE=1 SMW_OW_TRACE=1.
+  if (script == 6) {  // Placing check: every 60 frames nudge left 2-6 frames, tap right once, release, then tap place. Use SMW_OW_GIVE=1 SMW_OW_TRACE=1.
     unsigned t = tick > 120 ? (tick - 120) % 60 : 99, n = tick > 120 ? (tick - 120) / 60 % 3 + 1 : 0;
-    *pad = t < n * 2 ? 0x40 : t >= 10 && t < 12 ? 0x80 : t >= 30 && t < 33 ? 0x200 : 0;
+    *pad = t < n * 2 ? 0x40 : t >= 10 && t < 12 ? 0x80 : t >= 30 && t < 33 ? kPadPlace : 0;
     return true;
   }
-  if (script == 16) {  // Dig straight down (ticket 102, use SMW_OW_GIVE=2: a gold pick in slot 0): Down + Y for 20 frames, then 4 released (a fresh press per tile); prints Mario's window row and the tile under his feet.
+  if (script == 16) {  // Dig straight down (ticket 102, use SMW_OW_GIVE=2: a gold pick in slot 0): Down + break for 20 frames, then 4 released (a fresh press per tile); prints Mario's window row and the tile under his feet.
     unsigned t = tick % 24;
-    *pad = t < 20 ? 0x22 : 0;
+    *pad = t < 20 ? 0x20 | kPadBreak : 0;
     if (t == 0) {
       int row = ((int16)*(uint16 *)(g_ram + 0x96) + 32) >> 4, col = g_ow.window_x0 + (((int16)*(uint16 *)(g_ram + 0x94) + 8) >> 4);
       printf("ow dig down t%u: column %d feet row %d (world row %d) tile under %d\n", tick, col, row, row + g_ow.window_y0, OwTileAt(col, row));
@@ -949,7 +1166,7 @@ static bool OwScriptPad(uint32 *pad) {
     return true;
   }
   if (script == 7) {
-    static const unsigned t[][2] = { {200, 0xC00}, {210, 0}, {260, 2}, {265, 0}, {300, 0x20}, {305, 0}, {340, 2}, {345, 0}, {380, 2}, {385, 0}, {420, 0x10}, {425, 0}, {460, 0x80}, {465, 0}, {500, 0x80}, {505, 0}, {540, 0x80}, {545, 0}, {580, 2}, {585, 0}, {700, 1}, {740, 0} };
+    static const unsigned t[][2] = { {200, kPadInv}, {210, 0}, {260, 1}, {265, 0}, {300, 0x20}, {305, 0}, {340, 1}, {345, 0}, {380, 1}, {385, 0}, {420, 0x10}, {425, 0}, {460, 0x80}, {465, 0}, {500, 0x80}, {505, 0}, {540, 0x80}, {545, 0}, {580, 1}, {585, 0}, {700, 0x100}, {740, 0} };
     *pad = 0;
     for (unsigned i = 0; i < sizeof(t) / sizeof(*t); i++)
       if (tick > t[i][0])
@@ -961,8 +1178,8 @@ static bool OwScriptPad(uint32 *pad) {
     }
     return true;
   }
-  if (script == 10) {  // Equip cell check: L+R open, down, Y pick the slot 8 mushroom, down x3 to the equip cell, Y drop it, B close; prints open/cursor/held/equip.
-    static const unsigned t[][2] = { {200, 0xC00}, {210, 0}, {260, 0x20}, {265, 0}, {300, 0x2}, {305, 0}, {340, 0x20}, {345, 0}, {380, 0x20}, {385, 0}, {420, 0x20}, {425, 0}, {460, 0x2}, {465, 0}, {500, 0x1}, {505, 0} };
+  if (script == 10) {  // Equip cell check: inventory, down, pick the slot 8 mushroom, down x3 to the equip cell, drop it, close; prints open/cursor/held/equip.
+    static const unsigned t[][2] = { {200, kPadInv}, {210, 0}, {260, 0x20}, {265, 0}, {300, 0x1}, {305, 0}, {340, 0x20}, {345, 0}, {380, 0x20}, {385, 0}, {420, 0x20}, {425, 0}, {460, 0x1}, {465, 0}, {500, 0x100}, {505, 0} };
     *pad = 0;
     for (unsigned i = 0; i < sizeof(t) / sizeof(*t); i++)
       if (tick > t[i][0])
@@ -974,10 +1191,10 @@ static bool OwScriptPad(uint32 *pad) {
     }
     return true;
   }
-  if (script == 11) {  // Dig check (ticket 037): walk right holding Y (never mines), stop and release Y, then a fresh Y
-    // press with Down held mines the tile under the feet.
+  if (script == 11) {  // Dig check (ticket 037): walk right, stop, then break
+    // with Down held mines the tile under the feet.
     unsigned t = tick;
-    *pad = t < 60 ? 0x80 : t < 100 ? 0 : t < 160 ? 0x22 : 0;  // 40 still frames: Mario must stop sliding or the aim moves.
+    *pad = t < 60 ? 0x80 : t < 100 ? 0 : t < 160 ? 0x20 | kPadBreak : 0;  // 40 still frames: Mario must stop sliding or the aim moves.
     if (t % 20 == 0 && t >= 40) {
       printf("ow dig t%u: mine_left %d mine %d,%d tile %d\n", tick, g_ow.mine_left[0], g_ow.mine_x[0], g_ow.mine_y[0],
              OwTileAt(g_ow.mine_x[0], g_ow.mine_y[0]));
@@ -985,9 +1202,9 @@ static bool OwScriptPad(uint32 *pad) {
     }
     return true;
   }
-  if (script == 12) {  // Crafting page check (ticket 039, use SMW_OW_GIVE=1): L+R open, a lone R release flips to
-    //   crafting, Down then Up move the recipe cursor (Down leaves BENCH), Y crafts; prints page/rcursor and the inventory.
-    static const unsigned t[][2] = { {200, 0xC00}, {210, 0}, {260, 0x400}, {270, 0}, {320, 0x20}, {330, 0}, {380, 0x10}, {390, 0}, {440, 0x2}, {450, 0} };
+  if (script == 12) {  // Crafting page check (ticket 039, use SMW_OW_GIVE=1): inventory, the crafting button flips to
+    //   crafting, Down then Up move the recipe cursor (Down leaves BENCH), jump crafts; prints page/rcursor and the inventory.
+    static const unsigned t[][2] = { {200, kPadInv}, {210, 0}, {260, kPadCraft}, {270, 0}, {320, 0x20}, {330, 0}, {380, 0x10}, {390, 0}, {440, 0x1}, {450, 0} };
     *pad = 0;
     for (unsigned i = 0; i < sizeof(t) / sizeof(*t); i++)
       if (tick > t[i][0])
@@ -1008,36 +1225,44 @@ static bool OwScriptPad(uint32 *pad) {
     }
     return true;
   }
-  if (script == 13) {  // Place-adjacent check (ticket 041, use SMW_OW_GIVE=1 SMW_OW_TRACE=1): an X tap at the spawn
-    //   ground places next to it; then a jump (B held) and an X tap near the apex is refused (no neighbour).
+  if (script == 13) {  // Place-adjacent check (ticket 041, use SMW_OW_GIVE=1 SMW_OW_TRACE=1): a place tap at the spawn
+    //   ground places next to it; then a jump (B held) and one near the apex is refused (no neighbour).
     unsigned t = tick;
-    *pad = t >= 100 && t < 103 ? 0x200 : t >= 120 && t < 150 ? 1 : t >= 150 && t < 153 ? 0x200 : 0;
+    *pad = t >= 100 && t < 103 ? kPadPlace : t >= 120 && t < 150 ? 1 : t >= 150 && t < 153 ? kPadPlace : 0;
     if (t == 101 || t == 151)
       printf("ow adj t%u: mario x %d y %d\n", t, *(uint16 *)(g_ram + 0x94), *(uint16 *)(g_ram + 0x96));
     return true;
   }
-  if (script == 25) {  // Walk through a surface plant after a swing (equip 17 for cape instead).
-    *pad = tick < 140 ? 0 : tick % 20 < 2 ? 0x82 : 0x80;
+  if (script == 25) {  // Walk through a surface plant after a swing (equip 17: the cape spins too).
+    *pad = tick < 140 ? 0 : tick % 20 < 2 ? 0x80 | kPadBreak | kPadPower : 0x80;
     return true;
   }
-  if (script == 23) {  // Fireball check (ticket 124, use SMW_OW_EQUIP=18): walk right, tap Y every 20 frames.
+  if (script == 23) {  // Fireball check (ticket 124, use SMW_OW_EQUIP=18): walk right, tap power-up every 20 frames.
     unsigned t = tick;
-    *pad = t % 20 < 2 ? 0x82 : 0x80;
+    *pad = t % 20 < 2 ? 0x80 | kPadPower : 0x80;
     if (t % 100 == 0 && t >= 100)
       printf("ow fire t%u: mario x %d\n", t, *(uint16 *)(g_ram + 0x94)), fflush(stdout);
     return true;
   }
   if (script == 8 || script == 9) {  // SMW_OW_APART reverses the joiner for split tests.
-    // Ticket 037: the dig uses a fresh Y press (raw 0x2), so the run phase must not hold Y (0x82 held it,
-    // which gave no edge). Run is Right (0x80) with B bursts; the mine is Down+Y (0x22) held for the block's time.
-    unsigned t = tick;
-    *pad = (t % (script == 8 ? 300 : 200)) < 24 ? 0x22 : (script == 9 && getenv("SMW_OW_APART") ? 0x40 : 0x80) | (t % 40 < 16 ? 1 : 0);
+    // Dig down, run with jumps, then stand still and work with the pointer: mine two blocks beside the feet, put one
+    // back further on, and try a block out of reach and a buried one.
+    unsigned t = tick, u = t % 300, side = script == 8 ? 1 : -1;
+    int run = script == 9 && getenv("SMW_OW_APART") ? 0x40 : 0x80;
+    *pad = t % (script == 8 ? 300 : 200) < 24 ? 0x20 | kPadBreak : run | (t % 40 < 16 ? 1 : 0);
+    if (t > 300 && u >= 120 && u < 260) {
+      static const struct { uint8 end; int8 x, y; uint32 act; } kAims[] = {
+        {150, 2, 1, kPadBreak}, {180, 3, 1, kPadBreak}, {200, 3, 1, kPadPlace}, {220, 2, 0, kPadPlace},
+        {230, 7, 1, kPadBreak}, {240, 1, 4, kPadBreak}, {0, -2, 1, kPadBreak} };
+      int i = 0;
+      while (kAims[i].end && u >= kAims[i].end) i++;
+      *pad = u % 10 == 9 ? 0 : kAims[i].act;
+      OwPadAim(&g_script_aim, kAims[i].x * (int)side, kAims[i].y, 0, 0);
+    }
     return true;
   }
   if (script == 3) {
-    // Ticket 037: X only places, so the dig steps use a fresh Y press (raw 0x2/0x22). Each burst is short,
-    // with the pad 0 between them, so every burst is a fresh press edge that starts a mine.
-    static const unsigned t[][2] = { {200, 0x22}, {212, 0}, {260, 0x2}, {270, 0}, {300, 0x2}, {310, 0}, {340, 0x2}, {350, 0}, {380, 0x2}, {390, 0}, {440, 0x800}, {450, 0}, {480, 0xC00}, {490, 0}, {520, 0x2}, {530, 0}, {560, 0x400}, {563, 0xC00}, {570, 0} };
+    static const unsigned t[][2] = { {200, 0x20 | kPadBreak}, {212, 0}, {260, kPadBreak}, {270, 0}, {300, kPadBreak}, {310, 0}, {340, kPadBreak}, {350, 0}, {380, kPadBreak}, {390, 0}, {440, 2 * kPadSlot}, {450, 0}, {480, kPadInv}, {490, 0}, {520, kPadBreak}, {530, 0}, {560, kPadInv}, {570, 0} };
     *pad = 0;
     for (unsigned i = 0; i < sizeof(t) / sizeof(*t); i++)
       if (tick > t[i][0])
@@ -1149,12 +1374,10 @@ static bool OwScriptPad(uint32 *pad) {
     return true;
   }
   if (script) {
-    int who = script > 3 ? script - 3 : script;  // 4|5 = 1|2 plus inventory buttons: R (host) or L (joiner) tap, then an L+R chord.
-    // Ticket 037: X only places, so the dig steps use a fresh Y press (raw 0x2) and hold. The walk phase
-    // (s<2) has no Y, so entering a dig phase is a fresh press edge that starts the mine.
-    *pad = s < 2 ? (who == 1 ? 0x80 : 0x40) : s < 4 ? 0x2 : s < 5 ? 0x22 : s < 6 ? 0x1 : s < 7 ? 0x22 : 0;
+    int who = script > 3 ? script - 3 : script;  // 4|5 = 1|2 plus inventory buttons: slot 2 (host) or 8 (joiner), then the inventory opened and closed.
+    *pad = s < 2 ? (who == 1 ? 0x80 : 0x40) : s < 4 ? kPadBreak : s < 5 ? 0x20 | kPadBreak : s < 6 ? 0x1 : s < 7 ? 0x20 | kPadBreak : 0;
     if (script > 3 && tick % 60 < 10)
-      *pad |= s == 8 ? (who == 1 ? 0x800 : 0x400) : s == 9 ? 0xC00 : 0;
+      *pad |= s == 8 ? (who == 1 ? 2 : 8) * kPadSlot : s == 9 ? kPadInv : 0;
   }
   return script != 0;
 }
@@ -1425,6 +1648,7 @@ error_reading:;
   uint8 audiopaused = true;
   bool has_bug_in_title = false;
   char last_coop_status[64] = "";
+  bool script_stepped = false;
   uint64 coop_due = 0;
   uint64 coop_frequency = SDL_GetPerformanceFrequency();
   uint64 coop_step = coop_frequency / 60;
@@ -1481,6 +1705,8 @@ error_reading:;
       GameMenuInfo info = GetGameMenuInfo();
       GameMenuAction action;
       bool was_open = g_menu.open;
+      if (g_ow.active && !was_open && event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_START)
+        event.cbutton.button = SDL_CONTROLLER_BUTTON_GUIDE;  // The Menu button opens the menu, like Esc.
       int mouse_x = -1, mouse_y = -1;
       if (was_open && event.type == SDL_MOUSEBUTTONDOWN)
         MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
@@ -1534,8 +1760,22 @@ error_reading:;
       case SDL_MOUSEWHEEL:
         if (SDL_GetModState() & KMOD_CTRL && event.wheel.y != 0)
           ChangeWindowScale(event.wheel.y > 0 ? 1 : -1);
+        else if (g_ow.active)
+          OwInputMouse(&event, 0, 0);
         break;
+      case SDL_MOUSEMOTION:
+      case SDL_MOUSEBUTTONUP:
       case SDL_MOUSEBUTTONDOWN:
+        if (g_ow.active) {
+          int x = event.type == SDL_MOUSEMOTION ? event.motion.x : event.button.x;
+          int y = event.type == SDL_MOUSEMOTION ? event.motion.y : event.button.y;
+          mouse_x = mouse_y = -4096;  // Off the picture.
+          MenuMousePosition(x, y, &mouse_x, &mouse_y);
+          OwInputMouse(&event, mouse_x, mouse_y);
+          break;
+        }
+        if (event.type != SDL_MOUSEBUTTONDOWN)
+          break;
         if (event.button.button == SDL_BUTTON_LEFT && event.button.state == SDL_PRESSED && event.button.clicks == 2) {
           if ((g_win_flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == 0 && (g_win_flags & SDL_WINDOW_FULLSCREEN) == 0 && SDL_GetModState() & KMOD_SHIFT) {
             g_win_flags ^= SDL_WINDOW_BORDERLESS;
@@ -1557,6 +1797,8 @@ error_reading:;
 
     if (!running)
       break;
+    if (OwInputZoom())
+      GameMenuCycleZoom(&g_menu);
     if (g_ow.active)
       OwSaveTick();  // Every 5 minutes; the quit save is after the loop.
 
@@ -1573,15 +1815,28 @@ error_reading:;
           g_gamepad[0].axis_buttons = 0;
         // The local pad. Simultaneous play sends it and puts every player's input in its place.
         RtlCoopInput input = { 0x40000000u | (((uint32)g_input_state | g_gamepad[0].axis_buttons) & 0xfffu) };
+        if (g_ow.active)
+          input.controllers = 0x40000000u | OwInputGet(0, 1, CoopLocalPlayer(g_coop), &input.ow[0]);
         {
-          uint32 pad;
-          if (OwScriptPad(&pad))
-            input.controllers = 0x40000000u | pad;
+          // One script step per frame played: this loop also comes round while it waits.
+          static uint32 pad;
+          static bool scripted;
+          if (!script_stepped)
+            scripted = OwScriptPad(&pad);
+          script_stepped = true;
+          if (scripted) {
+            input.controllers = 0x40000000u | (pad & 0xfff);
+            input.ow[0] = OwScriptRecord(pad);
+          }
         }
         bool zones = OwZonesOn();
         CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= coop_due);
         if (mode == kCoopFrameWait)
           break;
+        if (mode == kCoopFrameLocal || mode == kCoopFrameStep) {
+          OwInputDone();
+          script_stepped = false;
+        }
 
         if (mode == kCoopFrameRemote) {
           coop_due = 0;
@@ -1591,6 +1846,8 @@ error_reading:;
             g_input_state = 0;
             g_gamepad[0].axis_buttons = g_gamepad[1].axis_buttons = 0;
             input.controllers = 0x40000000u;
+            input.ow[0] = (OwPad){0};
+            OwInputClear();
           }
           if (coop_due == 0 || now - coop_due > 8 * coop_step)
             coop_due = now;
@@ -1674,13 +1931,23 @@ error_reading:;
         g_gamepad[i].axis_buttons = 0;
       packed |= (uint64)g_gamepad[i].axis_buttons << (12 * i);
     }
+    OwPad ow[kMaxLocalPlayers] = {0};
+    if (g_ow.active) {
+      packed = 0;
+      int players = g_simultaneous_coop ? g_simultaneous_players : 1;
+      for (int i = 0; i < players; i++)
+        packed |= (uint64)OwInputGet(i, players, i, &ow[i]) << (12 * i);
+      OwInputDone();
+    }
     uint32 inputs = (uint32)(packed & 0xffffff);
     uint32 script_pad;
-    if (OwScriptPad(&script_pad))
-      inputs = script_pad;
+    if (OwScriptPad(&script_pad) | OwWalkPad(&script_pad)) {
+      inputs = script_pad & 0xfff;
+      ow[0] = OwScriptRecord(script_pad);
+    }
     inputs |= GetActiveControllers();
-    OwWalkPad(&inputs);
     RtlSetExtraInputs((uint32)((packed >> 24) & 0xffffff));
+    RtlSetOwPads(ow);
     OwZonesPad(&inputs);  // After the extra inputs: with four players it sets players 3 and 4 itself.
     bool zones = OwZonesOn();  // Zones: one game per zone; OwZonesFrame runs them all, and the draw below only shows the picture.
     bool is_replay = false;
@@ -1927,7 +2194,9 @@ static void HandleCommand(uint32 j, bool pressed) {
 static void HandleInput(int keyCode, int keyMod, bool pressed) {
   if (g_ow.active && OwCamKey(keyCode, pressed))  // SMW_OW_CAMTUNE=1: live vertical camera keys (debug).
     return;
-  if (g_simultaneous_coop) {
+  if (g_ow.active && OwInputKey(keyCode, keyMod, pressed))
+    return;
+  if (g_simultaneous_coop && !g_ow.active) {
     // Control is Luigi's jump while Mario uses the keyboard, so it does not modify other keys. The arrows, slash and
     // Control drive Luigi unless the key map gives them to someone.
     int ctrl = keyMod & KMOD_CTRL;
@@ -1956,6 +2225,8 @@ static void HandleInput(int keyCode, int keyMod, bool pressed) {
     }
   }
   int j = GameMenuKeyCommand(&g_menu, keyCode, (SDL_Keymod)keyMod);
+  if (g_ow.active && j >= kKeys_Controls && j <= kKeys_ControlsP4_Last)
+    return;  // The open world has its own keys.
   if (j != 0)
     HandleCommand(j, pressed);
   else if (pressed && keyCode == SDLK_g && !(keyMod & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
@@ -2040,6 +2311,10 @@ static void HandleGamepadInput(GamepadInfo *gi, int button, bool pressed) {
   if (!!(gi->modifiers & (1 << button)) == pressed)
     return;
   gi->modifiers ^= 1 << button;
+  if (g_ow.active) {
+    OwInputPadButton(gi->index, button, pressed);
+    return;
+  }
   if (pressed)
     gi->last_cmd[button] = GameMenuPadCommand(&g_menu, gi->index, button,
         FindCmdForGamepadButton(button + gi->index * kGamepadBtn_Count, gi->modifiers));
@@ -2106,6 +2381,8 @@ static void HandleGamepadAxisInput(GamepadInfo *gi, int axis, Sint16 value) {
     if (value < 12000 || value >= 16000)  // hysteresis
       HandleGamepadInput(gi, axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? kGamepadBtn_L2 : kGamepadBtn_R2, value >= 12000);
   }
+  if (g_ow.active)
+    OwInputPadAxis(gi->index, axis, value, gi->axis_buttons);
 }
 
 const uint8 *g_asset_ptrs[kNumberOfAssets];
