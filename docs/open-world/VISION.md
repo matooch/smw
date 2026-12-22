@@ -1,6 +1,6 @@
 # Open-world mode: vision
 
-Status: planning only. Nothing here is built yet. See [PLAN.md](PLAN.md) for how, [QUESTIONS.md](QUESTIONS.md)
+Status: partly built; what is left is in [REMAINING.md](REMAINING.md). See [PLAN.md](PLAN.md) for how, [QUESTIONS.md](QUESTIONS.md)
 for open decisions, and [WORKFLOW.md](WORKFLOW.md) for how the work is run.
 
 Items marked **(suggestion)** were added by Claude while organizing; everything else is the owner's idea as given.
