@@ -1148,16 +1148,16 @@ static uint32 OwShaftScript(void) {
   return pad;
 }
 
-// SMW_OW_SCRIPT=93 (with SMW_OW_FINDFORT=4): off the apron, down to the ground, and up the beanstalk again.
-static uint32 OwBeanScript(void) {
+// SMW_OW_SCRIPT=93 (with SMW_OW_FINDFORT=4): off the apron, down to the ground, and up the beanstalk again. 94: to and fro under the tower.
+static uint32 OwBeanScript(bool below) {
   static int phase;
   const OwFortSite *site = OwFortSiteAt(g_ow.seed, 3);
-  int x = (g_ow.window_x0 - site->x) * 16 + (int16)player_xpos, goal = phase == 0 ? -15 * 16 : phase == 1 ? -12 * 16 : -5 * 16;
+  int x = (g_ow.window_x0 - site->x) * 16 + (int16)player_xpos, goal = phase == 0 ? -15 * 16 : below ? (g_ow.clock / 600 & 1 ? 22 : 6) * 16 : phase == 1 ? -12 * 16 : -5 * 16;
   int row = g_ow.window_y0 + ((int16)player_ypos + 32) / 16 - site->y;
   uint32 pad = x > goal + 2 ? 0x40 : x < goal - 2 ? 0x80 : 0;
   if (phase == 0 && !pad && !player_in_air_flag)
     phase = 1, printf("ow bean script f%u on the ground, row %d\n", g_ow.clock, row), fflush(stdout);
-  else if (phase == 1 && !player_in_air_flag && row <= OwFortDefAt(3)->entry + 1)
+  else if (phase == 1 && !below && !player_in_air_flag && row <= OwFortDefAt(3)->entry + 1)
     phase = 2, printf("ow bean script f%u at the top\n", g_ow.clock), fflush(stdout);
   return pad | (phase == 1 && g_ow.clock % 60 < 30 ? 1 : 0);
 }
@@ -1367,8 +1367,8 @@ static bool OwScriptPad(uint32 *pad) {
     return OwBossScript(script, pad);
   if ((script >= 70 && script <= 73) || (script >= 76 && script <= 79))  // SMW_OW_ARENA=lemmy or iggy; see OwArenaScript.
     return OwArenaScript(script, tick, pad);
-  if (script == 93) {
-    *pad = OwBeanScript();
+  if (script == 93 || script == 94) {
+    *pad = OwBeanScript(script == 94);
     return true;
   }
   if (script == 54) {  // Seed 1. Till, sow grain, water, compost, sleep, harvest, bake and eat.
