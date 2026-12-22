@@ -10,7 +10,7 @@ static void CheckVillage(int seed, OwVillage v)
 	CHECK(v.count >= 3 && v.count <= 6);
 	CHECK(v.right - v.left >= 39 && v.right - v.left < 80);
 	CHECK(!OwVillageAt(seed, v.left - 1).count && !OwVillageAt(seed, v.right + 1).count);
-	int blocks = 0;
+	int blocks = 0, chests = 0;
 	uint8_t chunk[kOwChunk][kOwChunk];
 	// Read chunks in reverse order, including negative chunk boundaries.
 	for (int x = v.right; x >= v.left; x--) {
@@ -57,8 +57,10 @@ static void CheckVillage(int seed, OwVillage v)
 			}
 		}
 		CHECK(seen[kMatDoor] == 4 && seen[kMatBackWall] > 0);
-		CHECK(seen[kMatBed] == 1 && seen[kMatChest] == 1 && seen[kMatVillageBench] == 1);
+		chests += seen[kMatChest];
+		CHECK(seen[kMatBed] == 1 && seen[kMatChest] <= 1 && seen[kMatVillageBench] == 1);
 	}
+	CHECK(chests >= v.count / 3 && chests <= (v.count + 2) / 3);
 }
 
 static void Run(void)

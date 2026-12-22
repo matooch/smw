@@ -36,6 +36,7 @@ static void CheckSites(int seed) {
     CHECK(!OwCanBuild(&claims, 0, &v, x + 1, v.floor - 4));
     for (int i = 0; i < v.count; i++) {
       OwHouse h = v.houses[i];
+      CHECK((OwGenTile(seed, h.right - 3, v.floor - 1) == kMatChest) == (i == 0));
       for (int col = h.left; col <= h.right; col++) {
         CHECK(OwGenTile(seed, col, h.top) == kMatRoof);
         CHECK(OwGenTile(seed, col, v.floor) == kMatPlank);

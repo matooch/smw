@@ -136,7 +136,7 @@ int OwNearestVillageStart(uint64_t seed, int x)
 	return x;
 }
 
-static int HouseTile(OwHouse h, int x, int y, int floor)
+static int HouseTile(OwHouse h, int x, int y, int floor, bool chest)
 {
 	if (y == floor) return kMatPlank;
 	if (y == h.top) return kMatRoof;
@@ -145,7 +145,7 @@ static int HouseTile(OwHouse h, int x, int y, int floor)
 	if (y == floor - 1) {
 		if (x == h.left + 1) return kMatBed;
 		if (x == h.right - 1) return kMatVillageBench;
-		if (x == h.right - 3) return kMatChest;
+		if (chest && x == h.right - 3) return kMatChest;
 	}
 	return kMatBackWall;
 }
@@ -175,7 +175,7 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 				for (int i = 0; i < v.count; i++) {
 					OwHouse h = v.houses[i];
 					if (x >= h.left && x <= h.right && y >= h.top && y <= v.floor)
-						tile = HouseTile(h, x, y, v.floor);
+						tile = HouseTile(h, x, y, v.floor, i == 0);
 				}
 				out[r][c] = tile;
 			}
@@ -221,8 +221,10 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 		for (int i = 0; i < v.count; i++) {
 			OwHouse h = v.houses[i];
 			if (x < h.left || x > h.right) continue;
+			// A seeded offset guarantees at least one chest even in a three-house village.
+			bool chest = i % 3 == OwHash3(seed + 131, v.left, 0) % 3;
 			for (int y = h.top; y <= v.floor; y++)
-				out[y - y0][c] = HouseTile(h, x, y, v.floor);
+				out[y - y0][c] = HouseTile(h, x, y, v.floor, chest);
 		}
 	}
 }

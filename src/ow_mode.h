@@ -5,6 +5,7 @@
 // into one fixed level, skipping title, file select, player select and the overworld
 // map. See src/ow_mode.c and docs/open-world/spikes/S1-boot-into-level.md.
 #include <stdint.h>
+#include "ow_chest.h"
 #include <stdbool.h>
 #include "ow_inv.h"
 #include "ow_raid.h"
@@ -49,6 +50,7 @@ typedef struct OwState {
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   OwDialogue dialogue;
   OwClaims claims;
+  OwChests chests;
   uint8_t sleeping[4];       // In a village bed at night (ticket 126), indexed like claims; wakes on any button.
   OwRaids raids;
   OwRaider raider[12];

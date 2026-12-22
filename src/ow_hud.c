@@ -293,14 +293,18 @@ static void Hearts(const Canvas *c, int x, int y, int hp) {
   }
 }
 
-static void Coins(const Canvas *c, int x, int y, uint32_t balance) {
-  char text[11];
-  int digits = snprintf(text, sizeof(text), "%u", (unsigned)balance);
-  Fill(c, x - 2, y - 2, 13 + 6 * digits, 12, 0xff10141c);
+static void CoinIcon(const Canvas *c, int x, int y) {
   Fill(c, x + 1, y, 4, 8, 0xffdb8400);
   Fill(c, x, y + 1, 6, 6, 0xffffce31);
   Fill(c, x + 1, y + 2, 1, 4, 0xfffff2a0);
   Fill(c, x + 3, y + 2, 1, 4, 0xffbc6300);
+}
+
+static void Coins(const Canvas *c, int x, int y, uint32_t balance) {
+  char text[11];
+  int digits = snprintf(text, sizeof(text), "%u", (unsigned)balance);
+  Fill(c, x - 2, y - 2, 13 + 6 * digits, 12, 0xff10141c);
+  CoinIcon(c, x, y);
   Text(c, x + 10, y, text, 0xffffffff);
 }
 
@@ -334,6 +338,40 @@ static void Stack(const Canvas *c, int x, int y, int item, int count) {
   int nx = x + 1 + kIcon - 6 * (count > 9 ? 2 : 1) + 1;
   Number(c, nx + 1, y + kCell - 7, count, 0xff000000);
   Number(c, nx, y + kCell - 8, count, 0xffffffff);
+}
+
+static void ChestBox(const Canvas *c, int player, int slot, int y, int rows) {
+  const OwChestMenu *m = &g_ow.chests.menu[player];
+  const OwChest *box = &g_ow.chests.table.entries[m->index - 1];
+  const OwInv *v = &g_ow.inv[slot];
+  Fill(c, 9, y, 238, 28 + rows * 16, 0xff10141c);
+  char title[] = "P1  CHEST";
+  title[1] += player;
+  Text(c, 14, y + 3, title, 0xffffd23f);
+  Text(c, 131, y + 3, "INVENTORY", 0xffffffff);
+  for (int side = 0; side < 2; side++) {
+    int x = 14 + side * 117;
+    int first = side == m->side && m->row >= rows ? m->row - rows + 1 : 0;
+    for (int i = first; i < first + rows; i++) {
+      int sy = y + 14 + (i - first) * 16;
+      int id = side ? v->item[i] : box->item[i];
+      int n = side ? v->count[i] : box->count[i];
+      Fill(c, x, sy, 111, kCell, side == m->side && i == m->row ? 0xffffd23f : 0xff3a4150);
+      Fill(c, x + 1, sy + 1, 109, kCell - 2, 0xff1e222c);
+      if (!id) continue;
+      if (id == kChestCoins) CoinIcon(c, x + 5, sy + 4);
+      else Icon(c, x + 2, sy + 1, id);
+      Text(c, x + 17, sy + 4, id == kChestCoins ? "COINS" : OwItem(id)->name, 0xffffffff);
+      char amount[8];
+      snprintf(amount, sizeof(amount), "%d", n);
+      Text(c, x + 94, sy + 4, amount, 0xffffd23f);
+    }
+  }
+  int footer = y + 16 + rows * 16;
+  char action[32];
+  snprintf(action, sizeof(action), "A %s   %d/%d", m->side ? "STORE" : "TAKE", m->row + 1, m->side ? kOwSlots : kChestSlots);
+  Text(c, 14, footer, action, 0xffa8d8f0);
+  Text(c, 195, footer, "B CLOSE", 0xffa8d8f0);
 }
 
 static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
@@ -468,7 +506,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     int player = OwZonePlayer(i);
     if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
     int line = g_ow.dialogue.player[player].line;
-    if (OwShopOpen(line)) trades++;
+    if (g_ow.chests.menu[player].index || OwShopOpen(line)) trades++;
     else if (line) lines++;
   }
   // Share the screen vertically when multiple local players are talking.
@@ -478,7 +516,10 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     int player = OwZonePlayer(i);
     if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
     int line = g_ow.dialogue.player[player].line;
-    if (OwShopOpen(line)) {
+    if (g_ow.chests.menu[player].index) {
+      ChestBox(&c, player, i, top, rows);
+      top += 30 + rows * 16;
+    } else if (OwShopOpen(line)) {
       TradeBox(&c, player, i, top, rows);
       top += 30 + rows * 16;
     } else if (line) {

@@ -40,7 +40,7 @@ int main(void) {
 	a.player[3].coins = 100;
 	a.nregions = 2, a.regions = regs;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + 4 + 16 + 4);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + 8 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(!memcmp(&a.raids, &b.raids, sizeof(a.raids)));
@@ -62,24 +62,26 @@ int main(void) {
 	OwSaveFree(&b);
 	a.dialogue.player[2] = (OwTalk){123, kOwSell, 17};
 	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
-	// Rebuild v9 without raids, v8 without claims, v7 without dialogue and v6 without coins.
-	for (int version = 6; version <= 9; version++) {
+	// Rebuild v10 without chests, v9 without raids, v8 without claims, v7 without dialogue and v6 without coins.
+	for (int version = 6; version <= 10; version++) {
 		size_t start = 28 + 4 * 67, stride = version == 6 ? 12 : 16;
 		size_t dialogue = (version >= 8 ? kOwDialogueBytes : 0) + (version >= 9 ? kOwClaimBytes : 0);
-		size_t len = n - kOwRaidBytes - (kOwClaimBytes + kOwDialogueBytes - dialogue) - 4 * (16 - stride);
+		if (version == 10) dialogue += kOwRaidBytes;
+		size_t len = n - 4 - kOwRaidBytes - (kOwClaimBytes + kOwDialogueBytes - dialogue) - 4 * (16 - stride);
 		again[5] = version;
 		for (int i = 0; i < 4; i++)
 			memcpy(again + start + stride * i, buf + start + 16 * i, stride);
 		memcpy(again + start + 4 * stride, buf + start + 64, dialogue);
-		memcpy(again + start + 4 * stride + dialogue, buf + start + 64 + kOwRaidBytes + kOwClaimBytes + kOwDialogueBytes,
+		memcpy(again + start + 4 * stride + dialogue, buf + start + 64 + 4 + kOwRaidBytes + kOwClaimBytes + kOwDialogueBytes,
 		       len - start - 4 * stride - dialogue);
 		uint32_t h = 2166136261u;
 		for (size_t i = 0; i < len - 4; i++) h = (h ^ again[i]) * 16777619u;
 		for (int i = 0; i < 4; i++) again[len - 4 + i] = (uint8_t)(h >> (8 * i));
 		CHECK(OwSaveParse(again, len, 1234, &b) == NULL);
 		CHECK(b.player[1].x0 == -1024 && b.player[1].y == 234 && b.nregions == 2);
-		CHECK(!b.raids.sites[1].night);
-		CHECK(b.claims.house[2] == (version == 9 ? a.claims.house[2] : 0));
+		CHECK(!b.chests.used);
+		CHECK(b.raids.sites[1].night == (version == 10 ? 4 : 0));
+		CHECK(b.claims.house[2] == (version >= 9 ? a.claims.house[2] : 0));
 		if (version >= 8) CHECK(!memcmp(&a.dialogue, &b.dialogue, sizeof(a.dialogue)));
 		else CHECK(!b.dialogue.player[2].line && !b.dialogue.next && !b.dialogue.count[0]);
 		for (int i = 0; i < 4; i++) CHECK(b.player[i].coins == (version == 6 ? 0 : a.player[i].coins));
@@ -91,7 +93,7 @@ int main(void) {
 	CHECK(OwSaveParse(buf, n + 1, 1234, &b) != NULL);
 	for (size_t i = 0; i < n; i++) { buf[i] ^= 0x40; CHECK(OwSaveParse(buf, n, 1234, &b) != NULL); buf[i] ^= 0x40; }
 	CHECK(OwSaveParse(NULL, 0, 1234, &b) != NULL);
-	// Versions 1-3 are refused with their own reason, 11 is unknown; a window row past the world's last is refused.
+	// Versions 1-3 are refused with their own reason, 12 is unknown; a window row past the world's last is refused.
 	{
 		uint8_t old[sizeof(buf)];
 		memcpy(old, buf, n);
@@ -100,7 +102,7 @@ int main(void) {
 			const char *why = OwSaveParse(old, n, 1234, &b);
 			CHECK(why && strstr(why, "older version"));
 		}
-		old[5] = 11;
+		old[5] = 12;
 		CHECK(OwSaveParse(old, n, 1234, &b) && strstr(OwSaveParse(old, n, 1234, &b), "unknown"));
 		a.window_y0 = 600;
 		n = OwSaveSerialise(&a, buf, sizeof(buf));

@@ -784,6 +784,23 @@ static bool OwScriptPad(uint32 *pad) {
     script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
   static unsigned tick;
   unsigned s = tick++ / 60 % 10;
+  if (script == 27) {  // Fresh world: open during the rollback check, empty four possible rows, close and reload.
+    *pad = 0;
+    if (tick == 310) *pad = 0x10;
+    if (tick >= 390 && tick <= 450 && tick % 10 == 0) *pad = tick % 20 ? 0x100 : 0x20;
+    if (tick == 470) *pad = 1;
+    if (tick == 350 || tick == 490) {
+      printf("ow chest t%u open %u records %u first stack %u\n", tick, g_ow.chests.menu[0].index,
+             g_ow.chests.table.used, g_ow.chests.table.entries[0].count[0]);
+      fflush(stdout);
+    }
+    if (tick == 490) {
+      OwSaveWrite();
+      printf("ow chest reload empty: %s\n", !g_ow.chests.menu[0].index && OwCheckChestSave() ? "ok" : "FAILED");
+      fflush(stdout);
+    }
+    return true;
+  }
   if (script == 19) {  // Fresh village, SMW_OW_KILL=700. Talk, claim, mine, walk left and try the neighbour.
     *pad = 0;
     if (tick < 100 || g_ow.town.count < 4) return true;

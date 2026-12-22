@@ -169,6 +169,9 @@ static void OwMineContinue(int player, int tx, int ty) {
     g_ow.mine_left[player] = 0;
     if (OwMineLog())
       printf("ow mine break p%d x %d tile %d,%d item %d\n", player, player_xpos, tx, ty, tile), fflush(stdout);
+    if (tile == kOwChest)
+      OwChestMine(&g_ow.chests, &g_ow.inv[player], &g_ow.coins[player], g_ow.seed,
+                  g_ow.window_x0 + tx, g_ow.window_y0 + ty);
     if (OwItem(tile)->max_stack)
       OwInvAdd(&g_ow.inv[player], tile);  // Full: the block is lost.
   }
