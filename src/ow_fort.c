@@ -31,9 +31,10 @@ int OwFortCount(void) { return kFortCount; }
 const OwFortDef *OwFortDefAt(int f) { return &kOwForts[f]; }
 
 // ---- Placement. One row per stronghold number: STRONGHOLDS.md section 3.1. Add the row with the room file.
-static const struct { OwBiomeId biome; int min, max, top, side; bool stump; const char *name, *news; } kPlace[] = {
-  [1] = {kBiomeIdRootHollow, 150, 350, 165, 1, true, "Root fort", "Root key: things grow again."},
-  [2] = {kBiomeIdMushroomGrotto, 300, 600, 215, -1, false, "Spore keep", "Spore key: comfort returns."},
+static const struct { OwBiomeId biome; int min, max, top, side; bool stump, well; const char *name, *news; } kPlace[] = {
+  [1] = {kBiomeIdRootHollow, 150, 350, 165, 1, true, false, "Root fort", "Root key: things grow again."},
+  [2] = {kBiomeIdMushroomGrotto, 300, 600, 215, -1, false, false, "Spore keep", "Spore key: comfort returns."},
+  [3] = {kBiomeIdFloodedMaze, 500, 900, 265, 1, false, true, "Sunken fort", "Tide key: the water settles."},
 };
 
 // The stump never touches a village. It also avoids kingdom regions, with their giant mushrooms, while `picky`.
@@ -137,6 +138,23 @@ static bool OnApron(const OwFortDef *d, int sx, int sy) {
   return sx < 0 && sx >= -kFortApron && sy >= d->entry - 5 && sy <= d->entry + 1;
 }
 
+// A sunken stronghold's apron is a well with its rim over the lake, and one ledge to climb out by (ticket 086b).
+static int ApronTile(const OwFortDef *d, int sx, int sy) {
+  if (sy == d->entry + 1)
+    return kMatCastleStone;
+  if (kPlace[d->number].well) {
+    if (sx == -kFortApron || (sx == -1 && sy < d->entry - 1))
+      return kMatCastleStone;
+    return sy == d->entry - 2 && sx <= -6 ? kMatLedge : kMatAir;
+  }
+  return sy == d->entry - 5 ? kMatCastleStone : kMatAir;
+}
+
+// The air over the well, open to the cavern over the lake.
+static bool OverWell(const OwFortDef *d, int sx, int sy) {
+  return kPlace[d->number].well && sx >= -kFortApron && sx < 8 && sy >= d->entry - 9 && sy < d->entry - 5;
+}
+
 int OwFortAt(uint64_t seed, int x, int y, int *sx, int *sy) {
   for (int f = 0; f < kFortCount; f++) {
     const OwFortSite *s = OwFortSiteAt(seed, f);
@@ -209,7 +227,7 @@ void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
     const OwFortDef *d = &kOwForts[f];
     bool stump = kPlace[d->number].stump;
     if (x0 > s->x + d->w || x0 + kOwChunk <= s->x - kFortApron - 4 || y0 > s->y + d->h ||
-        y0 + kOwChunk <= (stump ? s->ground - 12 : s->y))
+        y0 + kOwChunk <= (stump ? s->ground - 12 : s->y - 8))
       continue;
     for (int r = 0; r < kOwChunk; r++)
       for (int c = 0; c < kOwChunk; c++) {
@@ -225,11 +243,20 @@ void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
             if (solid && p->x == sx && (p->y == sy || (two && p->y == sy + 1)))
               t = kMatCastleStone;
           }
+          for (int i = 0; t == kMatAir && i < d->rooms; i++) {
+            const OwFortRoom *w = &d->room[i];
+            if (w->water && sy >= w->off && (unsigned)(sx - w->x) < w->w && (unsigned)(sy - w->y) < w->h)
+              t = kMatWater;
+          }
         } else if (stump && y < s->y + d->entry + 1) {
           t = StumpTile(seed, s, d, x, y);
         }
         if (t < 0 && OnApron(d, sx, sy))
-          t = sy == d->entry + 1 || sy == d->entry - 5 ? kMatCastleStone : kMatAir;
+          t = ApronTile(d, sx, sy);
+        if (t < 0 && OverWell(d, sx, sy))
+          t = kMatAir;
+        if (t < 0 && out[r][c] == kMatDirt && OverWell(d, sx, sy - 1))
+          t = kMatGrass;
         if (t < 0 && out[r][c] == kMatGrass && (OnApron(d, sx, sy - 1) || ((unsigned)sx < d->w && sy == d->h)))
           t = kMatDirt;  // Covered dirt reads back from the level table as dirt (ow_level.c).
         if (t >= 0)
@@ -283,6 +310,9 @@ const OwFortPart *OwFortPartAt(const OwForts *s, int f, int sx, int sy, int *pus
         return p;
       }
       n++;
+    } else if (p->kind == kFortRaft) {
+      if ((unsigned)(sx - x) < kFortRaftWide && sy == OwFortLevelRow(OwFortRaftTop(s, f, room, p)))
+        found = p;
     } else if (x == sx && sy <= y && sy > y - PartHeight(p)) {
       found = p;
     }
@@ -308,15 +338,89 @@ bool OwFortPartSolid(const OwForts *s, int f, int room, const OwFortPart *p) {
   }
 }
 
-bool OwFortCell(const OwForts *s, int f, int sx, int sy) {
+int OwFortTile(const OwForts *s, int f, int sx, int sy) {
   const OwFortDef *d = &kOwForts[f];
-  if (OnApron(d, sx, sy))
-    return sy == d->entry + 1 || (sy == d->entry - 5 && (!kPlace[d->number].stump || sx < -7 || sx > -3));  // Open under a shaft.
+  if (OnApron(d, sx, sy)) {
+    if (kPlace[d->number].stump && sy == d->entry - 5 && sx >= -7 && sx <= -3)
+      return kMatAir;  // Under the shaft.
+    return ApronTile(d, sx, sy) == kMatCastleStone ? kMatCastleStone : kMatAir;
+  }
   if (d->map[sy][sx] == '#')
-    return true;
-  int push;
+    return kMatCastleStone;
+  int push, room = OwFortRoomAt(f, sx, sy);
   const OwFortPart *p = OwFortPartAt(s, f, sx, sy, &push);
-  return p && OwFortPartSolid(s, f, OwFortRoomAt(f, sx, sy), p);
+  return p && OwFortPartSolid(s, f, room, p) ? kMatCastleStone : sy >= OwFortLevelRow(OwFortLevel(s, f, room)) ? kMatWater : kMatAir;
+}
+
+// ---- Water.
+
+int OwFortLevel(const OwForts *s, int f, int room) {
+  const OwFortRoom *r = room > 0 ? &kOwForts[f].room[room - 1] : NULL;
+  if (!r || !r->water)
+    return kFortDry;
+  const OwFortUse *u = OwFortUseOf(s, f, room);
+  return u ? u->level : 16 * (OwFortDone(s, f, room) ? r->end : r->off);
+}
+
+int OwFortRaftTop(const OwForts *s, int f, int room, const OwFortPart *raft) {
+  int level = OwFortLevel(s, f, room);
+  return level < raft->y * 16 ? level : raft->y * 16;
+}
+
+int OwFortRaftUnder(const OwForts *s, int f, int room, int x, int feet) {
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  const OwFortUse *u = OwFortUseOf(s, f, room);
+  for (int i = r->first; i < r->first + r->count; i++) {
+    const OwFortPart *p = &kOwForts[f].parts[i];
+    if (p->kind != kFortRaft)
+      continue;
+    int top = OwFortRaftTop(s, f, room, p);
+    for (int k = 0; u && k < kFortPushes; k++) {  // A push block on it lifts whoever stands on the block.
+      int col = u->push[k][0];
+      if ((unsigned)(col - p->x) < kFortRaftWide && u->push[k][1] == OwFortLevelRow(top) - 1 && x + 11 >= col * 16 && x + 4 < (col + 1) * 16 &&
+          feet >= top - 18 && feet < top - 8)
+        return top - 16;
+    }
+    if (x + 11 >= p->x * 16 && x + 4 < (p->x + kFortRaftWide) * 16 && feet >= top - 2 && feet < top + 8)
+      return top;
+  }
+  return -1;
+}
+
+static int Goal(const OwForts *s, int f, int room) {
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  return 16 * (OwFortDone(s, f, room) ? r->end : OwFortOn(s, f, room, r->water - 1) ? r->on : r->off);
+}
+
+void OwFortFlow(OwForts *s, int f, int room, bool (*body)(int f, int sx, int sy)) {
+  OwFortUse *u = Use(s, f, room);
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  if (!u || !r->water || u->level == Goal(s, f, room))
+    return;
+  int was = u->level, next = was + (was < Goal(s, f, room) ? 1 : -1), push;
+  uint8_t moved[kFortPushes][2];
+  memcpy(moved, u->push, sizeof(moved));
+  for (int i = r->first; i < r->first + r->count && !u->closing; i++) {
+    const OwFortPart *p = &kOwForts[f].parts[i];
+    if (p->kind != kFortRaft)
+      continue;
+    int from = OwFortLevelRow(OwFortRaftTop(s, f, room, p));
+    u->level = next;
+    int to = OwFortLevelRow(OwFortRaftTop(s, f, room, p));
+    u->level = was;
+    for (int k = 0; k < kFortPushes && from != to; k++) {
+      if (u->push[k][1] != from - 1 || (unsigned)(u->push[k][0] - p->x) >= kFortRaftWide)
+        continue;
+      int x = u->push[k][0];
+      const OwFortPart *in = OwFortPartAt(s, f, x, to - 1, &push);
+      if (OwFortCell(s, f, x, to - 1) || (in && in != p) || body(f, x, to - 1))
+        return;
+      moved[k][1] = to - 1;
+    }
+  }
+  memcpy(u->push, moved, sizeof(moved));
+  u->level = next;
+  u->dirty |= OwFortLevelRow(was) != OwFortLevelRow(next);
 }
 
 bool OwFortCapAwake(const OwForts *s, int f, int room, const OwFortPart *cap) {
@@ -358,7 +462,7 @@ bool OwFortToggle(OwForts *s, int f, int room, const OwFortPart *p) {
   const OwFortRoom *r = &kOwForts[f].room[room - 1];
   for (int i = r->first; i < r->first + r->count; i++) {
     const OwFortPart *t = &kOwForts[f].parts[i];
-    if (t->kind == kFortTimed && t->channel == p->channel && u->channels >> p->channel & 1)
+    if ((t->kind == kFortTimed || t->kind == kFortDoor) && t->a && t->channel == p->channel && u->channels >> p->channel & 1)
       u->timer[p->channel] = 60 * t->a;
   }
   return true;
@@ -404,7 +508,7 @@ bool OwFortMove(OwForts *s, int f, int room, int i, int dx, int dy, bool blocked
 // The room as its file has it. The entry keeps its place.
 static void Fresh(OwFortUse *u, int f, int room) {
   const OwFortRoom *r = &kOwForts[f].room[room - 1];
-  *u = (OwFortUse){.fort = f + 1, .room = room, .dirty = 1};
+  *u = (OwFortUse){.fort = f + 1, .room = room, .dirty = 1, .level = 16 * r->off};
   int push = 0, enemies = 0;
   for (int i = r->first; i < r->first + r->count; i++) {
     const OwFortPart *p = &kOwForts[f].parts[i];
@@ -442,9 +546,10 @@ unsigned OwFortTick(OwForts *s, int players) {
       if (OwFortDone(s, f, room) || OwFortBossRoom(f, room))
         continue;
       OwFortUse *u = Use(s, f, room);
+      int level = OwFortLevel(s, f, room);  // The water still has to go where it stays.
       if (!u && !(u = Use(s, -1, 0)))
         continue;  // Next frame: a closing room will be free.
-      *u = (OwFortUse){.fort = f + 1, .room = room, .closing = 1, .dirty = 1};
+      *u = (OwFortUse){.fort = f + 1, .room = room, .closing = 1, .dirty = 1, .level = level};
       s->save[f].finished |= 1u << (room - 1);
     }
     if (!m->room || OwFortDone(s, f, m->room))
@@ -462,7 +567,7 @@ unsigned OwFortTick(OwForts *s, int players) {
     if (!u->fort)
       continue;
     if (u->closing) {
-      if (!u->dirty)
+      if (!u->dirty && (!kOwForts[u->fort - 1].room[u->room - 1].water || u->level == Goal(s, u->fort - 1, u->room)))
         *u = (OwFortUse){0};
       continue;
     }
@@ -498,6 +603,7 @@ void OwFortPut(const OwForts *s, uint8_t *p) {
       p[4 + 2 * c] = u->timer[c], p[5 + 2 * c] = u->timer[c] >> 8;
     memcpy(p + 12, u->push, 2 * kFortPushes);
     p[28] = u->clock, p[29] = u->clock >> 8, p[30] = u->empty;
+    p[31] = OwFortLevelRow(u->level);  // Free until version 22, and 0 in rooms without water.
   }
   memcpy(p, s->key, 4);
 }
@@ -526,6 +632,9 @@ bool OwFortGet(OwForts *s, const uint8_t *p) {
       Fresh(u, f, room);  // The enemies are not saved: they appear again.
     int pushes = 0;
     const OwFortRoom *r = &kOwForts[f].room[room - 1];
+    if (r->water ? p[31] < (r->off < r->on ? r->off : r->on) || p[31] > (r->off < r->on ? r->on : r->off) : p[31])
+      return false;
+    u->level = 16 * p[31];
     for (int k = r->first; k < r->first + r->count; k++)
       pushes += kOwForts[f].parts[k].kind == kFortPush;
     for (int k = 0; k < pushes && !OwFortDone(s, f, room); k++) {

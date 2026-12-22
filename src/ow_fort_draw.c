@@ -1,7 +1,8 @@
 // Looks of the stronghold parts and fixtures (ticket 082). Original pixel art, one shape and one color per meaning:
 // a round button is a switch, steel bars are a door, gold with a keyhole needs the key, a blue block follows a switch,
-// an orange one runs out, a wooden crate can be pushed. A dotted outline is a block that is not there now.
+// an orange one runs out, a wooden crate can be pushed, a wheel is a valve. A dotted outline is a block that is not there now.
 // Stronghold 2 (ticket 086a) has walls and a backdrop of its own, and mushroom caps: pink ones bounce, grey ones sleep.
+// Stronghold 3 (ticket 086b) has blue walls, and water and a raft drawn to the pixel, between the rows they count in.
 #include "ow_fort_draw.h"
 #include "ow_mode.h"
 #include "ow_level.h"
@@ -12,7 +13,7 @@
 #include "util.h"
 
 enum { kArtNone, kArtSwitch, kArtDoor, kArtLock, kArtBlock, kArtTimed, kArtCrate, kArtChest, kArtLantern, kArtWayOut, kArtPipe, kArtGate,
-       kArtCap, kArtStalk, kArtCoin, kArtWall };
+       kArtCap, kArtStalk, kArtCoin, kArtWall, kArtValve, kArtRoom };
 
 #define RGB(r, g, b) (uint16_t)(0x8000 | (r) | (g) << 5 | (b) << 10)
 
@@ -48,6 +49,17 @@ static const char *const kSwitch[16] = {  // R, r: the button.
   "kSkRRRRRRRRRRksk", "kSkRRRRRRRRRrksk", "kSkrRRRRRRRrrksk", "kSskrRRRRRrrkssk",
   "kSsskrrrrrrksssk", "kSssskkkkkkssssk", "kSsssssssssssssk", "kkkkkkkkkkkkkkkk",
 };
+static const char *const kValve[2][16] = {{  // Turned back, turned on.
+  "......kkkk......", "...kkkRRRRkkk...", "..kRRRrrrrRRRk..", ".kRRrkkkkkkrRRk.",
+  ".kRrRRk..kRRrRk.", ".kRkrRRkkRRrkRk.", "kRrk.kRRRRk.krRk", "kRrk..kRWRk.krRk",
+  "kRrk..kRRrk.krRk", "kRrk.kRRRRk.krRk", ".kRkrRRkkRRrkRk.", ".kRrRRk..kRRrRk.",
+  ".kRRrkkkkkkrRRk.", "..kRRRrrrrRRRk..", "...kkkRRRRkkk...", "......kkkk......",
+}, {
+  "......kkkk......", "...kkkRRRRkkk...", "..kRRRrRRrRRRk..", ".kRRrkkRRkkrRRk.",
+  ".kRrk.kRRk.krRk.", ".kRk..kRRk..kRk.", "kRrkkkkRRkkkkrRk", "kRRRRRRRWRRRRRRk",
+  "kRRRRRRRRrRRRRRk", "kRrkkkkRRkkkkrRk", ".kRk..kRRk..kRk.", ".kRrk.kRRk.krRk.",
+  ".kRRrkkRRkkrRRk.", "..kRRRrRRrRRRk..", "...kkkRRRRkkk...", "......kkkk......",
+}};
 static const char *const kDoor[2][16] = {{  // Lower, upper.
   "kSsk.kSsk.kSsk.k", "kSsk.kSsk.kSsk.k", "kSsk.kSsk.kSsk.k", "kkkkkkkkkkkkkkkk",
   "kSSSSSSSSSSSSSSk", "kssssssssssssssk", "kkkkkkkkkkkkkkkk", "kSsk.kSsk.kSsk.k",
@@ -187,8 +199,65 @@ static uint16_t WallPixel(int mask, int x, int y) {
   return RGB(6 + k, 14 + k, 15 + k);
 }
 
-uint16_t OwFortBackdrop(int number, int x, int y, uint32_t clock) {
-  if (number != 2)
+// ---- Stronghold 3.
+
+// Blocks of blue crystal, with a bright edge where they meet the room.
+static uint16_t CrystalPixel(int mask, int x, int y) {
+  int u = x & 15, v = y & 15, bx = (x + (y >> 4 & 1) * 8) & 15;
+  if ((mask & 1 && v < 3) || (mask & 2 && v > 13) || (mask & 4 && u < 2) || (mask & 8 && u > 13)) {
+    if ((mask & 1 && !v) || (mask & 2 && v == 15) || (mask & 4 && !u) || (mask & 8 && u == 15))
+      return RGB(1, 3, 9);
+    return mask & 1 && v == 1 ? RGB(26, 31, 31) : RGB(13, 24, 29);
+  }
+  uint32_t h = OwHash3(91, (x + (y >> 4 & 1) * 8) >> 4, y >> 4);
+  int k = v == 15 || bx == 15 ? -3 : v == 0 || bx == 0 ? 3 : abs(bx - 7) + abs(v - 7) == 5 ? 2 : bx + v < 14 ? 1 : 0;
+  k += (int)(h & 1);
+  return mask ? RGB(6 + k, 11 + k, 21 + k) : RGB(4 + k / 2, 7 + k / 2, 14 + k / 2);
+}
+
+static uint16_t RaftPixel(int x, int y) {  // Planks on three barrels, 48 x 16.
+  if (y < 5)
+    return y == 4 || (y && x % 12 == 11) ? RGB(9, 5, 2) : y == 0 ? RGB(31, 25, 14) : RGB(25, 17, 7);
+  int u = x & 15, v = y - 5;
+  if (u < 1 || u > 14 || v > 9 || ((u < 3 || u > 12) && (v < 1 || v > 8)))
+    return 0;
+  return u == 1 || u == 14 || v == 9 ? RGB(5, 3, 3) : u == 4 || u == 11 ? RGB(17, 19, 22) : v < 3 ? RGB(25, 10, 5) : RGB(18, 6, 4);
+}
+
+static uint16_t Wet(uint16_t c) {
+  return RGB(((c & 31) * 5 + 3 * 3) >> 3, ((c >> 5 & 31) * 5 + 14 * 3) >> 3, ((c >> 10 & 31) * 5 + 27 * 3) >> 3);
+}
+
+// The surface with its ripples, and what is under it, over the color `c`.
+static uint16_t Water(OwFortLook look, int x, int y, uint32_t clock, uint16_t c) {
+  static const int8_t ripple[8] = {0, 0, 1, 1, 1, 0, 0, -1};
+  int depth = (y & 15) - look.water - ripple[(x + (int)(clock / 6)) >> 2 & 7];
+  if (depth < 0)
+    return c;
+  if (depth < 2)
+    return depth ? RGB(12, 24, 31) : RGB(25, 31, 31);
+  int sy = y + (int)(clock / 3);
+  uint32_t h = OwHash3(92, x >> 5, sy >> 5);
+  int dx = (x & 31) - 4 - (int)(h & 15), dy = (sy & 31) - 4 - (int)(h >> 4 & 15), d = dx * dx + dy * dy;
+  if (h >> 9 & 1 && depth > 8 && (d == 4 || d == 5))
+    return RGB(17, 27, 31);
+  return Wet(c);
+}
+
+static uint16_t SunkenBackdrop(int x, int y) {
+  int bx = (x + (y >> 4 & 1) * 16) & 31, col = x >= 0 ? x % 160 : 159 - (-1 - x) % 160;
+  if (col < 26) {  // Pillars.
+    int edge = IntMin(col, 25 - col);
+    return edge == 0 ? RGB(1, 3, 8) : edge < 3 ? RGB(5, 10, 18) : (col + (y >> 5) * 3) % 8 == 0 ? RGB(3, 6, 13) : RGB(4, 8, 15);
+  }
+  int light = ((x + y / 2) & 127) < 22 ? 2 : 0;  // Light from above.
+  return (y & 15) == 15 || bx == 31 ? RGB(1 + light, 3 + light, 8 + light) : RGB(2 + light, 5 + light, 11 + light);
+}
+
+uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
+  if (look.number == 3)
+    return Water(look, x, y, clock, SunkenBackdrop(x, y));
+  if (look.number != 2)
     return OwPocketBackdrop(kBiomeIdCastleRuins, x, y);
   // Spores rise and sway.
   int t = (int)(clock / 5), sy = y + t;
@@ -212,7 +281,9 @@ static bool Open(int f, int sx, int sy) {  // What lies outside the sheet is roc
   const OwFortDef *d = OwFortDefAt(f);
   if ((unsigned)sx < d->w && (unsigned)sy < d->h)
     return d->map[sy][sx] != '#';
-  return sx < 0 && sx >= -kFortApron && sy > d->entry - 5 && sy <= d->entry;
+  if (d->number == 3 && sx < 0 && sy == d->entry - 6)
+    return true;  // Over the well.
+  return OwFortRoomAt(f, sx, sy) == 0 && OwFortTile(&g_ow.forts, f, sx, sy) != kMatCastleStone;
 }
 
 bool OwFortLookAt(int x, int y, OwFortLook *look) {
@@ -223,19 +294,38 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   const OwForts *s = &g_ow.forts;
   int number = OwFortDefAt(f)->number, entry = OwFortDefAt(f)->entry;
   look->number = number;
-  if (number == 2 && !Open(f, sx, sy)) {
+  look->water = look->raft = kFortDry;
+  if (number > 1 && !Open(f, sx, sy)) {
     look->art = kArtWall;
     look->state = Open(f, sx, sy - 1) | Open(f, sx, sy + 1) << 1 | Open(f, sx - 1, sy) << 2 | Open(f, sx + 1, sy) << 3;
     return true;
   }
   if (sx < 0) {  // The apron, with the door that opens from inside.
     if (sx == -2 && (sy == entry || sy == entry - 1))
-      *look = (OwFortLook){kArtWayOut, sy != entry, !s->save[f].checkpoint, number};
-    else if (number == 2 && sy == entry && (sx == -7 || sx == -4))  // No stump shows the way to it.
-      *look = (OwFortLook){kArtLantern, 0, 1, number};
+      look->art = kArtWayOut, look->row = sy != entry, look->state = !s->save[f].checkpoint;
+    else if (number > 1 && sy == entry && (sx == -7 || sx == -4))  // No stump shows the way to it.
+      look->art = kArtLantern, look->state = 1;
     return true;
   }
+  int room = OwFortRoomAt(f, sx, sy), level = OwFortLevel(s, f, room);
   const OwFortPart *p = OwFortPartAt(s, f, sx, sy, &push);
+  if (number == 3)
+    look->art = kArtRoom;  // Also where nothing is: the water is drawn here.
+  if (level != kFortDry) {
+    const OwFortRoom *r = &OwFortDefAt(f)->room[room - 1];
+    look->water = level - sy * 16;
+    for (int i = r->first; i < r->first + r->count; i++) {
+      const OwFortPart *raft = &OwFortDefAt(f)->parts[i];
+      if (raft->kind != kFortRaft || (unsigned)(sx - raft->x) >= kFortRaftWide)
+        continue;
+      int top = OwFortRaftTop(s, f, room, raft), under;
+      const OwFortPart *on = OwFortPartAt(s, f, sx, OwFortLevelRow(top) - 1, &under);
+      look->raft = top - sy * 16, look->raft_x = sx - raft->x;
+      look->crate = on && on->kind == kFortPush;  // It floats along.
+      if (p == raft || (p && p == on && look->crate))
+        return true;
+    }
+  }
   if (!p) {  // The top half of the way out: only for show.
     p = OwFortPartAt(s, f, sx, sy + 1, &push);
     if (p && p->kind == kFortExit)
@@ -246,13 +336,15 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
       look->art = kArtStalk;
     return true;
   }
-  int room = OwFortRoomAt(f, sx, sy);
   bool solid = OwTileAt(x, y - g_ow.window_y0) == kMatCastleStone, done = OwFortDone(s, f, room);
   const OwFortUse *u = OwFortUseOf(s, f, room);
   look->row = p->kind != kFortPush && sy < p->y;
   look->state = !solid;
   switch (p->kind) {
-  case kFortSwitch: look->art = kArtSwitch, look->state = done ? 2 : OwFortOn(s, f, room, p->channel); break;
+  case kFortSwitch: look->art = kArtSwitch, look->state = done ? 2 : OwFortOn(s, f, room, p->channel);
+    if (p->a)
+      look->art = kArtValve;
+    break;
   case kFortDoor: look->art = kArtDoor; break;
   case kFortLock: look->art = kArtLock; break;
   case kFortBlock: look->art = kArtBlock; break;
@@ -289,8 +381,8 @@ static uint16_t Shape(OwFortLook look, int x, int y, uint32_t clock) {
   bool edge = u == 0 || v == 0 || u == 15 || v == 15;
   char c = '.';
   switch (look.art) {
-  case kArtSwitch:
-    c = kSwitch[v][u];
+  case kArtSwitch: case kArtValve:
+    c = look.art == kArtSwitch ? kSwitch[v][u] : kValve[look.state == 1][v][u];
     if (c == 'R' || c == 'r')  // Red waits for a hit, green is on, grey is spent.
       c = look.state == 2 ? (c == 'R' ? 's' : 'k') : look.state ? (c == 'R' ? 'G' : 'g') : c;
     break;
@@ -329,12 +421,17 @@ static uint16_t Shape(OwFortLook look, int x, int y, uint32_t clock) {
   case kArtCap: return OwCapPixel(look.row * 16 + u, v, look.state, look.state == 3 ? 3 : 0);
   case kArtStalk: return StalkPixel(look.state == 1 ? u - 16 : u, y);
   case kArtCoin: return CoinPixel(u, v, clock);
-  case kArtWall: return WallPixel(look.state, x, y);
+  case kArtWall: return look.number == 3 ? CrystalPixel(look.state, x, y) : WallPixel(look.state, x, y);
   }
   return Color(c);
 }
 
 uint16_t OwFortPixel(OwFortLook look, int x, int y, uint32_t clock) {
   uint16_t c = Shape(look, x, y, clock);
-  return c ? c : OwFortBackdrop(look.number, x, y, clock);
+  int v = (y & 15) - look.raft;
+  if (!c && v >= 0 && v < 16)
+    c = RaftPixel(look.raft_x * 16 + (x & 15), v);
+  if (!c && look.crate && v < 0 && v >= -16)
+    c = Color(kCrate[v + 16][x & 15]);
+  return !c ? OwFortBackdrop(look, x, y, clock) : look.number == 3 && look.art != kArtWall ? Water(look, x, y, clock, c) : c;
 }

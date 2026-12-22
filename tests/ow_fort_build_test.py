@@ -10,6 +10,8 @@ with open(os.path.join(ROOT, 'assets', 'forts', '1-root-fort.txt')) as f:
     GOOD = f.read()
 with open(os.path.join(ROOT, 'assets', 'forts', '2-spore-keep.txt')) as f:
     CAPS = f.read()
+with open(os.path.join(ROOT, 'assets', 'forts', '3-sunken-fort.txt')) as f:
+    WATER = f.read()
 
 # (what is wrong, text to replace, its replacement, the reason the checker must give)
 BROKEN = [
@@ -30,6 +32,14 @@ BROKEN_CAPS = [
     ('no gate', '  Z gate ', '  Z door 0 ', 'needs a boss, or a gate'),
     ('a vault without a way out', '  H pipe', '  H lantern', 'a vault with a chest and a pipe'),
 ]
+BROKEN_WATER = [
+    ('water that leaves its room', '  water 0 15 7 off\n', '  water 0 14 7 off\n', 'the water runs out at 17,14'),
+    ('a coin under water', '#####.........RRR###', '#####..o......RRR###', 'a coin under water at 7,12'),
+    ('a raft under a ledge', '#####............###\n######...........###', '#####............###\n######.......#...###', 'would crush its rider'),
+    ('a raft too short', '#####.........RRR###', '#####.........RR.###', 'raft must be 3 cells wide'),
+    ('a valve nobody needs', '  water 0 12 6 on\n  v valve 0\n  R raft', '  water 0 7 6 on\n  v valve 0\n  R raft', 'gets past without the switch'),
+    ('no way back to low water', '  v valve 0                # at the bottom, reached at both levels\n', '  v switch 2\n', 'cannot get into room 4'),
+]
 
 
 def check(text):
@@ -42,8 +52,8 @@ def check(text):
 
 
 assert subprocess.run([sys.executable, BUILD, '--check']).returncode == 0
-for good, what, old, new, reason in [(GOOD,) + b for b in BROKEN] + [(CAPS,) + b for b in BROKEN_CAPS]:
+for good, what, old, new, reason in [(GOOD,) + b for b in BROKEN] + [(CAPS,) + b for b in BROKEN_CAPS] + [(WATER,) + b for b in BROKEN_WATER]:
     assert good.count(old) >= 1, what
     code, said = check(good.replace(old, new, 1))
     assert code and reason in said, '%s: %s' % (what, said)
-print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS))
+print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER))

@@ -16,12 +16,13 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADER = os.path.join(HERE, '..', '..', 'src', 'ow_fort_data.h')
-ENEMIES = {'goomba': 0x0F, 'paragoomba': 0x10, 'sumo': 0x9A}  # SMW sprite ids.
+ENEMIES = {'goomba': 0x0F, 'paragoomba': 0x10, 'sumo': 0x9A, 'cheep': 0x15}  # SMW sprite ids.
 CHESTS = {'key': 0, 'supply': 1, 'reward': 2}
 TWO_HIGH = {'door', 'lock', 'gate'}
 KINDS = {'switch': 'Switch', 'block': 'Block', 'door': 'Door', 'lock': 'Lock', 'push': 'Push', 'timed': 'Timed',
          'chest': 'Chest', 'lantern': 'Lantern', 'exit': 'Exit', 'pipe': 'Pipe', 'gate': 'Gate', 'boss': 'Boss',
-         'enemy': 'Enemy', 'cap': 'Cap'}
+         'enemy': 'Enemy', 'cap': 'Cap', 'raft': 'Raft'}
+RAFT = 3  # Cells wide.
 OPEN = '.o'   # Air and a coin.
 BARE = '#?' + OPEN  # A coin block is as solid as a wall.
 LIMITS = {'push': 8, 'lock': 4, 'chest': 2, 'enemy': 6}  # Per room.
@@ -42,6 +43,7 @@ class Room:
     def __init__(self, n, x, y, w, h, name):
         self.n, self.x, self.y, self.w, self.h, self.name = n, x, y, w, h, name
         self.decl, self.map, self.parts = {}, [], []
+        self.water = None  # (channel, top row while it is off, while it is on, in the finished room), sheet rows.
 
     def cells(self):
         for y in range(self.y, self.y + self.h):
@@ -80,9 +82,15 @@ def parse(text, name):
             if room.n != len(fort.rooms) + 1:
                 raise Bad(where + 'rooms are numbered 1, 2, 3 in the order they are played')
             fort.rooms.append(room)
+        elif words[0] == 'water' and room:  # water CHANNEL OFF ON END: rows of the room, END is "off" or "on".
+            m = re.fullmatch(r'water ([0-3]) (\d+) (\d+) (off|on)', ' '.join(words))
+            if not m or room.water or not all(3 <= int(m[i]) <= room.h for i in (2, 3)):
+                raise Bad(where + 'expected one "water CHANNEL OFF-ROW ON-ROW off|on"')
+            off, on = room.y + int(m[2]), room.y + int(m[3])
+            room.water = int(m[1]), off, on, off if m[4] == 'off' else on
         elif words == ['map'] and room:
             in_map = True
-        elif room and len(words) > 1 and len(words[0]) == 1 and words[0] not in BARE and words[1] in KINDS:
+        elif room and len(words) > 1 and len(words[0]) == 1 and words[0] not in BARE and (words[1] in KINDS or words[1] == 'valve'):
             if words[0] in room.decl:
                 raise Bad(where + 'letter %s is declared twice' % words[0])
             room.decl[words[0]] = (words[1], words[2:], where)
@@ -96,6 +104,9 @@ def parse(text, name):
 def build_part(fort, room, letter, cells):
     kind, args, where = room.decl[letter]
     parts = []
+    valve = kind == 'valve'  # A switch that looks like one.
+    if valve:
+        kind = 'switch'
 
     def number(i, top, low=0):
         if i >= len(args) or not args[i].isdigit() or not low <= int(args[i]) <= top:
@@ -110,7 +121,8 @@ def build_part(fort, room, letter, cells):
     spare = kind == 'switch' and args[1:] == ['spare']  # Not needed to get through.
     if spare:
         args = args[:1]
-    if kind == 'cap' and len(args) > 1 or kind != 'cap' and len(args) != {'switch': 1, 'door': 1, 'block': 2, 'timed': 2, 'chest': 1, 'enemy': 1, 'push': len(cells)}.get(kind, 0):
+    if kind == 'cap' and len(args) > 1 or kind not in ('cap', 'door') and len(args) != {'switch': 1, 'block': 2, 'timed': 2, 'chest': 1, 'enemy': 1, 'push': len(cells)}.get(kind, 0) or \
+            kind == 'door' and len(args) not in (1, 2):
         raise Bad(where + '%s: wrong number of arguments' % kind)
     if kind in TWO_HIGH:
         bottoms = [c for c in cells if (c[0], c[1] - 1) in cells and (c[0], c[1] + 1) not in cells]
@@ -119,11 +131,20 @@ def build_part(fort, room, letter, cells):
         cells = bottoms
     if kind == 'cap' and any(sum((x + d, y) in cells for d in (-1, 1)) != 1 for x, y in cells):
         raise Bad(where + 'cap must be two cells wide')
+    if kind == 'raft':
+        rafts = [c for c in cells if (c[0] - 1, c[1]) not in cells]
+        if not room.water or sorted(cells) != sorted((x + i, y) for x, y in rafts for i in range(RAFT)):
+            raise Bad(where + 'raft must be %d cells wide, in a room with water' % RAFT)
+        cells = rafts
     for i, (x, y) in enumerate(cells):
         p = Part(kind, room, x, y)
         p.spare = spare
         if kind in ('switch', 'door', 'block', 'timed'):
             p.channel = number(0, 3)
+        if kind == 'switch':
+            p.a = int(valve)
+        if kind == 'door' and len(args) == 2:  # It shuts again.
+            p.a = number(1, 60, 1)
         if kind == 'block':
             p.a = int(choice(1, ('bridge', 'wall')) == 'bridge')
         elif kind == 'timed':
@@ -141,6 +162,29 @@ def build_part(fort, room, letter, cells):
             p.a, p.b = room.x + int(m[1]), room.y + int(m[2])
         parts.append(p)
     return parts
+
+
+def wet(fort, room, where):
+    """Water stays in its room, and a raft never carries anyone into a wall."""
+    solid = {(p.x, p.y - i) for p in room.parts for i in range(2 if p.kind in TWO_HIGH else 1)
+             if p.kind in ('switch', 'block', 'door', 'lock', 'gate', 'timed', 'cap')}
+    solid |= {c for c in room.cells() if fort.grid[c[1]][c[0]] in '#?'}
+    channel, off, on, end = room.water
+    for x, y in room.cells():
+        if y >= min(off, on) and fort.grid[y][x] in 'o?':
+            raise Bad(where + 'a coin under water at %d,%d' % (x - room.x, y - room.y))
+        if y >= end and fort.grid[y][x] in OPEN and (x in (room.x, room.x + room.w - 1) or y in (room.y, room.y + room.h - 1)):
+            raise Bad(where + 'the water runs out at %d,%d' % (x - room.x, y - room.y))
+    for p in room.parts:
+        if p.kind != 'raft':
+            continue
+        top = min(off, on, p.y) - 2 - any(q.kind == 'push' for q in room.parts)  # The head of a player on it, or on a push block.
+        for y in range(top, p.y + 1):
+            over = any((p.x + i, y) in solid for i in range(RAFT))
+            # Someone who stands half off the raft must not meet a ledge from below.
+            over |= any((x, y) in solid and (x, y + 1) not in solid and y < p.y for x in (p.x - 1, p.x + RAFT))
+            if over:
+                raise Bad(where + 'the raft at %d,%d would crush its rider at row %d' % (p.x - room.x, p.y - room.y, y - room.y))
 
 
 def layout(fort, name):
@@ -178,6 +222,8 @@ def layout(fort, name):
                 counts[p.kind] += 1
                 if counts[p.kind] > 8:
                     raise Bad(where + 'more than 8 of %s in the stronghold' % p.kind)
+        if room.water:
+            wet(fort, room, where)
     if len(fort.owner) != fort.w * fort.h:
         raise Bad(name + ': the rooms leave a gap in the sheet')
     fort.parts = [p for room in fort.rooms for p in room.parts]
@@ -213,16 +259,19 @@ def openings(fort, name):
 
 class Search:
     """Every state one player can get into. A state is (x, y, up, across, dyn): the cell of the feet, what is left of the
-    jump, and dyn = (finished rooms, room, channels, push cells, open locks, has key). Rooms start over when left."""
-    def __init__(self, fort, tall, up, across, midair, bounce, without=None):
+    jump, and dyn = (finished rooms, room, channels, push cells, open locks, has key, top row of the room's water). Rooms start
+    over when left."""
+    def __init__(self, fort, tall, up, across, midair, bounce, swim, without=None):
         self.fort, self.tall, self.up, self.across, self.midair, self.without = fort, tall, up, across, midair, without
         self.bounce = bounce  # Up and across from a cap.
+        self.swim = swim      # Out of the water, from the cell under its surface.
+        self.level = {r.n: r.water[1] if r.water else fort.h for r in fort.rooms}
         self.cache = {}
         self.start = {r.n: tuple((p.x, p.y) for p in r.parts if p.kind == 'push') for r in fort.rooms}
         self.part_cells = {}
         for p in fort.parts:
             for i in range(2 if p.kind in TWO_HIGH else 1):
-                if p.kind != 'push':
+                if p.kind not in ('push', 'raft'):
                     self.part_cells[p.x, p.y - i] = p
 
     def solid(self, x, y, dyn):
@@ -253,6 +302,45 @@ class Search:
             return [(p.a, p.b) for p in room.parts if p.kind == 'push']
         return dyn[3] if room.n == dyn[1] else self.start[room.n]
 
+    def water(self, room, dyn):
+        """The first row of the room that is under water."""
+        if room.water and room.n <= dyn[0]:
+            return room.water[3]
+        return dyn[6] if room.n == dyn[1] else self.level[room.n]
+
+    def raft(self, x, y, dyn):
+        """The cell is a raft: solid from above only."""
+        room = self.fort.owner.get((x, y))
+        return bool(room) and any(p.kind == 'raft' and 0 <= x - p.x < RAFT and y == min(p.y, self.water(room, dyn)) for p in room.parts)
+
+    def flow(self, state):
+        """The water moves one row, or None: it is where it belongs, or someone is in a push block's way."""
+        x, y, up, across, dyn = state
+        room = self.fort.rooms[dyn[1] - 1]
+        if not room.water or room.n <= dyn[0]:
+            return None
+        goal, level = room.water[2 if dyn[2] >> room.water[0] & 1 else 1], dyn[6]
+        if goal == level:
+            return None
+        level += 1 if goal > level else -1
+        new, push = dyn[:6] + (level,), list(dyn[3])
+        rides = self.raft(x, y + 1, dyn) or ((x, y + 1) in push and self.raft(x, y + 2, dyn))
+        for p in room.parts:
+            if p.kind != 'raft':
+                continue
+            step = min(p.y, level) - min(p.y, dyn[6])
+            for i, (px, py) in enumerate(push):
+                if step and 0 <= px - p.x < RAFT and py == min(p.y, dyn[6]) - 1:
+                    push[i] = px, py + step
+                    if self.solid(px, py + step, dyn) or (px == x and not rides and y - self.tall < py + step <= y):
+                        return None
+            if rides and 0 <= x - p.x < RAFT:
+                y += step
+        new = dyn[:3] + (tuple(push),) + dyn[4:6] + (level,)
+        if not self.fits(x, y, new):
+            raise Bad('room %d: the raft crushes its rider at %d,%d' % (room.n, x - room.x, y - room.y))
+        return x, y, up, across, new
+
     def gone(self, cap):  # A room's caps count as one part.
         return self.without and self.without.kind == 'cap' and self.without.room is cap.room
 
@@ -275,46 +363,58 @@ class Search:
         while moved:
             moved = False
             for i, (x, y) in enumerate(push):
-                if not self.solid(x, y + 1, dyn[:3] + (tuple(push),) + dyn[4:]):
+                if not self.solid(x, y + 1, dyn[:3] + (tuple(push),) + dyn[4:]) and not self.raft(x, y + 1, dyn):
                     push[i], moved = (x, y + 1), True
         return tuple(push)
 
     def actions(self, x, y, dyn):
-        done, here, channels, push, locks, key = dyn
+        done, here, channels, push, locks, key, level = dyn
         if here <= done:
             return
         for p in self.fort.rooms[here - 1].parts:
             if p is self.without or abs(p.x - x) > 1:
                 continue
             if p.kind == 'switch' and p.y - 1 <= y <= p.y + 1:
-                yield done, here, channels ^ 1 << p.channel, push, locks, key
+                yield done, here, channels ^ 1 << p.channel, push, locks, key, level
             if p.y - 1 <= y <= p.y:
                 if p.kind == 'chest' and p.a == CHESTS['key'] and not key and not locks:
-                    yield done, here, channels, push, locks, 1
+                    yield done, here, channels, push, locks, 1, level
                 if p.kind == 'lock' and key and not locks >> p.b & 1:
-                    yield done, here, channels, push, locks | 1 << p.b, 0
+                    yield done, here, channels, push, locks | 1 << p.b, 0, level
         for d in (-1, 1):
-            if (x + d, y) in push and not self.solid(x + 2 * d, y, dyn) and (x + 2 * d, y) not in self.part_cells:
+            if (x + d, y) in push and not self.solid(x + 2 * d, y, dyn) and (x + 2 * d, y) not in self.part_cells and \
+                    not self.raft(x + 2 * d, y, dyn):
                 if self.without and self.without.kind == 'push' and self.without.room.n == here:
                     continue  # A room's push blocks count as one part.
                 i = push.index((x + d, y))
                 moved = push[:i] + ((x + 2 * d, y),) + push[i + 1:]
                 if self.fort.owner[moved[i]].n == here:
-                    yield done, here, channels, self.settle(moved, dyn), locks, key
+                    yield done, here, channels, self.settle(moved, dyn), locks, key, level
 
     def moves(self, state):
         x, y, up, across, dyn = state
-        ground = self.solid(x, y + 1, dyn)
+        flowed = self.flow(state)
+        if flowed:
+            yield flowed
+        for p in self.fort.rooms[dyn[1] - 1].parts:  # A door on a timer shuts at any moment, but not on anyone.
+            if p.kind == 'door' and p.a and dyn[2] >> p.channel & 1 and dyn[1] > dyn[0]:
+                shut = dyn[:2] + (dyn[2] & ~(1 << p.channel),) + dyn[3:]
+                if self.fits(x, y, shut):
+                    yield x, y, up, across, shut
+        ground = self.solid(x, y + 1, dyn) or self.raft(x, y + 1, dyn)
+        swims = y >= self.water(self.fort.owner[x, y], dyn)
         cap = ground and self.bounces(x, y + 1, dyn)
         if ground:
             up, across = self.bounce if cap else (self.up, self.across)
-        if (ground and not cap) or self.midair:
+        if swims:
+            up, across = self.swim
+        if swims or (ground and not cap) or self.midair:
             for new in self.actions(x, y, dyn):
-                yield x, y, 0 if ground else up, across, new
+                yield x, y, 0 if ground or swims else up, across, new
         steps = []
         if ground:
             steps += [(x + d, y, 0, across) for d in (-1, 1)]  # Walking, also off an edge.
-        else:
+        if not ground:
             steps.append((x, y + 1, 0, across))
         if up:
             steps.append((x, y - 1, up - 1, across))
@@ -329,13 +429,13 @@ class Search:
             new, room = dyn, self.fort.owner[nx, ny].n
             if room != dyn[1]:
                 done = max(dyn[0], room - 1) if room == dyn[1] + 1 else dyn[0]
-                new = (done, room, 0, self.start[room], dyn[4], dyn[5])
-            if self.solid(nx, ny + 1, new):
-                nup, nacross = 0, 0  # Standing states are all alike.
+                new = (done, room, 0, self.start[room], dyn[4], dyn[5], self.level[room])
+            if self.solid(nx, ny + 1, new) or self.raft(nx, ny + 1, new) or ny >= self.water(self.fort.owner[nx, ny], new):
+                nup, nacross = 0, 0  # Standing states are all alike, and swimming ones.
             yield nx, ny, nup, nacross, new
 
     def run(self):
-        first = (0, self.fort.entry, 0, 0, (0, 1, 0, self.start[1], 0, 0))
+        first = (0, self.fort.entry, 0, 0, (0, 1, 0, self.start[1], 0, 0, self.level[1]))
         self.back, todo = {first: []}, [first]
         while todo:
             state = todo.pop()
@@ -364,7 +464,7 @@ class Search:
 
 
 def play(fort, name):
-    careful = Search(fort, 2, 3, 4, False, (7, 3)).run()
+    careful = Search(fort, 2, 3, 4, False, (7, 3), (3, 3)).run()
     walk = fort.rooms if fort.goal.n == len(fort.rooms) or any(p.kind == 'boss' for p in fort.goal.parts) else fort.rooms[:fort.goal.n]
     missing = {r.n for r in walk} - careful.rooms()
     if missing:
@@ -381,7 +481,7 @@ def play(fort, name):
         if p.spare:
             continue
         if p.kind in ('switch', 'push', 'lock', 'cap') or (p.kind == 'chest' and p.a == CHESTS['key']):
-            if max(Search(fort, 1, 5, 9, True, (8, 12), p).run().rooms()) > p.room.n:
+            if max(Search(fort, 1, 5, 9, True, (8, 12), (5, 9), p).run().rooms()) > p.room.n:
                 raise Bad('%s: room %d: an expert gets past without the %s at %d,%d' %
                           (name, p.room.n, p.kind, p.x - p.room.x, p.y - p.room.y))
     return len(careful.back)
@@ -409,7 +509,8 @@ def header(forts):
         for r in f.rooms:
             out.append('  // %d: %s.' % (r.n, r.name))
             out += ['  {kFort%s, %d, %d, %d, %d, %d},' % (KINDS[p.kind], p.x, p.y, p.channel, p.a, p.b) for p in r.parts]
-            rooms.append('  {%d, %d, %d, %d, %d, %d},' % (r.x, r.y, r.w, r.h, first, len(r.parts)))
+            water = ', %d, %d, %d, %d' % (r.water[0] + 1, *r.water[1:]) if r.water else ', 0, 0, 0, 0'
+            rooms.append('  {%d, %d, %d, %d, %d, %d%s},' % (r.x, r.y, r.w, r.h, first, len(r.parts), water))
             first += len(r.parts)
         out += ['};', 'static const OwFortRoom kFort%dRooms[] = {' % f.n] + rooms + ['};']
     out.append('static const OwFortDef kOwForts[] = {')

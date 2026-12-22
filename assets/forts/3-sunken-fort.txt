@@ -1,0 +1,175 @@
+# Stronghold 3, design: docs/open-world/STRONGHOLDS.md section 7. The way in is a well over the lake. The path runs right
+# along the top (1, 2, 3), down, and back left along the bottom (4, 5, 6, 7).
+# "water CHANNEL OFF ON END": the rows its surface is at while the channel is off, while it is on, and in the finished room.
+fort 3 sunken_fort 60x30
+
+room 1 at 0,0 20x15 "Valve"
+  water 0 12 6 on
+  v valve 0
+  R raft
+map
+####################
+#..................#
+............o.o.o..#
+...v................
+#####...............
+#####............###
+#####............###
+######...........###
+#####............###
+#####............###
+#######..........###
+#####............###
+#####.........RRR###
+#####............###
+####################
+end
+
+room 2 at 20,0 20x15 "Drain"
+  water 0 7 14 on          # high until the valve is turned
+  v valve 0
+  D door 0                 # the grate
+  R raft
+map
+####################
+#.............##...#
+#.............##...#
+..............##....
+.......o.o....##....
+####.........v##..##
+####........####...#
+####..........##...#
+####..........###..#
+####..........##...#
+####..........##...#
+####..........##..##
+####..........D....#
+####....RRR...D....#
+####################
+end
+
+room 3 at 40,0 20x15 "Two pools"
+  water 0 15 7 off
+  v valve 0                # at the bottom, reached at both levels
+  s switch 1               # over the raft behind the hood: only high water reaches it
+  D door 1                 # opened by the switch
+  E block 0 wall           # and this one only stands open at low water
+  R raft
+  P lantern
+map
+####################
+#....#......##.....#
+#....#......##.....#
+.....#......##.....#
+.P...#......##.....#
+###..#......s#.....#
+###..#.....###.....#
+###..#......##.....#
+####.#......##.....#
+###.........##.....#
+###.........##.....#
+###.........##.....#
+###.........DE.....#
+###v...RRR..DE.....#
+#################..#
+end
+
+room 4 at 40,15 20x15 "Pump room"
+  water 0 8 14 off
+  v valve 0 spare          # swim to the switch among the Cheep Cheeps, or drain the pool and walk among the Goombas
+  a switch 1
+  D door 1
+  C enemy cheep
+  g enemy goomba
+map
+#################..#
+###................#
+###................#
+###................#
+..D................#
+..D...........v....#
+#####.........######
+#####.........######
+######.......#######
+#####.........######
+#####..C...C..######
+#######.....########
+#####....C....######
+#####.g..a..g.######
+####################
+end
+
+room 5 at 20,15 20x15 "Afloat"
+  water 0 12 6 on
+  v valve 0                # in the wall by the raft at low water
+  D door 0
+  R raft
+  O push 10,6 15,6         # the lower one fills the first notch, the upper one rides the raft to the second
+  P lantern
+map
+####################
+#.......###.....####
+#.......###.....####
+#..o.o..###.....####
+........D.......O...
+...P....D.......O...
+##########.#....####
+############...#####
+############...#####
+############...#####
+############...#####
+############...v####
+############RRR#####
+############...#####
+####################
+end
+
+room 6 at 8,15 12x15 "Deep key"
+  water 0 7 14 on
+  a switch 1
+  D door 1 8               # shuts behind you
+  v valve 0
+  w valve 0 spare          # for whoever is in the chimney when the water comes back
+  G door 0
+  K chest key
+  L lock
+map
+############
+#...####...#
+#...####...#
+#...####...#
+L...####....
+L...####....
+##..###a..##
+#...####..##
+#..######.##
+#...w###..##
+#...####..##
+##..#.v#.###
+#...G..D..##
+#...GK.D..##
+############
+end
+
+room 7 at 0,15 8x15 "Lantern"
+  Z gate
+  P lantern
+  C chest supply
+  e exit
+map
+########
+#......#
+#......#
+#......#
+#Z......
+#ZP.C.e.
+########
+########
+########
+########
+########
+########
+########
+########
+########
+end

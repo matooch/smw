@@ -51,12 +51,12 @@ static OwFortMan *Note(int slot) {
   return m;
 }
 
-// A living player, or an enemy of this zone, is in the sheet cell.
+// A living player, or an enemy of this zone, is in the sheet cell. A push block that a raft lifts comes two pixels into the feet on it.
 // shortcut: enemies count only in the room's host zone; that matters if ever two zones show one room with enemies.
 static bool BodyIn(int f, int sx, int sy) {
   for (int p = 0; p < Players(); p++) {
     const OwFortMan *m = &g_ow.forts.man[p];
-    if (m->alive && m->fort == f + 1 && OwBodyOverlapsTile(m->x, m->y, m->big, sx, sy))
+    if (m->alive && m->fort == f + 1 && OwBodyOverlapsTile(m->x, m->y - 2, m->big, sx, sy))
       return true;
   }
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
@@ -106,13 +106,13 @@ static void Sync(OwFortUse *u) {
       const OwFortPart *p = OwFortPartAt(&g_ow.forts, f, x, y, &push);
       if (p && p->kind == kFortGate)
         continue;  // The fight's, and OwFortBoot's.
-      bool solid = OwFortCell(&g_ow.forts, f, x, y);
-      if (solid == (OwTileAt(s->x + x, s->y + y - g_ow.window_y0) == kMatCastleStone))
-        continue;
-      if (solid && BodyIn(f, x, y))
+      int want = OwFortTile(&g_ow.forts, f, x, y), now = OwTileAt(s->x + x, s->y + y - g_ow.window_y0);
+      if (want == now || (want != kMatCastleStone && now != kMatCastleStone && now != kMatWater && now != kMatAir))
+        continue;  // Torches and coins stay.
+      if (want == kMatCastleStone && BodyIn(f, x, y))
         u->dirty = 1;
       else
-        OwWriteCastleTile(s->x + x, s->y + y, solid);
+        OwWriteCastleTile(s->x + x, s->y + y, want);
     }
 }
 
@@ -148,8 +148,21 @@ static void HostRoom(OwFortUse *u) {
       push++;
     }
   }
+  OwFortFlow(&g_ow.forts, f, room, BodyIn);
   if (u->dirty)
     Sync(u);
+}
+
+// A raft carries whoever comes down on it, as the game's own platforms do. Swimmers pass through it from below.
+static void Ride(int slot, OwFortMan *m) {
+  int top = OwFortRaftUnder(&g_ow.forts, m->fort - 1, m->room, m->x, m->y + 32);
+  uint8 *yspeed = SmwPlayerCtxByte(slot, &player_yspeed);
+  if (top < 0 || (int8)*yspeed < 0)
+    return;
+  *(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) += top - 31 - m->y;
+  m->y = top - 31;
+  *yspeed = 16;
+  *SmwPlayerCtxByte(slot, &misc_player_on_solid_sprite) = 1;
 }
 
 // The zone that runs the room: its lowest player's, or the primary zone when it is empty.
@@ -169,7 +182,9 @@ static bool Host(const OwFortUse *u) {
 void OwFortStep(void) {
   OwForts *s = &g_ow.forts;
   for (int slot = 0; slot < Slots(); slot++) {
-    const OwFortMan *m = Note(slot);
+    OwFortMan *m = Note(slot);
+    if (m->alive && m->fort && m->room)
+      Ride(slot, m);
     if (!m->alive || !m->fort || !m->room || s->save[m->fort - 1].checkpoint >= m->room)
       continue;
     const OwFortRoom *r = &OwFortDefAt(m->fort - 1)->room[m->room - 1];
@@ -436,10 +451,12 @@ void OwFortBoot(void) {
         if (OwFortRoomAt(f, x, y) < 0)
           continue;
         uint8_t gen = OwGenTile(g_ow.seed, s->x + x, s->y + y), now = OwWorldTile(&g_ow.edits, g_ow.seed, s->x + x, s->y + y);
-        uint8_t want = OwFortCell(&g_ow.forts, f, x, y) ? kMatCastleStone : gen == kMatCastleStone ? kMatAir : gen;
+        uint8_t want = OwFortTile(&g_ow.forts, f, x, y);
+        if (want == kMatAir && gen != kMatCastleStone && gen != kMatWater)
+          want = gen;
         if ((gen == kMatCoin && now == kMatAir) || (gen == kMatCoinBlock && now == kOwUsedBlock))
           continue;  // Taken.
-        if (now != want && !(now == kOwTorch && want == kMatAir))
+        if (now != want && !(now == kOwTorch && want != kMatCastleStone))
           OwStoreSet(&g_ow.edits, s->x + x, s->y + y, want == gen ? kOwNoEdit : want), changed++;
       }
     if (changed)
