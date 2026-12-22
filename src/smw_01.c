@@ -6,6 +6,7 @@
 #include "assets/smw_assets.h"
 #include "ow_enemy.h"
 #include "ow_mode.h"
+#include <string.h>
 
 void (*kUnk_18137[13])(uint8) = {
     &SprStatus00_EmptySlot,   &SprStatus01_Init,         &SprStatus02_Dead,
@@ -786,8 +787,23 @@ void ProcessNormalSprites() {  // 01808c
   for (int8 i = 11; i >= 0; --i) {
     spr_current_slotid = i;
     ProcessNormalSprites_GetNormalSpriteOAMIndexAndDecrementTimers(i);
-    if (SmwCoopBeginSprite(i))
+    if (SmwCoopBeginSprite(i)) {
+      // Draw routines can use non-contiguous entries and change their OAM
+      // index. Track the pieces actually written, including slot reuse.
+      OamEnt before[128];
+      bool track = g_ow.active && spr_current_status[i];
+      uint8 id = spr_spriteid[i];
+      if (track)
+        memcpy(before, oam_buf, sizeof(before));
       ProcessNormalSprites_HandleSprite(i);
+      if (track) {
+        for (int j = 0; j < 128; j++) {
+          const OamEnt *o = &oam_buf[j];
+          if (memcmp(&before[j], o, sizeof(*o)))
+            OwSetSpriteBank(id, j);
+        }
+      }
+    }
     SmwCoopEndSprite();
   }
   if (flag_run_cluster_sprites)
