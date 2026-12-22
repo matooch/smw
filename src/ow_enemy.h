@@ -13,5 +13,6 @@ bool OwToolAttack(int slot, uint8_t item, uint16_t *hits, OwToolRect box);
 void OwSpriteContact(uint8_t k);
 // After stock stomp/fire immunity checks: remaining HP, or -1 for stock rules.
 int OwEnemyHit(uint8_t k);
+void OwEnemyVillagerHit(uint8_t k, int damage);  // Ticket 160.
 
 #endif

@@ -459,6 +459,11 @@ static bool HandleIniConfig(int section, const char *key, char *value) {
     if (StringEqualsNoCase(key, "Autosave")) {
       g_config.autosave = (bool)strtol(value, (char **)NULL, 10);
       return true;
+    } else if (StringEqualsNoCase(key, "HurtVillagers")) {
+      bool on = true;
+      bool ok = ParseBool(value, &on);
+      g_config.spare_villagers = !on;
+      return ok;
     } else if (StringEqualsNoCase(key, "SavePlaythrough")) {
       return ParseBool(value, &g_config.save_playthrough);
     } else if (StringEqualsNoCase(key, "DisplayPerfInTitle")) {

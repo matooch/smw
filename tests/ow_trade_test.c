@@ -23,16 +23,16 @@ static void TestSmith(void) {
   CHECK(OwUpgrades(&v, list) == 2 && list[1].slot == 31);
   CHECK(list[1].result == 49 && list[1].bar == 33 && list[1].price == 40);
   OwInv before = v;
-  OwTradeInput(&t, 1, &v, &coins, 1, -1, true, false, market);
+  OwTradeInput(&t, 1, &v, &coins, 1, -1, true, 0, market);
   CHECK(t.line == kOwUpgrade && t.cursor == 1 && coins == 40 && !memcmp(&before, &v, sizeof(v)));
   v.item[30] = 33;
   v.count[30] = 2;
   before = v;
   coins = 39;
-  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, false, market);
+  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, 0, market);
   CHECK(coins == 39 && !memcmp(&before, &v, sizeof(v)));
   coins = 40;
-  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, false, market);
+  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, 0, market);
   CHECK(!coins && v.item[31] == 49 && v.count[31] == 1 && v.item[5] == kOwItemCopperPick);
   CHECK(!v.item[30] && !v.count[30] && v.item[3] == 33 && v.count[3] == 1);
   const int tools[] = {kOwItemCopperSword, kOwItemCopperShovel, kOwItemCopperAxe, kOwItemCopperPick};
@@ -43,7 +43,7 @@ static void TestSmith(void) {
       v.item[30] = tier == 5 ? 71 : 31 + tier;
       v.count[30] = 3;
       CHECK(OwUpgrades(&v, list) == 2 && list[1].price == 20 * tier);
-      OwTradeInput(&t, 1, &v, &coins, 0, 0, true, false, market);
+      OwTradeInput(&t, 1, &v, &coins, 0, 0, true, 0, market);
       CHECK(v.item[31] == (tier == 5 ? 72 + i : tools[i] + tier - 1) && !v.count[30]);
     }
     CHECK(!coins && !t.cursor && OwUpgrades(&v, list) == 1);
@@ -71,12 +71,12 @@ static void Run(void) {
     CHECK(gear && power == (keys >= 4));
   }
   for (int i = 0; i <= 255; i++) {
-    int price = OwPrice(i, false, false);
+    int price = OwPrice(i, false, 0);
     CHECK((price > 0) == (OwItem(i)->kind != kKindNone && OwItem(i)->kind != kKindKey && i != kOwBedrock && i != kOwStrongholdKey && (i < 132 || i == kOwItemWoodPick) && i != 124 && i != 125));
-    CHECK(price >= 2 * OwPrice(i, true, false));
+    CHECK(price >= 2 * OwPrice(i, true, 0));
   }
-  CHECK(OwPrice(kOwDirt, false, false) == 2);
-  CHECK(OwPrice(kOwItemGoldPick, true, false) == 300);
+  CHECK(OwPrice(kOwDirt, false, 0) == 2);
+  CHECK(OwPrice(kOwItemGoldPick, true, 0) == 300);
 
   OwInv v = {0};
   int sizes = 0;
@@ -89,7 +89,7 @@ static void Run(void) {
     for (int i = 0; i < a.buys; i++) {
       bomb |= a.stock[i] == kOwItemBomb;
       sword |= a.stock[i] == kOwItemCopperSword;
-      CHECK(a.stock[i] == b.stock[i] && OwPrice(a.stock[i], false, false));
+      CHECK(a.stock[i] == b.stock[i] && OwPrice(a.stock[i], false, 0));
       for (int j = 0; j < i; j++)
         CHECK(a.stock[i] != a.stock[j]);
     }
@@ -97,46 +97,46 @@ static void Run(void) {
   CHECK(sword && bomb);
   CHECK(sizes == 0x70);
 
-  CHECK(OwPrice(kOwItemGoldPick, false, true) == 540);
-  CHECK(OwPrice(kOwItemGoldPick, true, true) == 300);
+  CHECK(OwPrice(kOwItemGoldPick, false, 10) == 540);
+  CHECK(OwPrice(kOwItemGoldPick, true, 10) == 300);
   OwTalk t = {0, kOwBuy, 0};
   OwOffers o = OwTradeOffers(1, t.npc, &v, 0);
-  OwTradeInput(&t, 1, &v, &(uint32_t){0}, 0, -1, false, false, market);
+  OwTradeInput(&t, 1, &v, &(uint32_t){0}, 0, -1, false, 0, market);
   CHECK(t.cursor == o.buys - 1);
   uint8_t item = o.stock[t.cursor];
-  uint32_t price = OwPrice(item, false, false), coins = price - 1;
+  uint32_t price = OwPrice(item, false, 0), coins = price - 1;
   OwInv before = v;
-  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, false, market);
+  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, 0, market);
   CHECK(coins == price - 1 && !memcmp(&before, &v, sizeof(v)));
 
   memset(v.item, kOwDirt, sizeof(v.item));
   memset(v.count, kOwMaxStack, sizeof(v.count));
   before = v;
   coins = price;
-  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, false, market);
+  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, 0, market);
   CHECK(coins == price && !memcmp(&before, &v, sizeof(v)));
 
   v = (OwInv){0};
-  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, false, market);
+  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, 0, market);
   CHECK(!coins && v.item[0] == item && v.count[0] == 1);
   item = v.item[0] = kMatSilver;
   price = 16;
   coins = UINT32_MAX;
-  OwTradeInput(&t, 1, &v, &coins, 1, 0, true, false, market);
+  OwTradeInput(&t, 1, &v, &coins, 1, 0, true, 0, market);
   CHECK(t.line == kOwSell && !t.cursor && coins == UINT32_MAX && v.count[0] == 1);
   coins = 0;
-  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, false, market);
+  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, 0, market);
   CHECK(coins == price / 2 && !v.item[0] && !v.count[0]);
-  OwTradeInput(&t, 1, &v, &coins, 0, 1, true, false, market);
+  OwTradeInput(&t, 1, &v, &coins, 0, 1, true, 0, market);
   CHECK(coins == price / 2 && !t.cursor);
   v.item[31] = kOwStone;
   v.count[31] = 2;
-  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, false, market);
+  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, 0, market);
   CHECK(v.count[31] == 2 && coins == price / 2);
   CHECK(OwPurseLeft(market, 0) == 92);
   v.item[31] = 75;
   v.count[31] = 1;
-  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, false, market);
+  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, 0, market);
   CHECK(v.count[31] && coins == 8);
   market.player = 1;
   CHECK(OwPurseLeft(market, 0) == 100);

@@ -28,6 +28,7 @@
 #include "ow_saveio.h"
 #include "ow_zones.h"
 #include "ow_enemy.h"
+#include "ow_folk_game.h"
 #include "coop.h"
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
@@ -55,7 +56,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(puzzle); X(raids);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(puzzle); X(raids); X(folks);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -77,7 +78,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(puzzle); X(raids);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(puzzle); X(raids); X(folks);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -306,7 +307,7 @@ void OwBoot(void) {
     g_ow.spawn_x = outpost.houses[0].left + 2;
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     printf("ow outpost: spawn column %d floor %d huts %d\n", g_ow.spawn_x, outpost.floor, outpost.count);
-  } else if (settle || trade_script || script == 27 || script == 26 || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
+  } else if (settle || trade_script || (script >= 50 && script <= 53) || script == 27 || script == 26 || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
     g_ow.spawn_x = OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
     if (script == 27) {
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
@@ -321,6 +322,17 @@ void OwBoot(void) {
     if (script == 26) {
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
       g_ow.spawn_x = v.houses[1].left + 2;
+    }
+    if (script >= 50 && script <= 53) {  // Ticket 160: the trader's favourite in slot 0, a sword, a boomerang, bombs and money.
+      OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
+      OwPersona who = OwPersonaOf(g_ow.seed, v.left, 0, v.count > 5 ? 5 : v.count, 0);
+      for (int p = 0; p < 4; p++) {
+        for (int i = 0; i < 20; i++) OwInvAdd(&g_ow.inv[p], who.likes);
+        g_ow.inv[p].item[1] = kOwItemCopperSword, g_ow.inv[p].count[1] = 1;
+        g_ow.inv[p].item[2] = kOwItemBoomerang, g_ow.inv[p].count[2] = 1;
+        g_ow.inv[p].item[3] = kOwItemBomb, g_ow.inv[p].count[3] = 5;
+        g_ow.coins[p] = 500;
+      }
     }
     if (settle) {
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
@@ -559,7 +571,7 @@ static void OwReturnBed(int player) {
 // Keep a nearby death in the current window. A distant home gets its own
 // window between frames, after the zone has separated the returning player.
 void OwReturnHome(int player) {
-  if (!g_ow.claims.house[player]) {  // A queued return without a claim is to this player's bed.
+  if (!g_ow.claims.house[player] || (!OwHomeOpen(player) && OwBedOpen(player))) {  // A queued return without a home is to this player's bed.
     OwReturnBed(player);
     return;
   }
@@ -608,13 +620,13 @@ void OwRespawn(void) {
   if (OwBossRespawn(p))
     return;
   // A bed point stores the world floor row. OwTileAt takes a window-relative row.
-  if (!g_ow.claims.house[player] && g_ow.beds.valid[player] &&
+  if (!OwHomeOpen(player) && OwBedOpen(player) &&
       OwTileAt(g_ow.beds.x[player], g_ow.beds.y[player] - 1 - g_ow.window_y0) != kOwBed) {
     g_ow.beds.valid[player] = 0;
     if (OwHurtLog())
       printf("ow respawn p%d: bed at %d,%d is gone\n", player, g_ow.beds.x[player], g_ow.beds.y[player]), fflush(stdout);
   }
-  if (g_ow.claims.house[player] || g_ow.beds.valid[player]) {
+  if (OwHomeOpen(player) || OwBedOpen(player)) {
     g_ow.dialogue.player[player] = (OwTalk){0};
     OwHpFill(&g_ow.hp[p]);
     player_xspeed = player_yspeed = player_current_state = 0;
@@ -738,20 +750,20 @@ void OwBootStep(void) {
   g_ow.clock++;  // Day/night clock (ticket 049): one step per simulated frame. Rollback replays
                  // the same frames through the same hook, and the clock is in the snapshot, so
                  // a replay advances it identically.
-  // SMW_OW_CLOCK_JUMP=frame:value (debug, ticket 127): on the frame whose counter is `frame`, add
+  // SMW_OW_CLOCK_JUMP=frame:value,... (debug, ticket 127): on the frame whose counter is `frame`, add
   // `value` frames to the clock, to cross a dawn without waiting it out. The same frame counter
   // fires the same way in a rollback replay, so the jump is part of the simulated frame.
-  static int jump_parsed;
-  static long jump_frame = -1, jump_val;
-  if (!jump_parsed) {
-    jump_parsed = 1;
+  static int jumps = -1;
+  static long jump[16][2];
+  if (jumps < 0) {
+    jumps = 0;
     const char *s = getenv("SMW_OW_CLOCK_JUMP");
-    long f, v;
-    if (s && sscanf(s, "%ld:%ld", &f, &v) == 2 && f >= 0 && v > 0)
-      jump_frame = f, jump_val = v;
+    for (int n; s && jumps < 16 && sscanf(s, "%ld:%ld%n", &jump[jumps][0], &jump[jumps][1], &n) == 2 && jump[jumps][1] > 0; jumps++)
+      s += n + (s[n] == ',');
   }
-  if (jump_frame >= 0 && snes_frame_counter == (int)jump_frame)
-    g_ow.clock += (uint32_t)jump_val;
+  for (int i = 0; i < jumps; i++)
+    if (snes_frame_counter == (int)jump[i][0])
+      g_ow.clock += (uint32_t)jump[i][1];
   OwRefillStep();
   OwShiftTestStep();
   // SMW_OW_RISE=n (debug, ticket 103): player 0 floats up n px a frame (use SMW_OW_CAMY=100,124,3,5,1 so the camera follows him in the air), to climb back
@@ -775,9 +787,10 @@ void OwBootStep(void) {
     OwStepBombs();
     if (g_ow.clock == 390 && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21 && OwFlushWindow())
       OwLoadWindow(g_ow.window_x0);
-    OwNpcStep(&g_ow.town, g_ow.seed, g_ow.window_x0, g_ow.window_y0, g_ow.clock);
+    OwNpcStep(&g_ow.town, &g_ow.folks, g_ow.seed, g_ow.window_x0, g_ow.window_y0, g_ow.clock);
     OwRaidStep();
     OwBossGameStep();
+    OwFolkStep();
     OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
     OwEnemyHpStep();    // Enemy HP per slot (ticket 053): set when a slot becomes alive, cleared when it goes to 0.
   }
@@ -860,6 +873,16 @@ static bool ChestInput(int player, int slot, bool open, uint8_t press, uint8_t c
   return true;
 }
 
+// The villager under the pointer or, without one, beside the loaded player; ahead: pixels further the way they face.
+static const OwNpc *VillagerAt(int p, int ahead) {
+  int x = (int16)player_xpos + 8 + (player_facing_direction & 1 ? ahead : -ahead), feet = (int16)player_ypos + 32, tx, ty;
+  if (g_ow.acts[p].aimed) {
+    if (!OwPlayerTarget(p, &tx, &ty)) return NULL;
+    x = tx * 16 + 8, feet = ty * 16 + 16;
+  }
+  return OwNpcTalkTarget(&g_ow.town, g_ow.window_x0, g_ow.window_y0, x, feet);
+}
+
 void OwPlayerInput(int p) {
   // Ticket 145: move and jump are SNES buttons (Y only runs), the rest comes in the player's OwPad.
   OwActs *a = &g_ow.acts[p];
@@ -876,6 +899,9 @@ void OwPlayerInput(int p) {
   g_ow.bombs[p].pending = 0;
   if (OwBlastHitsPlayer())
     OwPlayerHurt(2);
+  int blow = OwFolkHitsPlayer(p);
+  if (blow)
+    OwPlayerHurt(blow);
   // Ticket 144: lava burns while the player's lower body is in it, 3 HP a second, so there is time to swim out.
   if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + 28) >> 4) == kOwLava && !timer_player_hurt) {
     OwPlayerHurt(3);
@@ -925,7 +951,8 @@ void OwPlayerInput(int p) {
       return;
     }
   } else if (!player_current_state && misc_game_mode == 20 && OwIsNight(g_ow.clock) &&
-             use && !was && OwAimOn(p, kOwBed) && OwAtBed(&bed_col, &bed_row)) {
+             use && !was && OwAimOn(p, kOwBed) && OwAtBed(&bed_col, &bed_row) &&
+             !(g_ow.town.count && OwHostile(&g_ow.folks, player, g_ow.town.left))) {
     // Ticket 133: the bed the player slept in becomes their bed respawn point (the innkeeper's bed
     // sets the respawn, VILLAGES.md §2). A claimed house still takes precedence on respawn (114).
     g_ow.beds.x[player] = bed_col, g_ow.beds.y[player] = bed_row, g_ow.beds.valid[player] = 1;
@@ -949,15 +976,24 @@ void OwPlayerInput(int p) {
   } else if (talk->line || (!was && !v->quiet && use)) {
     bool click = confirm || (a->press & (kOwActBreak | kOwActPlace));  // A line of talk goes on with a click anywhere.
     if (!talk->line) {
-      int x = (int16)player_xpos + 8, feet = (int16)player_ypos + 32, tx, ty;
-      bool ok = true;
-      if (a->aimed) {
-        ok = OwPlayerTarget(p, &tx, &ty);
-        x = tx * 16 + 8, feet = ty * 16 + 16;
-      }
-      const OwNpc *npc = ok ? OwNpcTalkTarget(&g_ow.town, g_ow.window_x0, g_ow.window_y0, x, feet) : NULL;
+      const OwNpc *npc = VillagerAt(p, 0);
       if (npc)
-        OwTalkStart(&g_ow.dialogue, player, g_ow.town.left, npc, npc->id == kOwCaveTrader ? 0 : g_ow.clock);
+        OwFolkTalk(p, npc, io_controller_hold1 & 4);
+    } else if (!OwTownFind(&g_ow.town, talk->npc)) {
+      *talk = (OwTalk){0};  // They died, or the village is out of reach.
+    } else if (talk->line == kOwFineLine) {
+      if (click || back) {
+        uint32_t fine = OwFine(&g_ow.folks, player, g_ow.town.left, __builtin_popcount(g_ow.story.keys[player]));
+        talk->line = back ? 0 : g_ow.coins[p] < fine ? kOwPoorLine : kOwPaidLine;
+        if (talk->line == kOwPaidLine) {
+          g_ow.coins[p] -= fine;
+          OwMakePeace(&g_ow.folks, player, g_ow.town.left, g_ow.clock);
+          if (OwHurtLog())
+            printf("ow fine f%u p%d paid %u, %u left\n", g_ow.clock, player, fine, g_ow.coins[p]), fflush(stdout);
+        }
+        if (!talk->line) *talk = (OwTalk){0};
+        v->quiet = !talk->line;
+      }
     } else if (talk->line == kOwLiveLine) {
       if (click || back) {
         if (!back && g_ow.town.count) {
@@ -981,16 +1017,20 @@ void OwPlayerInput(int p) {
         else if (in->cell)
           talk->line = in->cell > kOwStockMax ? kOwSell : kOwBuy,
           talk->cursor = in->cell - 1 - (in->cell > kOwStockMax ? kOwStockMax : 0);
+        const OwNpc *npc = OwTownFind(&g_ow.town, talk->npc);
+        uint32_t coins = g_ow.coins[p];
         OwTradeInput(talk, g_ow.seed, v, &g_ow.coins[p], (press & 1) - (press >> 1 & 1),
                      (press >> 2 & 1) - (press >> 3 & 1), confirm,
-                     OwIsResident(player, g_ow.town.left),
+                     OwLevelDiscount(OwFolkLevel(player, npc)),
                      (OwMarket){&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten});
+        if (g_ow.coins[p] != coins)
+          OwFolkTraded(p);
       }
     } else if (click || back) {
       if ((talk->line == kOwTradeLine || talk->line == kOwUpgradeLine) && back)
         *talk = (OwTalk){0};
       else
-        OwTalkAdvance(talk);
+        OwTalkAdvance(talk, OwTownFind(&g_ow.town, talk->npc)->role);
       v->quiet = !talk->line;
     }
     if (talk->line || v->quiet) {
@@ -1063,10 +1103,12 @@ void OwPlayerInput(int p) {
   if (kind == kToolMelee || kind == kToolThrow) {
     g_ow.mine_left[p] = 0;
     if ((a->press & kOwActBreak) && !g_ow.swing[p].left) {
+      bool down = io_controller_hold1 & 4;  // Ticket 160: only with Down held is a blow meant for a villager at peace.
+      const OwNpc *npc = down ? VillagerAt(p, 16) : NULL;
       if (kind == kToolThrow)
-        g_ow.throws[p].pending = selected;
+        g_ow.throws[p].pending = selected | (down ? kOwThrowMeant : 0);
       else
-        g_ow.swing[p] = (OwSwing){ .item = selected, .side = OwAimSide(p) };
+        g_ow.swing[p] = (OwSwing){ .item = selected, .side = OwAimSide(p), .villager = npc ? npc->home + 1 : 0 };
     }
     a->used |= a->held & kOwActBreak;  // These never mine.
     a->held &= ~kOwActBreak, a->press &= ~kOwActBreak;

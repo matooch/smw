@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_edit.h"
+#include "ow_folk_game.h"
 #include "ow_enemy.h"
 #include "ow_aim.h"
 #include "ow_inv.h"
@@ -357,8 +358,17 @@ static void CutFoliage(int player, OwToolRect box) {
     }
 }
 
+static OwToolRect FlightBox(const OwFlight *f) {
+  int x = (int32_t)(f->x - (uint32_t)g_ow.window_x0 * 16);
+  return (OwToolRect){x - 5, f->y - g_ow.window_y0 * 16 - 5, 10, 10};
+}
+
+static bool ThrowHitsVillager(int player, uint8_t item, OwFlight *f) {
+  return OwFolkAttack(player, OwItem(item)->tool.damage, &f->hits, FlightBox(f), f->hits & kOwThrowMeant ? kFolkAnyone : 0);
+}
+
 static bool HammerImpact(int player, OwFlight *f, OwToolRect box) {
-  if (OwToolAttack(player, kOwItemHammer, &f->hits, box))
+  if (OwToolAttack(player, kOwItemHammer, &f->hits, box) || ThrowHitsVillager(player, kOwItemHammer, f))
     return true;
   for (int y = box.y >> 4; y <= (box.y + box.h - 1) >> 4; y++)
     for (int x = box.x >> 4; x <= (box.x + box.w - 1) >> 4; x++) {
@@ -383,11 +393,6 @@ static bool HammerImpact(int player, OwFlight *f, OwToolRect box) {
   return false;
 }
 
-static OwToolRect FlightBox(const OwFlight *f) {
-  int x = (int32_t)(f->x - (uint32_t)g_ow.window_x0 * 16);
-  return (OwToolRect){x - 5, f->y - g_ow.window_y0 * 16 - 5, 10, 10};
-}
-
 static void StepThrows(int player) {
   OwThrows *t = &g_ow.throws[player];
   if (t->cooldown)
@@ -396,11 +401,12 @@ static void StepThrows(int player) {
   int y = g_ow.window_y0 * 16 + player_ypos + (player_current_power_up ? 16 : 24);
   int side = OwAimSide(player), dir = (side ? side == 2 : player_facing_direction & 1) ? 1 : -1;
   if (t->pending && !player_current_state) {
-    if (t->pending == kOwItemHammer && !t->cooldown) {
-      t->hammer = (OwFlight){x, y, 0, dir, 0};
+    int item = t->pending & 255, meant = t->pending & kOwThrowMeant;
+    if (item == kOwItemHammer && !t->cooldown) {
+      t->hammer = (OwFlight){x, y, meant, dir, 0};
       t->cooldown = kHammerCooldown;
-    } else if (t->pending == kOwItemBoomerang && !t->boomerang.dir) {
-      t->boomerang = (OwFlight){x, y, 0, dir, 0};
+    } else if (item == kOwItemBoomerang && !t->boomerang.dir) {
+      t->boomerang = (OwFlight){x, y, meant, dir, 0};
     }
   }
   t->pending = 0;
@@ -413,6 +419,7 @@ static void StepThrows(int player) {
   if (b->dir) {
     bool caught = OwBoomerangStep(b, x, y);
     OwToolAttack(player, kOwItemBoomerang, &b->hits, FlightBox(b));
+    ThrowHitsVillager(player, kOwItemBoomerang, b);
     if (caught) {
       if (OwMineLog())
         printf("ow boomerang caught f%u p%d\n", g_ow.clock, player);
@@ -437,6 +444,7 @@ static void Detonate(int slot, const OwBomb *b) {
   int x = b->x - g_ow.window_x0, y = b->y - g_ow.window_y0;
   uint16_t hits = 0;
   OwToolAttack(slot, kOwItemBomb, &hits, (OwToolRect){x * 16 - 24, y * 16 - 24, 65, 65});
+  OwFolkBlast(slot, x, y, OwItem(kOwItemBomb)->tool.damage);
   for (int dy = -2; dy <= 2; dy++) {
     for (int dx = -2; dx <= 2; dx++) {
       int wx = b->x + dx, wy = b->y + dy;
@@ -622,7 +630,8 @@ void OwPlayerEdit(int player) {
     if (!swing->left)
       swing->left = OwItem(swing->item)->tool.swing_frames;
     OwToolRect box = OwToolHitBox(player);
-    OwToolAttack(player, swing->item, &swing->hits, box);
+    if (!OwToolAttack(player, swing->item, &swing->hits, box) && (swing->villager || !swing->hits))  // A blow at an enemy spares whoever is beside it.
+      OwFolkAttack(player, OwItem(swing->item)->tool.damage, &swing->hits, box, swing->villager);
     CutFoliage(player, box);
     return;
   }

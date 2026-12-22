@@ -8,6 +8,7 @@
 #include "ow_cam.h"
 #include "ow_aim.h"
 #include "ow_edit.h"
+#include "ow_folk_game.h"
 #include "ow_craft.h"
 #include "ow_clock.h"
 #include "ow_hp.h"
@@ -365,17 +366,39 @@ static void Coins(const Canvas *c, int x, int y, uint32_t balance) {
   Text(c, x + 10, y, text, 0xffffffff);
 }
 
+static const char *const kNpcNames[32] = {
+    "PIP",    "MOSS",   "TANSY",  "BRAM",   "OLIVE",  "RUFUS",  "FERN",   "SAGE",
+    "DAISY",  "CLOVER", "ROBIN",  "WREN",   "HAZEL",  "MAPLE",  "BIRCH",  "CEDAR",
+    "POPPY",  "LUPIN",  "ASTER",  "IRIS",   "BASIL",  "THYME",  "SPROUT", "NETTLE",
+    "ROSE",   "LILY",   "VINE",   "OAK",    "ELM",    "ASH",    "WILLOW", "BRIAR",
+};
+
 static void DialogueBox(const Canvas *c, int player, int y) {
-  uint32_t line = g_ow.dialogue.player[player].line;
-  Fill(c, 21, y, 214, 30, 0xff10141c);
-  Fill(c, 22, y + 1, 212, 28, 0xffffd23f);
-  Fill(c, 23, y + 2, 210, 26, 0xff1e222c);
+  const OwTown *town = &g_ow.town;
+  const OwNpc *npc = OwTownFind(town, g_ow.dialogue.player[player].npc);
+  if (!npc) return;
+  Fill(c, 21, y, 214, 41, 0xff10141c);
+  Fill(c, 22, y + 1, 212, 39, 0xffffd23f);
+  Fill(c, 23, y + 2, 210, 37, 0xff1e222c);
+  static const char *const levels[kLevels] = {"STRANGER", "ACQUAINTANCE", "FRIEND", "CLOSE FRIEND", "BEST FRIEND"};
+  bool hostile = OwHostile(&g_ow.folks, player, town->left);
+  const char *level = hostile ? "HOSTILE" : levels[OwFolkLevel(player, npc)];
+  Text(c, 54, y + 6, kNpcNames[npc->who % 32], 0xffffd23f);
+  Text(c, 229 - 6 * (int)strlen(level), y + 6, level, hostile ? 0xffff8080 : 0xffa8d8f0);
+  OwPersona who = OwFolkPersona(npc);
+  int lost = OwFolkFriend(g_ow.seed, town->left, npc->home, town->count);
+  char place[24], text[96];
+  OwVillageName(g_ow.seed, town->left, place);
+  OwTalkFill(text, sizeof(text), OwTalkText(g_ow.dialogue.player[player].line), &(OwTalkWords){
+    place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], OwItem(who.likes)->name, OwItem(who.dislikes)->name,
+    OwFine(&g_ow.folks, player, town->left, __builtin_popcount(g_ow.story.keys[player]))});
   char label[] = "P1";
   label[1] += player;
   Text(c, 29, y + 6, label, 0xffffd23f);
-  Text(c, 29, y + 17, "A/B", 0xffa8d8f0);
+  Text(c, 29, y + 28, "A/B", 0xffa8d8f0);
   int x = 54;
-  for (const char *s = OwTalkText(line); *s; s++) {
+  y += 11;
+  for (const char *s = text; *s; s++) {
     if (*s == '\n') {
       x = 54;
       y += 11;
@@ -515,6 +538,8 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
   OwMarket market = {&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten};
   int purse = OwPurseLeft(market, talk->npc);
   Number(c, 167, y + 3, purse, 0xffffd23f);
+  const OwNpc *npc = OwTownFind(&g_ow.town, talk->npc);
+  int off = npc ? OwLevelDiscount(OwFolkLevel(player, npc)) : 0;
   Text(c, 34, y + 3, "BUY", 0xffffffff);
   Text(c, 131, y + 3, "SELL", 0xffffffff);
   for (int sell = 0; sell <= 1; sell++) {
@@ -526,7 +551,7 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
     for (int i = start; i < n && i < start + rows; i++) {
       int sy = y + 14 + (i - start) * 16;
       int item = sell ? v->item[o.slots[i]] : o.stock[i];
-      int price = OwPrice(item, sell, OwIsResident(player, g_ow.town.left));
+      int price = OwPrice(item, sell, off);
       Fill(c, x, sy, 111, kCell, i == cursor ? 0xffffd23f : 0xff3a4150);
       Fill(c, x + 1, sy + 1, 109, kCell - 2, 0xff1e222c);
       if (sell)
@@ -561,11 +586,11 @@ static int BoxTop(int first, int count, int slot, int *rows) {
         lines += !list && line;
       } else if (list || line) {
         if (i == slot) found = top;
-        top += list ? 30 + *rows * 16 : 32;
+        top += list ? 30 + *rows * 16 : 43;
       }
     }
     // Share the screen vertically when multiple local players are talking.
-    *rows = trades ? IntMin(((200 - 32 * lines) / trades - 30) / 16, kOwStockMax) : 0;
+    *rows = trades ? IntMin(((200 - 43 * lines) / trades - 30) / 16, kOwStockMax) : 0;
   }
   return found;
 }
@@ -743,13 +768,22 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
 // Ticket 137: name tags above the heads of the villagers near the local player, "PIP - TRADER"
 // on the dark plate, in the overlay pass after the world and before the HUD. Render only: reads
 // g_ow.town and the camera, writes pixels; nothing enters the snapshot or the hash.
-static const char *const kNpcNames[32] = {
-    "PIP",    "MOSS",   "TANSY",  "BRAM",   "OLIVE",  "RUFUS",  "FERN",   "SAGE",
-    "DAISY",  "CLOVER", "ROBIN",  "WREN",   "HAZEL",  "MAPLE",  "BIRCH",  "CEDAR",
-    "POPPY",  "LUPIN",  "ASTER",  "IRIS",   "BASIL",  "THYME",  "SPROUT", "NETTLE",
-    "ROSE",   "LILY",   "VINE",   "OAK",    "ELM",    "ASH",    "WILLOW", "BRIAR",
-};
 static const char *const kNpcRoleWords[kNpcRoles] = {"TRADER", "SMITH", "GUIDE", "INNKEEPER"};
+
+// Ticket 160: a feeling over a villager's head. 7x7: fear, anger, love, sorrow.
+static void Emote(const Canvas *c, int x, int y, int emote) {
+  static const struct { uint32_t color; uint8_t row[7]; } art[] = {
+    [kEmoteFear] = {0xffffd23f, {0x1c, 0x1c, 0x1c, 0x08, 0x00, 0x1c, 0x1c}},
+    [kEmoteAnger] = {0xffff4040, {0x36, 0x63, 0x41, 0x00, 0x41, 0x63, 0x36}},
+    [kEmoteHeart] = {0xffff5878, {0x36, 0x7f, 0x7f, 0x7f, 0x3e, 0x1c, 0x08}},
+    [kEmoteSad] = {0xff58a8ff, {0x08, 0x08, 0x1c, 0x3e, 0x3e, 0x3e, 0x1c}},
+  };
+  for (int pass = 0; pass < 2; pass++)
+    for (int j = 0; j < 7; j++)
+      for (int i = 0; i < 7; i++)
+        if (art[emote].row[j] >> i & 1)
+          Fill(c, x + i - !pass, y + j - !pass, pass ? 1 : 3, pass ? 1 : 3, pass ? art[emote].color : 0xff10141c);
+}
 
 void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   const OwTown *town = &g_ow.town;
@@ -764,25 +798,36 @@ void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int f
     int py = (int16)*(uint16 *)SmwPlayerCtxByte(i, &player_ypos) + 32;
     for (int k = 0; k < town->count; k++) {
       const OwNpc *a = &town->actors[k];
-      if (a->state == kNpcInside) continue;
+      if (a->state == kNpcInside || a->state == kNpcGone) continue;
       // The sprite's left and the floor line in window pixels, as SmwDrawTownLine draws them.
       int nx = (town->left - g_ow.window_x0) * 16 + a->x;
       int ny = (town->floor - g_ow.window_y0) * 16;
-      if (abs(nx + 8 - px) > 48 || abs(ny - py) > 32) continue;  // 3 tiles across, 2 down.
+      bool near = abs(nx + 8 - px) <= 48 && abs(ny - py) <= 32;  // 3 tiles across, 2 down.
+      if (!near && !a->emote && a->hp == a->hp_max) continue;
       char tag[24];
-      snprintf(tag, sizeof(tag), "%s - %s", kNpcNames[a->id % 32], kNpcRoleWords[a->role % kNpcRoles]);
+      snprintf(tag, sizeof(tag), "%s - %s", kNpcNames[a->who % 32], kNpcRoleWords[a->role % kNpcRoles]);
+      const OwFolk *f = OwFolkFind(&g_ow.folks, town->left, k);
+      const OwStanding *s = OwStandingFind(&g_ow.folks, town->left);
+      bool ouch = f && s && f->wound && g_ow.clock - f->hurt < 150 && g_ow.clock + 1 - s->warned[player] < 150 && !s->debt[player];
+      if (ouch) strcpy(tag, "THAT HURT! STOP IT!");
       int tw = 6 * (int)strlen(tag) - 1;
       // The sprite's screen position, then the plate centred over the head, 2 px above it.
       // The text keeps its size at any zoom.
       int bx, by;
       OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), nx - (int16)mirror_current_layer1_xpos + 8,
                        ny - 32 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), &bx, &by);
+      if (a->emote) Emote(&c, bx - 3, by - (near ? 22 : 10), a->emote);
+      if (a->hp < a->hp_max && (near || !a->emote)) {
+        Fill(&c, bx - 9, by - (near ? 14 : 5), 18, 3, 0xff10141c);
+        Fill(&c, bx - 8, by - (near ? 13 : 4), (16 * a->hp + a->hp_max - 1) / a->hp_max, 1, 3 * a->hp > a->hp_max ? 0xff70d060 : 0xffff4040);
+      }
+      if (!near) continue;
       bx -= (tw + 2) / 2, by -= 11;
       if (bx < -c.offset) bx = -c.offset;
       if (bx + tw + 2 > 256 + c.offset) bx = 256 + c.offset - tw - 2;
       if (by < 0) by = 0;
       Fill(&c, bx, by, tw + 2, 9, 0xff10141c);
-      Text(&c, bx + 1, by + 1, tag, 0xffffffff);
+      Text(&c, bx + 1, by + 1, tag, ouch ? 0xffff8080 : 0xffffffff);
     }
   }
 }
@@ -798,6 +843,29 @@ static struct { int32_t last_left; int frames; } kVillageBanner[4] = {
   { INT32_MIN, 0 }, { INT32_MIN, 0 }, { INT32_MIN, 0 }, { INT32_MIN, 0 },
 };
 
+// Ticket 160: a death, a village that turns on this player, a peace. Read from the state, so nothing to keep.
+static void VillageNews(const Canvas *c, int player, int tx) {
+  const OwTown *town = &g_ow.town;
+  if (!town->count || tx < town->left - 40 || tx > town->right + 40) return;
+  char place[24], text[48] = "";
+  uint32_t color = 0xffffffff;
+  OwVillageName(g_ow.seed, town->left, place);
+  const OwStanding *s = OwStandingFind(&g_ow.folks, town->left);
+  if (s && s->since[player] && g_ow.clock + 1 - s->since[player] < 180) {
+    snprintf(text, sizeof(text), s->debt[player] ? "%s TURNS ON YOU!" : "PEACE WITH %s", place);
+    color = s->debt[player] ? 0xffff8080 : 0xffa8d8f0;
+  }
+  for (int i = 0; i < town->count; i++) {
+    const OwFolk *f = OwFolkFind(&g_ow.folks, town->left, i);
+    if (f && f->died && g_ow.clock + 1 - f->died < 240)
+      snprintf(text, sizeof(text), "%s IS GONE.", kNpcNames[town->actors[i].who % 32]), color = 0xffffffff;
+  }
+  if (!text[0]) return;
+  int w = 6 * (int)strlen(text) - 1, x = (256 - w - 2) / 2;
+  Fill(c, x, 46, w + 2, 9, 0xff10141c);
+  Text(c, x + 1, 47, text, color);
+}
+
 void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   for (int i = first; i < first + count && i < 4; i++) {
@@ -806,6 +874,7 @@ void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel_scale,
     // The player's world tile column and row, as OwInvUiDraw reads them.
     int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(player, &player_xpos) + 8) / 16;
     int ty = g_ow.window_y0 + (*(uint16 *)SmwPlayerCtxByte(player, &player_ypos) + 16) / 16;
+    VillageNews(&c, player, tx);
     OwVillage v = OwVillageAt(g_ow.seed, tx);
     OwVillage o = OwOutpostAt(g_ow.seed, tx);
     // Outposts sit in the deep band (row 192 and below, where the world chunks

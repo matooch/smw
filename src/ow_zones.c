@@ -277,7 +277,7 @@ static void Merge(int a, int b) {
     OwSwing swing = g_ow.swing[i];
     OwBombRack bombs = g_ow.bombs[i];
     OwThrows throws = g_ow.throws[i];
-    throws.boomerang.hits = 0;  // Sprite slots belong to the destination zone.
+    throws.boomerang.hits &= kOwThrowMeant;  // Sprite slots belong to the destination zone.
     int left = g_ow.mine_left[i], total = g_ow.mine_total[i];
     Enter(a);
     int s = dst->nslots++;
@@ -606,7 +606,7 @@ void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, const OwPad ow[4]
 
 static size_t SharedBytes(void) {
   return sizeof(g_ow.chests) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) +
-         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.no_build) + sizeof(g_ow.puzzle) + sizeof(g_ow.beds) + sizeof(g_ow.refill);
+         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.no_build) + sizeof(g_ow.puzzle) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.folks);
 }
 
 void OwZonesSave(ByteArray *out) {
@@ -626,7 +626,8 @@ void OwZonesSave(ByteArray *out) {
   memcpy(p, &g_ow.bosses, sizeof(g_ow.bosses)); p += sizeof(g_ow.bosses);
   memcpy(p, &g_ow.no_build, sizeof(g_ow.no_build)); p += sizeof(g_ow.no_build);
   memcpy(p, &g_ow.puzzle, sizeof(g_ow.puzzle)); p += sizeof(g_ow.puzzle);
-  memcpy(p, &g_ow.refill, sizeof(g_ow.refill));
+  memcpy(p, &g_ow.refill, sizeof(g_ow.refill)); p += sizeof(g_ow.refill);
+  memcpy(p, &g_ow.folks, sizeof(g_ow.folks));
 }
 
 void OwZonesLoad(const ByteArray *in) {
@@ -653,7 +654,8 @@ void OwZonesLoad(const ByteArray *in) {
   memcpy(&g_ow.bosses, p, sizeof(g_ow.bosses)); p += sizeof(g_ow.bosses);
   memcpy(&g_ow.no_build, p, sizeof(g_ow.no_build)); p += sizeof(g_ow.no_build);
   memcpy(&g_ow.puzzle, p, sizeof(g_ow.puzzle)); p += sizeof(g_ow.puzzle);
-  memcpy(&g_ow.refill, p, sizeof(g_ow.refill));
+  memcpy(&g_ow.refill, p, sizeof(g_ow.refill)); p += sizeof(g_ow.refill);
+  memcpy(&g_ow.folks, p, sizeof(g_ow.folks));
   g_live = -1;
   Enter(ShownZone());
 }
@@ -697,6 +699,7 @@ uint32_t OwZonesHash(void) {
   h = Fnv(h, &g_ow.puzzle, sizeof(g_ow.puzzle));
   h = Fnv(h, &g_ow.dialogue, sizeof(g_ow.dialogue));
   h = Fnv(h, &g_ow.refill, sizeof(g_ow.refill));
+  h = Fnv(h, &g_ow.folks, sizeof(g_ow.folks));
   uint64_t store = OwStoreHash(&g_ow.edits);
   h = Fnv(h, &store, sizeof(store));
   Enter(ShownZone());

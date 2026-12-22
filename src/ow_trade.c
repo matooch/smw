@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <string.h>
 
-int OwPrice(uint8_t item, bool sell, bool resident) {
+int OwPrice(uint8_t item, bool sell, int off) {
   static const struct { uint16_t buy, sell; } prices[256] = {
     [1] = { 2, 0 },  // GRASS
     [2] = { 2, 0 },  // DIRT
@@ -125,7 +125,7 @@ int OwPrice(uint8_t item, bool sell, bool resident) {
     [kOwItemWoodPick] = { 6, 0 },
   };
   int buy = prices[item].buy;
-  return sell ? prices[item].sell : resident ? buy * 9 / 10 : buy;
+  return sell ? prices[item].sell : (buy * (100 - off) + 50) / 100;
 }
 
 static int KeyCount(uint8_t keys) {
@@ -168,7 +168,7 @@ OwOffers OwTradeOffers(uint64_t seed, uint32_t npc, const OwInv *v, uint8_t keys
     }
   }
   for (int i = 0; i < kOwSlots; i++)
-    if (v->count[i] && OwPrice(v->item[i], true, false))
+    if (v->count[i] && OwPrice(v->item[i], true, 0))
       o.slots[o.sells++] = i;
   return o;
 }
@@ -195,7 +195,7 @@ const char *OwUpgradeRefusal(const OwInv *v, uint32_t coins, OwUpgrade u) {
   return coins < u.price ? "NEED MORE COINS" : NULL;
 }
 
-void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx, int dy, bool confirm, bool resident, OwMarket market) {
+void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx, int dy, bool confirm, int off, OwMarket market) {
   if (talk->line == kOwUpgrade) {
     OwUpgrade list[kOwSlots];
     int n = OwUpgrades(v, list);
@@ -221,7 +221,7 @@ void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx
     return;
   if (sell) {
     int slot = o.slots[talk->cursor];
-    uint32_t price = OwPrice(v->item[slot], true, false);
+    uint32_t price = OwPrice(v->item[slot], true, 0);
     if (*coins > UINT32_MAX - price || (int)price > OwPurseLeft(market, talk->npc))
       return;
     OwDialogue *d = market.state;
@@ -241,7 +241,7 @@ void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx
     }
   } else {
     uint8_t item = o.stock[talk->cursor];
-    uint32_t price = OwPrice(item, false, resident);
+    uint32_t price = OwPrice(item, false, off);
     if (price && *coins >= price && OwInvAdd(v, item))
       *coins -= price;
   }

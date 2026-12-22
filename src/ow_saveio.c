@@ -159,6 +159,9 @@ void OwSaveBoot(void) {
   g_ow.story.minis = g_loaded.minis;
   memcpy(g_ow.story.rewards, g_loaded.rewards, sizeof(g_loaded.rewards));
   g_ow.dialogue = g_loaded.dialogue;
+  uint8_t spare = g_ow.folks.spare;  // The host's setting, not the world's.
+  g_ow.folks = g_loaded.folks;
+  g_ow.folks.spare = spare;
   memcpy(g_ow.inv, g_loaded.inv, sizeof(g_ow.inv));
   for (int p = 0; p < 4; p++) {
     g_ow.story.keys[p] = g_loaded.player[p].keys;
@@ -200,6 +203,7 @@ void OwSaveWrite(void) {
   d.refill = g_ow.refill;  // Ticket 132: the coin block refill table saves with the world.
   d.beds = g_ow.beds;      // Ticket 133: the bed respawn points save with the world.
   d.dialogue = g_ow.dialogue;
+  d.folks = g_ow.folks;
   memcpy(d.inv, g_ow.inv, sizeof(d.inv));
   for (int p = 0; p < 4; p++) {
     d.player[p].coins = g_ow.coins[p];
