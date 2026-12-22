@@ -486,7 +486,8 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
   }
   if (b->state == kBossIntro && b->timer < kBossNameFrames)
     Centered(&big, 64, 24, name, 0xffffd23f);
-  enum { kW = 132, kX = 128 - kW / 2, kY = 162 };
+  // At the top, not above the hotbar: there it hid Goombas whenever the camera followed a jump.
+  enum { kW = 132, kX = 128 - kW / 2, kY = 16 };
   int fill = (b->hp * kW + b->hp_max - 1) / b->hp_max;
   Centered(c, 128, kY - 10, name, 0xffffffff);
   Fill(c, kX - 2, kY - 2, kW + 4, 10, 0xff10141c);
