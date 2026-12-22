@@ -18,4 +18,9 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
 // on a dark plate, in the overlay pass after the world and before the HUD. Display only.
 void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count);
 
+// Village-name banner (ticket 138): "MOSSDALE" - or "OUTPOST: DEEPHOLLOW" - near the top of the
+// screen for 180 frames when a local player's column enters a village or a cavern outpost.
+// Display only: its state is a file static, never g_ow, the snapshot or the hash.
+void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count);
+
 #endif
