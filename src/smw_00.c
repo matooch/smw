@@ -2637,6 +2637,11 @@ void GameMode11_LoadSublevel_00A796() {  // 00a796
         v1 = mirror_current_layer1_ypos >> 3;
       v0 = mirror_current_layer2_ypos - v1;
     }
+    // A world loaded away from the surface (a save made deep underground) has already scrolled its backdrop.
+    if (g_ow.active) {
+      int px = 16 * (g_ow.window_y0 - OwStartY0(g_ow.seed, g_ow.window_x0 + kOwWindowW / 2));
+      v0 += flag_layer2_vert_scroll_level_setting == 1 ? px : px / 2;
+    }
     camera_layer2_ypos_relative_to_layer1 = v0;
   }
   player_relative_position_needed_to_scroll_screen = 128;

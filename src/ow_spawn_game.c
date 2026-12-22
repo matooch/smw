@@ -67,9 +67,9 @@ static int SpawnRow(int wx, int playerRow, bool cave, bool ceiling) {
   for (int y = 0; y < kOwWindowH; y++) {
     int wy = g_ow.window_y0 + y;
     int tile = OwTileAt(wx, y);
-    bool blocked = tile == kMatCastleStone || OwIsNoBuild(wx, wy) ||
+    bool blocked = tile == kMatCastleStone || OwLiquid(tile) || OwIsNoBuild(wx, wy) ||
         (outpost.count && wy >= outpost.floor - 7 && wy <= outpost.floor + 2);
-    column[y] = blocked ? kSpawnBlocked : OwPassable(tile) ? kSpawnFree : kSpawnSolid;
+    column[y] = blocked ? kSpawnBlocked : OwPassable(tile) && tile != kMatLedge ? kSpawnFree : kSpawnSolid;
     if (!cave && !OwPassable(tile))
       return y && column[y] == kSpawnSolid && column[y - 1] == kSpawnFree ? y - 1 : -1;
   }

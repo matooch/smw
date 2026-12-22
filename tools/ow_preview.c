@@ -205,8 +205,13 @@ static void PutPixel(uint8_t *img, int width, int x, int y, const TColor *c)
 // (below it); everything else is its fixed material color.
 static const TColor *TileColor(int mat, int y, int surf)
 {
+	// Ticket 144: the tiles of the underground biomes that are not items.
+	static const TColor kWater = { "water", 50, 110, 230 }, kLava = { "lava", 250, 110, 20 };
+	static const TColor kWood = { "stalk, ledge", 240, 205, 130 }, kLeaf = { "foliage", 60, 160, 60 };
 	if (mat == kMatAir)
 		return y < surf ? &kSkyColor : &kCaveColor;
+	if (mat >= kMatCount)
+		return mat == kMatWater ? &kWater : mat == kMatLava ? &kLava : OwFoliage(mat) ? &kLeaf : &kWood;
 	return &kMatColors[mat];
 }
 
@@ -259,6 +264,8 @@ static int RunFull(uint64_t seed, const char *out, int scale, int x0)
 			cx++) {
 			OwGenChunk(seed, cx, cy, ch);
 			OwDecorate(seed, cx, cy, ch, decor);
+			if (cy > 4)  // The game takes only the surface decorations (ow_village.c).
+				memset(decor, kDecorNone, sizeof(decor));
 			int surf[kOwChunk];
 			for (int col = 0; col < kOwChunk; col++)
 				surf[col] = OwSurface2(seed, cx * kOwChunk + col);
@@ -275,7 +282,7 @@ static int RunFull(uint64_t seed, const char *out, int scale, int x0)
 						else
 							airUnder++;
 					} else {
-						counts[mat]++;
+						if (mat < kMatCount) counts[mat]++;
 					}
 					// Draw only the top-left tile of each scale x scale block.
 					if (scale > 1 && ((x - x0) % scale != 0 || y % scale != 0))
@@ -286,7 +293,7 @@ static int RunFull(uint64_t seed, const char *out, int scale, int x0)
 					const TColor *tc = TileColor(mat, y, surf[col]);
 					// Decorations draw as coloured dots over the tile (056).
 					int dv = decor[row][col];
-					if (dv != kDecorNone) {
+					if (dv != kDecorNone && OwDecorKind(dv) != kDecorWater && OwDecorKind(dv) != kDecorLava) {
 						int dk = OwDecorKind(dv);
 						if (dk >= 0 && dk < kDecorColorCount)
 							tc = &kDecorColors[dk];
@@ -341,6 +348,8 @@ static int RunCrop(uint64_t seed, const char *out, int x0, int y0, int w, int h)
 		for (int cx = FloorDiv(x0, kOwChunk); cx <= FloorDiv(x0 + w - 1, kOwChunk); cx++) {
 			OwGenChunk(seed, cx, cy, ch);
 			OwDecorate(seed, cx, cy, ch, decor);
+			if (cy > 4)  // The game takes only the surface decorations (ow_village.c).
+				memset(decor, kDecorNone, sizeof(decor));
 			int surf[kOwChunk];
 			for (int col = 0; col < kOwChunk; col++)
 				surf[col] = OwSurface2(seed, cx * kOwChunk + col);
@@ -359,12 +368,12 @@ static int RunCrop(uint64_t seed, const char *out, int x0, int y0, int w, int h)
 						else
 							airUnder++;
 					} else {
-						counts[mat]++;
+						if (mat < kMatCount) counts[mat]++;
 					}
 					const TColor *c = TileColor(mat, y, surf[col]);
 					// Decorations draw as coloured dots over the tile (056).
 					int dv = decor[row][col];
-					if (dv != kDecorNone) {
+					if (dv != kDecorNone && OwDecorKind(dv) != kDecorWater && OwDecorKind(dv) != kDecorLava) {
 						int dk = OwDecorKind(dv);
 						if (dk >= 0 && dk < kDecorColorCount)
 							c = &kDecorColors[dk];

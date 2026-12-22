@@ -27,6 +27,13 @@ static int InTable(int biome, bool underground, uint8_t sprite)
 
 static bool Torch(int x, int y) { return x == -32 && y == -1; }
 
+// The first column of seed 1 in a desert or snow region.
+static int Column(OwGenVariant v) {
+	int x = 0;
+	while (x < 100000 && OwColumnVariant(1, x) != v) x++;
+	return x;
+}
+
 TEST_MAIN(
 	CHECK(OwSpawnNearTorch(-32, 7, Torch));
 	CHECK(OwSpawnNearTorch(-25, 2, Torch));
@@ -37,16 +44,18 @@ TEST_MAIN(
 
 	// Seed 1: plains variants and non-plains families with the same variants.
 	CHECK(OwSpawnBiome(1, 400, 119) == kOwBiomePlains);
-	CHECK(OwSpawnBiome(1, 14480, 124) == kOwBiomeDesert);
-	CHECK(OwSpawnBiome(1, 144, 121) == kOwBiomeSnow);
+	int desert = Column(kVariantDesert);
+	int snow = Column(kVariantSnow);
+	CHECK(OwSpawnBiome(1, desert, OwSurface2(1, desert)) == kOwBiomeDesert);
+	CHECK(OwSpawnBiome(1, snow, OwSurface2(1, snow)) == kOwBiomeSnow);
 	CHECK(OwSpawnBiome(1, -368, 132) == kOwBiomeForest);
 	CHECK(OwSpawnBiome(1, -1264, 129) == kOwBiomePlains); // sky
 	CHECK(OwSpawnBiome(1, 2448, 136) == kOwBiomePlains);  // night
 	CHECK(OwSpawnBiome(1, 1296, 119) == kOwBiomePlains);  // kingdom
-	int surface = OwSurface2(1, 144);
-	CHECK(OwSpawnBiome(1, 144, surface + 29) == kOwBiomeSnow);
-	CHECK(OwSpawnBiome(1, 144, surface + 30) == kOwBiomeCave);
-	CHECK(OwSpawnBiome(1, 144, 480) == kOwBiomeCave);
+	int surface = OwSurface2(1, snow);
+	CHECK(OwSpawnBiome(1, snow, surface + 29) == kOwBiomeSnow);
+	CHECK(OwSpawnBiome(1, snow, surface + 30) == kOwBiomeCave);
+	CHECK(OwSpawnBiome(1, snow, 480) == kOwBiomeCave);
 
 	uint8_t col[27];
 	memset(col, kSpawnFree, sizeof(col));

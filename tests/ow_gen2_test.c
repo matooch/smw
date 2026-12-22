@@ -46,6 +46,7 @@ static int FloorDiv(int n, int d)
 // Proportion checks run on a 2048-column window (ticket 054). The window is
 // filled column by column (tiles below the surface, above the floor).
 #define SAMPLE_W 2048
+#define IN_BIOME 255  // Sample tile inside an underground biome.
 
 // Material tallies for one 2048-column window: counts of the tiles that the
 // proportion checks use, plus per-column data for the shape checks.
@@ -108,7 +109,8 @@ static uint32_t FnvBuf(const uint8_t *b, int n)
 // now spans the vein). Pasted from the first passing run; any further
 // generator change breaks it on purpose.
 // Ticket 110 adds the fifth surface family and its grassland climate.
-static const uint32_t kChunkGolden = 0xc8ea1e6au;
+// Ticket 144 shapes the underground biomes and makes desert and snow whole plains regions.
+static const uint32_t kChunkGolden = 0xd8913863u;
 
 // Generate one 2048-column x 512-row sample window starting at column x0:
 // every tile of every chunk that overlaps the window, then tallied. Columns
@@ -137,6 +139,13 @@ static void FillSample(uint64_t seed, int x0, Sample *s)
 						continue;  // Chunk overhang.
 					int m = ch[row][col];
 					int c = x - x0;
+					// Ticket 144: these are the proportions of ordinary rock. The underground biomes have their own
+					// shapes (tests/ow_pocket_test.c).
+					int depth;
+					if (m != kMatBedrock && OwDeepBiomeAt(seed, x, y, &depth) != kBiomeIdCount) {
+						s->tiles[y][c] = IN_BIOME;
+						continue;
+					}
 					s->tiles[y][c] = (uint8_t)m;
 					s->counts[m]++;
 					if (m == kMatCoal) CHECK(y >= 40 && y <= 150);
@@ -191,6 +200,7 @@ static void MatRunStats(const Sample *s, int m, int64_t *runs, int64_t *runSum)
 // (single-threaded test); returns the component size.
 static uint8_t g_vis[kOwWorld2H][SAMPLE_W];
 static int32_t g_q[kOwWorld2H * SAMPLE_W];
+static int g_cut;  // The last component touches an underground biome, which cuts veins short.
 
 static int ComponentSize(const Sample *s, int m, int sx, int sy)
 {
@@ -199,6 +209,7 @@ static int ComponentSize(const Sample *s, int m, int sx, int sy)
 	g_q[tail++] = sy * SAMPLE_W + sx;
 	g_vis[sy][sx] = 1;
 	int size = 0;
+	g_cut = 0;
 	static const int dx[4] = { 1, -1, 0, 0 };
 	static const int dy[4] = { 0, 0, 1, -1 };
 	while (head < tail) {
@@ -209,6 +220,7 @@ static int ComponentSize(const Sample *s, int m, int sx, int sy)
 			int nx = x + dx[d], ny = y + dy[d];
 			if (nx < 0 || nx >= SAMPLE_W || ny < 0 || ny >= kOwWorld2H) continue;
 			if (g_vis[ny][nx]) continue;
+			if (s->tiles[ny][nx] == IN_BIOME) g_cut = 1;
 			if (s->tiles[ny][nx] != (uint8_t)m) continue;
 			g_vis[ny][nx] = 1;
 			g_q[tail++] = ny * SAMPLE_W + nx;
@@ -231,6 +243,7 @@ static void CheckOreVeins(uint64_t seed, const Sample *s, int x0)
 			if (m < kMatCopper || m > kMatGem) continue;
 			if (g_vis[y][x]) continue;
 			int sz = ComponentSize(s, m, x, y);
+			if (g_cut) continue;
 			int o = m - kMatCopper;
 			groups++;
 			perOreGroups[o]++;
@@ -390,7 +403,8 @@ static void CheckSample(uint64_t seed, int x0, const Sample *s)
 			(unsigned long long)seed, x0, kPatchNames[p], pct,
 			runs ? (double)runSum / (double)runs : 0.0);
 		if (pct >= 1.0) {
-			CHECK(100 * s->counts[kPatchMats[p]] >= 2 * under);
+			if (kPatchMats[p] != kMatIce)  // Ice lies only under snow regions, so its share follows how much of them the window holds.
+				CHECK(100 * s->counts[kPatchMats[p]] >= 2 * under);
 			CHECK(100 * s->counts[kPatchMats[p]] <= 6 * under);
 			CHECK(runSum >= 6 * runs);
 		}
@@ -423,7 +437,7 @@ static void CheckSample(uint64_t seed, int x0, const Sample *s)
 	int64_t deepAirThin = 0;
 	for (int col = 0; col < SAMPLE_W; col++) {
 		for (int y = 0; y < kOwWorld2H - 4; y++) {
-			if (y <= surf[col] + 20) continue;
+			if (y <= surf[col] + 20 || s->tiles[y][col] == IN_BIOME) continue;
 			int32_t n1 = OwGrad2(seed + NOODLE_SEED_OFF, x0 + col, y, NOODLE_SCALE);
 			if (n1 < 0) n1 = -n1;
 			if (n1 < NOODLE_TH) noodle++;
@@ -510,21 +524,14 @@ static void CheckSample(uint64_t seed, int x0, const Sample *s)
 
 	// Dirt: 3-6 rows under the surface everywhere; desert columns (055:
 	// desert is a per-region material variant of plains, hashed like
-	// ow_gen2.c's GenColumnVariant) get sand instead. Shafts carve air into
+	// ow_gen2.c's OwColumnVariant) get sand instead. Shafts carve air into
 	// the band, so the first three rows must be the band material or air;
 	// row surf+7 must never be dirt or sand (the band is at most 6).
 	int badDirt = 0, badDesert = 0;
 	int sandCols = 0;
 	for (int col = 0; col < SAMPLE_W; col++) {
 		int x = x0 + col;
-		// Mirror of GenColumnVariant's balanced pattern: 300-column blocks
-		// cycle plain, desert, plain, snow, plain, rotated per seed; desert
-		// blocks (r == 1) carry sand under the surface.
-		int m = x / 300 - (x < 0 && x % 300 != 0 ? 1 : 0);
-		int rot = (int)(OwHash3(seed + 0x055B4A81u, 0, 7) % 5u);
-		int r = (int)(((int64_t)m + rot) % 5);
-		if (r < 0) r += 5;
-		int want = r == 1 && OwSurfaceBiome(seed, x) != kSurfaceKingdom ? kMatSand : kMatDirt;
+		int want = OwColumnVariant(seed, x) == kVariantDesert ? kMatSand : kMatDirt;
 		if (want == kMatSand) sandCols++;
 		for (int k = 1; k <= 3; k++) {
 			if (surf[col] + k >= kOwWorld2H) break;

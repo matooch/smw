@@ -208,6 +208,12 @@ uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a) {
     int fam;
     uint16 piece;
     uint8 tile = OwMap16ToTile(t);
+    if (OwLiquid(tile))  // Ticket 144: the game's own water, and lava that is swum in (ow_mode.c does the harm).
+      return 0;
+    if (tile == kOwLedge) {  // Solid from above only.
+      blocks_currently_processed_map16_tile_lo = 0;
+      return 1;
+    }
     if (tile != kOwAir && OwPassable(tile)) {  // Walk-through village interiors and mushroom trees.
       blocks_currently_processed_map16_tile_lo = 0x25;
       return 0;

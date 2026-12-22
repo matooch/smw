@@ -805,7 +805,8 @@ static int SelTile(int tx, int ty) {
 
 // True when the table entry is solid: anything but the blank tile 0x25, as in the dig code's AimSolid.
 static bool SelSolid(int o) {
-  return o >= 0 && (blocks_map16_table_lo[o] != 0x25 || blocks_map16_table_hi[o] != 0);
+  return o >= 0 && (blocks_map16_table_lo[o] != 0x25 || blocks_map16_table_hi[o] != 0) &&
+         !OwLiquid(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8));
 }
 
 void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) {

@@ -139,9 +139,10 @@ static int AimTile(int tx, int ty) {
   return (tx >> 4) * 0x1b0 + ty * 16 + (tx & 15);
 }
 
-// True when the aim tile is solid (anything but the blank tile 0x25).
+// True when the aim tile is solid (anything but the blank tile 0x25 and the liquids, which a placed block replaces).
 static bool AimSolid(int o) {
-  return o >= 0 && (blocks_map16_table_lo[o] != 0x25 || blocks_map16_table_hi[o] != 0);
+  return o >= 0 && (blocks_map16_table_lo[o] != 0x25 || blocks_map16_table_hi[o] != 0) &&
+         !OwLiquid(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8));
 }
 
 static bool BlockSupport(int x, int y) {
@@ -164,7 +165,7 @@ bool OwEditAllowed(int slot, int tx, int ty) {
 
 // Structures have no inventory item. Use dirt hardness and no drop.
 int OwMineFrames(uint8_t tile, uint8_t tool) {
-  return OwDigFrames(tile >= kOwPlank && tile <= kOwVillageBench ? kOwDirt : tile, tool);
+  return OwDigFrames(tile >= kOwPlank && tile <= kOwVillageBench ? kOwDirt : OwMineAs(tile), tool);
 }
 
 // Ticket 037: a fresh Y press (press1 bit 0x40) while aiming at a solid, diggable block starts the mine.
@@ -228,8 +229,8 @@ static void OwMineContinue(int player, int tx, int ty) {
     if (tile == kOwChest)
       OwChestMine(&g_ow.chests, &g_ow.inv[player], &g_ow.coins[player], g_ow.seed,
                   g_ow.window_x0 + tx, g_ow.window_y0 + ty);
-    if (OwItem(tile)->max_stack)
-      OwInvAdd(&g_ow.inv[player], tile);  // Full: the block is lost.
+    if (OwItem(OwMineAs(tile))->max_stack)
+      OwInvAdd(&g_ow.inv[player], OwMineAs(tile));  // Full: the block is lost.
   }
 }
 
@@ -386,7 +387,7 @@ static void Detonate(int slot, const OwBomb *b) {
         continue;
       }
       uint8_t tile = OwTileAt(wx, y + dy);
-      if (!OwItem(tile)->hardness)
+      if (!OwItem(OwMineAs(tile))->hardness)
         continue;
       // No drops. A rebase during the fuse can put cells outside the level table.
       BreakTile(-1, x + dx, y + dy);

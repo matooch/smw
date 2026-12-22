@@ -190,6 +190,11 @@ static void PuzzleRoom(void) {
   OwInvAdd(&g_ow.inv[0], kOwStrongholdKey);
 }
 
+static bool CanStand(int x, int y) {  // For SMW_OW_FINDBIOME.
+  uint8_t t = OwGenTile(g_ow.seed, x, y), up = OwGenTile(g_ow.seed, x, y - 1);
+  return (!OwPassable(t) || t == kOwLedge) && OwPassable(up) && up != kOwLedge && up != kOwLava;
+}
+
 void OwBoot(void) {
   if (g_ow.booted)
     return;
@@ -258,6 +263,30 @@ void OwBoot(void) {
   OwVillage outpost = {0};
   if (getenv("SMW_OW_FINDOUTPOST") && atoi(getenv("SMW_OW_FINDOUTPOST")))
     outpost = OwNearestOutpost(g_ow.seed, g_ow.spawn_x);
+  // SMW_OW_FINDBIOME=id (debug, ticket 144; OwBiomeId 7..13) starts in the nearest underground biome of that kind;
+  // SMW_OW_FINDROW=n lands n rows below its cell's top.
+  int biome = getenv("SMW_OW_FINDBIOME") ? atoi(getenv("SMW_OW_FINDBIOME")) : 0, biome_row = 0;
+  if (biome >= kBiomeIdLavaLayer && biome < kBiomeIdCount) {
+    int want = getenv("SMW_OW_FINDROW") ? atoi(getenv("SMW_OW_FINDROW")) : 30;
+    for (int i = 0; !biome_row && i < 20000; i++)
+      for (int cy = 0; !biome_row && cy <= kOwWorldRows / kOwBiomePocketH; cy++) {
+        int x = g_ow.spawn_x + i * 8, y = cy * kOwBiomePocketH + 30, cx, k, depth;
+        OwPocketCell(x, y, &cx, &k);
+        x = cx * kOwBiomePocketW + kOwBiomePocketW / 2;
+        if (biome == kBiomeIdLavaLayer) y = 480;
+        if (y < kOwWorldRows && OwDeepBiomeAt(g_ow.seed, x, y, &depth) == biome) {
+          biome_row = y - 30 + want;
+          for (int d = 0; d < 60; d++) {  // The nearest column with somewhere to stand.
+            int c = x + (d & 1 ? -d / 2 - 1 : d / 2), r = biome_row;
+            while (r < biome_row + 20 && r < 500 && !CanStand(c, r)) r++;
+            if (CanStand(c, r)) { x = c, biome_row = r; break; }
+          }
+          g_ow.spawn_x = x;
+          g_ow.window_x0 = (x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+          printf("ow biome %d: spawn column %d row %d\n", biome, x, biome_row);
+        }
+      }
+  }
   if (outpost.count) {
     g_ow.spawn_x = outpost.houses[0].left + 2;
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
@@ -287,7 +316,7 @@ void OwBoot(void) {
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     printf("ow village: spawn column %d\n", g_ow.spawn_x);
   }
-  g_ow.window_y0 = outpost.count ? outpost.floor - 16 : (uint16_t)OwStartY0(g_ow.seed, g_ow.spawn_x);  // Ticket 102: the surface lands on table row 16.
+  g_ow.window_y0 = biome_row ? biome_row - 16 : outpost.count ? outpost.floor - 16 : (uint16_t)OwStartY0(g_ow.seed, g_ow.spawn_x);  // Ticket 102: the surface lands on table row 16.
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
@@ -778,6 +807,12 @@ void OwPlayerInput(int p) {
   g_ow.bombs[p].pending = 0;
   if (OwBlastHitsPlayer())
     OwPlayerHurt(2);
+  // Ticket 144: lava burns while the player's lower body is in it, 3 HP a second, so there is time to swim out.
+  if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + 28) >> 4) == kOwLava && !timer_player_hurt) {
+    OwPlayerHurt(3);
+    if (timer_player_hurt)
+      timer_player_hurt = 60;
+  }
   if (p == 0)
     OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
   OwInv *v = &g_ow.inv[p];

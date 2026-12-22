@@ -42,6 +42,11 @@ uint16_t OwBeyondMap16(int wx, int y);  // Ticket 104 (render side): the look Ma
 // Blocks without a map16 yet place as nothing (ticket 036): they read as the blank tile.
 uint16_t OwTileToMap16(uint8_t t) {
   if (OwFoliage(t)) return 0x67 + t - kOwTuft;
+  // Ticket 144: the liquids use SMW's own deep water and lava surface numbers, so its collision code swims in them. Not
+  // 5, the lava that kills. The ledge becomes the page-1 ledge 0x100 in the collision hook (lm.c).
+  if (t == kOwWater) return 2;
+  if (t == kOwLava) return 4;
+  if (t == kOwLedge) return 0x6b;  // 0x6a is the torch (ticket 142).
   if (t == kOwPlank || t == kOwRoof) return 0x134 + t - kOwPlank;
   if (t >= kOwBackWall && t <= kOwCap) return 0x60 + t - kOwBackWall;
   switch (t) {
@@ -61,6 +66,9 @@ uint16_t OwTileToMap16(uint8_t t) {
 // ground pieces as dirt (a block whose cover is dug away then reads as grass, like Minecraft's grass spread). Any
 // other registry block reads from its map16; anything else, the blank tile included, reads as air.
 uint8_t OwMap16ToTile(uint16_t m) {
+  if (m == 2) return kOwWater;
+  if (m == 4) return kOwLava;
+  if (m == 0x6b) return kOwLedge;
   if (m >= 0x67 && m <= 0x69) return kOwTuft + m - 0x67;
   if (m == 0x134 || m == 0x135) return kOwPlank + m - 0x134;
   if (m >= 0x60 && m <= 0x66) return kOwBackWall + m - 0x60;
@@ -321,7 +329,7 @@ void OwSpawnPlayer(void) {
     return;
   }
   int start = g_ow.spawn_x - g_ow.window_x0;
-  if (OwPartAt(&g_ow.puzzle, g_ow.spawn_x + 1, g_ow.window_y0 + 14)) {
+  if (getenv("SMW_OW_FINDBIOME") || OwPartAt(&g_ow.puzzle, g_ow.spawn_x + 1, g_ow.window_y0 + 14)) {
     player_xpos = start * 16;
     player_ypos = 16 * 16 - 32;
     return;

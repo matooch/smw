@@ -30,8 +30,20 @@ typedef enum OwMat {
 	kMatCastleStone = 21,  // Structure only, no inventory item.
 	kMatPlank = 52, kMatRoof, kMatBackWall, kMatDoor, kMatBed, kMatChest, kMatVillageBench,
 	kMatStalk, kMatCap, kMatCoinBlock, kMatUsedBlock,
-	kMatTuft, kMatPlant, kMatBush, kMatEnd
+	kMatTuft, kMatPlant, kMatBush, kMatEnd,
+	// Ticket 144, numbered far from the item ids: tiles that are never items.
+	kMatWater = 240, kMatLava,  // Generated in closed basins; they never flow.
+	kMatLedge                   // Solid from above only: a walkway, mushroom cap or root, by biome. Mines as wood.
 } OwMat;
+
+static inline int OwLiquid(int id) {
+	return id == kMatWater || id == kMatLava;
+}
+
+// The item whose hardness and drop a tile has.
+static inline int OwMineAs(int id) {
+	return id == kMatLedge ? kMatStalk : id;
+}
 
 static inline int OwFoliage(int id) {
 	return id >= kMatTuft && id <= kMatBush;

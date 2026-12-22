@@ -24,10 +24,13 @@
 //      biome band reach the surface as entrances (052).
 //   5. Ores: small connected veins (3-8 tiles, ticket 052) seeded per 8x8
 //      cell from OwHash3, gated by each ore's depth band; rarer = deeper.
+//   6. Underground biomes (ticket 144): inside a pocket or the lava layer the
+//      shape comes from ow_pocket.c instead of 4, and ores only replace rock.
 
 #include "ow_gen2.h"
 #include "ow_biome.h"
 #include "ow_noise.h"
+#include "ow_pocket.h"
 #include "ow_rng.h"
 
 // Floor division by a positive divisor (ticket 054): C truncates toward zero,
@@ -161,30 +164,13 @@ OwSurfaceFamily OwSurfaceBiomeOf(uint64_t seed, int x)
 // varies >= 20 rows), plains flatter than the taller families.
 static const int32_t kFamilyAmp[kSurfaceFamilyCount] = { 6, 20, 12, 32, 4 };
 
-// Material variant of a column (ticket 055: desert and snow stay material
-// variants of plains). Plains columns keep grass/dirt; the variant only picks
-// sand or snow for the surface and dirt band.
+// Material variant of a column: each plains region is wholly meadow, desert or snowfield, 1 in 3 each (ticket 144;
+// before, 300-column stripes crossed every family). The variant picks sand or snow for the surface and dirt band.
 OwGenVariant OwColumnVariant(uint64_t seed, int x)
 {
-	// Balanced block pattern: 300-column blocks cycle plain, desert, plain,
-	// snow, plain, rotated per seed. Any five consecutive blocks carry
-	// exactly one desert and one snow block, so sand and snow stay near a
-	// fifth of the columns with a bounded worst case (two special blocks per
-	// 2048-column window at most): an iid hash could cluster snow blocks
-	// enough to push the ice patches past the 048 6% share (055 found this).
-	// Variants are independent of the family, so any family can carry sand
-	// or snow columns.
-	int m = GenFloorDiv(x, 300);
-	int rot = (int)(OwHash3(seed + 0x055B4A81u, 0, 7) % 5u);
-	int r = (int)(((int64_t)m + rot) % 5);
-	if (r < 0)
-		r += 5;
-	if (OwSurfaceBiome(seed, x) == kSurfaceKingdom) return kVariantPlain;
-	if (r == 1)
-		return kVariantDesert;
-	if (r == 3)
-		return kVariantSnow;
-	return kVariantPlain;
+	if (OwSurfaceBiome(seed, x) != kSurfacePlains)
+		return kVariantPlain;
+	return (OwGenVariant)(OwHash3(seed + 0x055B4A81u, OwSurfaceRegion(seed, x), 7) % 3u);
 }
 
 int OwSurface2(uint64_t seed, int x)
@@ -473,13 +459,25 @@ static OwMat GenOreAt(uint64_t seed, int x, int y)
 // ---------------------------------------------------------------------------
 // Chunk generation
 
-static OwMat GenTile(uint64_t seed, int x, int y, int surf, OwGenVariant variant)
+// Everything but moss and plants, which depend on the tile above or below.
+static OwMat GenRock(uint64_t seed, int x, int y, int surf, OwGenVariant variant)
 {
 	// Unbounded across (054): no side walls, the world only ends at the bottom.
 	if (y >= kOwWorld2H - kGenFloorRows)
 		return kMatBedrock;  // Floor.
 	if (y < surf)
 		return kMatAir;
+	int depth;
+	OwBiomeId deep = OwDeepBiomeAt(seed, x, y, &depth);
+	if (deep != kBiomeIdCount) {
+		int t = OwPocketTile(seed, x, y, deep, depth);
+		if (t == kOwPocketRim)
+			t = GenIsCave(seed, x, y, surf) || GenShaftCarve(seed, x, y, surf) ? kMatAir : OwPocketBody(deep);
+		if (t != kMatStone && t != kMatDirt)
+			return (OwMat)t;
+		OwMat ore = GenOreAt(seed, x, y);
+		return ore != kMatCount ? ore : (OwMat)t;
+	}
 	// Ores first (ticket 052): a vein tile survives even where a cave or
 	// shaft would otherwise carve it, so no cave cuts a vein in half and
 	// leaves 1-2 tile groups (report 052). Ores only sit on base stone, so
@@ -496,6 +494,27 @@ static OwMat GenTile(uint64_t seed, int x, int y, int surf, OwGenVariant variant
 	OwMat m = GenBaseMat(seed, x, y, surf, variant);
 	if (m == kMatStone)
 		m = GenStonePatch(seed, x, y, variant);
+	return m;
+}
+
+// Moss and plants in the root hollow and the mushroom grotto. Bare dirt must be grass exactly where a dug-out dirt
+// tile would read back as grass (ow_level.c), or every such tile would count as a player's edit.
+static OwMat GenTile(uint64_t seed, int x, int y, int surf, OwGenVariant variant)
+{
+	OwMat m = GenRock(seed, x, y, surf, variant);
+	int depth;
+	if ((m != kMatAir && m != kMatDirt) || y < surf + kGenCaveTop)
+		return m;
+	OwBiomeId b = OwDeepBiomeAt(seed, x, y, &depth);
+	if (b != kBiomeIdRootHollow && b != kBiomeIdMushroomGrotto)
+		return m;
+	if (m == kMatDirt) {
+		OwMat above = GenRock(seed, x, y - 1, surf, variant);
+		return above == kMatAir || above == kMatStalk || above == kMatLedge ? kMatGrass : m;
+	}
+	uint32_t h = OwHash3(seed + 0x144u, x, y);
+	if (h % 4 == 0 && GenRock(seed, x, y + 1, surf, variant) == OwPocketBody(b))
+		return (h >> 8) % 3 ? kMatTuft : (h >> 16) & 1 ? kMatPlant : kMatBush;
 	return m;
 }
 

@@ -53,6 +53,7 @@ typedef enum OwBiomeLayer {
 // The surface family of column x: regions of 300-900 columns along x.
 // Deterministic, unbounded in x, seamless across x = 0.
 OwSurfaceFamily OwSurfaceBiome(uint64_t seed, int x);
+int OwSurfaceRegion(uint64_t seed, int x);  // The region's index along x: one family per region.
 
 enum { kOwHousePitch = 13 };
 static inline int OwVillageWidth(int n) { return kOwHousePitch * n + 2; }
@@ -78,6 +79,11 @@ OwBiomeLayer OwLayerAt(int x, int y, int surfaceRow);
 // otherwise it returns the layer biome (the surface family in the surface
 // band). Pure: no pocket depends on another.
 OwBiomeId OwBiomeAt(uint64_t seed, int x, int y, int surfaceRow);
+
+// The shaped underground biome at (x, y) (ticket 144): a pocket, whose ragged rounded outline lies inside its cell and
+// always covers the cell's middle 60 x 30, or the lava layer below its ragged top. kBiomeIdCount in ordinary rock.
+// *depth is how many tiles in from the outline (x, y) is (1 = the outermost), set unless kBiomeIdCount.
+OwBiomeId OwDeepBiomeAt(uint64_t seed, int x, int y, int *depth);
 
 // Pocket cells of the cavern layers (ticket 055): Worley-style cells of
 // about kOwBiomePocketW x kOwBiomePocketH tiles. `cx`/`cy` are the cell

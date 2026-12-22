@@ -41,6 +41,10 @@ static OwVillage OutpostSite(uint64_t seed, int band)
 			if (!OwCavern(seed, left + x, floor - 4) ||
 			    !OwCavern(seed, left + x, floor - 7) ||
 			    !OwCavern(seed, left + x, floor - 1)) break;
+		int depth;  // Not in an underground biome (ticket 144): its huts would stand in a lake or a maze.
+		for (int i = 0; x >= width && i <= width; i += 4)
+			if (OwDeepBiomeAt(seed, left + i, floor - 9, &depth) != kBiomeIdCount ||
+			    OwDeepBiomeAt(seed, left + i, floor + 3, &depth) != kBiomeIdCount) x = 0;
 		// Settlement records (claims, raids, dialogue) are keyed by left.
 		if (x < width || OwVillageAt(seed, left).count) continue;
 		OwVillage v = {left, left + width - 1, floor, n, {{0}}};

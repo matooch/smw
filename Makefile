@@ -58,8 +58,8 @@ test:
 	@if command -v python3 >/dev/null; then echo "== tests/gfx_encode_test.py"; python3 tests/gfx_encode_test.py || exit 1; echo "== tests/ow_terrain_pack_test.py"; python3 tests/ow_terrain_pack_test.py || exit 1; fi
 
 # World preview tool (tickets 035, 056): standalone, ROM-free; not part of `all`.
-ow_preview: tools/ow_preview.c src/ow_gen2.c src/ow_biome.c src/ow_noise.c src/ow_rng.c src/ow_decor.c
-	$(CC) -O2 -Wall -Wextra -Werror -Isrc -o tools/ow_preview tools/ow_preview.c src/ow_gen2.c src/ow_biome.c src/ow_noise.c src/ow_rng.c src/ow_decor.c
+ow_preview: tools/ow_preview.c src/ow_gen2.c src/ow_biome.c src/ow_pocket.c src/ow_noise.c src/ow_rng.c src/ow_decor.c
+	$(CC) -O2 -Wall -Wextra -Werror -Isrc -o tools/ow_preview tools/ow_preview.c src/ow_gen2.c src/ow_biome.c src/ow_pocket.c src/ow_noise.c src/ow_rng.c src/ow_decor.c
 
 clean: clean_obj clean_gen
 clean_obj:

@@ -33,6 +33,7 @@
 
 #include "ow_biome.h"
 #include "ow_gen2.h"  // kOwWorld2H (the lava layer is measured from the floor).
+#include "ow_noise.h"
 #include "ow_rng.h"
 
 // Floor division by a positive divisor: C truncates toward zero, so a plain
@@ -61,6 +62,9 @@ enum {
 	kBiomeFloorRows = 4,
 	kBiomeCavernStart = 140,  // Matches ow_gen2.c's kGenCaveStartRow.
 	kBiomeCavernDeep = 420,   // Matches ow_gen2.c's kGenCaveDeepRow.
+	kBiomePocketTop = 3,      // Pocket cell rows wholly inside the cavern bands (ticket 144).
+	kBiomePocketBottom = 6,
+	kBiomeCorner = 12,        // Corner radius of a pocket.
 	// Boundary index bound: the generated world is x in [-1,000,000,
 	// 1,000,000) (ticket 054), so boundaries run from about -1667 to
 	// +1667; 4096 covers that with margin. Past the bound the layout
@@ -100,7 +104,7 @@ static int BiomeBoundaryPos(uint64_t seed, int b)
 // B[k] is within 150 columns of 600 * k, so the answer is within one of
 // floor((x + 150) / 600); the two loops below correct it in at most one
 // step each. O(1) hashes, pure, no static state.
-static int BiomeRegionAt(uint64_t seed, int x)
+int OwSurfaceRegion(uint64_t seed, int x)
 {
 	int b = BiomeFloorDiv(x + kBiomeJitter, kBiomeLattice);
 	if (b > kBiomeWalkMax) b = kBiomeWalkMax;
@@ -114,7 +118,7 @@ static int BiomeRegionAt(uint64_t seed, int x)
 
 OwSurfaceFamily OwSurfaceBiome(uint64_t seed, int x)
 {
-	int k = BiomeRegionAt(seed, x);
+	int k = OwSurfaceRegion(seed, x);
 	int fam = (int)(OwHash3(seed + kBiomeSeedLayout, k, 1) % (uint32_t)kSurfaceFamilyCount);
 	return (OwSurfaceFamily)fam;
 }
@@ -125,7 +129,7 @@ OwSurfaceFamily OwSurfaceBiome(uint64_t seed, int x)
 // only ever inside the window of its right boundary B[k+1]: one check.
 static int BiomeBlendAt(uint64_t seed, int x, int *boundary)
 {
-	int k = BiomeRegionAt(seed, x);
+	int k = OwSurfaceRegion(seed, x);
 	int b = k + 1;  // The right boundary of region k.
 	int pos = BiomeBoundaryPos(seed, b);
 	int L = BiomeBoundaryWidth(seed, b);
@@ -212,20 +216,12 @@ OwBiomeId OwPocketKind(uint64_t seed, int cx, int cy)
 	return (OwBiomeId)(kBiomeIdFloodedMaze + kind);
 }
 
-OwBiomeId OwBiomeAt(uint64_t seed, int x, int y, int surfaceRow)
+// The biome of pocket cell (cx, cy) with the depth weights applied, or kBiomeIdCount.
+static OwBiomeId BiomePocketAt(uint64_t seed, int cx, int cy)
 {
-	OwBiomeLayer layer = OwLayerAt(x, y, surfaceRow);
-	OwSurfaceFamily fam = OwSurfaceBiome(seed, x);
-	OwBiomeId base = BiomeLayerBiome(layer, fam);
-	// Pockets exist only in the cavern layers (ticket 055): the surface
-	// band, the lava layer and the sky keep their layer biome.
-	if (layer != kOwLayerUpperCaverns && layer != kOwLayerDeepCaverns)
-		return base;
-	int cx, cy;
-	OwPocketCell(x, y, &cx, &cy);
 	OwBiomeId pocket = OwPocketKind(seed, cx, cy);
 	if (pocket == kBiomeIdCount)
-		return base;
+		return pocket;
 	// Depth weights (ticket 055): castle ruins and the lava cave are deep
 	// only; the root hollow is shallow (upper caverns) only. A kind picked
 	// for the wrong depth is remapped to the allowed kinds (the remaining
@@ -235,35 +231,72 @@ OwBiomeId OwBiomeAt(uint64_t seed, int x, int y, int surfaceRow)
 	int centreY = cy * kOwBiomePocketH + kOwBiomePocketH / 2;
 	int deep = centreY >= (kBiomeCavernStart + kBiomeCavernDeep) / 2;
 	int idx = (int)pocket - (int)kBiomeIdFloodedMaze;  // 0..5.
-	int allowed = -1;
-	switch (pocket) {
-	case kBiomeIdCastleRuins:
-	case kBiomeIdLavaCave:
-		if (deep) allowed = idx;  // Deep-only kinds are fine in deep cells.
-		break;
-	case kBiomeIdRootHollow:
-		if (!deep) allowed = idx;  // Shallow-only kind is fine up here.
-		break;
-	default:
-		allowed = idx;  // Flooded maze, ghost cellar, mushroom grotto: any depth.
-		break;
-	}
-	if (allowed < 0) {
-		// Remap into the depth's allowed set: shallow allows flooded(0),
-		// ghost(2), mushroom(4), root(5); deep allows flooded(0), lava(1),
-		// ghost(2), castle(3). The raw kind mod 4 indexes the set.
-		static const int kShallow[4] = {
-			(int)kBiomeIdFloodedMaze, (int)kBiomeIdGhostCellar,
-			(int)kBiomeIdMushroomGrotto, (int)kBiomeIdRootHollow
+	int wrong = deep ? pocket == kBiomeIdRootHollow
+		: pocket == kBiomeIdCastleRuins || pocket == kBiomeIdLavaCave;
+	if (wrong) {
+		static const OwBiomeId kShallow[4] = {
+			kBiomeIdFloodedMaze, kBiomeIdGhostCellar, kBiomeIdMushroomGrotto, kBiomeIdRootHollow
 		};
-		static const int kDeep[4] = {
-			(int)kBiomeIdFloodedMaze, (int)kBiomeIdLavaCave,
-			(int)kBiomeIdGhostCellar, (int)kBiomeIdCastleRuins
+		static const OwBiomeId kDeep[4] = {
+			kBiomeIdFloodedMaze, kBiomeIdLavaCave, kBiomeIdGhostCellar, kBiomeIdCastleRuins
 		};
-		const int *set = deep ? kDeep : kShallow;
-		return (OwBiomeId)set[idx % 4];  // Absolute ids: no offset here.
+		pocket = (deep ? kDeep : kShallow)[idx % 4];
 	}
+	// Half the deep ghost cellars are castle ruins instead, which are otherwise rare (BIOME_SHEETS section 4).
+	if (deep && pocket == kBiomeIdGhostCellar && (OwHash3(seed + kBiomeSeedPocket, cx, cy) >> 20 & 1))
+		return kBiomeIdCastleRuins;
 	return pocket;
+}
+
+// Noise as 0..range-1.
+static int BiomeJitter(int32_t noise, int range)
+{
+	int n = (int)(((int64_t)noise + kOwOne) * range >> 17);
+	return n < range ? n : range - 1;
+}
+
+OwBiomeId OwDeepBiomeAt(uint64_t seed, int x, int y, int *depth)
+{
+	int lavaTop = kOwWorld2H - kBiomeFloorRows - kBiomeLavaRows;
+	if (y >= lavaTop) {
+		*depth = y - lavaTop + 1 - BiomeJitter(OwValue1(seed + kBiomeSeedPocket, x, 11), 8);
+		return *depth > 0 ? kBiomeIdLavaLayer : kBiomeIdCount;
+	}
+	// Only cells that lie wholly in the cavern bands: a pocket cut by the surface band or the lava layer would have
+	// no room for a stronghold (60 x 30).
+	int cx, cy;
+	OwPocketCell(x, y, &cx, &cy);
+	if (cy < kBiomePocketTop || cy > kBiomePocketBottom)
+		return kBiomeIdCount;
+	OwBiomeId b = BiomePocketAt(seed, cx, cy);
+	if (b == kBiomeIdCount)
+		return b;
+	int u = x - cx * kOwBiomePocketW, v = y - cy * kOwBiomePocketH;
+	int dx = u < kOwBiomePocketW / 2 ? u + 1 : kOwBiomePocketW - u;
+	int dy = v < kOwBiomePocketH / 2 ? v + 1 : kOwBiomePocketH - v;
+	int d = dx < dy ? dx : dy;
+	if (d < kBiomeCorner && dx < kBiomeCorner && dy < kBiomeCorner) {  // Round the corners.
+		int ex = kBiomeCorner - dx, ey = kBiomeCorner - dy, r = 0;
+		while ((r + 1) * (r + 1) <= ex * ex + ey * ey)
+			r++;
+		d = kBiomeCorner - r;
+	}
+	*depth = d - BiomeJitter(OwGrad2(seed + kBiomeSeedPocket, x, y, 10), 6);
+	return *depth > 0 ? b : kBiomeIdCount;
+}
+
+OwBiomeId OwBiomeAt(uint64_t seed, int x, int y, int surfaceRow)
+{
+	OwBiomeLayer layer = OwLayerAt(x, y, surfaceRow);
+	// Pockets exist only in the cavern layers (ticket 055): the surface
+	// band, the lava layer and the sky keep their layer biome.
+	if (layer == kOwLayerUpperCaverns || layer == kOwLayerDeepCaverns) {
+		int depth;
+		OwBiomeId pocket = OwDeepBiomeAt(seed, x, y, &depth);
+		if (pocket != kBiomeIdCount)
+			return pocket;
+	}
+	return BiomeLayerBiome(layer, OwSurfaceBiome(seed, x));
 }
 
 // Region k always contains [600k+150,600k+449], even at maximum

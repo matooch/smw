@@ -19,17 +19,18 @@ typedef enum OwTile {
 	kOwTorch = 20,
 	kOwPlank = kMatPlank, kOwRoof, kOwBackWall, kOwDoor, kOwBed, kOwChest, kOwVillageBench, kOwStalk, kOwCap,
 	kOwCoinBlock = kMatCoinBlock, kOwUsedBlock = kMatUsedBlock,
-	kOwTuft = kMatTuft, kOwPlant, kOwBush
+	kOwTuft = kMatTuft, kOwPlant, kOwBush,
+	kOwWater = kMatWater, kOwLava, kOwLedge
 } OwTile;
 
 static inline int OwPassable(int t) {
-	return t == kOwAir || t == kOwTorch || OwFoliage(t) || (t >= kOwBackWall && t <= kOwCap);
+	return t == kOwAir || t == kOwTorch || OwFoliage(t) || OwLiquid(t) || t == kMatLedge || (t >= kOwBackWall && t <= kOwCap);
 }
 
 // Ground or side walls carry a torch. A neighbouring back wall can
 // anchor it in any direction. Other walk-through props never support it.
 static inline int OwTorchSupported(int left, int right, int above, int below) {
-	return !OwPassable(left) || !OwPassable(right) || !OwPassable(below) ||
+	return !OwPassable(left) || !OwPassable(right) || !OwPassable(below) || below == kMatLedge ||
 	       left == kOwBackWall || right == kOwBackWall || above == kOwBackWall || below == kOwBackWall;
 }
 
