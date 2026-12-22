@@ -1,6 +1,6 @@
 # 132 — Save the coin block refill table
 
-Phase: villages · Depends on: 127 · Branch: ow/132-refill-save (from ow/int-1222) · Status: todo · Owner: Qwen
+Phase: villages · Depends on: 127 · Branch: ow/132-refill-save (from ow/int-1222) · Status: done · Owner: Qwen
 
 ## Problem
 127's table of hit coin blocks waiting for a refill (`g_ow.refill`, `src/ow_refill.h`) is in the rollback snapshot
@@ -23,3 +23,10 @@ and the hash, but not in the save file. After a save and reload, blocks hit befo
       `SMW_OW_CLOCK_JUMP=100:36000 SMW_OW_LOG=1` and no walk. The log shows "ow refill: coin block back at …". Put
       both log excerpts in the report.
 - [ ] Self-check walk: 0 mismatches.
+
+## Done and review (Qwen via the runner, Claude review, 2026-12-22)
+c1222f3: the refill table in `world.dat`, save v11 (older versions still load), with a round-trip test. **Accept.**
+- **My two-run check, seed 7:**
+  - Run 1 logs "hit at 886,117 day 0" and saves.
+  - Run 2 loads that save, with `SMW_OW_CLOCK_JUMP=100:36000`, and logs "back at 886,117 on day 1 (hit day 0)".
+- Merged into `ow/int-1222`. `make test` passes, the walk self-check finds 0 mismatches, and the build is installed.
