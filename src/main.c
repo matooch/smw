@@ -95,7 +95,13 @@ enum {
   kDefaultSamples = 2048,
 };
 
+#ifdef BIOME
+#include "tools/biome.h"
+#include "ow_terrain_pack.h"
+static const char kWindowTitle[] = BIOME_NAME;
+#else
 static const char kWindowTitle[] = "SMW";
+#endif
 static uint32 g_win_flags = SDL_WINDOW_RESIZABLE;
 static SDL_Window *g_window;
 
@@ -1442,10 +1448,13 @@ int main(int argc, char** argv) {
   if (argc >= 2 && strcmp(argv[0], "--config") == 0) {
     config_file = argv[1];
     argc -= 2, argv += 2;
-  } else if (!getenv("SMW_DATA_DIR") || chdir(getenv("SMW_DATA_DIR")) != 0) {
+  }
+#ifndef BIOME
+  else if (!getenv("SMW_DATA_DIR") || chdir(getenv("SMW_DATA_DIR")) != 0) {
     // SMW_DATA_DIR: a Mac app bundle runs the game itself (Local Network privacy needs that) and sets its folder.
     SwitchDirectory();
   }
+#endif
 #endif
   if (argc >= 1 && strcmp(argv[0], "--debug") == 0) {
     g_debug_flag = true;
@@ -1507,6 +1516,20 @@ int main(int argc, char** argv) {
     coop_port = argv[2];
     argv += argc;
   }
+#ifdef BIOME
+  BiomeResources();
+  LoadAssets();
+  SmwLoadCoopCharacters();
+  if (!OwTerrainPackCount())
+    Die("Missing or invalid ow_terrain.dat. Restore the terrain pack beside the program or reinstall the app.");
+  BiomeStorage();
+  if (!coop_join && !g_ow.active) {
+    g_ow.active = true;
+    g_ow.seed = BiomeDefaultSeed();
+  }
+  if (!config_file)
+    config_file = "biome.ini";
+#endif
   ParseConfigFile(config_file);
 #ifdef SMW_MOBILE
   g_config.output_method = kOutputMethod_SDL;  // OpenGL here is desktop GL; SDL's renderer uses GLES or Metal.
@@ -1516,8 +1539,10 @@ int main(int argc, char** argv) {
   SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
 
+#ifndef BIOME
   LoadAssets();
   SmwLoadCoopCharacters();
+#endif
 
   for (int i = 0; i < kMaxLocalPlayers; i++)
     g_gamepad[i].joystick_id = -1;
@@ -1598,7 +1623,7 @@ error_reading:;
     return 1;
   }
   char coop_title[64];
-  snprintf(coop_title, sizeof(coop_title), "SMW | Simultaneous Co-op Prototype (%dP)", g_simultaneous_players);
+  snprintf(coop_title, sizeof(coop_title), "%s | Simultaneous Co-op Prototype (%dP)", kWindowTitle, g_simultaneous_players);
   const char *window_title = g_simultaneous_coop ? coop_title : kWindowTitle;
   SDL_Window *window = SDL_CreateWindow(window_title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, window_width, window_height, g_win_flags);
   if(window == NULL) {
@@ -2448,6 +2473,9 @@ static void LoadAssets() {
     data = ReadWholeFile(kAssetFileCandidates[i], &length);
 
   if (!data) {
+#ifdef BIOME
+    Die("Missing smw_assets.dat. Restore the file extracted from your own ROM beside the program or reinstall the app.");
+#else
     size_t bps_length, bps_src_length;
     uint8 *bps, *bps_src;
 
@@ -2464,6 +2492,7 @@ static void LoadAssets() {
     data = ApplyBps(bps_src, bps_src_length, bps, bps_length, &length);
     if (!data)
       Die("Unable to apply smw_assets.bps");
+#endif
   }
 
   if (!VerifyAssetsFile(data, length))

@@ -33,6 +33,14 @@ all: $(TARGET_EXEC) smw_assets.dat
 $(TARGET_EXEC): $(OBJS) $(RES)
 	$(CC) $^ -o $@ $(LDFLAGS) $(SDLFLAGS) $(COOP_LIBS)
 
+# Only the desktop entry point differs. Keep the campaign objects reusable.
+BIOME_OBJS:=tools/biome.o tools/biome_main.o
+biome: $(filter-out src/main.o,$(OBJS)) $(BIOME_OBJS) $(RES)
+	$(CC) $^ -o $@ $(LDFLAGS) $(SDLFLAGS) $(COOP_LIBS)
+
+tools/biome_main.o: src/main.c
+	$(CC) -c $(CFLAGS) -DBIOME -MMD -MP $< -o $@
+
 %.o : %.c
 	$(CC) -c $(CFLAGS) -MMD -MP $< -o $@
 
@@ -45,7 +53,7 @@ smw_assets.dat:
 	$(PYTHON) assets/restool.py
 
 # Rebuild objects whose headers changed; stale struct layouts corrupt memory silently.
--include $(OBJS:.o=.d)
+-include $(OBJS:.o=.d) $(BIOME_OBJS:.o=.d)
 
 test:
 	@mkdir -p tests/bin
@@ -63,7 +71,7 @@ ow_preview: tools/ow_preview.c src/ow_gen2.c src/ow_biome.c src/ow_pocket.c src/
 
 clean: clean_obj clean_gen
 clean_obj:
-	@$(RM) $(OBJS) $(OBJS:.o=.d) $(TARGET_EXEC)
+	@$(RM) biome $(BIOME_OBJS) $(BIOME_OBJS:.o=.d) $(OBJS) $(OBJS:.o=.d) $(TARGET_EXEC)
 	@$(RM) tests/*.o tests/*.d
 	@rm -rf tests/bin
 clean_gen:

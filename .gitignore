@@ -8,6 +8,7 @@
 *.o
 *.d
 /smw
+/biome
 /build/
 /smw.sfc
 SDL2.dll
