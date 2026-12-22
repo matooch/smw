@@ -1,7 +1,8 @@
 #include "ow_terrain_render.h"
 #include "ow_terrain_pack.h"
 #include "ow_blob.h"
-#include "ow_gen2.h"
+#include "ow_world.h"
+#include "../assets/art/blocks.inc"
 #include "ow_matdraw.h"
 #include "ow_pocket_draw.h"
 #include <stdlib.h>
@@ -43,14 +44,12 @@ int OwTerrainRenderReady(void) {
   static const char *const rocks[] = {"volcanic", "flooded-crystal-maze", "lava-cave", "ghost-cellar", "castle-ruins",
                                       "mushroom-grotto", "forest-root-hollow"};  // In OwBiomeId order.
   // Render-only stand-ins until these materials have dedicated packs.
-  static const int aliases[kMatCharmTable + 1] = {
-    [kMatCastleStone] = kMatStone, [kMatCoal] = kMatIron, [kMatWood] = kMatClay, [kMatNova] = kMatGem,
-    [kMatPlank] = kMatClay, kMatBrick, kMatMud, kMatGlass, kMatSnow, kMatFurnace, kMatBench, kMatSand, OW_TERRAIN_THEME,
-    [kMatStoneBrick] = kMatBrick, kMatClay, kMatGold, kMatBench, kMatSand, kMatBench, kMatFurnace, kMatGem,
+  static const int aliases[kMatCap + 1] = {
+    [kMatWood] = kMatClay, [kMatNova] = kMatGem, [kMatStalk] = kMatSand, [kMatCap] = OW_TERRAIN_THEME,
   };
   for (int k = kMatGrass; k < kLookRockEnd; ++k) {
-    int alias = k <= kMatCharmTable ? aliases[k] : 0;
-    if (!alias && !OwNaturalMaterial(k) && !OwCraftedBlock(k) && !BiomeRock(k)) continue;
+    int alias = k <= kMatCap ? aliases[k] : 0;
+    if (!alias && (!OwNaturalMaterial(k) || k == kMatCoal) && !BiomeRock(k)) continue;
     int pack = BiomeRock(k) ? OW_TERRAIN_THEME : alias ? alias : k;
     const OwTerrainPackData *p = OwTerrainPack(BiomeRock(k) ? rocks[k - kMatEnd] : k == kMatCap ? "mushroom-forest" : OwMatPackName(OwMatDrawOf(pack)->pack));
     if (!p || p->registry_id != pack)
@@ -60,9 +59,6 @@ int OwTerrainRenderReady(void) {
     if (k == kMatNova)
       for (int i = 1; i <= 7; i++)
         s_col[k][i] = 0x8000 | (s_col[k][i] & 0x7c00) | ((s_col[k][i] & 0x3e0) >> 6);
-    if (k == kMatCoal || k == kMatCastleStone)
-      for (int i = 1; i <= 7; i++)
-        s_col[k][i] = 0x8000 | ((s_col[k][i] & 0x7bde) >> 1);
     for (int f = 0; f < OW_TERRAIN_FRAMES; ++f)
       for (int q = 0; q < 4; ++q) {  // TL, BL, TR, BR
         uint16_t w = p->frames[f * 4 + q];
@@ -79,7 +75,7 @@ int OwTerrainRenderReady(void) {
 }
 
 // Foliage, liquids and ledges never join terrain edges or participate in blending.
-static int Ground(int id) { return OwFoliage(id) || (id >= kMatWater && id != kOwTerrainOutOfRange) ? kMatAir : id; }
+static int Ground(int id) { return id == kOwTorch || OwFoliage(id) || (id >= kMatWater && id != kOwTerrainOutOfRange) ? kMatAir : id; }
 
 static int Fam(OwTerrainCellFn cell, int tx, int ty, int self) {
   int v = cell(tx, ty);
@@ -154,13 +150,6 @@ static void ComposeRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
   int ox = wx & 15, oy = wy & 15;
   for (int i = 0; i < n; ++i)
     out[i] = s_col[id][own[oy * 16 + ox + i]];  // s_col[][0] is 0: transparent
-  // Furniture replaces a wall cell in the material grid. Keep the wall
-  // visible through transparent pixels in the stand-in furniture packs.
-  if (id >= kMatBed && id <= kMatVillageBench) {
-    const uint8_t *wall = s_px[kMatBackWall][OwBlobFrame(255, tx, ty)];
-    for (int i = 0; i < n; ++i)
-      if (!out[i]) out[i] = s_col[kMatBackWall][wall[oy * 16 + ox + i]];
-  }
   if (!blend)
     return;
   int a = Family(id);
@@ -237,7 +226,48 @@ static void FoliageRun(int id, int x, int y, int n, uint16_t *out) {
   }
 }
 
-int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *out) {
+// Fixed silhouettes bypass the blob cache. Door halves and the wall seen
+// through furniture depend on neighbours, and idle frames on the clock.
+static int BlockRun(OwTerrainCellFn cell, int id, int wx, int wy, int n, uint32_t clock, uint16_t *out) {
+  static const uint8_t art[] = {
+    [kMatCoal] = kBlockCoal, [kOwTorch] = kBlockTorch, [kMatCastleStone] = kBlockCastleStone,
+    [kMatBench] = kBlockBench, [kMatFurnace] = kBlockFurnace, [kMatBrick] = kBlockBrick, [kMatGlass] = kBlockGlass,
+    [kMatPlank] = kBlockPlank, [kMatRoof] = kBlockRoof, [kMatBackWall] = kBlockBackWall, [kMatDoor] = kBlockDoor,
+    [kMatBed] = kBlockBed, [kMatChest] = kBlockChest, [kMatVillageBench] = kBlockBench,
+    [kMatStoneBrick] = kBlockStoneBrick, [kMatFence] = kBlockFence, [kMatLamp] = kBlockLamp, [kMatSign] = kBlockSign,
+    [kMatRope] = kBlockRope, [kMatAnvil] = kBlockAnvil, [kMatPot] = kBlockPot, [kMatCharmTable] = kBlockCharmTable,
+  };
+  if ((unsigned)id >= sizeof(art) || !art[id])
+    return 0;
+  int frame = art[id], tx = wx >> 4, ty = wy >> 4;
+  if (id == kMatDoor) {
+    if (cell(tx, ty + 1) == kMatDoor) frame = kBlockDoorTop;
+    else if (cell(tx, ty - 1) == kMatDoor) frame = kBlockDoorBase;
+  } else if (id == kOwTorch && (clock / 7 & 1)) {
+    frame = kBlockTorchGlow;
+  } else if (id == kMatFurnace && (clock / 9 & 1)) {
+    frame = kBlockFurnaceGlow;
+  } else if (id == kMatPot && (clock / 16 & 1)) {
+    frame = kBlockPotSteam;
+  }
+  // The grid has just one material per cell. Continue adjacent wall boards
+  // behind furniture, leaving windows and free-standing pieces transparent.
+  int wall = -1;
+  for (int i = 0; i < n; i++) {
+    int x = (wx & 15) + i, y = wy & 15;
+    int c = kBlockPixels[frame][y][x];
+    if (!c && id != kMatGlass) {
+      if (wall < 0)
+        wall = cell(tx, ty - 1) == kMatBackWall || cell(tx - 1, ty) == kMatBackWall ||
+               cell(tx + 1, ty) == kMatBackWall || cell(tx, ty + 1) == kMatBackWall;
+      if (wall) c = kBlockPixels[kBlockBackWall][y][x];
+    }
+    out[i] = kBlockColors[c];
+  }
+  return 1;
+}
+
+int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint32_t clock, uint16_t *out) {
   int tx = wx >> 4, ty = wy >> 4;
   TerrainCell *entry = &s_cache[ty & 31][tx & 127];
   uint8_t *checked = &s_checked[ty & 31][tx & 127];
@@ -245,6 +275,8 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
   if (same && *checked && cell == s_reader)
     return CopyRun(entry, wx, wy, n, out);
   int center = cell(tx, ty);
+  if (BlockRun(cell, center, wx, wy, n, clock, out))
+    return 1;
   if (OwFoliage(center) && OwTerrainRenderReady()) {
     FoliageRun(center, wx & 15, wy & 15, n, out);
     return 1;
@@ -255,8 +287,8 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
   // The overhang is visual only. Neighbour reads work across chunk seams.
   if (id == kMatAir && (cell(tx - 1, ty) == kMatCap || cell(tx + 1, ty) == kMatCap))
     id = kMatCap;
-  if (id <= kMatAir || (id != kMatCastleStone && !OwNaturalMaterial(id) && !OwCraftedBlock(id) && id < kMatPlank) ||
-      (id > kMatCap && !OwCraftedBlock(id) && !BiomeRock(id)) || !OwTerrainRenderReady())
+  if (id <= kMatAir || (!OwNaturalMaterial(id) && id != kMatCap && id != kMatStalk && !BiomeRock(id)) ||
+      !OwTerrainRenderReady())
     return 0;
   int north = cell(tx, ty - 1), e = cell(tx + 1, ty), s = cell(tx, ty + 1), w = cell(tx - 1, ty);
   int ne = cell(tx + 1, ty - 1), se = cell(tx + 1, ty + 1), sw = cell(tx - 1, ty + 1), nw = cell(tx - 1, ty - 1);

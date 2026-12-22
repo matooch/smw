@@ -59,30 +59,6 @@ static bool Cave(int tx, int ty) {
   return ty - surface[i].row > 2;
 }
 
-// Original torch pixel art (ticket 142). Three flame silhouettes over a
-// wrapped wooden handle. Bit 15 marks opaque pixels for the extended PPU.
-static uint16_t TorchPixel(int x, int y, int frame) {
-  static const char *const flame[3][8] = {
-    {"....r..", "...ry..", "..ryr..", ".rryr.r", "ryywyyr", "rywwwyr", ".rywyr.", "..ryr.."},
-    {".......", "..r....", "..yr.r.", "r.ryyr.", "rrywyyr", "rywwwyr", ".rywyr.", "..ryr.."},
-    {"..r....", "..yr...", "..ryr..", ".ryyrr.", ".rywyyr", "rywwwyr", ".rywyr.", "..ryr.."}
-  };
-  static const char *const stick[] = {
-    ".ddddd.", ".dggbd.", ".ddddd.", "..dbd..", "..dgd..", "..dbd..", "..dbd..", "..ddd.."
-  };
-  x -= 5;
-  if ((unsigned)x >= 7) return 0;
-  switch (y < 8 ? flame[frame][y][x] : stick[y - 8][x]) {
-  case 'r': return 0x801f | 8 << 5;
-  case 'y': return 0x801f | 24 << 5 | 3 << 10;
-  case 'w': return 0x801f | 31 << 5 | 22 << 10;
-  case 'g': return 0x801c | 18 << 5 | 7 << 10;
-  case 'b': return 0x8011 | 8 << 5 | 4 << 10;
-  case 'd': return 0x8006 | 3 << 5 | 4 << 10;
-  default: return 0;
-  }
-}
-
 static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors, bool *in_front) {
   int camera_x = (int16_t)mirror_current_layer1_xpos;
   int x = camera_x + ((scroll - camera_x + 256) & 511) - 256 + screen_x;
@@ -100,10 +76,9 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
     *in_front = false;
     return true;
   }
-  int frame = (g_ow.clock / 7 + (unsigned)(wx >> 4)) % 3;
-  for (int i = 0; torch && i < n; i++)
-    colors[i] = TorchPixel((wx + i) & 15, wy & 15, frame);
-  bool drawn = torch || OwSceneDrawRun(Material, wx, wy, n, colors) || OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors) || OwTerrainRenderRun(Material, wx, wy, n, colors);
+  bool drawn = (!torch && (OwSceneDrawRun(Material, wx, wy, n, colors) ||
+                           OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors))) ||
+               OwTerrainRenderRun(DrawTile, wx, wy, n, g_ow.clock, colors);
   bool cave = (drawn || !id) && (cells[(wy >> 4) & 31][(wx >> 4) & 63].wood || Cave(wx >> 4, wy >> 4));
   if (!drawn && !cave && inside)
     return false;  // Leave native objects to the wide foreground renderer.
@@ -132,7 +107,7 @@ bool OwRenderConfigure(Ppu *ppu) {
   const char *setting = getenv("SMW_OW_TERRAIN");
   if ((setting && !strcmp(setting, "0")) || !OwTerrainRenderReady())
     return false;
-  cache_enabled = OwTerrainBeginDraw(Material);
+  cache_enabled = OwTerrainBeginDraw(DrawTile);
   memset(surface, 0, sizeof(surface));
   memset(cells, 0, sizeof(cells));
   ppu->extTerrainRun = TerrainRun;
