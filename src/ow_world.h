@@ -55,6 +55,10 @@ enum { kOwWorldRows = 512 };
 // One generated tile (a chunk cache keyed by chunk, evicted first-in first-out, sits behind it: pure, same answer
 // whatever the cache holds). Rows above the world are air, below it bedrock.
 uint8_t OwGenTile(uint64_t seed, int x, int y);
+// After a cut, visit only surviving natural crown tiles. Both callbacks use world coordinates.
+void OwFellCrown(uint64_t seed, int x, int y, int trunk, uint8_t (*read_tile)(int, int),
+                 void (*fell)(int, int, int, int), int player);
+
 void    OwWorldForget(void);  // The strongholds have moved (OwFortSetPlaces): what was generated before is stale.
 // The window at world column x0, world row y0 (table row 0): out[row][col].
 void    OwGenWindowAt(uint64_t seed, int x0, int y0, uint8_t out[kOwWindowH][kOwWindowW]);

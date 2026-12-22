@@ -46,3 +46,41 @@ int OwStartY0(uint64_t seed, int col) {
 	int y0 = OwSurface2(seed, col) - kSurfaceRow;
 	return y0 < 0 ? 0 : y0 > kOwWorldRows - kOwWindowH ? kOwWorldRows - kOwWindowH : y0;
 }
+
+static bool CrownTile(int tile, int cap) {
+	return tile == cap || (cap == kMatLeaf && tile == kMatLeafTop);
+}
+
+// Follow the original column through earlier cuts. A surviving segment still holds
+// the crown. The longest underground post fits in a pocket, the widest walkway
+// between two cellar walls fits in 26 columns.
+void OwFellCrown(uint64_t seed, int x, int y, int trunk, uint8_t (*read_tile)(int, int),
+                 void (*fell)(int, int, int, int), int player) {
+	if ((trunk != kMatWood && trunk != kMatStalk) || OwGenTile(seed, x, y) != trunk) return;
+	int top = y - 1;
+	while (OwGenTile(seed, x, top) == trunk) {
+		if (y - top >= kOwBiomePocketH) return;
+		top--;
+	}
+	int cap = OwGenTile(seed, x, top);
+	bool tree = trunk == kMatWood;
+	if (tree ? cap != kMatLeaf : cap != kMatCap && cap != kMatLedge) return;
+	for (int row = top; row >= top - (tree ? 2 : 0); row--) {
+		int l = x, r = x;
+		int limit = tree ? 3 : 25;
+		while (x - l < limit && CrownTile(OwGenTile(seed, l - 1, row), cap)) l--;
+		while (r - x < limit && CrownTile(OwGenTile(seed, r + 1, row), cap)) r++;
+		// A walkway can have several posts. Check every original support before
+		// removing anything, even when the tile immediately below it was mined.
+		if (row == top) {
+			for (int col = l; col <= r; col++) {
+				for (int i = 1; OwGenTile(seed, col, top + i) == trunk; i++)
+					if (i > kOwBiomePocketH || read_tile(col, top + i) == trunk) return;
+			}
+		}
+		for (int col = l; col <= r; col++) {
+			int tile = OwGenTile(seed, col, row);
+			if (CrownTile(tile, cap) && read_tile(col, row) == tile) fell(player, col, row, tile);
+		}
+	}
+}

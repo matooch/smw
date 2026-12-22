@@ -378,13 +378,13 @@ static void DialogueBox(const Canvas *c, int player, int y) {
   const OwTown *town = &g_ow.town;
   const OwNpc *npc = OwTownFind(town, g_ow.dialogue.player[player].npc);
   if (!npc) return;
-  Fill(c, 21, y, 214, 41, 0xff10141c);
-  Fill(c, 22, y + 1, 212, 39, 0xffffd23f);
-  Fill(c, 23, y + 2, 210, 37, 0xff1e222c);
+  Fill(c, 9, y, 226, 41, 0xff10141c);
+  Fill(c, 10, y + 1, 224, 39, 0xffffd23f);
+  Fill(c, 11, y + 2, 222, 37, 0xff1e222c);
   static const char *const levels[kLevels] = {"STRANGER", "ACQUAINTANCE", "FRIEND", "CLOSE FRIEND", "BEST FRIEND"};
   bool hostile = OwHostile(&g_ow.folks, player, town->left);
   const char *level = hostile ? "HOSTILE" : levels[OwFolkLevel(player, npc)];
-  Text(c, 54, y + 6, kNpcNames[npc->who % 32], 0xffffd23f);
+  Text(c, 58, y + 6, kNpcNames[npc->who % 32], 0xffffd23f);
   Text(c, 229 - 6 * (int)strlen(level), y + 6, level, hostile ? 0xffff8080 : 0xffa8d8f0);
   OwPersona who = OwFolkPersona(npc);
   int lost = OwFolkFriend(g_ow.seed, town->left, npc->home, town->count);
@@ -402,12 +402,12 @@ static void DialogueBox(const Canvas *c, int player, int y) {
   char label[] = "P1";
   label[1] += player;
   Text(c, 29, y + 6, label, 0xffffd23f);
-  Text(c, 29, y + 28, "A/B", 0xffa8d8f0);
-  int x = 54;
+  Text(c, OwPromptOnPad(player) ? 25 : 13, y + 28, OwPromptOnPad(player) ? "A/B" : "SPACE/E", 0xffa8d8f0);
+  int x = 58;
   y += 11;
   for (const char *s = text; *s; s++) {
     if (*s == '\n') {
-      x = 54;
+      x = 58;
       y += 11;
     } else {
       char glyph[] = {*s, 0};
@@ -501,9 +501,9 @@ static void ChestBox(const Canvas *c, int player, int slot, int y, int rows) {
   }
   int footer = y + 16 + rows * 16;
   char action[32];
-  snprintf(action, sizeof(action), "A %s   %d/%d", m->side ? "STORE" : "TAKE", m->row + 1, m->side ? kOwSlots : kChestSlots);
+  snprintf(action, sizeof(action), "%s %s   %d/%d", OwPromptOnPad(player) ? "A" : "SPACE", m->side ? "STORE" : "TAKE", m->row + 1, m->side ? kOwSlots : kChestSlots);
   Text(c, 14, footer, action, 0xffa8d8f0);
-  Text(c, 195, footer, "B CLOSE", 0xffa8d8f0);
+  Text(c, 195, footer, OwPromptOnPad(player) ? "B CLOSE" : "E CLOSE", 0xffa8d8f0);
 }
 
 static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
@@ -514,7 +514,7 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
   Fill(c, 9, y, 238, 28 + rows * 16, 0xff10141c);
   Text(c, 14, y + 3, label, 0xffffd23f);
   if (OwRaidClosed(&g_ow.raids, g_ow.town.left, g_ow.clock)) {
-    Text(c, 34, y + 3, "CLOSED   B CLOSE", 0xffffd23f);
+    Text(c, 34, y + 3, OwPromptOnPad(player) ? "CLOSED   B CLOSE" : "CLOSED   E CLOSE", 0xffffd23f);
     return;
   }
   Coins(c, 170, y + 3, g_ow.coins[p]);
@@ -545,8 +545,8 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
     const char *reason = n ? OwUpgradeRefusal(v, g_ow.coins[p], list[cursor]) : NULL;
     int footer = y + 16 + rows * 16;
     if (reason) Text(c, 14, footer, reason, 0xffff8080);
-    else if (n) Text(c, 14, footer, "A CONFIRM", 0xffa8d8f0);
-    Text(c, 195, footer, "B CLOSE", 0xffa8d8f0);
+    else if (n) Text(c, 14, footer, OwPromptOnPad(player) ? "A CONFIRM" : "SPACE CONFIRM", 0xffa8d8f0);
+    Text(c, 195, footer, OwPromptOnPad(player) ? "B CLOSE" : "E CLOSE", 0xffa8d8f0);
     return;
   }
   OwOffers o = OwTradeOffers(g_ow.seed, talk->npc, v, g_ow.story.beaten);
@@ -578,7 +578,7 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
              (sell ? price > purse : g_ow.coins[p] < (uint32_t)price) ? 0xffff8080 : 0xffffd23f);
     }
   }
-  Text(c, 14, y + 16 + rows * 16, "A CONFIRM   B CLOSE", 0xffa8d8f0);
+  Text(c, 14, y + 16 + rows * 16, OwPromptOnPad(player) ? "A CONFIRM   B CLOSE" : "SPACE CONFIRM   E CLOSE", 0xffa8d8f0);
   if (o.sells > rows) {
     char pos[12];
     snprintf(pos, sizeof(pos), "%d/%d", talk->line == kOwSell ? talk->cursor + 1 : 1, o.sells);

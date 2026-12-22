@@ -102,8 +102,49 @@ static int Clearings(uint64_t seed, int seen[kStyleCount])
 	return most;
 }
 
+// Simulate earlier cuts and a stone placed in the middle of the crown.
+static int column, cut, replaced, drops;
+static uint8_t Live(int x, int y)
+{
+	if (x == column && y == replaced) return kMatStone;
+	if (x == column && y >= cut && y > replaced) return kMatAir;
+	return OwGenTile(1, x, y);
+}
+
+static void Collect(int player, int x, int y, int tile)
+{
+	CHECK(player == 2 && tile == Live(x, y));
+	CHECK(tile == kMatLeaf || tile == kMatLeafTop || tile == kMatCap || tile == kMatLedge);
+	CHECK(x != column || y != replaced);
+	drops++;
+}
+
+static void Cut(int x, int top, int base, int trunk, int expected)
+{
+	column = x;
+	replaced = top;
+	drops = 0;
+	cut = base;
+	OwFellCrown(1, x, cut, trunk, Live, Collect, 2);
+	CHECK(!drops);  // A higher segment survives.
+	cut = top + 1;
+	OwFellCrown(1, x, cut, trunk, Live, Collect, 2);
+	CHECK(drops == expected);
+}
+
 static void Run(void)
 {
+	Cut(529, 119, 121, kMatWood, 7);
+	Cut(-4078, 116, 118, kMatStalk, 2);
+	Cut(-307, 319, 347, kMatStalk, 6);  // Underground, across a chunk boundary.
+	// A second cellar post at -60 still holds the walkway.
+	column = -73;
+	replaced = 249;
+	cut = 250;
+	drops = 0;
+	CHECK(OwGenTile(1, -60, 250) == kMatStalk);
+	OwFellCrown(1, column, cut, kMatStalk, Live, Collect, 2);
+	CHECK(!drops);
 	int seen[kStyleCount] = {0};
 	for (uint64_t seed = 1; seed <= 8; seed++) {
 		Order(seed);

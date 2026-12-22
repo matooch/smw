@@ -10,6 +10,18 @@
 
 #include "ow_biome.h"
 
+// Shells can change sprite id and regain HP without starting a new life.
+static inline void OwRewardStep(uint16_t *paid, int slot, int status) {
+  if (status <= 1) *paid &= ~(1u << slot);  // Vacant or initializing.
+}
+
+static inline bool OwClaimReward(uint16_t *paid, int slot) {
+  uint16_t bit = 1u << slot;
+  if (*paid & bit) return false;
+  *paid |= bit;
+  return true;
+}
+
 // Use world biome ids, plus the two plains variants.
 enum { kOwBiomeDesert = kBiomeIdCount, kOwBiomeSnow, kOwBiomeCount };
 static inline bool OwUndergroundTable(int id) {

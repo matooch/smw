@@ -62,7 +62,7 @@ static void Press(Device *d, uint32_t bit, bool pressed) {
 bool OwInputKey(SDL_Keycode key, int mod, bool pressed) {
   if (pressed && (mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
     return false;  // The window and debug keys.
-  g_on_pad = false;
+  if (pressed) g_on_pad = false;
   if (key == SDLK_TAB && g_screen[0]) {
     g_keys.tabs += pressed ? mod & KMOD_SHIFT ? -1 : 1 : 0;
     return true;
@@ -88,6 +88,7 @@ static int LocalSlot(int player) {  // The slot of a player in the zone on scree
 }
 
 void OwInputMouse(const SDL_Event *event, int x, int y) {
+  g_on_pad = false;
   if (event->type == SDL_MOUSEWHEEL) {
 #if SDL_VERSION_ATLEAST(2, 0, 18)
     static float turned;  // Smooth wheels and trackpads send parts of a step.
@@ -101,7 +102,6 @@ void OwInputMouse(const SDL_Event *event, int x, int y) {
     return;
   }
   g_mouse = true;
-  g_on_pad = false;
   g_mouse_x = x;
   g_mouse_y = y;
   if (event->type != SDL_MOUSEBUTTONDOWN && event->type != SDL_MOUSEBUTTONUP)
@@ -123,6 +123,8 @@ static int PadPlayer(int pad) {  // With a controller too few, player 1 has mous
 void OwInputPadButton(int pad, int button, bool pressed) {
   Device *d = &g_pads[pad];
   int p = PadPlayer(pad);
+  if (p == 0 && pressed)
+    g_mouse = false, g_on_pad = true;
   if (button >= kGamepadBtn_DpadUp && button <= kGamepadBtn_DpadRight) {
     uint32_t dir = kUp << (button - kGamepadBtn_DpadUp);
     if (!pressed || (p < kMaxLocalPlayers && g_screen[p])) {
@@ -131,8 +133,6 @@ void OwInputPadButton(int pad, int button, bool pressed) {
         return;
     }
   }
-  if (p == 0)
-    g_mouse = false, g_on_pad = true;
   uint32_t bit = kPadBits[button];
   if (pressed && (bit & (kPrevSlot | kNextSlot)) && p < kMaxLocalPlayers && g_screen[p])
     d->tabs += bit & kNextSlot ? 1 : -1;
@@ -158,6 +158,9 @@ void OwInputClear(void) {  // Everything held; a toggled run stays.
 }
 
 bool OwInputOnPad(void) { return g_on_pad; }
+
+// Additional local players have only controllers. Online, our sole local player can have any index.
+bool OwPromptOnPad(int player) { return g_on_pad || (g_players > 1 && player != 0); }
 
 bool OwInputZoom(void) {
   bool z = g_zoom;
