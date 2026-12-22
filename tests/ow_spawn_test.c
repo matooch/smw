@@ -110,7 +110,7 @@ TEST_MAIN(
 		}
 	}
 	t = OwEnemyTable(0, true, &count);
-	CHECK(t != NULL && count == 1 && t[0].sprite == kOwSprCharginChuck);
+	CHECK(t != NULL && count == 4 && t[count - 1].sprite == kOwSprCharginChuck && t[count - 1].weight == 1);
 	for (i = 0; i < count; ++i) {
 		const OwEnemyDef *d = OwEnemyBySprite(t[i].sprite);
 		CHECK(d != NULL);
@@ -152,12 +152,11 @@ TEST_MAIN(
 		}
 	}
 
-	// Underground tables never return surface-only enemies (Goomba, green/red Koopa, Rex).
+	// Underground tables never return surface-only enemies (Goomba, green Koopa, Rex).
 	memset(tally, 0, sizeof(tally));
 	spawns = TallyPicks(0x5EED0010u, 0, true, false, 100000, tally);
 	CHECK(spawns > 0);
-	CHECK(tally[kOwSprGoomba] == 0 && tally[kOwSprKoopaGreen] == 0 &&
-	      tally[kOwSprKoopaRed] == 0 && tally[kOwSprRex] == 0);
+	CHECK(tally[kOwSprGoomba] == 0 && tally[kOwSprKoopaGreen] == 0 && tally[kOwSprRex] == 0);
 	// And every surface pick is in its own table.
 	for (biome = 0; biome < kOwBiomeCount; ++biome) {
 		memset(tally, 0, sizeof(tally));

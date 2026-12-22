@@ -51,8 +51,12 @@ static const OwEnemyDef kOwTableSnow[] = {
 	{ kOwSprKoopaRed, 3, 4, 3 },
 	{ kOwSprSpiny, 3, 5, 3 },
 };
-// Only Chuck has matching graphics in the current open-world sprite banks.
+// Only enemies whose graphics are in the open-world sprite banks; Swooper, Dry Bones and Buzzy Beetle wait for 153.
+// Shared sprites keep the HP and damage of their surface entry (OwEnemyBySprite).
 static const OwEnemyDef kOwTableUnderground[] = {
+	{ kOwSprSpiny, 3, 5, 5 },
+	{ kOwSprKoopaRed, 3, 4, 4 },
+	{ kOwSprBobOmb, 1, 7, 2 },
 	{ kOwSprCharginChuck, 6, 8, 1 },
 };
 #define OW_TABLE(a) { a, (int)(sizeof(a) / sizeof((a)[0])) }
