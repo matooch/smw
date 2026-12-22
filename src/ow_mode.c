@@ -29,6 +29,7 @@
 #include "ow_saveio.h"
 #include "ow_zones.h"
 #include "ow_enemy.h"
+#include "ow_spawn.h"
 #include "ow_folk_game.h"
 #include "ow_fort_game.h"
 #include "coop.h"
@@ -269,9 +270,21 @@ void OwBoot(void) {
   OwVillage outpost = {0};
   if (getenv("SMW_OW_FINDOUTPOST") && atoi(getenv("SMW_OW_FINDOUTPOST")))
     outpost = OwNearestOutpost(g_ow.seed, g_ow.spawn_x);
-  // SMW_OW_FINDBIOME=id (debug, ticket 144; OwBiomeId 7..13) starts in the nearest underground biome of that kind;
-  // SMW_OW_FINDROW=n lands n rows below its cell's top.
-  int biome = getenv("SMW_OW_FINDBIOME") ? atoi(getenv("SMW_OW_FINDBIOME")) : 0, biome_row = 0;
+  // SMW_OW_FINDBIOME uses spawn table ids, including 14 (desert) and 15 (snow).
+  // SMW_OW_FINDROW=n lands n rows below a pocket cell's top.
+  const char *find = getenv("SMW_OW_FINDBIOME");
+  int biome = find ? atoi(find) : -1, biome_row = 0;
+  if ((unsigned)biome < kBiomeIdLavaLayer || biome == kOwBiomeDesert || biome == kOwBiomeSnow) {
+    for (int i = 0; !biome_row && i < 20000; i++) {
+      int x = g_ow.spawn_x + i;
+      int y = biome == kBiomeIdUpperCaverns ? 210 : biome == kBiomeIdDeepCaverns ? 340 : OwSurface2(g_ow.seed, x);
+      if (OwSpawnBiome(g_ow.seed, x, y - 1) != biome || !CanStand(x, y)) continue;
+      g_ow.spawn_x = x;
+      g_ow.window_x0 = (x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+      biome_row = y;
+      printf("ow biome %d: spawn column %d row %d\n", biome, x, biome_row);
+    }
+  }
   if (biome >= kBiomeIdLavaLayer && biome < kBiomeIdCount) {
     int want = getenv("SMW_OW_FINDROW") ? atoi(getenv("SMW_OW_FINDROW")) : 30;
     for (int i = 0; !biome_row && i < 20000; i++)
