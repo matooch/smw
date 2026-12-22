@@ -339,7 +339,6 @@ static void Stack(const Canvas *c, int x, int y, int item, int count) {
 static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
   const OwTalk *talk = &g_ow.dialogue.player[player];
   const OwInv *v = &g_ow.inv[p];
-  OwOffers o = OwTradeOffers(g_ow.seed, talk->npc, v);
   char label[] = "P1";
   label[1] += player;
   Fill(c, 9, y, 238, 28 + rows * 16, 0xff10141c);
@@ -348,9 +347,41 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
     Text(c, 34, y + 3, "CLOSED   B CLOSE", 0xffffd23f);
     return;
   }
+  Coins(c, 170, y + 3, g_ow.coins[p]);
+  if (talk->line == kOwUpgrade) {
+    OwUpgrade list[kOwSlots];
+    int n = OwUpgrades(v, list);
+    int cursor = OwListMove(talk->cursor, 0, n);
+    int start = cursor >= rows ? cursor - rows + 1 : 0;
+    Text(c, 34, y + 3, "UPGRADE", 0xffffffff);
+    if (n) {
+      char slot[16];
+      snprintf(slot, sizeof(slot), "SLOT %d", list[cursor].slot + 1);
+      Text(c, 95, y + 3, slot, 0xffa8d8f0);
+    } else {
+      Text(c, 14, y + 18, "NO TOOLS TO UPGRADE", 0xffa8d8f0);
+    }
+    for (int i = start; i < n && i < start + rows; i++) {
+      OwUpgrade u = list[i];
+      int sy = y + 14 + (i - start) * 16;
+      Fill(c, 14, sy, 228, kCell, i == cursor ? 0xffffd23f : 0xff3a4150);
+      Fill(c, 15, sy + 1, 226, kCell - 2, 0xff1e222c);
+      Icon(c, 16, sy + 1, v->item[u.slot]);
+      Text(c, 31, sy + 4, OwItem(v->item[u.slot])->name, 0xffffffff);
+      char cost[32];
+      snprintf(cost, sizeof(cost), "%d %sS %d COINS", kOwUpgradeBars, OwItem(u.bar)->name, u.price);
+      Text(c, 106, sy + 4, cost, 0xffffd23f);
+    }
+    const char *reason = n ? OwUpgradeRefusal(v, g_ow.coins[p], list[cursor]) : NULL;
+    int footer = y + 16 + rows * 16;
+    if (reason) Text(c, 14, footer, reason, 0xffff8080);
+    else if (n) Text(c, 14, footer, "A CONFIRM", 0xffa8d8f0);
+    Text(c, 195, footer, "B CLOSE", 0xffa8d8f0);
+    return;
+  }
+  OwOffers o = OwTradeOffers(g_ow.seed, talk->npc, v);
   Text(c, 34, y + 3, "BUY", 0xffffffff);
   Text(c, 131, y + 3, "SELL", 0xffffffff);
-  Coins(c, 170, y + 3, g_ow.coins[p]);
   for (int sell = 0; sell <= 1; sell++) {
     int x = sell ? 131 : 14, n = sell ? o.sells : o.buys;
     int cursor = talk->line == (sell ? kOwSell : kOwBuy) ? talk->cursor : -1;
@@ -437,7 +468,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     int player = OwZonePlayer(i);
     if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
     int line = g_ow.dialogue.player[player].line;
-    if (line == kOwBuy || line == kOwSell) trades++;
+    if (OwShopOpen(line)) trades++;
     else if (line) lines++;
   }
   // Share the screen vertically when multiple local players are talking.
@@ -447,7 +478,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     int player = OwZonePlayer(i);
     if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
     int line = g_ow.dialogue.player[player].line;
-    if (line == kOwBuy || line == kOwSell) {
+    if (OwShopOpen(line)) {
       TradeBox(&c, player, i, top, rows);
       top += 30 + rows * 16;
     } else if (line) {

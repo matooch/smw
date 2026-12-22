@@ -3,7 +3,53 @@
 #include "ow_trade.h"
 #include <string.h>
 
+static void TestSmith(void) {
+  OwUpgrade list[kOwSlots];
+  OwTalk t = {.line = kOwUpgrade};
+  OwInv v = {0};
+  uint32_t coins = 40;
+  v.item[0] = kOwItemHammer;
+  v.item[1] = kOwItemGoldPick;
+  v.item[2] = kMatGold;
+  v.count[0] = v.count[1] = v.count[2] = 1;
+  CHECK(!OwUpgrades(&v, list));
+  v.item[5] = v.item[31] = kOwItemCopperPick;
+  v.count[5] = v.count[31] = 1;
+  v.item[3] = 33;
+  v.count[3] = 2;
+  CHECK(OwUpgrades(&v, list) == 2 && list[1].slot == 31);
+  CHECK(list[1].result == 49 && list[1].bar == 33 && list[1].price == 40);
+  OwInv before = v;
+  OwTradeInput(&t, 1, &v, &coins, 1, -1, true, false);
+  CHECK(t.line == kOwUpgrade && t.cursor == 1 && coins == 40 && !memcmp(&before, &v, sizeof(v)));
+  v.item[30] = 33;
+  v.count[30] = 2;
+  before = v;
+  coins = 39;
+  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, false);
+  CHECK(coins == 39 && !memcmp(&before, &v, sizeof(v)));
+  coins = 40;
+  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, false);
+  CHECK(!coins && v.item[31] == 49 && v.count[31] == 1 && v.item[5] == kOwItemCopperPick);
+  CHECK(!v.item[30] && !v.count[30] && v.item[3] == 33 && v.count[3] == 1);
+  const int tools[] = {kOwItemCopperSword, kOwItemCopperShovel, kOwItemCopperAxe, kOwItemCopperPick};
+  for (int i = 0; i < 4; i++) {
+    v.item[31] = tools[i];
+    coins = 180;
+    for (int tier = 2; tier <= 4; tier++) {
+      v.item[30] = 31 + tier;
+      v.count[30] = 3;
+      CHECK(OwUpgrades(&v, list) == 2 && list[1].price == 20 * tier);
+      OwTradeInput(&t, 1, &v, &coins, 0, 0, true, false);
+      CHECK(v.item[31] == tools[i] + tier - 1 && !v.count[30]);
+    }
+    CHECK(!coins && !t.cursor && OwUpgrades(&v, list) == 1);
+    t.cursor = 1;
+  }
+}
+
 static void Run(void) {
+  TestSmith();
   for (int i = 0; i <= 255; i++) {
     int price = OwPrice(i, false, false);
     CHECK((price > 0) == (OwItem(i)->kind != kKindNone && i != kOwBedrock));

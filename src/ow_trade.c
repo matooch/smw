@@ -1,6 +1,8 @@
 #include "ow_trade.h"
 #include "ow_items.h"
+#include "ow_craft.h"
 #include "ow_rng.h"
+#include <stddef.h>
 
 int OwPrice(uint8_t item, bool sell, bool resident) {
   // Registry ids. Zero excludes empty slots, bedrock and unassigned ids.
@@ -43,7 +45,40 @@ OwOffers OwTradeOffers(uint64_t seed, uint32_t npc, const OwInv *v) {
   return o;
 }
 
+int OwUpgrades(const OwInv *v, OwUpgrade list[kOwSlots]) {
+  int n = 0;
+  for (int i = 0; i < kOwSlots; i++) {
+    const OwItemDef *item = OwItem(v->item[i]);
+    // Each tiered tool family occupies four consecutive ids, copper through gold.
+    if (v->count[i] == 1 && item->kind == kKindTool && item->tool_tier && item->tool_tier < 4) {
+      int tier = item->tool_tier + 1;
+      list[n++] = (OwUpgrade){i, v->item[i] + 1, kOwIronBar + tier - 2, 20 * tier};
+    }
+  }
+  return n;
+}
+
+const char *OwUpgradeRefusal(const OwInv *v, uint32_t coins, OwUpgrade u) {
+  if (OwInvCount(v, u.bar) < kOwUpgradeBars) return "NEED MORE BARS";
+  return coins < u.price ? "NEED MORE COINS" : NULL;
+}
+
 void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx, int dy, bool confirm, bool resident) {
+  if (talk->line == kOwUpgrade) {
+    OwUpgrade list[kOwSlots];
+    int n = OwUpgrades(v, list);
+    talk->cursor = OwListMove(talk->cursor, dy, n);
+    if (confirm && n) {
+      OwUpgrade u = list[talk->cursor];
+      if (!OwUpgradeRefusal(v, *coins, u)) {
+        OwInvRemove(v, u.bar, kOwUpgradeBars);
+        *coins -= u.price;
+        v->item[u.slot] = u.result;
+        talk->cursor = OwListMove(talk->cursor, 0, OwUpgrades(v, list));
+      }
+    }
+    return;
+  }
   OwOffers o = OwTradeOffers(seed, talk->npc, v);
   if (dx)
     talk->line = dx > 0 ? kOwSell : kOwBuy;

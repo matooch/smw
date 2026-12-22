@@ -81,7 +81,7 @@ static bool OwRoomFor(const OwInv *v, uint8_t item, uint8_t n) {
 }
 
 // Removes `n` of `item`, bag first then the hotbar, last slots first.
-static void OwRemove(OwInv *v, uint8_t item, uint8_t n) {
+void OwInvRemove(OwInv *v, uint8_t item, uint8_t n) {
   for (int s = kOwSlots - 1; s >= 0 && n; s--)
     if (v->item[s] == item) {
       uint8_t take = v->count[s] < n ? v->count[s] : n;
@@ -98,7 +98,7 @@ bool OwCraft(OwInv *v, const OwRecipe *r, uint8_t stations) {
   if (!OwRoomFor(v, r->out, r->out_count))  // Room first: the inputs stay until the output fits.
     return false;
   for (int i = 0; i < 3 && r->in[i]; i++)
-    OwRemove(v, r->in[i], r->in_count[i]);
+    OwInvRemove(v, r->in[i], r->in_count[i]);
   for (uint8_t n = 0; n < r->out_count; n++)  // Room was checked, so every block lands.
     OwInvAdd(v, r->out);
   return true;

@@ -132,7 +132,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwTalk *t = &talk->player[i];
       t->line = Get(q + 4, 2);
       t->cursor = Get(q + 6, 2);
-      if (t->line > (in[5] >= 9 ? kOwLiveLine : kOwSell) || t->cursor >= kOwSlots || ((t->line <= kOwTradeLine || t->line == kOwLiveLine) && t->cursor))
+      int last = in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
+      if (t->line > last || t->cursor >= kOwSlots || (!OwShopOpen(t->line) && t->cursor))
         return "bad dialogue line";
     }
     for (int i = 0; i < kOwTalkSites; i++, q += 8) {

@@ -24,6 +24,8 @@ extern const int kOwRecipeCount;
 
 // Total of `item` over all 32 slots (hotbar and bag).
 int OwInvCount(const OwInv *v, uint8_t item);
+// Caller checks the count first. Consume bag stacks before hotbar stacks.
+void OwInvRemove(OwInv *v, uint8_t item, uint8_t n);
 // True when the station bit for r->station is set (or r needs none) and every input's count
 // is present in `v`.
 bool OwCanCraft(const OwInv *v, const OwRecipe *r, uint8_t stations);

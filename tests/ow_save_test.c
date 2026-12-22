@@ -55,6 +55,13 @@ int main(void) {
 	uint8_t again[sizeof(buf)];
 	CHECK(OwSaveSerialise(&b, again, sizeof(again)) == n && !memcmp(buf, again, n));  // Same data, same bytes.
 	OwSaveFree(&b);
+	a.dialogue.player[2] = (OwTalk){123, kOwUpgrade, 1};
+	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
+	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
+	CHECK(!memcmp(&a.dialogue, &b.dialogue, sizeof(a.dialogue)));
+	OwSaveFree(&b);
+	a.dialogue.player[2] = (OwTalk){123, kOwSell, 17};
+	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
 	// Rebuild v9 without raids, v8 without claims, v7 without dialogue and v6 without coins.
 	for (int version = 6; version <= 9; version++) {
 		size_t start = 28 + 4 * 67, stride = version == 6 ? 12 : 16;

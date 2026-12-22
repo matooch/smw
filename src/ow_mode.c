@@ -153,6 +153,12 @@ void OwBoot(void) {
   }
   if (getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21)
     OwInvAdd(&g_ow.inv[0], kOwItemBomb);
+  if (script == 26) {
+    OwInvAdd(&g_ow.inv[0], kOwItemCopperPick);
+    for (int i = 0; i < kOwUpgradeBars; i++)
+      OwInvAdd(&g_ow.inv[0], kOwIronBar);
+    g_ow.coins[0] = 40;
+  }
   if (trade_script)
     g_ow.coins[0] = 150;
   if (getenv("SMW_OW_GIVE"))
@@ -199,8 +205,12 @@ void OwBoot(void) {
     g_ow.spawn_x = outpost.houses[0].left + 2;
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     printf("ow outpost: spawn column %d floor %d huts %d\n", g_ow.spawn_x, outpost.floor, outpost.count);
-  } else if (settle || trade_script || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
+  } else if (settle || trade_script || script == 26 || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
     g_ow.spawn_x = OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
+    if (script == 26) {
+      OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
+      g_ow.spawn_x = v.houses[1].left + 2;
+    }
     if (settle) {
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
       for (int x = v.left + 600; v.count < 4; x += 600)
@@ -636,7 +646,7 @@ void OwPlayerInput(int p) {
         *talk = (OwTalk){0};
         v->quiet = 1;
       }
-    } else if (talk->line == kOwBuy || talk->line == kOwSell) {
+    } else if (OwShopOpen(talk->line)) {
       if ((press & 0x80) && !(io_controller_press2 & 0x80)) {
         *talk = (OwTalk){0};
         v->quiet = 1;
@@ -647,7 +657,7 @@ void OwPlayerInput(int p) {
                      OwIsResident(player, g_ow.town.left));
       }
     } else if ((press | io_controller_press2) & 0x80) {
-      if (talk->line == kOwTradeLine && !(io_controller_press2 & 0x80))
+      if ((talk->line == kOwTradeLine || talk->line == kOwUpgradeLine) && !(io_controller_press2 & 0x80))
         *talk = (OwTalk){0};
       else
         OwTalkAdvance(talk);

@@ -1,9 +1,10 @@
 #ifndef OW_DIALOGUE_H
 #define OW_DIALOGUE_H
 #include "ow_npc.h"
+#include <stdbool.h>
 
 enum { kOwGreetings = 4, kOwNightLine = 1 + kNpcRoles * kOwGreetings,
-       kOwTradeLine, kOwBuy, kOwSell, kOwLiveLine, kOwTalkSites = 64 };
+       kOwTradeLine, kOwBuy, kOwSell, kOwLiveLine, kOwUpgradeLine, kOwUpgrade, kOwTalkSites = 64 };
 typedef struct {
   uint32_t npc;
   uint16_t line, cursor;  // Zero line means closed. NPC ids can themselves be zero.
@@ -13,6 +14,10 @@ typedef struct {
   int32_t left[kOwTalkSites];
   uint32_t count[kOwTalkSites], next;
 } OwDialogue;
+
+static inline bool OwShopOpen(int line) {
+  return line == kOwBuy || line == kOwSell || line == kOwUpgrade;
+}
 
 void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint32_t clock);
 void OwTalkAdvance(OwTalk *talk);

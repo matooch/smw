@@ -875,13 +875,23 @@ static bool OwScriptPad(uint32 *pad) {
     }
     return true;
   }
-  if (script == 17 || script == 18) {  // FINDVILLAGE: approach the trader, talk, hold right, then A and B.
+  if (script == 17 || script == 18 || script == 26) {  // FINDVILLAGE: approach the trader, talk, hold right, then A and B.
     const OwTalk *talk = &g_ow.dialogue.player[0];
     int x = (int16)*(uint16 *)(g_ram + 0x94), y = (int16)*(uint16 *)(g_ram + 0x96);
     *pad = 0;
-    if (tick >= 100 && tick < 400 && g_ow.town.count) {
-      int dx = (g_ow.town.left - g_ow.window_x0) * 16 + g_ow.town.actors[0].x - x;
+    // Script 26 starts by the smith with a copper pick, three iron bars and 40 coins.
+    int target = script == 26 ? 1 : 0;
+    if (tick >= 100 && tick < 400 && g_ow.town.count > target) {
+      int dx = (g_ow.town.left - g_ow.window_x0) * 16 + g_ow.town.actors[target].x - x;
       *pad = talk->line ? 0x80 : dx > 12 ? 0x80 : dx < -12 ? 0x40 : tick % 4 == 0 ? 0x10 : 0;
+    }
+    if (script == 26) {
+      if (tick == 410 || tick == 450 || tick == 680 || tick == 780) *pad = 0x100;
+      if (tick == 860) *pad = 1;
+      if (tick % 60 == 0)
+        printf("ow smith t%u: line %u coins %u tool %u bars %u\n", tick, talk->line, g_ow.coins[0],
+               g_ow.inv[0].item[0], g_ow.inv[0].count[1]), fflush(stdout);
+      return true;
     }
     if (script == 18) {  // Fresh world: confirm, buy, move to Sell, sell one, close.
       if (tick == 410 || tick == 450 || tick == 550 || tick == 680)
