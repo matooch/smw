@@ -92,6 +92,8 @@ new graphics where needed, played alone or with the existing 2–4 player simult
 
 ## The threat
 
+**Changed (owner, 2026-12-22):** night raids replace the creeping corruption below.
+
 - Bowser's power grows in another part of the land and slowly creeps toward the town.
 - **(suggestion)** The creep converts tiles into a corrupted "castle" biome over time; players push it back by
   defeating strongholds or placing cleansing blocks. Its speed is tunable and it pauses while no one is online.
@@ -109,3 +111,9 @@ Bowser is taking over: beat seven minion bosses in the sub-biomes for seven keys
 
 ## Character customization (owner, 2026-12-21)
 Accessories, colours and possibly original character reworks: [CHARACTERS.md](CHARACTERS.md).
+
+## PC first, villagers and farming (owner, 2026-12-22)
+- PC only for now, with controller and mouse + keyboard, as a standalone app: [CONTROLS.md](CONTROLS.md).
+- Villagers with personalities, relationships, permanent death and jobs, and player-founded towns:
+  [RELATIONSHIPS.md](RELATIONSHIPS.md).
+- Farming, food and seeds: [FARMING.md](FARMING.md).

@@ -320,6 +320,8 @@ the world too. See [TOOLS.md](TOOLS.md), tickets 120-124.
 **Accept:** each tool in a scripted run; self-check clean; online with no divergence.
 
 ### Phase 6 — Town building
+Design: [RELATIONSHIPS.md](RELATIONSHIPS.md) (founded towns, blueprints) and [FARMING.md](FARMING.md).
+
 Houses (valid-room check), a town zone around spawn, prosperity value.
 **Accept:** room validity unit test; prosperity changes saved and synced.
 
@@ -330,6 +332,8 @@ Townsfolk move in on conditions, shop/trade UI, relationship value.
 **Accept:** NPC arrives when conditions are met (scripted); buy/sell round trip; relationship persists.
 
 ### Phase 8 — The creep
+**Dropped (owner, 2026-12-22):** night raids replace it. Kept below for the record.
+
 Enemy stronghold region, creep spreading on a deterministic tick, pushback mechanics.
 **Accept:** creep advance is identical on two instances; converted tiles save and load.
 
@@ -354,5 +358,5 @@ and the terrain art path (Phase 9). Tickets 079-090.
 **Accept:** a scripted run on a fixed seed beats stronghold 1 and gets its key; online play stays in sync through a
 boss fight; walls of a stronghold can't be mined.
 
-Ports: every phase keeps macOS, Windows (TCC), iOS and Android building; touch controls get dig/place buttons in
-Phase 1 or 2 (QUESTIONS).
+Ports (owner, 2026-12-22): PC only for now, macOS and Windows, with controller and mouse + keyboard. Mobile and touch
+are not a priority. Controls and the standalone app: [CONTROLS.md](CONTROLS.md).

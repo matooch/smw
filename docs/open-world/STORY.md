@@ -28,13 +28,20 @@ bosses built from ordinary enemies (§4).
 | # | Biome (generator) | Stronghold | Puzzle theme | Boss idea | Difficulty |
 |---|---|---|---|---|---|
 | 1 | Forest-root hollow (`RootHollow`) | Root fort | Hit switches to open doors in order | Giant Goomba (hybrid: HP, splits into small Goombas) | 1 · teaches stomp-HP and keys |
-| 2 | Mushroom grotto (`MushroomGrotto`) | Spore keep | Bounce caps; reach ledges by timing | Koopa captain (hybrid: shell dashes, calls 2 Koopas) | 2 |
-| 3 | Flooded crystal maze (`FloodedMaze`) | Sunken fort | Raise and lower the water with valves to open paths | Underwater boss (Rip Van Fish/Blurp swarm with a leader) | 3 |
-| 4 | Sky heights (`Sky`, surface) | Cloud tower | Platforms that appear and vanish; cloud riding | Cloud guy (Lakitu hybrid: throws Spinies, has HP, keeps his cloud) | 4 |
-| 5 | Ghost cellar (`GhostCellar`) | Haunted manor | Fake doors, Boo rings, lights that reveal the real route | Big Boo with HP (hits only when it isn't facing you) | 5 |
-| 6 | Castle ruins (`CastleRuins`) | Ruined fortress | Push blocks, crushers, a timed key run | Reznor pair (stock sprite, rotating platforms, collapsing bridge) | 6 |
-| 7 | Lava cave (`LavaCave`) | Magma citadel | Rising lava; route planning under a timer | A Koopaling-style final minion (see ST2) | 7 · very hard |
-| ★ | Lava layer (`LavaLayer`, bottom of the world) | **Bowser's castle** | Every earlier puzzle theme, combined | Bowser | final |
+| 2 | Mushroom grotto (`MushroomGrotto`) | Spore keep | Bounce caps; reach ledges by timing | Iggy | 2 |
+| 3 | Flooded crystal maze (`FloodedMaze`) | Sunken fort | Raise and lower the water with valves to open paths | Morton | 3 |
+| 4 | Sky heights (`Sky`, surface) | Cloud tower | Platforms that appear and vanish; cloud riding | Lemmy | 4 |
+| 5 | Ghost cellar (`GhostCellar`) | Haunted manor | Fake doors, Boo rings, lights that reveal the real route | Ludwig | 5 |
+| 6 | Castle ruins (`CastleRuins`) | Ruined fortress | Push blocks, crushers, a timed key run | Roy | 6 |
+| 7 | Lava cave (`LavaCave`) | Magma citadel | Rising lava; route planning under a timer | Wendy | 7 · very hard |
+| ★ | Lava layer (`LavaLayer`, bottom of the world) | **Bowser's castle** | Every earlier puzzle theme, combined | Larry guards the gate, then Bowser | final |
+
+**Boss line-up (owner, 2026-12-22).** The giant Goomba is first and the Koopalings move up behind it. There are seven
+Koopalings and six strongholds left, so the seventh guards the gate of Bowser's castle (a proposal, as is the order,
+which is the original game's). The bosses planned here before (Koopa captain, underwater swarm, cloud guy, Big Boo,
+Reznor) become the mini-bosses of ghost houses and side strongholds.
+
+**Cost:** every Koopaling needs an arena room (spike S12), so the arena system is now needed for stronghold 2.
 
 **Difficulty scale.** Each number up adds one of the following:
 - more boss HP;
@@ -66,15 +73,30 @@ fire power-up) and real puzzle skill.
 
 ## 4. Bosses
 
-- **Stock bosses first.** Big Boo, Reznor and Bowser have stock sprite code in this port. The Koopaling fights depend
-  on Mode 7 rooms (`UploadMode7KoopaBossesAndLavaAnimation`), so they probably can't run inside the open-world
-  window. A spike (079) decides which stock fights can run in the world, and which need a separate **arena room**
-  that is loaded on entry, the way SMW enters a boss door.
+- **Stock bosses need arena rooms.** Spike [S12](spikes/S12-bosses.md) tested Big Boo, Reznor, Bowser and all seven
+  Koopalings: none is playable in the open-world window. Each gets a separate **arena room** loaded on entry, the way
+  SMW enters a boss door.
 - **Hybrid bosses** are ordinary enemies made into bosses: a bigger sprite, HP from the spawn/HP table (040/053),
   scripted attack phases and summoned minions. Examples are the Goomba, Koopa, Lakitu cloud guy and Boo leader. They
   need no Mode 7.
 - **Drops.** Each boss drops its key as an inventory item: items 64-70 for keys 1-7, which can't be dropped or
   crafted. Sub-bosses drop rewards.
+
+## 4b. Death and difficulty (owner, 2026-12-22)
+
+Death gets harsher as bosses fall. The numbers are proposals:
+
+| Keys held | On death (Normal) |
+|---|---|
+| 0-1 | Respawn at your bed or home, lose 10% of your coins |
+| 2-4 | Lose 25% of your coins and drop your bag where you died. You keep the hotbar and worn gear |
+| 5-7 | Lose 50% of your coins and drop your bag and hotbar. You keep worn gear |
+
+- **Dropped items wait** in a satchel for one in-game day. Dying again doesn't remove the first satchel.
+- **In a boss arena,** the satchel appears outside the door.
+- **Difficulty,** chosen when the world is made: **Easy** always uses the first row, **Normal** the table, **Hard** starts
+  at the second row with stronger enemies. A one-life mode could come later.
+- **Online,** the keys are shared, so the penalty is the same for everyone.
 
 ## 5. Multiplayer
 

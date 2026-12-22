@@ -1,0 +1,77 @@
+# PC controls and the standalone build
+
+Owner's direction (2026-12-22): PC only for now, with controller and mouse + keyboard. No touch or mobile work. A
+standalone build is fine if it helps. Defaults marked ⓓ are proposals the owner can change.
+
+## 1. Controls
+
+| Action | Mouse + keyboard | Controller (Xbox names) |
+|---|---|---|
+| Move, climb, crouch | **WASD** | Left stick |
+| Jump | **Space** | A |
+| Run | **Shift** (hold) | Left stick click (toggle) |
+| Break or hit | **Left click** | **Right trigger** |
+| Place or use the held item, talk, open | **Right click** | **Left trigger** |
+| Aim | Mouse pointer | Right stick ⓓ |
+| Hotbar | Wheel, 1-8 ⓓ | LB / RB |
+| Inventory | E ⓓ | Y |
+| Crafting | C ⓓ | X |
+| Drop item | Q ⓓ | D-pad down |
+| Spin jump | R ⓓ | B ⓓ |
+| Use the worn power-up (fire, cape) | F ⓓ | Right stick click ⓓ |
+| Map (when it exists) | M ⓓ | D-pad right ⓓ |
+| Zoom | Z ⓓ | D-pad up ⓓ |
+| Menu | Esc | Menu |
+
+**Bold** is the owner's choice. The unmarked controller buttons follow Minecraft Bedrock's Xbox defaults. Where
+Minecraft uses B to sneak, this game crouches with the stick, so B is the spin jump.
+
+Sources: [Minecraft Wiki, Controls](https://minecraft.wiki/w/Controls), read through a summary, so check it against the
+game before finalizing; crafting on X is from [minecraft.net](https://www.minecraft.net/zh-hant/article/minecraft-controls).
+
+### Rules
+- **Mouse.** Clicking acts on the exact block under the pointer, if it is within reach. Reach is 5 tiles from the
+  player ⓓ. The outline shows the target, and turns red when it is out of reach or not allowed.
+- **Controller.** The right stick moves the outline inside the same reach. Released, it returns to the block in front
+  of the player, as today.
+- **Line of sight** ⓓ: a block fully behind other blocks can't be hit.
+- **Weapons** swing toward the pointer's side. Thrown tools fly toward the pointer.
+- **Shift only runs.** Today Y both runs and throws fire; the power-up gets its own button.
+- **Rebinding** for every action, on both devices. Prompts on screen follow the device last used.
+- **Local co-op:** one player has the mouse and keyboard; the others use controllers.
+
+This replaces the X and Y rules in QUESTIONS G1, G1a and G1b, and ticket 043.
+
+### What has to change
+- The game sends 12 SNES buttons per player per frame, online and in rollback. The new input adds action bits (break,
+  place, power-up, inventory, crafting, drop), a hotbar choice, and an aim given as a tile offset from the player.
+- Each PC works out its own aim from its own camera and zoom. Only the offset is sent, so everyone simulates the same
+  thing. The simulation checks the reach.
+- Online protocol goes from 18 to 19.
+
+| Step | Work | Owner |
+|---|---|---|
+| I1 | New input record in local play, rollback, online and the self-check | Codex |
+| I2 | Edit, tool and place code uses the aim offset; reach and outline | Codex |
+| I3 | Mouse and keyboard mapping, wheel and number keys, menus by mouse | Codex |
+| I4 | Controller mapping with triggers and right-stick aim | Qwen-sized |
+| I5 | Rebinding page and on-screen prompts | Qwen-sized |
+
+## 2. Standalone build
+
+**Recommendation: a separate app from this same repo, not a fork yet.**
+- **Separate for players:** its own program, name, icon, window title, data folder, settings and start screen. It opens
+  straight into the open world, with none of the SMW campaign menus.
+- **Shared for us:** the engine, rollback netcode and ROM extraction stay one copy, so a fix reaches both games.
+- **Fork later** if the open world needs an engine change that would break the original game.
+- **Still needs the player's own ROM.** Mario's physics, sprites and sounds come from it. A version with no ROM would
+  need original characters, enemies, sounds and engine code. That is a different project.
+
+| Step | Work |
+|---|---|
+| A1 | Second build target with its own name and data folder. Existing worlds are copied over, never moved |
+| A2 | Start screen: continue, new world (name, seed, difficulty), delete with a confirmation, host, join, settings, quit |
+| A3 | In-game UI made for PC: mouse-driven inventory, crafting and trading, larger text, tooltips |
+| A4 | Windows and macOS packages, including `ow_terrain.dat` (093) |
+
+**Open:** the name of the standalone game.

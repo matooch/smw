@@ -172,3 +172,21 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **T1.** Should a sword hurt other players online (PvP)? Default: no.
 - **T2.** Hammers: limited ammo or a cooldown? Default: a 2-second cooldown.
 - **T3.** Can bombs break blocks players placed in villages? Default: only in your own claimed house (114).
+
+## Owner's answers, 2026-12-22 (these override earlier answers)
+- **G7, creep.** Dropped; night raids replace it.
+- **Farming and food.** Yes: [FARMING.md](FARMING.md).
+- **Player-founded towns.** Yes: [RELATIONSHIPS.md](RELATIONSHIPS.md).
+- **Visible armor.** Undecided: the owner wants to see a mock-up first.
+- **ST2, bosses.** Giant Goomba first, Koopalings after it (STORY §2).
+- **G3, death.** Harsher as bosses fall, possibly with a difficulty setting (STORY §4b).
+- **S1, standalone.** Allowed. Plan: a separate app from the same repo, no fork yet (CONTROLS §2).
+- **S5, platforms.** PC only for now; no touch or mobile work.
+- **G1, G1a, G1b, controls.** Replaced by CONTROLS §1.
+- **Villager relationships.** Yes, with permanent death.
+
+**Still open**
+- **N5.** The seventh Koopaling: guard the castle gate (default), or leave one out?
+- **N6.** The standalone game's name.
+- **N7.** Yoshi as a mount you raise (default), or only a companion?
+- **N8.** Can players hurt villagers? Default: no.
