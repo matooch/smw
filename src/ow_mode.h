@@ -14,6 +14,7 @@
 #include "ow_village.h"
 #include "ow_hp.h"
 #include "ow_store.h"
+#include "ow_refill.h"
 
 typedef struct OwSwing {
   uint8_t item, left;  // Latch the starting tool through hotbar changes.
@@ -51,6 +52,7 @@ typedef struct OwState {
   OwClaims claims;
   uint8_t sleeping[4];       // In a village bed at night (ticket 126), indexed like claims; wakes on any button.
   OwRaids raids;
+  OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwRaider raider[12];
   int32_t raid_left;
   OwTown town;              // Residents of the village intersecting this zone.

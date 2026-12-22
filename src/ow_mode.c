@@ -51,7 +51,7 @@ bool OwIsResident(int player, int32_t village) {
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return;
   X(dialogue); X(claims); X(sleeping); X(raids);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
@@ -73,7 +73,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return h;
   X(dialogue); X(claims); X(sleeping); X(raids);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
@@ -515,6 +515,30 @@ static void OwHurtDebugTick(void) {
   DamagePlayer_Hurt();  // The stock hit path; its guard skips hits during the flash.
 }
 
+// Ticket 127: once a new day has begun, the coin blocks hit on an earlier day go back to being
+// coin blocks. The hits await in g_ow.refill (snapshot and hash). The restore writes through the
+// same paths as player edits - OwSetTile inside the window, the edit store outside - so zones,
+// saves and rollback see them. A block dug up or replaced in the meantime is gone for good.
+static void OwRefillStep(void) {
+  uint32_t day = g_ow.clock / kOwDayFrames;
+  if (day == g_ow.refill.day || misc_game_mode != 20)
+    return;
+  OwRefillEntry due[kOwRefillN];
+  uint32_t n = OwRefillDue(&g_ow.refill, day, due, kOwRefillN);
+  for (uint32_t i = 0; i < n; i++) {
+    int x = due[i].x, y = due[i].y;
+    if (OwTileAt(x, y - (int)g_ow.window_y0) != kOwUsedBlock)
+      continue;  // Dug up or replaced: gone for good.
+    int wx = x - g_ow.window_x0;
+    if ((unsigned)wx < kOwWindowW && (unsigned)y < kOwWindowH)
+      OwSetTile(wx, y, OwTileToMap16(kOwCoinBlock));  // Journalled through OwZonesNoteEdit.
+    else
+      OwStoreSet(&g_ow.edits, x, y, kOwNoEdit);  // The entry was a generated coin block: back to generation.
+    if (OwHurtLog())
+      printf("ow refill: coin block back at %d,%d on day %u (hit day %u) frame %d\n", x, y, day, due[i].day, snes_frame_counter), fflush(stdout);
+  }
+}
+
 // Called every frame from InitAndMainLoop_ProcessGameMode while g_ow.active. The first
 // frame runs OwBoot (which leaves misc_game_mode at 18); later frames return at once, so
 // the stock mode dispatch runs the level load unchanged.
@@ -524,6 +548,21 @@ void OwBootStep(void) {
   g_ow.clock++;  // Day/night clock (ticket 049): one step per simulated frame. Rollback replays
                  // the same frames through the same hook, and the clock is in the snapshot, so
                  // a replay advances it identically.
+  // SMW_OW_CLOCK_JUMP=frame:value (debug, ticket 127): on the frame whose counter is `frame`, add
+  // `value` frames to the clock, to cross a dawn without waiting it out. The same frame counter
+  // fires the same way in a rollback replay, so the jump is part of the simulated frame.
+  static int jump_parsed;
+  static long jump_frame = -1, jump_val;
+  if (!jump_parsed) {
+    jump_parsed = 1;
+    const char *s = getenv("SMW_OW_CLOCK_JUMP");
+    long f, v;
+    if (s && sscanf(s, "%ld:%ld", &f, &v) == 2 && f >= 0 && v > 0)
+      jump_frame = f, jump_val = v;
+  }
+  if (jump_frame >= 0 && snes_frame_counter == (int)jump_frame)
+    g_ow.clock += (uint32_t)jump_val;
+  OwRefillStep();
   OwShiftTestStep();
   // SMW_OW_RISE=n (debug, ticket 103): player 0 floats up n px a frame (use SMW_OW_CAMY=100,124,3,5,1 so the camera follows him in the air), to climb back
   // up a dug shaft without placing blocks. Part of the simulated frame, so rollback and the self-check replay it. Online both machines must set it the same.

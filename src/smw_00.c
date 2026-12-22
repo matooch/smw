@@ -1,6 +1,7 @@
 #include "consts.h"
 #include "funcs.h"
 #include "ow_cam.h"
+#include "ow_clock.h"
 #include "ow_mode.h"
 #include "ow_zones.h"
 #include "ow_edit.h"
@@ -3288,8 +3289,17 @@ void GenericPage01Tile(GenTileArgs *gta) {  // 00c0c4
   // The stock bounce bypasses OwSetTile. Journal the spent block as soon as
   // the invisible solid replaces it, so other zones and mid-bounce saves agree.
   if (g_ow.active && !(uint8)misc_current_layer_being_processed &&
-      (v3 == 0x52 || v3 == 0x32) && (v2[0] | v2[0x10000] << 8) == 0x124)
-    OwZonesNoteEdit(g_ow.window_x0 + (blocks_xpos >> 4), g_ow.window_y0 + (blocks_ypos >> 4), kOwUsedBlock);
+      (v3 == 0x52 || v3 == 0x32) && (v2[0] | v2[0x10000] << 8) == 0x124) {
+    int wx = g_ow.window_x0 + (blocks_xpos >> 4), wy = g_ow.window_y0 + (blocks_ypos >> 4);
+    OwZonesNoteEdit(wx, wy, kOwUsedBlock);
+    // Ticket 127: only a generated coin block refills once per day. The debug SMW_OW_COINBLOCK
+    // block is table-only, placed over air, so generation is not a coin block there.
+    if (OwGenTile(g_ow.seed, wx, wy) == kOwCoinBlock) {
+      OwRefillAdd(&g_ow.refill, wx, wy, g_ow.clock / kOwDayFrames);
+      if (getenv("SMW_OW_LOG"))
+        printf("ow refill: coin block hit at %d,%d day %u frame %d\n", wx, wy, (unsigned)(g_ow.clock / kOwDayFrames), snes_frame_counter), fflush(stdout);
+    }
+  }
   if (g_lunar_magic)
     v2[0x10000] = 1;
   else
