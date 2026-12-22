@@ -1,6 +1,6 @@
 # 136 — HUD: show the day number next to the sun/moon
 
-Phase: villages · Depends on: 049 · Branch: ow/136-hud-day-counter (from ow/int-1222) · Status: todo · Owner: Qwen
+Phase: villages · Depends on: 049 · Branch: ow/136-hud-day-counter (from ow/int-1222) · Status: done · Owner: Qwen
 
 ## Goal
 Players can't tell how many days have passed. Raids (115) and coin block refills (127) work by day. Show "D3" (day 3)
@@ -22,3 +22,8 @@ digits.
 - [ ] A frame with `SMW_OW_CLOCK=0` shows D1, and one with `SMW_OW_CLOCK=` 3 days' worth of frames
       (3 × `kOwDayFrames`) shows D4. Both viewed, never committed.
 - [ ] Self-check walk: 0 mismatches.
+
+## Done and review (Qwen via the runner, Claude review, 2026-12-22)
+30b1881: `ow_hud.c` only (19 lines). **Accept.**
+- **My frame:** `SMW_OW_CLOCK=108000` (3 days) shows "D4" above the sun icon.
+- Merged into `ow/int-1222`. Walk self-check: 0 mismatches. Installed (42e4eb3).
