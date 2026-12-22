@@ -349,6 +349,7 @@ int main(void) {
 		ed[2].tile = kMatCoal;
 		ed[3].tile = kMatCastleStone;
 		ed[4].tile = kOwTorch;
+		ed[100].tile = kMatWater;  // A turned valve.
 		for (int id = kMatBench; id <= kMatGlass; id++)
 			ed[5 + id - kMatBench].tile = id;
 		size_t rn = OwRegionSerialise(1234, rx, ry, ed, m, big, sizeof(big));

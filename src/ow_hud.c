@@ -704,7 +704,8 @@ static void FortHud(const Canvas *c, int player) {
   }
   int fort = m->fort && m->room ? m->fort : 0;
   static const char *const gifts[] = {NULL, "Heavy boots: stomps hit twice\nas hard. Down in the air: BAM!",
-                                      "Bounce cap: put it down with place,\nland on it, hold jump to go high."};
+                                      "Bounce cap: put it down with place,\nland on it, hold jump to go high.",
+                                      "Tide charm: swim twice as\nfast while you wear it."};
   for (int n = 1; n < countof(gifts); n++)
     if (s->rewards[player] & ~seen[player].rewards & OwStoryBit(n) && seen[player].fort >= 0) seen[player].gift = 300, seen[player].gift_of = n;
   seen[player].rewards = s->rewards[player];

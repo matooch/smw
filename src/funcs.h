@@ -537,6 +537,7 @@ void Spr029_KoopaKid_IggyLarry_Draw(uint8 k, PointU16 pt);
 void Spr029_KoopaKid_IggyLarry_InShellDraw(uint8 k, PointU16 pt);
 void Spr029_KoopaKid_IggyLarry(uint8 k);
 void Spr029_KoopaKid_IggyLarry_ThrowBall(uint8 k, PointU16 pt);
+void Spr029_KoopaKid_MortonRoyLudwig_Struck(uint8 k);
 void Spr029_KoopaKid_MortonRoyLudwig_01D309(uint8 k);
 void Spr029_KoopaKid_MortonRoyLudwig_01CE1E(uint8 k);
 void Spr029_KoopaKid_MortonRoyLudwig_01CE3E(uint8 k);

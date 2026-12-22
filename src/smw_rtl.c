@@ -219,8 +219,8 @@ static const uint16 kCoopExtraPalettes[2][10] = {
 // fights and cutscenes assume one player: the Mode 7 Koopaling and Bowser rooms (misc_nmito_use_flag bits 6 and 7),
 // and Reznor and the Big Boo boss, which are plain rooms with a boss sprite. The first player plays those alone.
 static bool SmwCoopBossRoom(void) {
-  if (misc_nmito_use_flag & 0xC0)  // Open world: the tilting platform holds everyone (ticket 084d).
-    return !(g_ow.arena && (misc_nmito_use_flag & 0xC0) == 0x80);
+  if (misc_nmito_use_flag & 0xC0)  // Open world: the tilting platform and the hall hold everyone (tickets 084d, 084e).
+    return !g_ow.arena;
   for (int k = 0; k < 12; ++k)
     if (spr_current_status[k] && (spr_spriteid[k] == 0xA9 || spr_spriteid[k] == 0xC5))
       return true;
@@ -231,9 +231,10 @@ static bool SmwLocalCoopRoom(void) {
   return g_simultaneous_coop && misc_game_mode == 0x14 && !SmwCoopBossRoom();
 }
 
-// A vertical level is two screens wide.
+// A vertical level is two screens wide. A boss hall says 255 screens.
+// shortcut: Morton's and Roy's one screen; Ludwig's hall is two, change it with him.
 static int CoopLevelWidth(void) {
-  return misc_level_layout_flags & 1 ? 512 : misc_screens_in_lvl * 256;
+  return misc_level_layout_flags & 1 ? 512 : misc_nmito_use_flag & 0x40 ? 256 : misc_screens_in_lvl * 256;
 }
 
 // Zooming out needs the level map to draw beyond the screen, which is only done for horizontal levels.

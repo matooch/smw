@@ -34,6 +34,7 @@ BROKEN_CAPS = [
 ]
 BROKEN_WATER = [
     ('water that leaves its room', '  water 0 15 7 off\n', '  water 0 14 7 off\n', 'the water runs out at 17,14'),
+    ('a gate room whose lantern is off its floor', '#Z......\n#ZP.C.e.\n', '#ZP.....\n#Z#.C.e.\n', 'must be its floor'),
     ('a coin under water', '#####.........RRR###', '#####..o......RRR###', 'a coin under water at 7,12'),
     ('a raft under a ledge', '#####............###\n######...........###', '#####............###\n######.......#...###', 'would crush its rider'),
     ('a raft too short', '#####.........RRR###', '#####.........RR.###', 'raft must be 3 cells wide'),

@@ -166,6 +166,7 @@ bool OwBossInput(int slot) {
     b->quit[player] = RtlOwPad(slot)->act & kOwActInv && b->state != kBossBeaten ? b->quit[player] + 1 : 0;
     if (b->quit[player] >= kBossQuitFrames) b->players &= ~(1 << player);
   }
+  if (g_ow.arena && timer_stun_player) return true;  // Shaken: no tools either.
   if (!b || b->state != kBossIntro || b->timer >= kBossFreezeFrames) return false;
   if (kOwBossDefs[b->kind].level) return true;
   int x = (int16)player_xpos + 8 - OriginX(b);

@@ -6069,10 +6069,16 @@ void Spr029_KoopaKid_MortonRoyLudwig(uint8 k) {  // 01cdab
   }
   misc_mode7_tilemap_index = v1;
   UpdateMode7SpriteAnimations(k);
+  if (g_ow.arena)
+    OwArenaHallDraw();
   Spr029_KoopaKid_MortonRoyLudwig_GetDrawInfo(k);
   if (!flag_sprites_locked) {
-    Spr029_KoopaKid_MortonRoyLudwig_01D2A8(k);
-    Spr029_KoopaKid_MortonRoyLudwig_01D3B1(k);
+    if (g_ow.arena) {
+      OwArenaHall(k);
+    } else {
+      Spr029_KoopaKid_MortonRoyLudwig_01D2A8(k);
+      Spr029_KoopaKid_MortonRoyLudwig_01D3B1(k);
+    }
     if (spr_table187b[k] != 1 && !spr_decrementing_table163e[k]) {
       uint8 v3 = spr_table157c[k];
       spr_table157c[k] = CheckPlayerPositionRelativeToSprite_Bank01_X(k);
@@ -6288,6 +6294,8 @@ uint8 Spr029_KoopaKid_MortonRoyLudwig_01D0C0(uint8 k) {  // 01d0c0
 }
 
 void Spr029_KoopaKid_MortonRoyLudwig_ProcessRoysAttacks(uint8 k) {  // 01d116
+  if (g_ow.arena && OwArenaHallHolds())
+    return;
   uint8 v1 = spr_table1528[k];
   if (v1) {
     if (v1 == 1) {
@@ -6312,7 +6320,7 @@ void Spr029_KoopaKid_MortonRoyLudwig_ProcessRoysAttacks(uint8 k) {  // 01d116
           if (!player_in_air_flag)
             timer_stun_player = 40;
           io_sound_ch3 = 9;
-          spr_decrementing_table1540[k] = 40;
+          spr_decrementing_table1540[k] = g_ow.arena ? OwArenaHallLands() : 40;
           misc_m7_rotation = 0;
         }
       }
@@ -6388,7 +6396,7 @@ LABEL_25:;
   if (!spr_table157c[k])
     v11 ^= 2;
   if (v11 == 2) {
-    if ((uint8)(player_current_xpos - GetSprXPos(k) + 16) < 0x20)
+    if (g_ow.arena ? OwArenaHallDrops(k) : (uint8)(player_current_xpos - GetSprXPos(k) + 16) < 0x20)
       ++spr_table1528[k];
   }
 }
@@ -6411,15 +6419,7 @@ void Spr029_KoopaKid_MortonRoyLudwig_01D2A8(uint8 k) {  // 01d2a8
             player_yspeed = -48;
             io_sound_ch1 = 2;
             if (spr_table1602[k] < 0x1B) {
-              uint8 v1 = HIBYTE(misc_m7_angle) >> 1;
-              misc_m7_angle = 0x2818;
-              uint8 v2 = kSpr029_KoopaKid_MortonRoyLudwig_DATA_01D0DE[12] - kSpr029_KoopaKid_MortonRoyLudwig_DATA_01D0DE[v1 - 8];
-              AddSprYPos(k, v2);
-              spr_xspeed[k] = 0;
-              spr_yspeed[k] = 0;
-              spr_decrementing_table1540[k] = 0x80;
-              spr_table151c[k] = 3;
-              io_sound_ch3 = 40;
+              Spr029_KoopaKid_MortonRoyLudwig_Struck(k);
             } else {
               Spr029_KoopaKid_MortonRoyLudwig_01D309(k);
             }
@@ -6430,6 +6430,18 @@ void Spr029_KoopaKid_MortonRoyLudwig_01D2A8(uint8 k) {  // 01d2a8
       }
     }
   }
+}
+
+void Spr029_KoopaKid_MortonRoyLudwig_Struck(uint8 k) {
+  uint8 v1 = HIBYTE(misc_m7_angle) >> 1;
+  misc_m7_angle = 0x2818;
+  uint8 v2 = kSpr029_KoopaKid_MortonRoyLudwig_DATA_01D0DE[12] - kSpr029_KoopaKid_MortonRoyLudwig_DATA_01D0DE[v1 - 8];
+  AddSprYPos(k, v2);
+  spr_xspeed[k] = 0;
+  spr_yspeed[k] = 0;
+  spr_decrementing_table1540[k] = 0x80;
+  spr_table151c[k] = 3;
+  io_sound_ch3 = 40;
 }
 
 void Spr029_KoopaKid_MortonRoyLudwig_01D309(uint8 k) {  // 01d309
