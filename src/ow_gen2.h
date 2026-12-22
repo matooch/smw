@@ -44,6 +44,8 @@ static inline int OwNaturalMaterial(int id) {
 // Surface family of column x (ticket 055 biome map; the old OwBiome band
 // enum of 034 is gone -- desert and snow are now material variants picked
 // per region by the generator).
+typedef enum OwGenVariant { kVariantPlain, kVariantDesert, kVariantSnow } OwGenVariant;
+OwGenVariant OwColumnVariant(uint64_t seed, int x);
 OwSurfaceFamily OwSurfaceBiomeOf(uint64_t seed, int x);
 int     OwSurface2(uint64_t seed, int x);  // Surface row (0 = top of world).
 int     OwCavern(uint64_t seed, int x, int y);  // Large cavern noise only, excluding narrow tunnels.

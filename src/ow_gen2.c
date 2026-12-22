@@ -164,9 +164,7 @@ static const int32_t kFamilyAmp[kSurfaceFamilyCount] = { 6, 20, 12, 32, 4 };
 // Material variant of a column (ticket 055: desert and snow stay material
 // variants of plains). Plains columns keep grass/dirt; the variant only picks
 // sand or snow for the surface and dirt band.
-typedef enum GenVariant { kVariantPlain, kVariantDesert, kVariantSnow } GenVariant;
-
-static GenVariant GenColumnVariant(uint64_t seed, int x)
+OwGenVariant OwColumnVariant(uint64_t seed, int x)
 {
 	// Balanced block pattern: 300-column blocks cycle plain, desert, plain,
 	// snow, plain, rotated per seed. Any five consecutive blocks carry
@@ -218,7 +216,7 @@ static int GenDirtDepth(uint64_t seed, int x)
 // Base material at column x, row y (surface row inclusive). The material
 // variant (ticket 055: desert and snow are variants of plains) picks sand,
 // snow or the plain grass/dirt.
-static OwMat GenBaseMat(uint64_t seed, int x, int y, int surf, GenVariant variant)
+static OwMat GenBaseMat(uint64_t seed, int x, int y, int surf, OwGenVariant variant)
 {
 	if (y == surf) {
 		if (variant == kVariantDesert) return kMatSand;
@@ -238,7 +236,7 @@ static OwMat GenBaseMat(uint64_t seed, int x, int y, int surf, GenVariant varian
 // before caves, ~5.5% of the final underground), clay 23424, mud 22400
 // (~4% of the rows below the mud row), ice 14500 (~17% of the snow columns,
 // ~2-3.5% of the whole underground since snow is only ~16-27% of columns).
-static OwMat GenStonePatch(uint64_t seed, int x, int y, GenVariant variant)
+static OwMat GenStonePatch(uint64_t seed, int x, int y, OwGenVariant variant)
 {
 	if (y >= 40 && y <= 150 && OwHash3(seed + 0xC0A1u, x, y) % 128 == 0)
 		return kMatCoal;
@@ -475,7 +473,7 @@ static OwMat GenOreAt(uint64_t seed, int x, int y)
 // ---------------------------------------------------------------------------
 // Chunk generation
 
-static OwMat GenTile(uint64_t seed, int x, int y, int surf, GenVariant variant)
+static OwMat GenTile(uint64_t seed, int x, int y, int surf, OwGenVariant variant)
 {
 	// Unbounded across (054): no side walls, the world only ends at the bottom.
 	if (y >= kOwWorld2H - kGenFloorRows)
@@ -509,7 +507,7 @@ int OwCaveCoinBlock(uint64_t seed, int x, int y)
 	if (OwHash3(seed + 119, x, y) % 200 || OwHash3(seed + 119, x - 1, y) % 200 == 0) return 0;
 	int surf = OwSurface2(seed, x);
 	if (!GenIsCave(seed, x, y, surf)) return 0;
-	GenVariant variant = GenColumnVariant(seed, x);
+	OwGenVariant variant = OwColumnVariant(seed, x);
 	if (GenTile(seed, x, y + 3, surf, variant) == kMatAir) return 0;
 	for (int dy = -2; dy <= 2; dy++)
 		if (dy && GenTile(seed, x, y + dy, surf, variant) != kMatAir) return 0;
@@ -523,10 +521,10 @@ void OwGenChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 	// within +-1,000,000, so int32 is safe here; everything downstream that can
 	// pass 2^31 uses int64 (ow_noise.c).
 	int surf[kOwChunk];
-	GenVariant variant[kOwChunk];
+	OwGenVariant variant[kOwChunk];
 	for (int col = 0; col < kOwChunk; col++) {
 		int x = cx * kOwChunk + col;
-		variant[col] = GenColumnVariant(seed, x);
+		variant[col] = OwColumnVariant(seed, x);
 		surf[col] = OwSurface2(seed, x);
 	}
 	for (int row = 0; row < kOwChunk; row++) {

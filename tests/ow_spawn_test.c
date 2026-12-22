@@ -1,5 +1,6 @@
 #include "test.h"
 #include "ow_spawn.h"
+#include "ow_gen2.h"
 #include <string.h>
 
 // Runs n spawn calls over varying candidate tiles with alive = 0, tallies every sprite pick.
@@ -27,6 +28,35 @@ static int InTable(int biome, bool underground, uint8_t sprite)
 TEST_MAIN(
 	int i; int biome; int count; int tally[256]; int spawns;
 	const OwEnemyDef *t;
+
+	// Seed 1: plains variants and non-plains families with the same variants.
+	CHECK(OwSpawnBiome(1, 400, 119) == kOwBiomePlains);
+	CHECK(OwSpawnBiome(1, 14480, 124) == kOwBiomeDesert);
+	CHECK(OwSpawnBiome(1, 144, 121) == kOwBiomeSnow);
+	CHECK(OwSpawnBiome(1, -368, 132) == kOwBiomeForest);
+	CHECK(OwSpawnBiome(1, -1264, 129) == kOwBiomePlains); // sky
+	CHECK(OwSpawnBiome(1, 2448, 136) == kOwBiomePlains);  // night
+	CHECK(OwSpawnBiome(1, 1296, 119) == kOwBiomePlains);  // kingdom
+	int surface = OwSurface2(1, 144);
+	CHECK(OwSpawnBiome(1, 144, surface + 29) == kOwBiomeSnow);
+	CHECK(OwSpawnBiome(1, 144, surface + 30) == kOwBiomeCave);
+	CHECK(OwSpawnBiome(1, 144, 480) == kOwBiomeCave);
+
+	uint8_t col[27];
+	memset(col, kSpawnFree, sizeof(col));
+	CHECK(OwCaveSpawnRow(col, 27, 12, false) == -1);
+	col[23] = kSpawnSolid;
+	CHECK(OwCaveSpawnRow(col, 27, 11, false) == -1);
+	CHECK(OwCaveSpawnRow(col, 27, 12, false) == 22);
+	col[21] = kSpawnBlocked;
+	CHECK(OwCaveSpawnRow(col, 27, 12, false) == -1);
+	col[11] = kSpawnSolid;
+	CHECK(OwCaveSpawnRow(col, 27, 12, true) == 12);
+	CHECK(OwCaveSpawnRow(col, 27, 12, false) == 10);
+	col[11] = kSpawnBlocked;
+	CHECK(OwCaveSpawnRow(col, 27, 12, false) == -1);
+	col[1] = kSpawnSolid;
+	CHECK(OwCaveSpawnRow(col, 27, 0, false) == -1);
 
 	// Determinism: identical inputs give an identical result, on every call.
 	for (i = 0; i < 1000; ++i) {
@@ -80,7 +110,7 @@ TEST_MAIN(
 		}
 	}
 	t = OwEnemyTable(0, true, &count);
-	CHECK(t != NULL && count == 5);
+	CHECK(t != NULL && count == 1 && t[0].sprite == kOwSprCharginChuck);
 	for (i = 0; i < count; ++i) {
 		const OwEnemyDef *d = OwEnemyBySprite(t[i].sprite);
 		CHECK(d != NULL);

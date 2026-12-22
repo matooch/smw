@@ -11,7 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ow_mode.h"
-#include "ow_edit.h"
 #include "ow_zones.h"
 #include "common_cpu_infra.h"
 #include "ow_spawn.h"
@@ -58,14 +57,23 @@ static int OwAliveEnemies(void) {
   return n;
 }
 
-// The first air tile above the column's top solid tile: the first solid row from the top, and the
-// air tile above it. -1 when the column has no air above its surface (all solid, or all air).
-// Rows run 0..kOwWindowH-1, top to bottom.
-static int OwSurfaceAirRow(int wx) {
-  for (int y = 0; y < kOwWindowH; y++)
-    if (!OwPassable(OwTileAt(wx, y)))
-      return y > 0 ? y - 1 : -1;
-  return -1;
+// Read the live zone's edited tiles. Keep protected air distinct from a
+// solid so it cannot become a floor or ceiling during the search.
+static int SpawnRow(int wx, int playerRow, bool cave, bool ceiling) {
+  uint8_t column[kOwWindowH];
+  OwVillage outpost = {0};
+  if (g_ow.window_y0 + kOwWindowH > 200)
+    outpost = OwOutpostAt(g_ow.seed, wx);
+  for (int y = 0; y < kOwWindowH; y++) {
+    int wy = g_ow.window_y0 + y;
+    int tile = OwTileAt(wx, y);
+    bool blocked = tile == kMatCastleStone || OwIsNoBuild(wx, wy) ||
+        (outpost.count && wy >= outpost.floor - 7 && wy <= outpost.floor + 2);
+    column[y] = blocked ? kSpawnBlocked : OwPassable(tile) ? kSpawnFree : kSpawnSolid;
+    if (!cave && !OwPassable(tile))
+      return y && column[y] == kSpawnSolid && column[y - 1] == kSpawnFree ? y - 1 : -1;
+  }
+  return cave ? OwCaveSpawnRow(column, kOwWindowH, playerRow, ceiling) : -1;
 }
 
 static void SpawnInSlot(int k, uint8 id, int x, int y, uint32_t frame) {
@@ -121,7 +129,7 @@ void OwSpawnGameStep(void) {
   uint32_t frame = g_ow.clock;  // Review 050: in the snapshot; snes_frame_counter is native and not rolled back.
   if (frame % 8 || DebugSpawn(frame) || !SpawnEnabled())
     return;
-  // Scripts 19 and 20 use the normal spawn path with one fixed sparring partner.
+  // Scripts 22 and 20 use the normal spawn path with one fixed sparring partner.
   int script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
   bool sparring = script == 22 || script == 20;
   if (script == 20 && frame == 400) {
@@ -132,7 +140,7 @@ void OwSpawnGameStep(void) {
   }
   if (sparring && frame != 288)
     return;
-  // The candidate column: 2 to 4 tiles past the left or right edge of the camera, alternating
+  // The candidate column: 6 to 8 tiles past the left or right edge of the camera, alternating
   // sides by frame; the distance comes from the frame number and OwHash3, no libc random.
   int side = (int)((frame >> 3) & 1);  // 0: past the left edge, 1: past the right edge.
   uint32_t h = OwHash3(g_ow.seed, (int32_t)frame, (int32_t)side);
@@ -142,31 +150,38 @@ void OwSpawnGameStep(void) {
   if (sparring) wx = g_ow.window_x0 + (player_xpos >> 4) + (script == 20 ? 5 : 4);
   if (wx < g_ow.window_x0 || wx >= g_ow.window_x0 + kOwWindowW)
     return;  // Outside the window: no spawn this step.
-  int airrow = OwSurfaceAirRow(wx);
-  if (airrow < 0)
-    return;  // No air above the column's surface.
-  // The spawn position, window-relative pixels like the sprite positions: the candidate tile's
-  // centre, so the sprite stands fully inside the column's air and falls onto its surface.
-  if (g_ow.window_y0 + airrow > 200) {
-    OwVillage v = OwOutpostAt(g_ow.seed, wx);
-    int row = g_ow.window_y0 + airrow;
-    if (v.count && row >= v.floor - 7 && row < v.floor) return;
+  // The last occupied tile at the player's feet, in this zone's window.
+  int px = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
+  int playerRow = ((int16)player_ypos + 31) >> 4;
+  bool cave = !sparring && OwSpawnBiome(g_ow.seed, px, g_ow.window_y0 + playerRow) == kOwBiomeCave;
+  // Underground, roll at player depth first so the sprite determines
+  // which attachment to search for. Both candidate columns are offscreen.
+  int airrow = cave ? playerRow : SpawnRow(wx, playerRow, false, false);
+  if (!cave && airrow < 0) return;
+  int biome = cave ? kOwBiomeCave : OwSpawnBiome(g_ow.seed, wx, g_ow.window_y0 + airrow);
+  if (!cave && biome == kOwBiomeCave) return;
+  uint8_t id = sparring ? kOwSprKoopaGreen :
+      OwSpawnPick(g_ow.seed, frame, wx, g_ow.window_y0 + airrow, biome, cave,
+                  OwAliveEnemies(), OwIsNight(g_ow.clock));
+  if (!id) return;
+  if (cave) {
+    airrow = SpawnRow(wx, playerRow, true, id == kOwSprSwooper);
+    if (airrow < 0 || OwSpawnBiome(g_ow.seed, wx, g_ow.window_y0 + airrow) != kOwBiomeCave)
+      return;
   }
-  int x = (wx - (int)g_ow.window_x0) * 16 + 8;
-  int y = airrow * 16 + 8;
-  uint8_t id = OwSpawnPick(g_ow.seed, frame, wx, airrow, kOwBiomePlains, false, OwAliveEnemies(),
-                           OwIsNight(g_ow.clock));
-  if (sparring) id = kOwSprKoopaGreen;
-  if (!id)
-    return;  // At the cap, or the roll came up empty.
+  // Sprite coordinates are the top left. Align with the checked column.
+  int offset = sparring ? 8 : 0;  // Preserve the scripted encounter coordinates.
+  int x = (wx - g_ow.window_x0) * 16 + offset;
+  int y = airrow * 16 + offset;
   // The stock spawn pattern (SpawnSprite in ow_shift.c, LoadOneSprite in smw_02.c): a free slot,
   // the position, status 1 (init), the id, then the RAM tables. Status 1 runs SprStatus01_Init
-  // next frame, which sets status 8 and calls the sprite's init - for these enemies that is the
-  // generic init that makes the sprite face the nearest player.
+  // next frame, which sets status 8 and calls the sprite's init.
   uint8_t k = FindFreeNormalSpriteSlot_LowPriority();
   if (k == 0xff)
     return;  // No free slot.
   SpawnInSlot(k, id, x, y, frame);
+  if (SpawnLog())
+    printf("ow spawn table %d world %d,%d\n", biome, wx, g_ow.window_y0 + airrow), fflush(stdout);
 }
 
 static unsigned PlayersInVillage(OwVillage v) {
