@@ -11,7 +11,7 @@ def pattern(rows):
     return bytes(labels.setdefault(c, len(labels)) for row in rows for c in row)
 
 
-def check(directory):
+def check(directory, frames=None):
     originals = set()
     files = sorted((directory / 'gfx').glob('GFX*.png'))
     assert len(files) >= 52, 'Expected the complete graphics atlas'
@@ -27,19 +27,19 @@ def check(directory):
                     originals.add(pattern([r[::-1] for r in order]))
                 count += 1
     matches = plain = cells = 0
-    for design in range(24):
-        for frame in range(16):
-            rows = pose(design // 6, design % 6, frame)
-            for y in range(0, 32, 8):
-                for x in (0, 8):
-                    key = pattern([r[x:x+8] for r in rows[y:y+8]])
-                    cells += 1
-                    if key in originals:
-                        if max(key) == 0:
-                            plain += 1
-                        else:
-                            print('match', design, frame, x, y)
-                            matches += 1
+    if frames is None:
+        frames = ((d, f, pose(d // 6, d % 6, f)) for d in range(24) for f in range(16))
+    for design, frame, rows in frames:
+        for y in range(0, len(rows), 8):
+            for x in (0, 8):
+                key = pattern([r[x:x+8] for r in rows[y:y+8]])
+                cells += 1
+                if key in originals:
+                    if max(key) == 0:
+                        plain += 1
+                    else:
+                        print('match', design, frame, x, y)
+                        matches += 1
     print(f'{cells} cells vs {count} atlas tiles, including flips, {plain} fills, {matches} non-fill matches')
     return bool(matches)
 

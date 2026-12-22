@@ -74,7 +74,26 @@ static void TestThrows(void) {
 	}
 }
 
+#include "assets/art/items.inc"
+
+static void TestIcons(void) {
+	for (int i = 0; i <= kOwItemIdMax; i++) {
+		int visible = 0;
+		for (int y = 0; y < 16; y++)
+			for (int x = 0; x < 16; x++) {
+				unsigned color = kItemIcons[i][y][x];
+				CHECK(color < sizeof(kIconColors) / sizeof(*kIconColors));
+				visible |= kIconColors[color] != 0;
+			}
+		CHECK(visible == (OwItem(i)->kind != kKindNone));
+		if (visible)
+			for (int j = 0; j < i; j++)
+				CHECK(memcmp(kItemIcons[i], kItemIcons[j], sizeof(kItemIcons[i])) != 0);
+	}
+}
+
 TEST_MAIN(
+	TestIcons();
 	TestThrows();
 	TestTools();
 	for (int block = 0; block <= 70; block++)

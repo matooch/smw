@@ -28,7 +28,9 @@
 
 const uint8_t *GameMenuGlyph(unsigned char ch);  // game_menu.c: 5 columns, bit n = row n.
 
-enum { kCell = 14, kIcon = 12, kBarW = 8 * kCell };
+#include "assets/art/items.inc"
+
+enum { kCell = 16, kBarW = kOwHotbar * kCell };
 // A world canvas (width set) takes positions on the native screen and follows the zoom, clipped to the picture.
 typedef struct Canvas { uint8_t *pixels; int pitch, scale, offset, width, zoom_q8; } Canvas;
 
@@ -75,13 +77,10 @@ static void Number(const Canvas *c, int x, int y, int n, uint32_t color) {
   Text(c, x, y, text, color);
 }
 
-// Original icons (ticket 029; ticket 036): blocks and other flat items are a square in the
-// registry's body/edge colors (air draws nothing); power-up items are simple pictures from
-// Fill - no ROM art.
 static uint32_t DimColor(uint32_t col);
 
 // Original silver chevron, shared between the icon and the spinning projectile.
-static void Boomerang(const Canvas *c, int x, int y, int phase, bool dim) {
+static void Boomerang(const Canvas *c, int x, int y, int phase) {
   const OwItemDef *item = OwItem(kOwItemBoomerang);
   for (int i = 0; i < 12; i++)
     for (int j = 0; j < 11; j++) {
@@ -92,7 +91,7 @@ static void Boomerang(const Canvas *c, int x, int y, int phase, bool dim) {
                        i == 3 || i == 8 ? 0xffed9020 : item->body;
       int u = phase & 1 ? 11 - j : i, v = phase & 1 ? i : j;
       Fill(c, x + (phase & 2 ? 11 - u : u), y + (phase & 2 ? 11 - v : v),
-           1, 1, dim ? DimColor(color) : color);
+           1, 1, color);
     }
 }
 
@@ -115,7 +114,7 @@ static void Hammer(const Canvas *c, int x, int y, int phase) {
 }
 
 // Original 12x12 bomb icon. The fuse and highlights blink faster near detonation.
-static void BombArt(const Canvas *c, int x, int y, bool flash, bool dim) {
+static void BombArt(const Canvas *c, int x, int y, bool flash) {
   static const char art[][13] = {
     "........ss.s", "......ff.ss.", ".....f..s.s.", "...#####....",
     "..#+++++#...", ".#+**++++#..", "#+*+++++++#.", "#+++++++++#.",
@@ -127,7 +126,7 @@ static void BombArt(const Canvas *c, int x, int y, bool flash, bool dim) {
       if (v == '.') continue;
       uint32_t color = v == '#' ? OwItem(kOwItemBomb)->edge : v == '*' ? 0xffffffff :
           v == 's' ? 0xffffce30 : v == 'f' ? 0xffb26424 : flash ? 0xffff4832 : OwItem(kOwItemBomb)->body;
-      Fill(c, x + i, y + j, 1, 1, dim ? DimColor(color) : color);
+      Fill(c, x + i, y + j, 1, 1, color);
     }
 }
 
@@ -138,7 +137,7 @@ static void DrawBombs(const Canvas *c) {
       if (b->fuse <= 1) continue;
       int x = (b->x - g_ow.window_x0) * 16 + 2 - (int16)mirror_current_layer1_xpos;
       int y = (b->y - g_ow.window_y0) * 16 + 2 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
-      BombArt(c, x, y, (b->fuse / (b->fuse > 60 ? 12 : 4)) & 1, false);
+      BombArt(c, x, y, (b->fuse / (b->fuse > 60 ? 12 : 4)) & 1);
     }
 }
 
@@ -196,127 +195,36 @@ static void DrawThrows(const Canvas *c, int p) {
     int y = f->y - g_ow.window_y0 * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
     int phase = (g_ow.clock / 4) & 3;
     if (i)
-      Boomerang(c, x - 6, y - 6, phase, false);
+      Boomerang(c, x - 6, y - 6, phase);
     else
       Hammer(c, x - 8, y - 8, phase);
   }
 }
 
-// Original pixel art shared by the hotbar, crafting page and held tools.
-// The head moves from above the hand to below it, mirrored for left-facing players.
-static void ToolArt(const Canvas *c, const OwItemDef *item, int x, int y, int dir, int dx, int dy, bool dim) {
-  static const char heads[][8][9] = {
-    [kDigPick]   = {"####....", ".#++#...", "..#*+#..", "...#++#.", "....#+#.", ".....#+#", "......##", ".......#"},
-    [kDigShovel] = {"....####", "..##**+#", ".#++*++#", ".#+++++#", "..#+++#.", "...#++#.", "....##..", "........"},
-    [kDigAxe]    = {"...##...", "..#++#..", ".#++#.#.", "..#+++#.", "...#+++#", "...#++*#", "..#++*#.", "..####.."},
-  };
-  uint32_t colors[] = {0xff482718, 0xffdc9144, item->edge, item->body, 0xfffffadc};
-  if (dim)
-    for (int i = 0; i < 5; i++)
-      colors[i] = DimColor(colors[i]);
-  if (item == OwItem(kOwItemBomb)) {
-    BombArt(c, x - 1, y - 10, false, dim);
-    return;
-  }
-  if (item == OwItem(kOwItemBoomerang)) {
-    Boomerang(c, x - 1, y - 10, 0, dim);
-    return;
-  }
-  if (item == OwItem(kOwItemHammer)) {
-    Fill(c, x + 3, y - 7, 3, 9, colors[0]);
-    Fill(c, x + 4, y - 6, 1, 7, colors[1]);
-    Fill(c, x, y - 10, 10, 6, colors[2]);
-    Fill(c, x + 1, y - 9, 8, 4, colors[3]);
-    Fill(c, x + 1, y - 9, 7, 1, colors[4]);
-    return;
-  }
-  int steps = IntMax(dx, abs(dy));
-  if (item->tool.kind == kToolMelee) {
-    // Short grip, brass crossguard and a tapered blade along the swing vector.
-    int guard = steps / 3;
-    for (int i = 0; i <= steps + 2; i++) {
-      int sx = x + dir * (i * dx / steps), sy = y + i * dy / steps;
-      int radius = i < guard || i >= steps ? 1 : 2;
-      Fill(c, sx - radius, sy - radius, 2 * radius + 1, 2 * radius + 1, colors[i < guard ? 0 : 2]);
-    }
-    for (int i = guard + 1; i <= steps + 1; i++) {
-      int sx = x + dir * (i * dx / steps), sy = y + i * dy / steps;
-      if (i < steps)
-        Fill(c, sx - 1, sy - 1, 3, 3, colors[3]);
-      Fill(c, sx, sy, 1, 1, colors[4]);
-    }
-    for (int j = -3; j <= 3; j++)
-      Fill(c, x + dir * ((guard * dx - j * dy) / steps), y + (guard * dy + j * dx) / steps,
-           2, 2, colors[1]);
-    return;
-  }
-  for (int i = 0; i <= steps; i++) {
-    int sx = x + dir * (i * dx / steps), sy = y + i * dy / steps;
-    Fill(c, sx - 1, sy - 1, 3, 3, colors[0]);
-    Fill(c, sx, sy, 2, 1, colors[1]);
-  }
-  for (int r = 0; r < 8; r++)
-    for (int col = 0; col < 8; col++) {
-      char ch = heads[item->tool.dig_kind][r][col];
-      if (ch != '.')
-        Fill(c, x + dir * (dx + col - 3), y + dy + r - 4, 1, 1,
-             colors[ch == '#' ? 2 : ch == '+' ? 3 : 4]);
+static void Icon(const Canvas *c, int x, int y, int item, bool dim) {
+  if (!item || item > kOwItemIdMax) return;
+  for (int j = 0; j < 16; j++)
+    for (int i = 0; i < 16; i++) {
+      uint32_t color = kIconColors[kItemIcons[item][j][i]];
+      if (color)
+        Fill(c, x + i, y + j, 1, 1, dim ? DimColor(color) : color);
     }
 }
 
-// Temporary original inventory marks. Share silhouettes across tiers.
-static bool ItemMark(const Canvas *c, int x, int y, int id, bool dim) {
-  const OwItemDef *d = OwItem(id);
-  if (id < 71 && id != 23 && id != 31 && (id < 52 || id > 57)) return false;
-  uint32_t body = dim ? DimColor(d->body) : d->body;
-  uint32_t edge = dim ? DimColor(d->edge) : d->edge;
-  if (d->kind == kKindHelm) {
-    Fill(c, x + 1, y + 3, 10, 8, edge);
-    Fill(c, x + 2, y + 2, 8, 4, body);
-    Fill(c, x + 2, y + 6, 2, 4, body);
-    Fill(c, x + 8, y + 6, 2, 4, body);
-  } else if (d->kind == kKindVest) {
-    Fill(c, x + 2, y + 2, 8, 9, edge);
-    Fill(c, x + 3, y + 4, 6, 6, body);
-    Fill(c, x, y + 1, 4, 4, body);
-    Fill(c, x + 8, y + 1, 4, 4, body);
-  } else {
-    Fill(c, x, y + 1, 12, 10, edge);
-    Fill(c, x + 1, y + 2, 10, 8, body);
-    Text(c, x + 4, y + 3, (char[]){d->name[0], 0}, edge);
-  }
-  return true;
-}
-
-static void Icon(const Canvas *c, int x, int y, int item) {
-  switch (item) {
-    case kOwItemMushroom:  // Red cap over a white stalk.
-      Fill(c, x + 1, y, kIcon - 2, 6, 0xffd82800);
-      Fill(c, x + 3, y + 6, 6, kIcon - 6, 0xffffffff);
-      return;
-    case kOwItemCape:  // Yellow, wide at the bottom.
-      Fill(c, x + 4, y, 4, 3, 0xffffd800);
-      Fill(c, x + 2, y + 3, 8, 4, 0xffffd800);
-      Fill(c, x, y + 7, kIcon, 5, 0xffffd800);
-      return;
-    case kOwItemFlower:  // Orange bloom on a green stalk.
-      Fill(c, x + 2, y, 8, 6, 0xffff8c00);
-      Fill(c, x + 5, y + 6, 2, kIcon - 6, 0xff5fb83c);
-      return;
-    default:
-      break;
-  }
-  const OwItemDef *def = OwItem(item);
-  if (def->kind == kKindTool) {
-    ToolArt(c, def, x + 1, y + 10, 1, 6, -6, false);
-    return;
-  }
-  if (def->kind == kKindNone || ItemMark(c, x, y, item, false))
-    return;
-  Fill(c, x, y, kIcon, kIcon, def->edge);
-  Fill(c, x + 1, y + 1, kIcon - 2, kIcon - 2, def->body);
-  if (item == kOwGrass)
-    Fill(c, x + 1, y + 6, kIcon - 2, kIcon - 7, OwItem(kOwDirt)->body);  // Grass on a dirt body.
+// Rotate around the grip at (3,12). Inverse sampling keeps the blade solid
+// between poses. Cosine and sine are in units of 1/256.
+static void HeldTool(const Canvas *c, int item, int x, int y, int dir, int phase) {
+  static const int16_t turn[][2] = {{222,-128}, {250,-53}, {253,36}, {228,116}, {165,196}, {75,245}};
+  int a = turn[phase][0], b = turn[phase][1];
+  for (int dy = -18; dy <= 18; dy++)
+    for (int dx = -6; dx <= 18; dx++) {
+      int u = 3 * 256 + 128 + a * dx + b * dy;
+      int v = 12 * 256 + 128 - b * dx + a * dy;
+      if ((unsigned)u >= 16 * 256 || (unsigned)v >= 16 * 256) continue;
+      uint32_t color = kIconColors[kItemIcons[item][v / 256][u / 256]];
+      if (color)
+        Fill(c, x + dir * dx, y + dy, 1, 1, color);
+    }
 }
 
 // Ticket 028: HP hearts above the hotbar. Original pixel art from rectangles: a 7x6 heart,
@@ -464,12 +372,20 @@ static void DialogueBox(const Canvas *c, int player, int y) {
 
 // A slot's icon with its count at the bottom right, drawn at (x, y) inside a kCell square.
 static void Stack(const Canvas *c, int x, int y, int item, int count) {
-  Icon(c, x + 1, y + 1, item);
-  if (!item)
-    return;
-  int nx = x + 1 + kIcon - 6 * (count > 9 ? 2 : 1) + 1;
-  Number(c, nx + 1, y + kCell - 7, count, 0xff000000);
-  Number(c, nx, y + kCell - 8, count, 0xffffffff);
+  Icon(c, x, y, item, false);
+  if (!item || count <= 1) return;
+  // Three-bit rows, top to bottom. Keep the top eight rows of art clear.
+  static const uint8_t digits[10][5] = {
+    {7,5,5,5,7}, {2,6,2,2,7}, {7,1,7,4,7}, {7,1,7,1,7}, {5,5,7,1,1},
+    {7,4,7,1,7}, {7,4,7,5,7}, {7,1,2,2,2}, {7,5,7,5,7}, {7,5,7,1,7},
+  };
+  int w = count >= 10 ? 9 : 5;
+  Fill(c, x + kCell - w - 1, y + 8, w, 7, 0xff10141c);
+  for (int right = x + kCell - 3; count; count /= 10, right -= 4)
+    for (int row = 0; row < 5; row++)
+      for (int col = 0; col < 3; col++)
+        if (digits[count % 10][row] & (1 << col))
+          Fill(c, right - col, y + 9 + row, 1, 1, 0xffffffff);
 }
 
 // First row on screen of a list whose cursor stays in view.
@@ -529,7 +445,7 @@ static void ChestBox(const Canvas *c, int player, int slot, int y, int rows) {
       Fill(c, x + 1, sy + 1, 109, kCell - 2, 0xff1e222c);
       if (!id) continue;
       if (id == kChestCoins) CoinIcon(c, x + 5, sy + 4);
-      else Icon(c, x + 2, sy + 1, id);
+      else Icon(c, x + 1, sy, id, false);
       Text(c, x + 17, sy + 4, id == kChestCoins ? "COINS" : OwItem(id)->name, 0xffffffff);
       char amount[8];
       snprintf(amount, sizeof(amount), "%d", n);
@@ -573,7 +489,7 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
       int sy = y + 14 + (i - start) * 16;
       Fill(c, 14, sy, 228, kCell, i == cursor ? 0xffffd23f : 0xff3a4150);
       Fill(c, 15, sy + 1, 226, kCell - 2, 0xff1e222c);
-      Icon(c, 16, sy + 1, v->item[u.slot]);
+      Icon(c, 15, sy, v->item[u.slot], false);
       Text(c, 31, sy + 4, OwItem(v->item[u.slot])->name, 0xffffffff);
       char cost[32];
       snprintf(cost, sizeof(cost), "%d %sS %d COINS", kOwUpgradeBars, OwItem(u.bar)->name, u.price);
@@ -609,7 +525,7 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
       if (sell)
         Stack(c, x + 1, sy, item, v->count[o.slots[i]]);
       else
-        Icon(c, x + 2, sy + 1, item);
+        Icon(c, x + 1, sy, item, false);
       Text(c, x + 17, sy + 4, OwItem(item)->name, 0xffffffff);
       Number(c, x + 108 - 6 * (price >= 100 ? 3 : price >= 10 ? 2 : 1), sy + 4, price,
              (sell ? price > purse : g_ow.coins[p] < (uint32_t)price) ? 0xffff8080 : 0xffffd23f);
@@ -651,8 +567,8 @@ static int BoxTop(int first, int count, int slot, int *rows) {
 static int g_hud_width = 256, g_hud_first, g_hud_count = 1;
 int OwHudWidth(void) { return g_hud_width; }
 
-static int Row(int x, int y, int x0, int w, int y0, int start, int rows, int n) {  // Rows of 14 px, 2 px apart.
-  if (x < x0 || x >= x0 + w || y < y0 || (y - y0) % 16 >= kCell || (y - y0) / 16 >= rows)
+static int Row(int x, int y, int x0, int w, int y0, int start, int rows, int n) {
+  if (x < x0 || x >= x0 + w || y < y0 || (y - y0) / 16 >= rows)
     return -1;
   int i = start + (y - y0) / 16;
   return i < n ? i : -1;
@@ -780,26 +696,21 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   for (int i = 0; i < count && first + i < 4; i++) {
     const OwInv *v = &g_ow.inv[first + i];
     // One bar is centred; two or more form a left/right column pair, filling rows upward.
-    int x = count == 1 ? (256 - kBarW) / 2 : i % 2 ? 256 - 8 - kBarW : 8;
-    int y = 224 - 4 - kCell - i / 2 * (kCell + 30);
-    Fill(&c, x - 2, y - 2, kBarW + 4, kCell + 4, 0xff10141c);
+    int x = count == 1 ? (256 - kBarW) / 2 : (i % 2) * kBarW;
+    // Leave room for the lower player's day label and the two-pixel bar border.
+    int y = 224 - 4 - kCell - i / 2 * (kCell + 36);
+    Fill(&c, x, y - 2, kBarW, kCell + 4, 0xff10141c);
     for (int s = 0; s < kOwHotbar; s++) {
       int sx = x + s * kCell;
       bool sel = s == v->selected;
       Fill(&c, sx, y, kCell, kCell, sel ? 0xffffd23f : 0xff3a4150);
       Fill(&c, sx + 1, y + 1, kCell - 2, kCell - 2, sel ? 0xff4a4220 : 0xff1e222c);
-      Icon(&c, sx + 1, y + 1, v->item[s]);
-      if (v->item[s]) {
-        Number(&c, sx + 1 + (kIcon - 6 * (v->count[s] > 9 ? 2 : 1) + 1) + 1, y + kCell - 8 + 1, v->count[s], 0xff000000);
-        Number(&c, sx + 1 + (kIcon - 6 * (v->count[s] > 9 ? 2 : 1) + 1), y + kCell - 8, v->count[s], 0xffffffff);
-      }
+      Stack(&c, sx, y, v->item[s], v->count[s]);
     }
     // Keep each balance under its own hearts, including shared-screen co-op.
-    Coins(&c, x, y - 12, g_ow.coins[first + i]);
+    Coins(&c, x + 2, y - 12, g_ow.coins[first + i]);
     int hy = y - 12 - 2 - kHeartH - 1;
     Hearts(&c, x, hy, g_ow.hp[first + i].hp);
-    // Ticket 049: the sun or moon left of the heart row, which is centred in the bar: its
-    // first heart sits at x + 3, so the 8 px icon goes at x - 6, one pixel clear of it.
     int ix = x + (kBarW - (kOwMaxHp / 2 * (kHeartW + kHeartGap) - kHeartGap)) / 2 - kDayIcon - 1;
     DayIcon(&c, ix, hy - 1);
     // Ticket 136: the day number above the icon, aligned with its left edge.
@@ -1000,37 +911,6 @@ static uint32_t DimColor(uint32_t col) {
          (uint32_t)(((col >> 8) & 0xff) * 40 / 100) << 8 | (uint32_t)((col & 0xff) * 40 / 100);
 }
 
-static void IconDim(const Canvas *c, int x, int y, int item) {
-  switch (item) {
-    case kOwItemMushroom:
-      Fill(c, x + 1, y, kIcon - 2, 6, DimColor(0xffd82800));
-      Fill(c, x + 3, y + 6, 6, kIcon - 6, DimColor(0xffffffff));
-      return;
-    case kOwItemCape:
-      Fill(c, x + 4, y, 4, 3, DimColor(0xffffd800));
-      Fill(c, x + 2, y + 3, 8, 4, DimColor(0xffffd800));
-      Fill(c, x, y + 7, kIcon, 5, DimColor(0xffffd800));
-      return;
-    case kOwItemFlower:
-      Fill(c, x + 2, y, 8, 6, DimColor(0xffff8c00));
-      Fill(c, x + 5, y + 6, 2, kIcon - 6, DimColor(0xff5fb83c));
-      return;
-    default:
-      break;
-  }
-  const OwItemDef *def = OwItem(item);
-  if (def->kind == kKindTool) {
-    ToolArt(c, def, x + 1, y + 10, 1, 6, -6, true);
-    return;
-  }
-  if (def->kind == kKindNone || ItemMark(c, x, y, item, true))
-    return;
-  Fill(c, x, y, kIcon, kIcon, DimColor(def->edge));
-  Fill(c, x + 1, y + 1, kIcon - 2, kIcon - 2, DimColor(def->body));
-  if (item == kOwGrass)
-    Fill(c, x + 1, y + 6, kIcon - 2, kIcon - 7, DimColor(OwItem(kOwDirt)->body));
-}
-
 // Inventory screen (tickets 017, 030) of player p, with its two pages (ticket 039): Inventory
 // is 4 rows x 8, hotbar on top, cursor, held stack, info strip below, and the equip cell under
 // the grid. Crafting lists the recipes (8 visible rows around the recipe cursor): output icon +
@@ -1049,33 +929,27 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
     int pw = kCraftW, px = kCraftX, py = kCraftY;
     uint8_t visible[256];
     int cursor, n = CraftList(v, visible, &cursor), rows = IntMin(n, kCraftRows), start = CraftStart(n, cursor);
-    Fill(&c, px - 5, kTabY, pw + 10, 40 + py - kTabY + 4 + rows * (kCell + 2), 0xff10141c);
+    Fill(&c, px - 5, kTabY, pw + 10, 40 + py - kTabY + 4 + rows * kCell, 0xff10141c);
     Tabs(&c, 1);
     for (int row = 0; row < rows; row++) {
-      int i = visible[start + row], y = py + row * (kCell + 2);
+      int i = visible[start + row], y = py + row * kCell;
       const OwRecipe *r = &kOwRecipes[i];
       bool can = OwCanCraft(v, r, stations);
       Fill(&c, px, y, pw, kCell, i == v->rcursor ? 0xffffd23f : 0xff3a4150);
       Fill(&c, px + 1, y + 1, pw - 2, kCell - 2, can ? 0xff1e222c : 0xff14161c);
-      if (can)
-        Icon(&c, px + 2, y + 1, r->out);
-      else
-        IconDim(&c, px + 2, y + 1, r->out);
-      Text(&c, px + 16, y + 4, OwItem(r->out)->name, can ? 0xffffffff : 0xff6a6e78);
-      if (r->out_count > 1) Number(&c, px + 88, y + 4, r->out_count, 0xffffd23f);
+      Icon(&c, px + 1, y, r->out, !can);
+      Text(&c, px + 18, y + 4, OwItem(r->out)->name, can ? 0xffffffff : 0xff6a6e78);
+      if (r->out_count > 1) Number(&c, px + 90, y + 4, r->out_count, 0xffffd23f);
       bool near = !r->station || (stations & (1u << r->station));
-      Text(&c, px + 95, y + 4, OwStationName(r->station), near ? 0xff9edcca : 0xffffb765);
+      Text(&c, px + 100, y + 4, r->station == kStationCharm ? "CHARM" : OwStationName(r->station), near ? 0xff9edcca : 0xffffb765);
       for (int j = 0; j < 3 && r->in[j]; j++) {  // Inputs, right to left: icon + count.
-        int ix = px + pw - 27 * (j + 1) + 2;
+        int ix = px + pw - 29 * (j + 1);
         bool have = OwInvCount(v, r->in[j]) >= r->in_count[j];
-        if (have)
-          Icon(&c, ix, y + 1, r->in[j]);
-        else
-          IconDim(&c, ix, y + 1, r->in[j]);
-        Number(&c, ix + 13, y + 4, r->in_count[j], have ? 0xffffffff : 0xff6a6e78);
+        Icon(&c, ix, y, r->in[j], !have);
+        Number(&c, ix + 16, y + 4, r->in_count[j], have ? 0xffffffff : 0xff6a6e78);
       }
     }
-    int footer = py + 4 + rows * (kCell + 2);
+    int footer = py + 4 + rows * kCell;
     const OwRecipe *selected = &kOwRecipes[v->rcursor];
     for (int j = 0; j < 3 && selected->in[j]; j++) {
       int id = selected->in[j], have = OwInvCount(v, id);
@@ -1104,19 +978,18 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
     InvCell(kOwSlots + i, &x, &ey);
     Fill(&c, x, ey, kCell, kCell, v->cursor == 32 + i ? 0xffffd23f : 0xff3a4150);
     Fill(&c, x + 1, ey + 1, kCell - 2, kCell - 2, 0xff1e222c);
-    Icon(&c, x + 1, ey + 1, gear[i]);
-    Text(&c, x + 16, ey + 3, labels[i], 0xffffffff);
+    Icon(&c, x, ey, gear[i], false);
+    Text(&c, x + 18, ey + 4, labels[i], 0xffffffff);
   }
   int focus = v->cursor >= 32 ? gear[v->cursor - 32] : v->item[v->cursor];
   if (focus || v->hcount || v->cursor >= 32)
     snprintf(info, sizeof(info), "%s DEF %d", OwItem(v->hcount ? v->hitem : focus)->name, OwArmor(v));
   for (int i = 0; i < kOwKeyCount; i++) {
-    int x = x0 + 1 + i * 16;
+    int x = (256 - kOwKeyCount * kCell) / 2 + i * kCell;
     bool held = OwStoryHasKey(OwZonePlayer(p), i + 1);
-    const OwItemDef *key = OwItem(kOwItemKey1 + i);
     Fill(&c, x, key_y, kCell, kCell, held ? 0xffffffff : 0xff3a4150);
-    Fill(&c, x + 1, key_y + 1, 12, 12, held ? key->body : 0xff1e222c);
-    Number(&c, x + 5, key_y + 3, i + 1, held ? key->edge : 0xff757d91);
+    Fill(&c, x + 1, key_y + 1, kCell - 2, kCell - 2, 0xff1e222c);
+    Icon(&c, x, key_y, kOwItemKey1 + i, !held);
   }
   if (v->hcount) {  // The held stack rides on the cursor, offset so the slot underneath stays visible.
     int sx, sy;
@@ -1177,7 +1050,6 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
   DrawFortKey(&world, p);
   DrawThrows(&world, p);
   if (OwToolSwingActive(p)) {
-    static const int8_t arc[][2] = {{3, -13}, {7, -11}, {11, -8}, {13, -4}, {13, 1}, {11, 7}};
     const OwSwing *swing = &g_ow.swing[p];
     const OwItemDef *item = OwItem(swing->item);
     int phase = 6 * (item->tool.swing_frames - swing->left) / item->tool.swing_frames;
@@ -1185,7 +1057,7 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
     int dir = (swing->side ? swing->side == 2 : *SmwPlayerCtxByte(p, &player_facing_direction) & 1) ? 1 : -1;
     int x = box.x + (dir < 0 ? box.w : 0) - (int16)mirror_current_layer1_xpos;
     int y = box.y + box.h / 2 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
-    ToolArt(&world, item, x, y, dir, arc[phase][0], arc[phase][1], false);
+    HeldTool(&world, swing->item, x, y, dir, phase);
   }
   int tx, ty;
   bool aimed = g_ow.acts[p].aimed;  // A pointer always shows its tile, red when nothing can be done there.
