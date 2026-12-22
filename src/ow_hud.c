@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "ow_hud.h"
 #include "ow_edit.h"
 #include "ow_cam.h"
@@ -549,6 +550,50 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   if (cam) {  // SMW_OW_CAMTUNE: the live camera values, with lines showing the up/down thresholds.
     Fill(&c, 0, g_ow_cam.up, 6, 1, 0xff40ff40), Fill(&c, 0, g_ow_cam.down, 6, 1, 0xffff4040);
     Text(&c, 8, 8, cam, 0xffffffff);
+  }
+}
+
+// Ticket 137: name tags above the heads of the villagers near the local player, "PIP - TRADER"
+// on the dark plate, in the overlay pass after the world and before the HUD. Render only: reads
+// g_ow.town and the camera, writes pixels; nothing enters the snapshot or the hash.
+static const char *const kNpcNames[32] = {
+    "PIP",    "MOSS",   "TANSY",  "BRAM",   "OLIVE",  "RUFUS",  "FERN",   "SAGE",
+    "DAISY",  "CLOVER", "ROBIN",  "WREN",   "HAZEL",  "MAPLE",  "BIRCH",  "CEDAR",
+    "POPPY",  "LUPIN",  "ASTER",  "IRIS",   "BASIL",  "THYME",  "SPROUT", "NETTLE",
+    "ROSE",   "LILY",   "VINE",   "OAK",    "ELM",    "ASH",    "WILLOW", "BRIAR",
+};
+static const char *const kNpcRoleWords[kNpcRoles] = {"TRADER", "SMITH", "GUIDE", "INNKEEPER"};
+
+void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
+  const OwTown *town = &g_ow.town;
+  if (!town->count)
+    return;
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  for (int i = first; i < first + count && i < 4; i++) {
+    int player = OwZonePlayer(i);
+    if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
+    // The player's centre and feet in window pixels, as the talk target reads them (ow_mode.c).
+    int px = (int16)*(uint16 *)SmwPlayerCtxByte(i, &player_xpos) + 8;
+    int py = (int16)*(uint16 *)SmwPlayerCtxByte(i, &player_ypos) + 32;
+    for (int k = 0; k < town->count; k++) {
+      const OwNpc *a = &town->actors[k];
+      if (a->state == kNpcInside) continue;
+      // The sprite's left and the floor line in window pixels, as SmwDrawTownLine draws them.
+      int nx = (town->left - g_ow.window_x0) * 16 + a->x;
+      int ny = (town->floor - g_ow.window_y0) * 16;
+      if (abs(nx + 8 - px) > 48 || abs(ny - py) > 32) continue;  // 3 tiles across, 2 down.
+      char tag[24];
+      snprintf(tag, sizeof(tag), "%s - %s", kNpcNames[a->id % 32], kNpcRoleWords[a->role % kNpcRoles]);
+      int tw = 6 * (int)strlen(tag) - 1;
+      // The sprite's screen position, then the plate centred over the head, 2 px above it.
+      int bx = nx - (int16)mirror_current_layer1_xpos + 8 - (tw + 2) / 2;
+      int by = ny - 24 - (int16)mirror_current_layer1_ypos - 11;
+      if (bx < 0) bx = 0;
+      if (bx + tw + 2 > 256) bx = 256 - tw - 2;
+      if (by < 0) by = 0;
+      Fill(&c, bx, by, tw + 2, 9, 0xff10141c);
+      Text(&c, bx + 1, by + 1, tag, 0xffffffff);
+    }
   }
 }
 
