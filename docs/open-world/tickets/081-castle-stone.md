@@ -1,6 +1,6 @@
 # 081 — Castle stone and no-build cells
 
-Phase: 11 · Depends on: 037, 041, 080 · Branch: ow/081-castle-stone · Status: todo · Owner: Codex
+Phase: 11 · Depends on: 037, 041, 080 · Branch: ow/081-castle-stone · Status: done · Owner: Codex
 
 Read `docs/open-world/STORY.md` §3 ("Protected walls").
 
@@ -19,3 +19,11 @@ Read `docs/open-world/STORY.md` §3 ("Protected walls").
       it leaves the castle stone.
 - [ ] A frame of the test box, viewed, never committed.
 - [ ] Self-check: 0 mismatches. Online 8/9: 0 "diverged".
+
+## Done and review (Codex via the queue, Claude review, 2026-12-22)
+The queue committed 75f6b07: castle stone (material 21, a darkened stone stand-in), the sparse no-build mask, save
+v15. **Accept.**
+- **Logs:** mining castle stone is refused; placing inside the box is refused and outside works; a bomb leaves the
+  castle stone and breaks the stone next to it.
+- **Checks:** self-check: 0 mismatches. Online: 0 divergences.
+- **My frame:** the `SMW_OW_CASTLESTONE` test box of dark castle stone around Mario.

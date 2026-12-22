@@ -1,6 +1,6 @@
 # 080 — Story state: keys, beaten bosses, castle open
 
-Phase: 11 · Depends on: 036 · Branch: ow/080-story-state · Status: todo · Owner: Codex
+Phase: 11 · Depends on: 036 · Branch: ow/080-story-state · Status: done · Owner: Codex
 
 Read `docs/open-world/STORY.md` §1, §4 and §5.
 
@@ -23,3 +23,11 @@ Read `docs/open-world/STORY.md` §1, §4 and §5.
       be dropped) and the save round trip with an older-version load.
 - [ ] A frame of the inventory with `SMW_OW_KEYS=0x55` (4 keys lit), viewed, never committed.
 - [ ] Self-check: 0 mismatches. Online 8/9: 0 "diverged".
+
+## Done and review (Codex via the queue, Claude review, 2026-12-22)
+The queue committed d15ff12: story state, keys 64-70 in their own slots, save v14. **Accept.**
+- **Codex's checks:** 37 tests pass. The saved story bytes are checked. Self-check: 0 mismatches. Online, with and
+  without keys: 0 divergences.
+- **Keys:** per ST3, awarding a key updates every player's record.
+- **My frame:** the inventory with `SMW_OW_KEYS=0x55`: keys 1, 3, 5 and 7 lit, as numbered colored badges (stand-in
+  art; art request 090).

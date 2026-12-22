@@ -1,6 +1,6 @@
 # 079 — Spike: which stock bosses run in the open world
 
-Phase: 11 · Depends on: 053 · Branch: ow/079-spike-bosses (from ow/int-1222) · Status: todo · Owner: Codex
+Phase: 11 · Depends on: 053 · Branch: ow/079-spike-bosses (from ow/int-1222) · Status: done · Owner: Codex
 
 Read `docs/open-world/STORY.md` §4 and QUESTIONS ST1-ST6.
 
@@ -30,3 +30,14 @@ room**, loaded on entry like SMW's boss doors?
 ## Acceptance
 - [ ] `make -j8` (no warnings) and `make test` pass.
 - [ ] The table covers every candidate, each with a frame and a verdict.
+
+## Done and review (Codex via the queue, Claude review, 2026-12-22)
+The queue committed 060a13b: `SMW_OW_SPAWN=id,x,y`. The results are in [S12](../spikes/S12-bosses.md). **Accept.**
+- **Verdict:**
+  - Every stock boss needs an **arena room**: Big Boo, Reznor, Bowser and all seven Koopalings.
+  - Chargin' Chuck and Sumo Bro run in the world, so they're good bases for hybrid bosses. Banzai Bill needs
+    graphics.
+  - All 13 candidates pass self-check and online.
+- **My frame:** Chuck in the open world next to Mario.
+- **Recommendation for STORY:** hybrid bosses for strongholds 1-4, stock arenas for Big Boo and Reznor at 5-6, a
+  Koopaling arena at 7, and Bowser in the final arena. An arena transition is about 5-8 tickets (S12).
