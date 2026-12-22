@@ -63,6 +63,19 @@ static void CheckVillage(int seed, OwVillage v)
 	CHECK(chests >= v.count / 3 && chests <= (v.count + 2) / 3);
 }
 
+// Ticket 138: names are deterministic, at most 12 letters, all uppercase.
+static void CheckName(int seed, int left)
+{
+	char name[kOwVillageNameSize], again[kOwVillageNameSize];
+	OwVillageName(seed, left, name);
+	int len = (int)strlen(name);
+	CHECK(len > 0 && len <= 12);
+	for (int i = 0; i < len; i++)
+		CHECK(name[i] >= 'A' && name[i] <= 'Z');
+	OwVillageName(seed, left, again);
+	CHECK(!strcmp(name, again));
+}
+
 static void Run(void)
 {
 	CHECK(!OwPassable(kOwCoinBlock) && !OwPassable(kOwUsedBlock));
@@ -89,6 +102,7 @@ static void Run(void)
 			last = center;
 			villages++;
 			CheckVillage(seed, v);
+			CheckName(seed, v.left);
 		}
 		printf("seed %d: %d kingdom columns, %d villages in 100000 columns\n", seed, cols, villages);
 		CHECK(cols >= 600 * villages && cols <= 1000 * villages);

@@ -1,6 +1,7 @@
 #include "ow_village.h"
 #include "ow_decor.h"
 #include "ow_rng.h"
+#include <string.h>
 
 OwVillage OwVillageAt(uint64_t seed, int x)
 {
@@ -134,6 +135,31 @@ int OwNearestVillageStart(uint64_t seed, int x)
 		if (v.count) return v.houses[0].left + 2;
 	}
 	return x;
+}
+
+// Ticket 138: village and outpost names, built from two original syllable tables
+// (no Nintendo place names) and picked by a hash of (seed, left): deterministic,
+// and at most 12 letters because every syllable is at most 6. Pure generation,
+// like the rest of this file; the banner that shows the name is render-side
+// (ow_hud.c), so nothing here enters the snapshot or the hash.
+static const char *const kVillageSyllableA[] = {
+	"MOSS", "FERN", "BRAM", "PIP", "ASH", "WILLOW", "OAK", "ELM",
+	"REED", "SAGE", "HAZEL", "MAPLE", "BIRCH", "CEDAR", "POPPY", "IRIS",
+	"BASIL", "THYME", "ROSE", "LILY", "VINE", "NETTLE", "SPRUCE", "ALDER",
+	"ROWAN", "HOLLY", "IVY", "FEN",
+};
+static const char *const kVillageSyllableB[] = {
+	"DALE", "HOLLOW", "FORD", "STEAD", "BROOK", "WICK", "VALE", "CROFT",
+	"HOLT", "MEAD", "GLEN", "COPSE", "RIDGE", "DOWN",
+};
+
+void OwVillageName(uint64_t seed, int left, char out[kOwVillageNameSize])
+{
+	uint32_t h = OwHash3(seed + 138, left, 0);
+	const char *a = kVillageSyllableA[h % (sizeof kVillageSyllableA / sizeof kVillageSyllableA[0])];
+	const char *b = kVillageSyllableB[(h >> 8) % (sizeof kVillageSyllableB / sizeof kVillageSyllableB[0])];
+	strcpy(out, a);
+	strcat(out, b);
 }
 
 static int HouseTile(OwHouse h, int x, int y, int floor, bool chest)
