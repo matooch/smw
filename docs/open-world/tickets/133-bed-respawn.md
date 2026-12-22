@@ -1,6 +1,6 @@
 # 133 — Sleeping in a bed sets your respawn
 
-Phase: villages · Depends on: 114, 126 · Branch: ow/133-bed-respawn (from ow/int-1222) · Status: todo · Owner: Qwen
+Phase: villages · Depends on: 114, 126 · Branch: ow/133-bed-respawn (from ow/int-1222) · Status: done · Owner: Qwen
 
 `VILLAGES.md` §2: the innkeeper's bed skips the night **and sets your respawn**. 126 did the first part only.
 
@@ -26,3 +26,9 @@ Phase: villages · Depends on: 114, 126 · Branch: ow/133-bed-respawn (from ow/i
 - [ ] Log: script 24 (sleep) with `SMW_OW_KILL=600` (114's debug kill) and **no** claim shows the respawn at the bed.
       Add a log line like 114's `respawn p0 home`.
 - [ ] Self-check during the script: 0 mismatches.
+
+## Done and review (Qwen via the runner, second try, Claude review, 2026-12-22)
+81c8d8f: the bed respawn point in the player records (save v12), with its tests. **Accept.**
+- **My run:** script 24 with `SMW_OW_KILL=600`, no claim: "ow respawn p0 bed at -2123,16", and self-checks give 0
+  mismatches.
+- **Merge:** into `ow/int-1222` this conflicts with 134's save version, which is also v12. Ticket 135 resolves it.

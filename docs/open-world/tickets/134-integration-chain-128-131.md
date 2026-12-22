@@ -1,6 +1,6 @@
 # 134 — Merge the 128-131 chain into int-1222
 
-Phase: integration · Branch: ow/int-1222 (worktree /Users/bigman/Github/smw-ow-1222) · Status: todo · Owner: Codex
+Phase: integration · Branch: ow/int-1222 (worktree /Users/bigman/Github/smw-ow-1222) · Status: done · Owner: Codex
 
 ## State
 `ow/int-1222` has 127 (coin block refill) and 132 (refill table in `world.dat`, save v11) on top of the commit the
@@ -26,3 +26,10 @@ the save format and the zone blob:
 - [ ] No conflict markers. `make -j8` (no warnings) and `make test` pass.
 - [ ] The scripts above all work, with 0 self-check mismatches.
 - [ ] Online: 0 "diverged".
+
+## Done and review (Codex, Claude review, 2026-12-22)
+Codex resolved the conflicts into one save version (v12), and Claude committed it as 045c82e. **Accept.**
+- **Codex's checks:** 36 tests pass; scripts 24-27 work; the two-run refill check works; online to 3,600 gives 0
+  divergences.
+- **My check:** walk self-check: 0 mismatches.
+- **Installed** (045c82e).
