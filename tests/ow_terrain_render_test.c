@@ -37,7 +37,7 @@ static void CheckMaterials(void) {
 	int frame = OwBlobFrame(OwBlobMask(0, 1, 1, 0, 0, 1, 0, 0), 700, 344);
 	for (material = kMatGrass; material <= kMatGlass; material++) {
 		if (!OwNaturalMaterial(material) && !OwCraftedBlock(material)) continue;
-		int source = material == kMatCoal ? kMatIron : material;
+		int source = material == kMatCoal ? kMatIron : material == kMatWood ? kMatClay : material;
 		const OwTerrainPackData *pack = OwTerrainPack(OwMatPackName(OwMatDrawOf(source)->pack));
 		CHECK(pack && pack->registry_id == source);
 		if (!pack) continue;

@@ -26,6 +26,14 @@ static OwChest Roll(uint64_t seed, int x, int y) {
   return c;
 }
 
+bool OwChestPlace(OwChestTable *t, int x, int y) {
+  if (t->used == kChestMax) return false;
+  for (uint32_t i = 0; i < t->used; i++)
+    if (t->entries[i].x == x && t->entries[i].y == y) return false;
+  t->entries[t->used++] = (OwChest){.x = x, .y = y};
+  return true;
+}
+
 OwChest *OwChestOpen(OwChestTable *t, uint64_t seed, int x, int y) {
   for (uint32_t i = 0; i < t->used; i++)
     if (t->entries[i].x == x && t->entries[i].y == y) return &t->entries[i];
@@ -68,7 +76,7 @@ void OwChestMine(OwChests *s, OwInv *v, uint32_t *coins, uint64_t seed, int x, i
     temp = Roll(seed, x, y);
     c = &temp;
   }
-  for (int i = 0; i < kChestSlots; i++) OwChestMove(c, v, coins, 0, i);
+  if (v) for (int i = 0; i < kChestSlots; i++) OwChestMove(c, v, coins, 0, i);
   if (c == &temp) return;
   // The mined tile is now an edit. Compact and fix any other open menus.
   for (int p = 0; p < 4; p++) {

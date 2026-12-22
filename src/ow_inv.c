@@ -62,11 +62,15 @@ void OwInvInput(OwInv *v, uint8_t lr) {
   v->prev = lr;
 }
 
+int OwArmor(const OwInv *v) {
+  static const uint8_t defense[256] = {[76] = 1, 1, 2, 2, 3, [81] = 1, 2, 2, 3, 4};
+  return defense[v->helm] + defense[v->vest];
+}
+
 void OwInvCursor(OwInv *v, int dx, int dy) {
-  if (v->cursor == 32) {  // The equip cell (ticket 030): left/right do nothing; down wraps to row 0, up to row 3.
-    if (dx)
-      return;
-    v->cursor = dy > 0 ? 0 : dy < 0 ? 24 : 32;
+  if (v->cursor >= 32) {
+    if (dy) v->cursor = dy > 0 ? 0 : 24;
+    else v->cursor = 32 + (v->cursor - 32 + dx + 3) % 3;
     return;
   }
   if (dy > 0 && v->cursor / 8 == 3) {  // Down from the last row goes to the equip cell.
@@ -77,20 +81,14 @@ void OwInvCursor(OwInv *v, int dx, int dy) {
 }
 
 void OwInvPick(OwInv *v) {
-  if (v->cursor == 32) {  // The equip cell (ticket 030): only power-up items go in or out.
-    if (!v->hcount) {
-      if (v->equip)  // Nothing held: unequip into the hand.
-        v->hitem = v->equip, v->hcount = 1, v->equip = 0;
-    } else if (OwItemPowerUp(v->hitem)) {
-      if (!v->equip) {  // Equip it; the rest (none: power-ups do not stack) stays held.
-        v->equip = v->hitem;
-        if (--v->hcount == 0)
-          v->hitem = 0;
-      } else if (v->hcount == 1) {  // Swap the held power-up with the equipped one.
-        uint8_t e = v->equip;
-        v->equip = v->hitem, v->hitem = e;
-      }
-    }
+  if (v->cursor >= 32) {
+    uint8_t *slot = v->cursor == 32 ? &v->equip : v->cursor == 33 ? &v->helm : &v->vest;
+    int kind = v->cursor == 32 ? kKindPowerUp : v->cursor == 33 ? kKindHelm : kKindVest;
+    if (v->hcount && (v->hcount != 1 || OwItem(v->hitem)->kind != kind)) return;
+    uint8_t old = *slot;
+    *slot = v->hitem;
+    v->hitem = old;
+    v->hcount = old != 0;
     return;
   }
   int s = v->cursor;
@@ -129,11 +127,26 @@ int OwListMove(int cursor, int dy, int count) {
 }
 
 void OwInvRecipeMove(OwInv *v, int dy) {
-  if (dy)
-    v->rcursor = OwListMove(v->rcursor, dy, kOwRecipeCount);  // Wraps both ways.
+  if (!dy) return;
+  do {
+    v->rcursor = OwListMove(v->rcursor, dy, kOwRecipeCount);
+  } while (!OwRecipeVisible(kOwRecipes[v->rcursor].out));
+}
+
+void OwInvStationMove(OwInv *v, int dx) {
+  if (!dx) return;
+  int station = kOwRecipes[v->rcursor].station;
+  for (int step = 1; step <= kStationCount; step++) {
+    int target = (station + step * dx + kStationCount) % kStationCount;
+    for (int i = 0; i < kOwRecipeCount; i++)
+      if (kOwRecipes[i].station == target && OwRecipeVisible(kOwRecipes[i].out)) {
+        v->rcursor = i;
+        return;
+      }
+  }
 }
 
 void OwInvCraftPick(OwInv *v, uint8_t stations) {
-  if (v->rcursor < (uint8_t)kOwRecipeCount)
+  if (v->rcursor < kOwRecipeCount && OwRecipeVisible(kOwRecipes[v->rcursor].out))
     OwCraft(v, &kOwRecipes[v->rcursor], stations);
 }

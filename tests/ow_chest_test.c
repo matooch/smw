@@ -4,6 +4,15 @@
 
 int main(void) {
   OwChests s = {0};
+  CHECK(OwChestPlace(&s.table, 1, 2));
+  CHECK(!OwChestPlace(&s.table, 1, 2));
+  OwChest empty = {.x = 1, .y = 2};
+  CHECK(!memcmp(OwChestOpen(&s.table, 1, 1, 2), &empty, sizeof(empty)));
+  OwChestMine(&s, NULL, NULL, 1, 1, 2);
+  CHECK(!s.table.used);
+  s.table.used = kChestMax;
+  CHECK(!OwChestPlace(&s.table, 1, 2));
+  s.table.used = 0;
   OwSaveData a = {.seed = 1234}, b;
   OwVillage v = OwVillageAt(a.seed, OwNearestVillageStart(a.seed, 0));
   int x = v.houses[0].right - 3, y = v.floor - 1;

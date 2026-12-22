@@ -31,6 +31,10 @@ int main(void) {
 	a.inv[2].item[8] = kOwItemTorch, a.inv[2].count[8] = 3;
 	a.inv[2].item[9] = kMatCoal, a.inv[2].count[9] = 2;
 	a.clock = 30000;
+	a.inv[2].helm = 80;
+	a.inv[2].vest = 85;
+	a.dialogue.used = 1;
+	a.dialogue.purse[0] = (struct OwPurse){123, -42, {23, 45, 80, 0}};
 	OwVillage v = OwVillageAt(a.seed, OwNearestVillageStart(a.seed, 16));
 	CHECK(OwClaim(&a.claims, 2, &v, v.houses[1].left));
 	CHECK(a.claims.house[2] == 2);
@@ -67,10 +71,11 @@ int main(void) {
 	a.puzzle = (OwPuzzle){.count = 1, .channels = 128, .parts = {{-3, 73, 52, kPuzzleTimed, 7, 2, 0}}};
 	size_t mask_bytes = 2 + kOwPartBytes + 4 + 2 * kOwMaskBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 16);
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 17);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
+	CHECK(OwArmor(&b.inv[2]) == 7);
 	CHECK(!memcmp(&a.puzzle, &b.puzzle, sizeof(a.puzzle)));
 	CHECK(!memcmp(&a.no_build, &b.no_build, sizeof(a.no_build)));
 	CHECK(OwMaskHas(&b.no_build, -1, 0) && OwMaskHas(&b.no_build, 32, 511));
@@ -102,6 +107,20 @@ int main(void) {
 	// Versions 5-10 end with the region list immediately after their fixed records.
 	size_t start = 28 + 4 * 67;
 	size_t tail = 4 + a.nregions * 8 + 4;
+	// Strip only the v17 extension to recover a v16 fixture.
+	memmove(buf + n - tail - kOwMarketBytes, buf + n - tail, tail);
+	n -= kOwMarketBytes;
+	buf[5] = 16;
+	SetChecksum(buf, n);
+	CHECK(!OwSaveParse(buf, n, 1234, &b));
+	CHECK(!b.dialogue.used && !b.inv[2].helm && !b.inv[2].vest);
+	CHECK(!memcmp(a.inv[2].item, b.inv[2].item, kOwSlots));
+	CHECK(!memcmp(a.inv[2].count, b.inv[2].count, kOwSlots));
+	CHECK(!memcmp(&a.chests, &b.chests, sizeof(a.chests)) && b.player[2].keys == a.beaten);
+	CHECK(!memcmp(&a.puzzle, &b.puzzle, sizeof(a.puzzle)) && b.nregions == 2);
+	OwSaveFree(&b);
+	a.dialogue.used = 0;
+	memset(a.dialogue.purse, 0, sizeof(a.dialogue.purse));
 	for (int version = 5; version <= 10; version++) {
 		size_t stride = version == 5 ? 0 : version == 6 ? 12 : 16;
 		size_t mid = (version >= 8 ? kOwDialogueBytes : 0) + (version >= 9 ? kOwClaimBytes : 0) +
@@ -229,6 +248,12 @@ int main(void) {
 		for (size_t i = 0; i < rn; i += 997) { big[i] ^= 1; CHECK(OwRegionParse(big, rn, 1234, &rx2, &ry2, back, &c) != NULL); big[i] ^= 1; }
 		CHECK(OwRegionParse(big, rn - 1, 1234, &rx2, &ry2, back, &c) != NULL);
 		// The full region (every tile) is the file size bound.
+		ed[0].tile = 64;
+		ed[1].tile = 65;
+		ed[2].tile = kMatRope;
+		rn = OwRegionSerialise(1234, rx, ry, ed, 3, big, sizeof(big));
+		CHECK(!OwRegionParse(big, rn, 1234, &rx2, &ry2, back, &c));
+		CHECK(back[0].tile == kMatPlant && back[1].tile == kMatBush && back[2].tile == kMatRope);
 		for (m = 0; m < kOwRegionMaxEdits; m++)
 			ed[m] = (OwEdit){ 256 + (int)(m >> 8), (int)(m & 255), (uint8_t)(m % 16), { 0, 0, 0 } };
 		rn = OwRegionSerialise(1234, 1, 0, ed, m, big, sizeof(big));

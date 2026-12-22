@@ -25,13 +25,15 @@ enum {
 typedef enum OwMat {
 	kMatAir, kMatGrass, kMatDirt, kMatStone, kMatSand, kMatGravel, kMatClay, kMatMud, kMatSnow,
 	kMatIce, kMatCopper, kMatIron, kMatSilver, kMatGold, kMatGem, kMatBedrock,
-	kMatCoal = 19, kMatCount,  // 16-18 are inventory power-ups.
+	kMatCoal = 19,  // 16-18 are inventory power-ups.
 	// Generated structures, outside the natural material range.
 	kMatCastleStone = 21,  // Structure only, no inventory item.
-	kMatBench = 24, kMatFurnace, kMatBrick, kMatGlass,
+	kMatWood = 23, kMatBench = 24, kMatFurnace, kMatBrick, kMatGlass,
+	kMatNova = 31, kMatCount,
 	kMatPlank = 52, kMatRoof, kMatBackWall, kMatDoor, kMatBed, kMatChest, kMatVillageBench,
 	kMatStalk, kMatCap, kMatCoinBlock, kMatUsedBlock,
-	kMatTuft, kMatPlant, kMatBush, kMatEnd
+	kMatStoneBrick = 99, kMatFence, kMatLamp, kMatSign, kMatRope, kMatAnvil, kMatPot, kMatCharmTable,
+	kMatTuft = 160, kMatPlant, kMatBush, kMatEnd
 } OwMat;
 
 static inline int OwFoliage(int id) {
@@ -39,11 +41,12 @@ static inline int OwFoliage(int id) {
 }
 
 static inline int OwCraftedBlock(int id) {
-	return id >= kMatBench && id <= kMatGlass;
+	return (id >= kMatBench && id <= kMatGlass) || (id >= kMatPlank && id <= kMatChest) ||
+	       (id >= kMatStoneBrick && id <= kMatCharmTable);
 }
 
 static inline int OwNaturalMaterial(int id) {
-	return (unsigned)id <= kMatBedrock || id == kMatCoal;
+	return (unsigned)id <= kMatBedrock || id == kMatCoal || id == kMatNova || id == kMatWood;
 }
 
 // Surface family of column x (ticket 055 biome map; the old OwBiome band

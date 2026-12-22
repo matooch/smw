@@ -38,7 +38,7 @@ static void CheckVillage(int seed, OwVillage v)
 		OwHouse h = v.houses[i];
 		CHECK(h.right - h.left >= 5 && h.right - h.left <= 11);
 		CHECK(!OwPassable(OwGenTile(seed, h.left, h.top)));
-		CHECK(OwDigFrames(kMatRoof, 51) < 0 && OwDigFrames(kMatPlank, 51) < 0);
+		CHECK(!OwCanBuild(&(OwClaims){0}, 0, &v, h.left, h.top));
 		CHECK(v.floor - h.top >= 4 && v.floor - h.top <= 7);
 		CHECK(h.left > (i ? v.houses[i - 1].right : v.left) && h.right < v.right);
 		int seen[kMatEnd] = {0};
@@ -53,7 +53,7 @@ static void CheckVillage(int seed, OwVillage v)
 				else
 					CHECK(OwPassable(m));
 				if (m < kMatEnd) seen[m]++;
-				CHECK(OwDigFrames(m, 51) < 0);
+				CHECK(!OwCanBuild(&(OwClaims){0}, 0, &v, x, y));
 			}
 		}
 		CHECK(seen[kMatDoor] == 4 && seen[kMatBackWall] > 0);

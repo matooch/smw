@@ -39,7 +39,7 @@ static void TestTools(void) {
 	CHECK(OwDigFrames(kMatCastleStone, 51) == -1);
 	CHECK(OwBlastProtectedTile(kMatBedrock) && !OwBlastProtectedTile(kMatStone));
 	for (int t = kMatPlank; t <= kMatVillageBench; t++)
-		CHECK(OwBlastProtectedTile(t));
+		CHECK(OwBlastProtectedTile(t) == (t == kMatVillageBench));
 	for (int id = 40; id <= 51; id++) {
 		const OwItemDef *item = OwItem(id);
 		int tier = id % 4 + 1;
@@ -76,9 +76,10 @@ static void TestThrows(void) {
 TEST_MAIN(
 	TestThrows();
 	TestTools();
-	for (int block = 0; block <= kOwItemIdMax; block++)
+	for (int block = 0; block <= 70; block++)
 		for (int selected = 0; selected <= kOwItemIdMax; selected++)
-			CHECK(OwDigFrames(block, selected) == LegacyFrames(block, selected));
+			if (block != 23 && block != 31 && (block < 52 || block > 57))
+				CHECK(OwDigFrames(block, selected) == LegacyFrames(block, selected));
 	for (int id = 4; id <= 9; id++) CHECK(OwItemIsBlock(id) && OwItem(id)->max_stack == 99);
 	for (int tier = 1; tier <= 4; tier++) {
 		int id = kOwItemCopperSword + tier - 1;
@@ -134,9 +135,9 @@ TEST_MAIN(
 		CHECK(m && owners == 1);
 	}
 	// Unknown ids (the gaps, above the table, 0) are kKindNone rows, never NULL.
-	CHECK(OwItem(0)->kind == kKindNone && OwItemIsBlock(kMatCoal) && OwItem(23)->kind == kKindNone);
-	CHECK(OwItem(31)->kind == kKindNone && OwItem(kOwItemBomb)->max_stack == 20);
-	CHECK(OwItem(52)->kind == kKindNone && OwItem(255)->kind == kKindNone);
+	CHECK(OwItem(0)->kind == kKindNone && OwItemIsBlock(kMatCoal) && OwDigFrames(23, 44) == 5);
+	CHECK(OwDigFrames(31, 50) == -1 && OwDigFrames(31, 51) == 18 && OwDigFrames(31, 75) == 15 && OwItem(kOwItemBomb)->max_stack == 20);
+	CHECK(OwItemIsBlock(52) && OwItem(255)->kind == kKindNone);
 	CHECK(OwItem(255) != NULL);
 	// OwDigFrames (ticket 037): -1 when undiggable, otherwise hardness / (1 + pick tier), at least 2.
 	CHECK(OwDigFrames(kOwDirt, 0) == 8);          // Dirt, bare hands.

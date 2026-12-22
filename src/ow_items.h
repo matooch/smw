@@ -8,7 +8,7 @@
 // here and a new block or item is one table row.
 #include <stdint.h>
 
-typedef enum OwKind { kKindNone, kKindBlock, kKindMaterial, kKindPowerUp, kKindTool, kKindKey } OwKind;
+typedef enum OwKind { kKindNone, kKindBlock, kKindMaterial, kKindPowerUp, kKindTool, kKindKey, kKindHelm, kKindVest } OwKind;
 
 enum { kOwItemGlass = 27, kOwItemHammer, kOwItemBoomerang, kOwItemBomb, kOwItemCopperSword = 36, kOwItemCopperShovel = 40, kOwItemCopperAxe = 44 };
 typedef enum OwToolKind { kToolNone, kToolDig, kToolMelee, kToolThrow, kToolBomb } OwToolKind;
@@ -23,14 +23,14 @@ typedef struct OwItemDef {
   const char *name;    // Upper case, <= 12 chars, drawn by the HUD font.
   uint8_t kind, max_stack, hardness;  // hardness: dig frames with bare hands (0 = cannot dig, e.g. bedrock).
   uint8_t power_up;    // SMW power-up 1/2/3 for kKindPowerUp.
-  uint8_t tool_tier;   // tools: 1 copper .. 4 gold; ores/blocks: tier needed to dig (0 = any).
+  uint8_t tool_tier;   // tools: 1 copper .. 5 nova; ores/blocks: tier needed to dig (0 = any).
   uint16_t map16;      // game tile for blocks that have one today (0 = none yet).
   uint32_t body, edge;  // icon colors 0xAARRGGBB.
   OwToolDef tool;
   uint8_t dig_groups;  // A bench accepts both axes and picks.
 } OwItemDef;
 
-enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemIdMax = 70 };  // The highest id with a row; above it OwItem returns a kKindNone row.
+enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemIdMax = 141 };  // The highest id with a row; above it OwItem returns a kKindNone row.
 
 const OwItemDef *OwItem(uint8_t id);  // Never NULL: unknown ids return a kKindNone row.
 

@@ -19,11 +19,11 @@ typedef enum OwTile {
 	kOwTorch = 20,
 	kOwPlank = kMatPlank, kOwRoof, kOwBackWall, kOwDoor, kOwBed, kOwChest, kOwVillageBench, kOwStalk, kOwCap,
 	kOwCoinBlock = kMatCoinBlock, kOwUsedBlock = kMatUsedBlock,
-	kOwTuft = kMatTuft, kOwPlant, kOwBush
+	kOwTuft = kMatTuft, kOwPlant = kMatPlant, kOwBush
 } OwTile;
 
 static inline int OwPassable(int t) {
-	return t == kOwAir || t == kOwTorch || OwFoliage(t) || (t >= kOwBackWall && t <= kOwCap);
+	return t == kOwAir || t == kMatWood || (t >= kMatLamp && t <= kMatRope) || t == kOwTorch || OwFoliage(t) || (t >= kOwBackWall && t <= kOwCap);
 }
 
 // Ground or side walls carry a torch. A neighbouring back wall can

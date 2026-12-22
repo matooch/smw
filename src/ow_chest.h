@@ -24,6 +24,7 @@ typedef struct {
 } OwChests;
 
 bool OwChestAccess(const OwClaims *claims, int player, uint64_t seed, int x, int y);
+bool OwChestPlace(OwChestTable *table, int x, int y);
 OwChest *OwChestOpen(OwChestTable *table, uint64_t seed, int x, int y);
 void OwChestMove(OwChest *chest, OwInv *inv, uint32_t *coins, int side, int row);
 void OwChestMine(OwChests *state, OwInv *inv, uint32_t *coins, uint64_t seed, int x, int y);

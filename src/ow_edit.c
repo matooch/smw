@@ -104,7 +104,12 @@ static void DetachTorches(int player, int x, int y) {
 }
 
 static bool BreakTile(int player, int x, int y) {
+  int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
+  bool chest = OwTileAt(wx, y) == kOwChest;
   if (!ClearTile(x, y)) return false;
+  if (chest)
+    OwChestMine(&g_ow.chests, player < 0 ? NULL : &g_ow.inv[player],
+                player < 0 ? NULL : &g_ow.coins[player], g_ow.seed, wx, wy);
   DetachTorches(player, x, y);
   return true;
 }
@@ -162,9 +167,9 @@ bool OwEditAllowed(int slot, int tx, int ty) {
   return OwCanBuild(&g_ow.claims, OwZonePlayer(slot), &v, x, g_ow.window_y0 + ty);
 }
 
-// Structures have no inventory item. Use dirt hardness and no drop.
+// Village benches have no inventory row.
 int OwMineFrames(uint8_t tile, uint8_t tool) {
-  return OwDigFrames(tile >= kOwPlank && tile <= kOwVillageBench ? kOwDirt : tile, tool);
+  return OwDigFrames(tile == kOwVillageBench ? kOwDirt : tile, tool);
 }
 
 // Ticket 037: a fresh Y press (press1 bit 0x40) while aiming at a solid, diggable block starts the mine.
@@ -225,9 +230,6 @@ static void OwMineContinue(int player, int tx, int ty) {
     g_ow.mine_left[player] = 0;
     if (OwMineLog())
       printf("ow mine break p%d x %d tile %d,%d item %d\n", player, player_xpos, tx, ty, tile), fflush(stdout);
-    if (tile == kOwChest)
-      OwChestMine(&g_ow.chests, &g_ow.inv[player], &g_ow.coins[player], g_ow.seed,
-                  g_ow.window_x0 + tx, g_ow.window_y0 + ty);
     if (OwItem(tile)->max_stack)
       OwInvAdd(&g_ow.inv[player], tile);  // Full: the block is lost.
   }
@@ -262,11 +264,16 @@ static void OwPlace(int player, int tx, int ty) {
   }
   if (getenv("SMW_OW_TRACE"))
     printf("ow place p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
+  bool chest = OwInvSelectedItem(inv) == kOwChest;
+  OwChestTable *table = &g_ow.chests.table;
+  if (chest && !OwChestPlace(table, g_ow.window_x0 + tx, g_ow.window_y0 + ty)) return;
   if (OwSetTile(tx, ty, OwTileToMap16(OwInvSelectedItem(inv)))) {
     if (OwMineLog())
       printf("ow placed at %d,%d\n", g_ow.window_x0 + tx, g_ow.window_y0 + ty);
     OwInvTakeSelected(inv);
     g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
+  } else if (chest) {
+    table->entries[--table->used] = (OwChest){0};
   }
 }
 
@@ -285,14 +292,20 @@ OwToolRect OwToolHitBox(int player) {
   return (OwToolRect){right ? x + 14 : x + 2 - reach, center - 8, reach, 16};
 }
 
-// Instant, no drop. Use the same window and journal path as mining.
-static void CutFoliage(OwToolRect box) {
+// Cut plants yield two fiber. Use the same window and journal path as mining.
+static void CutFoliage(int player, OwToolRect box) {
   for (int y = box.y >> 4; y <= (box.y + box.h - 1) >> 4; y++)
     for (int x = box.x >> 4; x <= (box.x + box.w - 1) >> 4; x++) {
       if ((unsigned)x >= kOwWindowW || (unsigned)y >= kOwWindowH)
         continue;
       int wx = g_ow.window_x0 + x;
-      if (OwFoliage(OwTileAt(wx, y)) && OwSetTile(x, y, kMap16Blank) && OwMineLog())
+      int tile = OwTileAt(wx, y);
+      if (!OwFoliage(tile) || !OwEditAllowed(player, x, y) || !OwSetTile(x, y, kMap16Blank)) continue;
+      if (tile != kOwBush) {
+        OwInvAdd(&g_ow.inv[player], 90);
+        OwInvAdd(&g_ow.inv[player], 90);
+      }
+      if (OwMineLog())
         printf("ow cut f%u at %d,%d\n", g_ow.clock, wx, g_ow.window_y0 + y);
     }
 }
@@ -309,7 +322,7 @@ static bool HammerImpact(int player, OwFlight *f, OwToolRect box) {
       int wx = g_ow.window_x0 + x;
       int tile = OwTileAt(wx, y);
       if (OwFoliage(tile) && AimTile(x, y) >= 0 && OwEditAllowed(player, x, y)) {
-        CutFoliage((OwToolRect){x * 16, y * 16, 16, 16});
+        CutFoliage(player, (OwToolRect){x * 16, y * 16, 16, 16});
         return true;
       }
       if (OwPassable(tile))
@@ -367,6 +380,8 @@ static int BombPlayers(void) {
 
 // The rack follows its owner between zones. Recheck current claims at detonation.
 static bool OwBlastProtected(int slot, int x, int y) {
+  int tile = OwTileAt(x, y - g_ow.window_y0);
+  if (tile >= kOwPlank && tile <= kOwChest && tile == OwGenTile(g_ow.seed, x, y)) return true;
   return !OwEditAllowed(slot, x - g_ow.window_x0, y - g_ow.window_y0) ||
          OwBlastProtectedTile(OwTileAt(x, y - g_ow.window_y0));
 }
@@ -545,7 +560,7 @@ void OwPlayerEdit(int player) {
   }
   if (g_ow.puzzle.count && !g_ow.inv[player].open) PuzzleWalk();
   if (player_current_power_up == 2 && timer_active_cape_spin)
-    CutFoliage((OwToolRect){player_xpos - 16, player_ypos + 8, 48, 24});
+    CutFoliage(player, (OwToolRect){player_xpos - 16, player_ypos + 8, 48, 24});
   int tx, ty;
   OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, (io_controller_hold1 & 8) != 0,
               (io_controller_hold1 & 4) != 0, player_current_power_up != 0, &tx, &ty);
@@ -559,7 +574,7 @@ void OwPlayerEdit(int player) {
       swing->left = OwItem(swing->item)->tool.swing_frames;
     OwToolRect box = OwToolHitBox(player);
     OwToolAttack(swing->item, &swing->hits, box);
-    CutFoliage(box);
+    CutFoliage(player, box);
     return;
   }
   // A fresh Y press starts the mine; a running mine only continues (no restart on a re-run frame).

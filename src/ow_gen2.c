@@ -124,10 +124,11 @@ enum {
 typedef struct GenOre {
 	int y0, y1;
 	int kindLo, kindHi;  // Cell kind-hash band for this ore (of 65536)
-	int gate;            // Density gate threshold (higher = rarer)
+	int gate;            // Density gate threshold (higher = more veins)
+	OwMat material;
 } GenOre;
 
-// Table order matches the material enum: kMatCopper .. kMatGem.
+// Depth bands are ordered by their start and end rows.
 // 048 targets kept: share of stone in the ore's own depth band, copper
 // 1.5-3%, iron 1-2%, silver 0.5-1.2%, gold 0.3-0.8%, gem 0.05-0.2%, with a
 // strict count order copper > iron > silver > gold > gem.
@@ -140,11 +141,12 @@ typedef struct GenOre {
 // fixes the strict count order with margin (copper ~12k tiles > iron ~7k >
 // silver ~5k > gold ~3k > gem ~0.3k).
 static const GenOre kOres[] = {
-	{ 130, 250,     0, 29491, 49152 },  // copper: most common
-	{ 180, 350, 29491, 45875, 49152 },  // iron
-	{ 250, 450, 45875, 55705, 48300 },  // silver
-	{ 330, 500, 55705, 62259, 51900 },  // gold
-	{ 420, 500, 62259, 65536, 20900 }   // gems: rarest
+	{ 130, 250,     0, 29491, 49152, kMatCopper },  // copper: most common
+	{ 180, 350, 29491, 45875, 49152, kMatIron },  // iron
+	{ 250, 450, 45875, 55705, 48300, kMatSilver },  // silver
+	{ 330, 500, 55705, 62259, 51900, kMatGold },  // gold
+	{ 420, 500, 62259, 65536, 20900, kMatGem },  // gems: rarest
+	{ 450, 507,     0, 29491,  8600, kMatNova }   // nova shares the copper hash band
 };
 enum { kOreCount = (int)(sizeof(kOres) / sizeof(kOres[0])) };
 
@@ -238,7 +240,7 @@ static OwMat GenBaseMat(uint64_t seed, int x, int y, int surf, OwGenVariant vari
 // ~2-3.5% of the whole underground since snow is only ~16-27% of columns).
 static OwMat GenStonePatch(uint64_t seed, int x, int y, OwGenVariant variant)
 {
-	if (y >= 40 && y <= 150 && OwHash3(seed + 0xC0A1u, x, y) % 128 == 0)
+	if (y >= 40 && y <= 250 && OwHash3(seed + 0xC0A1u, x, y) % 160 == 0)
 		return kMatCoal;
 	int32_t g = GenFractal2(seed + 0x6A09E667u, x, y, kGenPatchScale, 2);
 	if (g > 23424) return kMatGravel;
@@ -382,7 +384,7 @@ static OwMat GenOreAt(uint64_t seed, int x, int y)
 			int kindHash = (int)(h >> 16);  // 16 bits: which ore band
 			int kind = -1;
 			for (int o = 0; o < kOreCount; o++) {
-				if (kindHash >= kOres[o].kindLo && kindHash < kOres[o].kindHi) {
+				if (y >= kOres[o].y0 && y <= kOres[o].y1 && kindHash >= kOres[o].kindLo && kindHash < kOres[o].kindHi) {
 					kind = o;
 					break;
 				}
@@ -440,7 +442,7 @@ static OwMat GenOreAt(uint64_t seed, int x, int y)
 					continue;
 			}
 			if (x == ox && y == oy)
-				return (OwMat)(kMatCopper + kind);
+				return kOres[kind].material;
 			// Horizontal arm: from the centre toward the cell centre,
 			// clamped to the cell. hdir picks the side (offsets are 0..3,
 			// so the arm always has room inside the 8-wide cell).
@@ -453,7 +455,7 @@ static OwMat GenOreAt(uint64_t seed, int x, int y)
 			if (hx1 > cx * kGenCell + 7) hx1 = cx * kGenCell + 7;
 			if (hx0 < cx * kGenCell) hx0 = cx * kGenCell;
 			if (y == oy && x >= hx0 && x <= hx1)
-				return (OwMat)(kMatCopper + kind);
+				return kOres[kind].material;
 			// Vertical arm: from the centre toward the cell centre.
 			int vdir = (oy < cy * kGenCell + 3) ? 1 : -1;
 			int vy0 = oy, vy1 = oy;
@@ -464,7 +466,7 @@ static OwMat GenOreAt(uint64_t seed, int x, int y)
 			if (vy1 > cy * kGenCell + 7) vy1 = cy * kGenCell + 7;
 			if (vy0 < cy * kGenCell) vy0 = cy * kGenCell;
 			if (x == ox && y >= vy0 && y <= vy1)
-				return (OwMat)(kMatCopper + kind);
+				return kOres[kind].material;
 		}
 	}
 	return kMatCount;

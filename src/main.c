@@ -403,17 +403,19 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
   int x0 = left >> 12, y0 = top >> 12;
   int cols = ((left + width * scale * step) >> 12) - x0 + 2;
   int rows = ((top + height * scale * step) >> 12) - y0 + 2;
-  enum { W = kGameMenuMaxWidth * 2 / 16 + 3, H = 34, R = kOwLightRadius };
+  enum { W = kGameMenuMaxWidth * 2 / 16 + 3, H = 34, R = kOwLampRadius };
   assert(cols <= W && rows <= H);
   OwTint palette[257];
   for (int i = 0; i <= 256; i++) palette[i] = OwLitTint(t, i);
   uint16 light[H][W] = {0};
   for (int y = -R; y < rows + R; y++)
     for (int x = -R; x < cols + R; x++) {
-      if (!OwTorchAt(g_ow.window_x0 + x0 + x, y0 + y)) continue;
+      int source = OwLightAt(g_ow.window_x0 + x0 + x, y0 + y);
+      if (!source) continue;
+      int radius = source == kMatLamp ? kOwLampRadius : kOwLightRadius;
       for (int j = IntMax(0, y - R); j < IntMin(rows, y + R + 1); j++)
         for (int i = IntMax(0, x - R); i < IntMin(cols, x + R + 1); i++)
-          light[j][i] = IntMax(light[j][i], OwLightStrength(i - x, j - y));
+          light[j][i] = IntMax(light[j][i], OwLightFalloff(i - x, j - y, radius));
     }
   for (int y = 0; y < height * scale; y++) {
     uint32 *out = (uint32 *)(pixel_buffer + (size_t)y * pitch);
