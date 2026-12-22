@@ -1,6 +1,6 @@
 # 164 — A livelier overworld: stacked hills, things to jump on, scenery
 
-Phase: 3 · Depends on: 144, 155 · Branch: ow/164-lively-overworld (from ow/int-1222) · Status: in progress · Owner: Opus
+Phase: 3 · Depends on: 144, 155 · Branch: ow/164-lively-overworld (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Owner, 2026-12-22: "add more set dressing and stacked hills throughout. The overworld is currently very boring. should more more
 hills and things to jump on. it is mario after all."
