@@ -1,74 +1,88 @@
 #include "ow_spawn.h"
+#include "ow_gen2.h"
 #include "ow_village.h"
 #include "ow_rng.h"
 #include <stddef.h>
+
+int OwSpawnBiome(uint64_t seed, int x, int y)
+{
+	OwBiomeLayer layer = OwLayerAt(x, y, OwSurface2(seed, x));
+	if (layer != kOwLayerSurface && layer != kOwLayerAboveSurface)
+		return kOwBiomeCave;
+	OwSurfaceFamily family = OwSurfaceBiome(seed, x);
+	if (family == kSurfaceForest) return kOwBiomeForest;
+	if (family == kSurfacePlains) {
+		OwGenVariant variant = OwColumnVariant(seed, x);
+		if (variant == kVariantDesert) return kOwBiomeDesert;
+		if (variant == kVariantSnow) return kOwBiomeSnow;
+	}
+	return kOwBiomePlains;
+}
+
+int OwCaveSpawnRow(const uint8_t *column, int height, int playerRow, bool ceiling)
+{
+	// Nearest first, favour the upper row on ties. The second free tile
+	// is above a walker or below a hanging bat.
+	int step = ceiling ? -1 : 1;
+	for (int i = 0; i <= 20; i++) {
+		int row = playerRow + (i % 2 ? -(i + 1) / 2 : i / 2);
+		if (row > 0 && row < height - 1 && column[row] == kSpawnFree &&
+		    column[row - step] == kSpawnFree && column[row + step] == kSpawnSolid)
+			return row;
+	}
+	return -1;
+}
 
 // Enemy tables (ticket 040). HP stays in 1-6 and damage in 2-8; the cave table skews to the tough
 // end ("tougher underground"). weight is the relative spawn chance inside one table.
 static const OwEnemyDef kOwTablePlains[] = {
 	{ kOwSprGoomba, 1, 2, 6 },
 	{ kOwSprKoopaGreen, 2, 3, 3 },
-	{ kOwSprRex, 4, 6, 1 },
 };
 static const OwEnemyDef kOwTableForest[] = {
 	{ kOwSprGoomba, 1, 2, 5 },
 	{ kOwSprKoopaRed, 3, 4, 3 },
-	{ kOwSprMontyMole, 3, 5, 2 },
 };
 static const OwEnemyDef kOwTableDesert[] = {
 	{ kOwSprSpiny, 3, 5, 4 },
 	{ kOwSprBobOmb, 1, 7, 3 },
-	{ kOwSprBuzzyBeetle, 3, 3, 3 },
 };
 static const OwEnemyDef kOwTableSnow[] = {
-	{ kOwSprBuzzyBeetle, 3, 3, 4 },
 	{ kOwSprKoopaRed, 3, 4, 3 },
 	{ kOwSprSpiny, 3, 5, 3 },
 };
-// Cave: Buzzy Beetle, Swooper, Dry Bones, Monty Mole; Chargin' Chuck rare (weight 1 of 14).
+// Only Chuck has matching graphics in the current open-world sprite banks.
 static const OwEnemyDef kOwTableUnderground[] = {
-	{ kOwSprBuzzyBeetle, 4, 4, 5 },
-	{ kOwSprSwooper, 3, 5, 3 },
-	{ kOwSprDryBones, 5, 6, 3 },
-	{ kOwSprMontyMole, 4, 5, 2 },
 	{ kOwSprCharginChuck, 6, 8, 1 },
 };
-static const OwEnemyDef *const kOwSurfaceTables[kOwBiomeCount] = {
-	kOwTablePlains, kOwTableForest, kOwTableDesert, kOwTableSnow,
+#define OW_TABLE(a) { a, (int)(sizeof(a) / sizeof((a)[0])) }
+static const struct {
+	const OwEnemyDef *entries;
+	int count;
+} kTables[] = {
+	[kOwBiomePlains] = OW_TABLE(kOwTablePlains),
+	[kOwBiomeForest] = OW_TABLE(kOwTableForest),
+	[kOwBiomeDesert] = OW_TABLE(kOwTableDesert),
+	[kOwBiomeSnow] = OW_TABLE(kOwTableSnow),
+	[kOwBiomeCave] = OW_TABLE(kOwTableUnderground),
 };
-
-#define OW_ARRAY_N(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
 const OwEnemyDef *OwEnemyTable(int biome, bool underground, int *count)
 {
-	const OwEnemyDef *t;
-	int n;
-	if (underground) {
-		t = kOwTableUnderground;
-		n = OW_ARRAY_N(kOwTableUnderground);
-	} else if (biome < 0 || biome >= kOwBiomeCount) {
+	if (underground) biome = kOwBiomeCave;
+	else if ((unsigned)biome >= kOwBiomeCount) {
 		if (count) *count = 0;
 		return NULL;
-	} else {
-		t = kOwSurfaceTables[biome];
-		n = OW_ARRAY_N(kOwTablePlains);  // every surface table has 3 entries
 	}
-	if (count) *count = n;
-	return t;
+	if (count) *count = kTables[biome].count;
+	return kTables[biome].entries;
 }
 
 const OwEnemyDef *OwEnemyBySprite(uint8_t sprite)
 {
-	int b, i;
-	const OwEnemyDef *t;
-	for (b = 0; b < kOwBiomeCount; ++b) {
-		t = kOwSurfaceTables[b];
-		for (i = 0; i < OW_ARRAY_N(kOwTablePlains); ++i)
-			if (t[i].sprite == sprite) return &t[i];
-	}
-	t = kOwTableUnderground;
-	for (i = 0; i < OW_ARRAY_N(kOwTableUnderground); ++i)
-		if (t[i].sprite == sprite) return &t[i];
+	for (int b = 0; b <= kOwBiomeCave; b++)
+		for (int i = 0; i < kTables[b].count; i++)
+			if (kTables[b].entries[i].sprite == sprite) return &kTables[b].entries[i];
 	return NULL;
 }
 
