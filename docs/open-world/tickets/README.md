@@ -166,3 +166,15 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 088 | Ghost houses and side strongholds (optional, puzzle-first, rewards) | 083, 084 | content — to write |
 | 089 | Bowser's castle: 7-key door, castle run, final fight | 087 | content — to write |
 | 090 | Art requests: castle stone, puzzle blocks, doors, key icons | — | art (TILESET_PIPELINE §9) — to write |
+
+## World gaps and PC controls (2026-12-22)
+Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CONTROLS.md).
+
+| # | Ticket | Depends on | Owner |
+|---|---|---|---|
+| 140 | [Merge the story chain](140-merge-story-chain.md) | 079-083 | done (Claude) |
+| 141 | [Enemies by biome and in caves](141-biome-spawns.md) | 140 | Codex queue |
+| 142 | [Torches: craft, place, light](142-torches.md) | 141 | Codex queue |
+| 143 | [Crash-safe world saves](143-crash-safe-saves.md) | 142 | Codex queue |
+| 144 | [Underground biomes and liquids](144-living-biomes.md) | 140 | Opus |
+| 145 | [PC controls: input, mouse aim, triggers](145-pc-input.md) | 140 | Opus |
