@@ -46,11 +46,13 @@ typedef struct OwState {
   uint8_t respawn_who;      // Player + 1 whose respawn needs the window moved to the surface (ticket 103), done at the next frame start; 0 = none.
   uint16_t respawn_y0;      // The window_y0 to move to.
   uint16_t respawn_ypos;    // That player's ypos in the new window.
+  uint8_t bed_return;       // A zone respawn uses the bed point, not the claimed house (ticket 133); set by OwRespawn, cleared by OwReturnHome.
   int32_t spawn_x;          // World column of the start position (ticket 027); deaths respawn there.
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   OwDialogue dialogue;
   OwClaims claims;
   uint8_t sleeping[4];       // In a village bed at night (ticket 126), indexed like claims; wakes on any button.
+  OwBeds beds;               // Per-player bed respawn point (ticket 133), set when sleeping, used when respawning without a claim.
   OwRaids raids;
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwRaider raider[12];

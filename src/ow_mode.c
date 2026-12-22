@@ -51,9 +51,9 @@ bool OwIsResident(int player, int32_t village) {
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(bed_return); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(sleeping); X(raids);
+  X(dialogue); X(claims); X(sleeping); X(beds); X(raids);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -73,9 +73,9 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(bed_return); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(sleeping); X(raids);
+  X(dialogue); X(claims); X(sleeping); X(beds); X(raids);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -393,9 +393,39 @@ void OwPlayerHurt(int damage) {
   }
 }
 
+// Ticket 133: respawn at the player's bed point (OwRespawn has checked the bed tile is still a bed).
+// Like a claimed house, a distant bed gets its own window; the player stands on the bed's floor row.
+static void OwReturnBed(int player) {
+  int x = g_ow.beds.x[player], floor = g_ow.beds.y[player];
+  bool reload = x < g_ow.window_x0 || x >= g_ow.window_x0 + kOwWindowW ||
+                floor < g_ow.window_y0 + 3 || floor >= g_ow.window_y0 + kOwWindowH - 4;
+  if (reload) {
+    if (!g_ow_zones) OwFlushWindow();  // Zones already journal each edit.
+    g_ow.window_y0 = OwStartY0(g_ow.seed, x);
+    OwLoadWindow((x & ~(kOwRebaseCols - 1)) - kOwRebaseCols);
+    for (int k = 0; k < 12; k++)
+      spr_current_status[k] = g_ow.spr_hp[k] = 0;
+  }
+  int row = floor - g_ow.window_y0;
+  player_xpos = player_current_xpos = (x - g_ow.window_x0) * 16;
+  player_ypos = player_current_ypos = row * 16 - 32;
+  if (reload || g_ow_zones || !g_simultaneous_coop) {
+    mirror_current_layer1_xpos = misc_layer1_pos[0].x = player_xpos > 128 ? player_xpos - 128 : 0;
+    mirror_current_layer1_ypos = misc_layer1_pos[0].y = player_ypos > 112 ? player_ypos - 112 : 0;
+    InitializeLevelLayer1And2Tilemaps();
+  }
+  if (OwHurtLog())
+    printf("ow respawn p%d bed at %d,%d\n", player, x, floor), fflush(stdout);
+}
+
 // Keep a nearby death in the current window. A distant home gets its own
 // window between frames, after the zone has separated the returning player.
 void OwReturnHome(int player) {
+  if (g_ow.bed_return) {  // Ticket 133: a zone respawn queued for the bed point, not a claimed house.
+    g_ow.bed_return = 0;
+    OwReturnBed(player);
+    return;
+  }
   OwVillage v = OwVillageAt(g_ow.seed, g_ow.claims.left[player]);
   OwHouse h = v.houses[g_ow.claims.house[player] - 1];
   int x = h.left + (h.right - h.left) / 2;
@@ -448,6 +478,27 @@ void OwRespawn(void) {
     else
       OwReturnHome(player);
     return;
+  }
+  // Ticket 133: no claim, but the player slept in a bed: respawn at the bed. A mined or blasted
+  // bed tile is gone: the point is ignored and cleared, and the respawn falls through to the spawn.
+  if (g_ow.beds.valid[player]) {
+    if (OwTileAt(g_ow.beds.x[player], g_ow.beds.y[player] - 1) != kOwBed) {
+      g_ow.beds.valid[player] = 0;
+      if (OwHurtLog())
+        printf("ow respawn p%d: bed at %d,%d is gone\n", player, g_ow.beds.x[player], g_ow.beds.y[player]), fflush(stdout);
+    } else {
+      g_ow.dialogue.player[player] = (OwTalk){0};
+      OwHpFill(&g_ow.hp[p]);
+      player_xspeed = player_yspeed = player_current_state = 0;
+      timer_player_hurt = 127;
+      if (g_ow_zones) {
+        g_ow.bed_return = 1;
+        OwZoneReturnHome(player);
+      } else {
+        OwReturnBed(player);
+      }
+      return;
+    }
   }
   int t;
   if (g_ow.spawn_x >= g_ow.window_x0 && g_ow.spawn_x < g_ow.window_x0 + kOwWindowW)
@@ -595,13 +646,18 @@ bool OwXHeld(void) { return (io_controller_hold2 & 0x40) != 0; }
 
 // Ticket 126: a bed tile at the loaded player's feet or directly beside them. Beds stand in village houses
 // one tile above the floor (ow_village.c HouseTile), and are passable, so the player can stand in one.
-static bool OwAtBed(void) {
-  int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
-  int row = ((int16)player_ypos + 32) >> 4;  // The floor row under the feet; the bed is one row above it.
+// Ticket 133: *col and *row (when not NULL) get the bed's world column and the floor row under it
+// (the bed tile is one row above), the bed respawn point.
+static bool OwAtBed(int *col, int *row) {
+  int c = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
+  int r = ((int16)player_ypos + 32) >> 4;  // The floor row under the feet; the bed is one row above it.
   for (int dy = -1; dy <= 0; dy++)
     for (int dx = -1; dx <= 1; dx++)
-      if (OwTileAt(col + dx, row + dy) == kOwBed)
+      if (OwTileAt(c + dx, r + dy) == kOwBed) {
+        if (col) *col = c + dx;
+        if (row) *row = r + dy + 1;  // The floor row; the bed tile is at row - 1.
         return true;
+      }
   return false;
 }
 
@@ -615,6 +671,7 @@ void OwPlayerInput(int p) {
   if (g_ow.active && !player_current_state)  // The equip slot is the power-up, every frame (ticket 029): hits never take it away.
     player_current_power_up = OwItemPowerUp(v->equip);
   uint8_t was = v->open, press = io_controller_press1;  // Raw pad, before the mask below: the screen's controls.
+  int bed_col, bed_row;  // The bed tile the sleep press finds (ticket 133).
   if (v->quiet && !(io_controller_hold1 & 0x80))
     v->quiet = 0;
   int player = OwZonePlayer(p);
@@ -625,7 +682,8 @@ void OwPlayerInput(int p) {
   // Ticket 126 (VILLAGES.md §2/§7): at night, a player on or next to a bed who presses Up sleeps; while
   // sleeping the input is ignored and any button press wakes them. When every player in the zone sleeps, the
   // clock jumps to dawn - the next multiple of kOwDayFrames, where the phase is 0 and OwIsNight is false -
-  // and everyone wakes (default V5). The respawn is untouched: a claimed house already respawns there (114).
+  // and everyone wakes (default V5). Sleeping also sets the bed respawn point (ticket 133); on respawn
+  // the claimed house still comes first (114), then the bed, then the world spawn.
   if (g_ow.sleeping[player]) {
     if (io_controller_press1 || io_controller_press2) {
       g_ow.sleeping[player] = 0;  // Woken by a button; that press reaches the game.
@@ -636,7 +694,10 @@ void OwPlayerInput(int p) {
       return;
     }
   } else if (!player_current_state && misc_game_mode == 20 && OwIsNight(g_ow.clock) &&
-             (press & 8) && OwAtBed()) {
+             (press & 8) && OwAtBed(&bed_col, &bed_row)) {
+    // Ticket 133: the bed the player slept in becomes their bed respawn point (the innkeeper's bed
+    // sets the respawn, VILLAGES.md §2). A claimed house still takes precedence on respawn (114).
+    g_ow.beds.x[player] = bed_col, g_ow.beds.y[player] = bed_row, g_ow.beds.valid[player] = 1;
     g_ow.sleeping[player] = 1;
     bool all = true;
     for (int q = 0; q < OwZoneSlots(); q++)

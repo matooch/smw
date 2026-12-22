@@ -17,6 +17,14 @@ typedef struct {
 	uint8_t house[4];
 } OwClaims;
 
+// Per-player bed respawn point (ticket 133): the world tile of the bed the player slept in.
+// Valid means the point may be used; a respawn checks the tile is still a bed.
+typedef struct {
+	int32_t x[4];
+	int32_t y[4];
+	uint8_t valid[4];
+} OwBeds;
+
 bool OwClaim(OwClaims *claims, int player, const OwVillage *v, int x);
 bool OwCanBuild(const OwClaims *claims, int player, const OwVillage *v, int x, int y);
 OwVillage OwVillageAt(uint64_t seed, int x);

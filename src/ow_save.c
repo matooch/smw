@@ -48,7 +48,7 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
 size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->refill.count > kOwRefillN)
     return 0;
-  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes + 4 + (size_t)d->nregions * 8 + 4;
+  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes + kOwBedBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -79,6 +79,11 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     const OwRefillEntry *e = &d->refill.e[i];
     Put(p, (uint32_t)e->x, 4), Put(p + 4, (uint32_t)e->y, 4), Put(p + 8, e->day, 4);
   }
+  for (int i = 0; i < 4; i++, p += kOwBedEntryBytes) {  // Ticket 133: the bed respawn points.
+    Put(p, (uint32_t)d->beds.x[i], 4);
+    Put(p + 4, (uint32_t)d->beds.y[i], 4);
+    p[8] = d->beds.valid[i];
+  }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -106,8 +111,9 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       return "wrong size (truncated or damaged)";
     refill_bytes = kOwRefillHeadBytes + (size_t)refill_n * kOwRefillEntryBytes;
   }
-  uint32_t count = (uint32_t)Get(in + kHead + records + refill_bytes + 4 * kInvBytes, 4);
-  if (count > 1u << 24 || n != kHead + records + refill_bytes + 4 * kInvBytes + 4 + (size_t)count * 8 + 4)
+  size_t bed_bytes = in[5] >= 12 ? kOwBedBytes : 0;  // Ticket 133: the bed points sit between the refill table and the region list.
+  uint32_t count = (uint32_t)Get(in + kHead + records + refill_bytes + bed_bytes + 4 * kInvBytes, 4);
+  if (count > 1u << 24 || n != kHead + records + refill_bytes + bed_bytes + 4 * kInvBytes + 4 + (size_t)count * 8 + 4)
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
     return "checksum mismatch";
@@ -193,7 +199,17 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     }
     out->refill.count = refill_n;
   }
-  const uint8_t *p = in + kHead + records + refill_bytes + 4 * kInvBytes + 4;
+  if (in[5] >= 12) {  // Ticket 133: the bed respawn points.
+    const uint8_t *q = in + kHead + records + refill_bytes + 4 * kInvBytes;
+    for (int i = 0; i < 4; i++, q += kOwBedEntryBytes) {
+      out->beds.x[i] = (int32_t)(uint32_t)Get(q, 4);
+      out->beds.y[i] = (int32_t)(uint32_t)Get(q + 4, 4);
+      out->beds.valid[i] = q[8];
+      if (out->beds.valid[i] > 1 || out->beds.y[i] < 0 || out->beds.y[i] >= kOwWorldRows)
+        return "bad bed";
+    }
+  }
+  const uint8_t *p = in + kHead + records + refill_bytes + bed_bytes + 4 * kInvBytes + 4;
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))
     return "out of memory";
   out->nregions = count;
