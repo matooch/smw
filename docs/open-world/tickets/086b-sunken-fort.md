@@ -1,6 +1,6 @@
 # 086b — Stronghold 3, Sunken fort: rooms 1-7
 
-Phase: 7 · Depends on: 086a, 144 · Branch: ow/086b-sunken-fort (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 086a, 144 · Branch: ow/086b-sunken-fort (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [STRONGHOLDS.md](../STRONGHOLDS.md) sections 2-4, 6 and 7 (Stronghold 3), [BIOME_SHEETS.md](../BIOME_SHEETS.md) (flooded maze),
 [BALANCE.md](../BALANCE.md) for enemies.

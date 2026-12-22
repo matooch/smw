@@ -1,6 +1,6 @@
 # 149 — Art for crops and tilled soil
 
-Phase: art · Depends on: 147, 162 · Branch: ow/149-crop-art · Status: Codex queue · Owner: Codex
+Phase: art · Depends on: 147, 162 · Branch: ow/149-crop-art · Status: accepted, merged · Owner: Codex
 
 Read [ART.md](../ART.md) and `assets/art/STYLE.md` first; their rules on reference and copying apply. Ticket 162 draws temporary markers in
 `DrawPlots` (`src/ow_hud.c`). They are drawn over the players and look the same until ripe.

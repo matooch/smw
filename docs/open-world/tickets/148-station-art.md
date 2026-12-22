@@ -1,6 +1,6 @@
 # 148 — Art for stations, furniture and doors
 
-Phase: art · Depends on: 146, 147, 154 · Branch: ow/148-station-art · Status: Codex queue · Owner: Codex
+Phase: art · Depends on: 146, 147, 154 · Branch: ow/148-station-art · Status: accepted, merged · Owner: Codex
 
 Read [ART.md](../ART.md) and `assets/art/STYLE.md` first; their rules on reference and copying apply. The icons of ticket 147
 (`assets/art/items.txt`) set the colors and shapes: the placed block must look like its icon.

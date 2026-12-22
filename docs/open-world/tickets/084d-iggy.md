@@ -1,6 +1,6 @@
 # 084d — Iggy's tilting platform, and the end of Spore keep
 
-Phase: 7 · Depends on: 084b, 086a · Branch: ow/084d-iggy (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 084b, 086a · Branch: ow/084d-iggy (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [BOSSES.md](../BOSSES.md) sections 1, 1.9 and 3, [SCRIPT.md](../SCRIPT.md) (Iggy's lines, guide, key news),
 [STRONGHOLDS.md](../STRONGHOLDS.md) 5.9 (vault) and 7, [BALANCE.md](../BALANCE.md) section 6 (bounce cap).

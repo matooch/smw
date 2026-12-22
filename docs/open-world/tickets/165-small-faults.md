@@ -1,6 +1,6 @@
 # 165 — Small known faults
 
-Phase: 7 · Depends on: 156, 162, 164 · Branch: ow/165-small-faults · Status: Codex queue · Owner: Codex
+Phase: 7 · Depends on: 156, 162, 164 · Branch: ow/165-small-faults · Status: accepted, merged · Owner: Codex
 
 ## Steps
 1. **Floating tree crowns.** When the last trunk tile that holds a crown is cut, the crown's leaf and cap tiles vanish too and

@@ -162,9 +162,11 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 084 | [Boss framework and Bramblebrow, the giant Goomba](084-boss-framework.md) | 079, 080, 083 | accepted, merged |
 | 085 | [Stronghold 1, playable from start to key](085-stronghold-1.md) | 082, 084 | accepted, merged |
 | 084b | [Arena zones, proven with Lemmy's pipe room](084b-arena-zones.md) | 085, 117 | accepted, merged |
-| 084d | [Iggy's tilting platform, and the end of Spore keep](084d-iggy.md) | 084b, 086a | Opus running |
+| 084d | [Iggy's tilting platform, and the end of Spore keep](084d-iggy.md) | 084b, 086a | accepted, merged |
+| 084e | [Morton's hall, and the end of the Sunken fort](084e-morton.md) | 084d, 086b | Opus running |
 | 086a | [Stronghold 2, Spore keep: rooms 1-7](086a-spore-keep.md) | 085 | accepted, merged |
-| 086b | [Stronghold 3, Sunken fort: rooms 1-7](086b-sunken-fort.md) | 086a, 144 | Opus running |
+| 086b | [Stronghold 3, Sunken fort: rooms 1-7](086b-sunken-fort.md) | 086a, 144 | accepted, merged |
+| 086c | [Stronghold 4, Cloud tower: floors 1-7](086c-cloud-tower.md) | 086b | Opus running |
 | 086 | Strongholds 2-4 (spore keep, sunken fort, cloud tower) | 085 | content — to write |
 | 087 | Strongholds 5-7 (haunted manor, ruined fortress, magma citadel) | 086 | content — to write |
 | 088 | Ghost houses and side strongholds (optional, puzzle-first, rewards) | 083, 084 | content — to write |
@@ -189,8 +191,8 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 156 | [Each biome's own enemies](156-biome-enemy-tables.md) | 144, 153, 155 | accepted, merged |
 | 147 | [Item icons](147-item-icons.md) | 146, 155 | accepted, merged |
 | 151 | [Armor mock-up for the owner](151-armor-mockup.md) | 146 | done; owner picks a look |
-| 148 | [Art for stations, furniture and doors](148-station-art.md) | 146, 147, 154 | Codex queue |
-| 149 | [Art for crops and tilled soil](149-crop-art.md) | 147, 162 | Codex queue |
+| 148 | [Art for stations, furniture and doors](148-station-art.md) | 146, 147, 154 | accepted, merged |
+| 149 | [Art for crops and tilled soil](149-crop-art.md) | 147, 162 | accepted, merged |
 | 157 | [UI pass 1: audit, style, mock-ups of every screen](157-ui-design-pass.md) | 146 | done; owner picks a direction |
 | 158 | [UI pass 2: rebuild today's UI](158-ui-rebuild.md) | 157 approved, 145, 155 | waiting |
 | 159 | [UI pass 3: start screen, pause, settings, rebinding](159-ui-new-screens.md) | 158 | waiting |
@@ -199,4 +201,6 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 162 | [Eating, planting and harvest (F1, F2, F4, F5)](162-farming-and-food.md) | 155 | accepted, merged |
 | 163 | [Spike: Yoshis in the open world (F7)](163-spike-yoshi.md) | 145 | accepted; spike, code not merged |
 | 164 | [A livelier overworld: stacked hills, platforms, scenery](164-lively-overworld.md) | 144, 155 | accepted, merged |
-| 165 | [Small known faults: tree crowns, prompts, double coins](165-small-faults.md) | 156, 162, 164 | Codex queue |
+| 165 | [Small known faults: tree crowns, prompts, double coins](165-small-faults.md) | 156, 162, 164 | accepted, merged |
+| 166 | [Raids that grow with the keys, and their captain](166-raids-by-keys.md) | 156, 160 | Codex queue |
+| 167 | [Dropping items, and the satchel after death](167-dropped-items.md) | 145, 160 | Codex queue |
