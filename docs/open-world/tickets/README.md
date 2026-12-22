@@ -174,11 +174,14 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 |---|---|---|---|
 | 140 | [Merge the story chain](140-merge-story-chain.md) | 079-083 | done (Claude) |
 | 141 | [Enemies by biome and in caves](141-biome-spawns.md) | 140 | Codex queue |
-| 142 | [Torches: craft, place, light](142-torches.md) | 141 | Codex queue |
-| 143 | [Crash-safe world saves](143-crash-safe-saves.md) | 142 | Codex queue |
-| 144 | [Underground biomes and liquids](144-living-biomes.md) | 140 | Opus |
+| 142 | [Torches: craft, place, light](142-torches.md) | 141 | done, merged |
+| 143 | [Crash-safe world saves](143-crash-safe-saves.md) | 142 | done, merged |
+| 144 | [Underground biomes and liquids](144-living-biomes.md) | 140 | done, merged |
 | 145 | [PC controls: input, mouse aim, triggers](145-pc-input.md) | 140 | Opus |
-| 146 | [Villager art](146-villager-art.md), first of the art list in [ART.md](../ART.md) | 111 | Codex |
-| 153 | [Every enemy's graphics available at once](153-enemy-graphics.md) | 141 | Codex queue |
+| 146 | [Villager art](146-villager-art.md), first of the art list in [ART.md](../ART.md) | 111 | done, merged |
+| 153 | [Every enemy's graphics available at once](153-enemy-graphics.md) | 141 | done, merged |
 | 154 | [Working stations, placeable blocks, enemy damage](154-working-stations.md) | 141 | Codex queue |
 | 155 | [The full item list and recipe table](155-items-and-recipes.md) | 154 | Codex queue |
+| 156 | [Each biome's own enemies](156-biome-enemy-tables.md) | 144, 153, 155 | Codex queue |
+| 147 | [Item icons](147-item-icons.md) | 146, 155 | Codex queue |
+| 151 | [Armor mock-up for the owner](151-armor-mockup.md) | 146 | Codex queue |

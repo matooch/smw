@@ -1,6 +1,6 @@
 # 153 — Every enemy's graphics available at once
 
-Phase: 4 · Depends on: 141 · Branch: ow/153-enemy-graphics (from ow/int-1222) · Status: todo · Owner: Codex
+Phase: 4 · Depends on: 141 · Branch: ow/153-enemy-graphics (from ow/int-1222) · Status: done · Owner: Codex
 
 ## Today
 SMW loads 4 sprite graphics files per level. The open world runs with one set, so Rex, Monty Mole, Buzzy Beetle, Dry Bones
@@ -26,3 +26,6 @@ Any normal enemy draws correctly in the open world, whichever others are on scre
 - [ ] `make -j8` (no warnings) and `make test` pass.
 - [ ] A frame of each enemy viewed, including 3 from different graphics files together, at 100% and 50% zoom.
 - [ ] Self-check 0 mismatches; online 8/9 to 3,600: 0 diverged. The original campaign's sprites are unchanged.
+
+## Review (Claude, 2026-12-22)
+**Accept.** Merged. Render only. Frames viewed; Dry Bones and its bone draw correctly in the root hollow. `make test` passes, self-check 0 mismatches, online 0 diverged on the merged build (0a19c42).

@@ -1,6 +1,6 @@
 # 142 — Torches: craft, place, light
 
-Phase: 5 · Depends on: 108, 141 · Branch: ow/142-torches (from 141) · Status: todo · Owner: Codex
+Phase: 5 · Depends on: 108, 141 · Branch: ow/142-torches (from 141) · Status: done · Owner: Codex
 
 ## Today
 Torches (item 20) are sold and found in chests, but have no recipe, can't be placed and give no light. The day/night and
@@ -20,3 +20,6 @@ cave tint is in `src/ow_tint.c`.
 - [ ] `make -j8` (no warnings) and `make test` pass, with tests for the recipe, support rule and spawn rule.
 - [ ] Frames viewed: a dark cave with and without torches, and the surface at night. The time measurement.
 - [ ] Place, save, reload: the torch is there. Self-check 0 mismatches; online 8/9 to 3,600: 0 diverged.
+
+## Review (Claude, 2026-12-22)
+**Accept.** Merged. Frames viewed. Torches also stand on ledges since the 144 merge. `make test` passes, self-check 0 mismatches, online 0 diverged on the merged build (0a19c42).

@@ -1,6 +1,6 @@
 # 143 — Crash-safe world saves
 
-Phase: 2 · Depends on: 107 · Branch: ow/143-crash-safe-saves (from 142) · Status: todo · Owner: Codex
+Phase: 2 · Depends on: 107 · Branch: ow/143-crash-safe-saves (from 142) · Status: done · Owner: Codex
 
 ## Today
 A world is `world.dat` plus region files (107). A crash between writing the regions and `world.dat` loses the new regions
@@ -19,3 +19,6 @@ or leaves a mix of old and new.
 - [ ] `make -j8` (no warnings) and `make test` pass, with a test that stops the save after every step and reloads.
 - [ ] A test for a damaged current save and for a failed write.
 - [ ] A played world saves, reloads and matches; an older-version save still loads.
+
+## Review (Claude, 2026-12-22)
+**Accept.** Merged. Not checked: Windows, a full disk, real power loss. The owner's `ow_1.sav` is from the first prototype and was already refused before this ticket; the file is kept. `make test` passes, self-check 0 mismatches, online 0 diverged on the merged build (0a19c42).

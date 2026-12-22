@@ -1,6 +1,6 @@
 # 144 — Underground biomes and liquids in the real world
 
-Phase: 9 · Depends on: 055, 056, 102 · Branch: ow/144-living-biomes (from ow/int-1222) · Status: todo · Owner: Opus
+Phase: 9 · Depends on: 055, 056, 102 · Branch: ow/144-living-biomes (from ow/int-1222) · Status: done · Owner: Opus
 
 ## Today
 - The biome map (`src/ow_biome.c`) places root hollow, mushroom grotto, flooded maze, ghost cellar, castle ruins, lava
@@ -27,3 +27,6 @@ where it belongs. Creative choices are the implementer's, guided by BIOMES.md an
       edges, and each biome appears for at least 3 seeds.
 - [ ] A frame of every biome viewed, plus a map picture of a wide slice. Nothing ROM-derived committed.
 - [ ] Generator time measured before and after. Self-check 0 mismatches; online 8/9 to 3,600: 0 diverged.
+
+## Review (Claude, 2026-12-22)
+**Accept.** Merged with three fixes: enemies stand on ledges and stay out of liquids, torches stand on ledges, and a world loaded deep underground keeps the right sky. `make test` passes, self-check 0 mismatches, online 0 diverged on the merged build (0a19c42).
