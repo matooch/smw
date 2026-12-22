@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include "smw_rtl.h"
 #include "ow_mode.h"
+#include "ow_villager.h"
 #include "ow_zones.h"
 #include "ow_render.h"
 #include "ow_edit.h"
@@ -1747,66 +1748,34 @@ static int SmwPrepareCoopSprites(CoopSprite *out) {
   return count;
 }
 
-// Original 16x24 village courier with a leaf cap, scarf and two boot poses.
-// Draw directly into the extra-actor scanline, never into OAM or sprite RAM.
+// Render-only village actors, anchored to the floor below row 31.
 static void SmwDrawTownLine(Ppu *ppu, uint32 *line, int y) {
-  static const char body[20][17] = {
-    "         ###    ",
-    "       ##gg#    ",
-    "      #ggg#     ",
-    "    ######      ",
-    "   #hhtttt##    ",
-    "  #hhttttttt#   ",
-    "  #ttttt######  ",
-    "  #dd###hhhhhh# ",
-    "  ####bbbb####  ",
-    "  #bbssssssss#  ",
-    "  #bbs##sss#s#  ",
-    "  #bss##sss#s#  ",
-    "   #ssoosssss#  ",
-    "    ##sssss##   ",
-    "  ##hh#####t#   ",
-    " #tttthhhhht#   ",
-    " #td#ttttgtt#   ",
-    " #ss#ttttgtd#   ",
-    "  ##dddddddd#   ",
-    "   ##########   ",
-  };
-  static const char boots[2][4][17] = {
-    {"    #bb##bb#    ", "    #bb##bb#    ", "    #ooo#ooo#   ", "    #########   "},
-    {"   #bb#  #bb#   ", "  #bb#   #bb#   ", " #ooo#    #ooo# ", "  ###     ##### "},
-  };
-  static const uint32 tint[kNpcRoles][3] = {
-    {0xffcc61, 0xee7338, 0xa53e34}, {0x9fe8ff, 0x498cdd, 0x34468c},
-    {0xaff994, 0x39bb87, 0x226455}, {0xffbcea, 0xcd60ac, 0x753978},
-  };
   const OwTown *town = &g_ow.town;
   if (!town->count) return;
-  int row = y + mirror_current_layer1_ypos - (town->floor - g_ow.window_y0) * 16 + 24;
-  if (row < 0 || row >= 24) return;
+  int row = y + mirror_current_layer1_ypos - (town->floor - g_ow.window_y0) * 16 + 32;
+  if (row < 0 || row >= 32) return;
   for (int i = 0; i < town->count; i++) {
     const OwNpc *a = &town->actors[i];
     if (a->state == kNpcInside) continue;
     int left = (town->left - g_ow.window_x0) * 16 + a->x - mirror_current_layer1_xpos;
-    int stride = a->state != kNpcIdle && (a->x & 4);
-    const char *pixels = row < 20 ? body[row] : boots[stride][row - 20];
+    OwVillagerLook look = OwVillagerAppearance(town, i);
+    unsigned step = a->x / 4;
+    if (a->facing_left) step = 0u - step;
+    int frame = a->state == kNpcIdle ? ((g_ow.clock / 36 + i) & 1) : 2 + (step & 3);
+    for (int p = 0; p < 4; p++) {
+      const OwTalk *talk = &g_ow.dialogue.player[p];
+      if (talk->line && talk->npc == a->id)
+        frame = 6 + ((g_ow.clock / 8) & 1);
+    }
+    const uint8 *pixels = kVillagerRow[kVillagerFrame[look.design][frame][row]];
     for (int c = 0; c < 16; c++) {
       int x = left + c;
       if (x < -ppu->extraLeftRight || x >= kPpuXPixels + ppu->extraLeftRight ||
           ppu->bgBuffers[0].data[x + kPpuExtraLeftRight] >= 0xa000)
         continue;
-      uint32 rgb;
-      switch (pixels[a->facing_left ? 15 - c : c]) {
-      case '#': rgb = 0x271c36; break;
-      case 's': rgb = 0xffdaac; break;
-      case 'o': rgb = 0xd97850; break;
-      case 'b': rgb = 0x663b42; break;
-      case 'g': rgb = 0xc3ee58; break;
-      case 'h': rgb = tint[a->role][0]; break;
-      case 't': rgb = tint[a->role][1]; break;
-      case 'd': rgb = tint[a->role][2]; break;
-      default: continue;
-      }
+      unsigned index = pixels[a->facing_left ? 15 - c : c];
+      if (!index) continue;
+      uint32 rgb = OwVillagerColor(look, index);
       line[x] = ppu->brightnessMult[rgb >> 19] << 16 |
                 ppu->brightnessMult[(rgb >> 11) & 31] << 8 |
                 ppu->brightnessMult[(rgb >> 3) & 31];

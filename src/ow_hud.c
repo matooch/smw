@@ -587,7 +587,7 @@ void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int f
       int tw = 6 * (int)strlen(tag) - 1;
       // The sprite's screen position, then the plate centred over the head, 2 px above it.
       int bx = nx - (int16)mirror_current_layer1_xpos + 8 - (tw + 2) / 2;
-      int by = ny - 24 - (int16)mirror_current_layer1_ypos - 11;
+      int by = ny - 32 - (int16)mirror_current_layer1_ypos - 11;
       if (bx < 0) bx = 0;
       if (bx + tw + 2 > 256) bx = 256 - tw - 2;
       if (by < 0) by = 0;
