@@ -70,7 +70,7 @@ These make the world feel emptier than the docs suggest. Fix them first.
 - [ ] **[D] Wood:** a real wood item and planks. Axes chop mushroom stems, but no recipe takes the result.
 - [ ] **[D] Enemy drops:** none exist. Decide drops per enemy, coins from enemies, and rare drops.
 - [ ] **[B][A] Farming and food:** designed in [FARMING.md](FARMING.md), steps F1-F6.
-- [ ] **[D] Yoshi:** spike F7, then a design.
+- [ ] **[B] Yoshi:** raise several, keep them at home, permanent death. Spike F7 first, then F8.
 - [ ] **[D] Tier above gold** for the deepest layer, strongholds 6-7 and Bowser.
 - [ ] **[A] Item icons** for every material and tool, and coal art.
 

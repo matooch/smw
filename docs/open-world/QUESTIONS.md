@@ -185,8 +185,11 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **G1, G1a, G1b, controls.** Replaced by CONTROLS §1.
 - **Villager relationships.** Yes, with permanent death.
 
+- **N5, seventh Koopaling.** Guards the gate, right before Bowser's castle.
+- **N6, name.** "Super Mario Biome", a working title. It uses Nintendo's name, so a public release needs an original one
+  (L1).
+- **N7, Yoshi.** Yes. Raise several, keep them at home; a Yoshi that dies is gone (FARMING §4).
+- **N8, hurting villagers.** Players can. The village turns on them, and villagers can fight (RELATIONSHIPS §3).
+
 **Still open**
-- **N5.** The seventh Koopaling: guard the castle gate (default), or leave one out?
-- **N6.** The standalone game's name.
-- **N7.** Yoshi as a mount you raise (default), or only a companion?
-- **N8.** Can players hurt villagers? Default: no.
+- **Armor on the character:** waiting for the mock-up.

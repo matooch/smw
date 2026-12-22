@@ -31,8 +31,15 @@ Growth is worked out from the time it was planted, so crops grow correctly while
 - **Cooking pot:** a new station. Meals heal more, or give a short bonus: speed, defense, mining, warmth.
 
 ## 4. Yoshi
-"Food for Yoshi" brings Yoshi back into scope (parked in QUESTIONS G5). Proposal ⓓ: a mount you hatch from a rare egg
-and raise with food. A spike comes first: riding, his tongue and rollback in the open world are untested.
+Owner (2026-12-22): raise several and keep them at your home. If one dies, it is gone. Defaults marked ⓓ.
+- **Getting one:** find a rare egg, keep it warm at home until it hatches, then feed the baby until it can be ridden.
+- **Each is its own:** a color, a name and one trait from the seed (faster, stronger, bigger appetite).
+- **At home:** they live in a pen ⓓ. Its size and food trough decide how many you can keep, up to 6 per home ⓓ.
+- **Out with you:** one at a time ⓓ. The rest stay home and are safe unless your home is raided.
+- **Care:** fed ones are faster and tougher. Hungry ones stay home and won't be ridden, but never starve ⓓ.
+- **Danger:** they have HP and run off when badly hurt, which gives you a chance to save them. Death is permanent.
+- **First step is a test** (F7): riding, the tongue, several at once and rollback are all untried in the open world. The
+  original game expects one Yoshi, so several on screen, or one per player online, is the main risk.
 
 ## 5. Trading
 - Crops sell for more in villages that don't grow them, and villagers like certain foods as gifts.
@@ -47,6 +54,7 @@ and raise with food. A spike comes first: riding, his tongue and rollback in the
 | F4 | Mushroom and fire flower crops | F2 |
 | F5 | Cooking pot and meals | F1 |
 | F6 | Ice flower power-up | F4 |
-| F7 | Spike: Yoshi in the open world | — |
+| F7 | Spike: Yoshi in the open world, including several at once | — |
+| F8 | Eggs, raising, pens, permanent death | F1, F7 |
 
 Crop art is original, as with all new content.

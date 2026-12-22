@@ -1,7 +1,7 @@
 # Villagers: personality, relationships, work and towns
 
 Owner's direction (2026-12-22). Each villager has a personality generated from the seed. If they die, they are gone and
-so is the relationship. Close villagers fight beside you, give items, trade cheaper, and may farm or build for you.
+so is the relationship. Players can attack villagers, but the village turns on them. Close villagers fight beside you, give items, trade cheaper, and may farm or build for you.
 Players can found their own towns. Defaults marked ⓓ.
 
 ## What exists
@@ -30,13 +30,27 @@ Kept **per player** ⓓ, from 0 to 100, saved with the world.
 - **Goes down:** disliked gifts, breaking their house, leaving them to be hurt. It doesn't fade with time ⓓ.
 - **Price cuts** replace the flat 10% resident discount; they don't add to it.
 
-## 3. Danger and death
-- Villagers get HP. Enemies and raiders can hurt them. **Players can't** ⓓ, so nobody online can wipe out a village.
-- At low HP, most run home. Brave ones keep fighting.
+## 3. Danger, fighting and death
+- Villagers have HP. Enemies, raiders **and players** can hurt them.
+- **Villagers can fight.** Each has a combat skill from the seed and their traits. Brave ones and guards fight, others
+  run home at low HP, and timid ones always run.
 - **Death is permanent.** Their relationship with every player ends. A small marker stays by their house, and friends
   mention them.
 - **An empty house** gets a new villager with a new personality after 5 in-game days ⓓ, so villages don't die out.
 - Raids happen only when a player is near, so no one dies unseen.
+
+### If a player attacks a villager ⓓ
+| What you did | What happens |
+|---|---|
+| First hit | A warning. Your relationship with them drops; anyone who saw it likes you less |
+| Hit again | The village turns on you: shops and jobs stop, fighters attack, the rest hide |
+| Killed someone | As above, and their friends never fully trust you again |
+
+- **It is per player.** Online, the village turns only on the attacker, and friends beside them stay welcome.
+- **Your home there** stays yours, but you can't sleep or respawn in it while the village is hostile.
+- **Making peace:** pay a fine or defend them in a raid. A killing costs far more, and it never brings anyone back.
+- **Accidents:** stray bombs and thrown tools count, but one hit only gives the warning.
+- **Host setting:** "players can hurt villagers", on by default, so a host can protect a shared world.
 
 ## 4. Jobs
 | Job | What they do | Needs |
@@ -71,7 +85,7 @@ Kept **per player** ⓓ, from 0 to 100, saved with the world.
 |---|---|---|
 | R1 | Saved villager records, personality from the seed | — |
 | R2 | Relationship points, gifts, levels, prices, lines by trait | R1 |
-| R3 | Villager HP, fleeing, permanent death, replacements | R1 |
+| R3 | Villager HP, fighting and fleeing, permanent death, replacements, hostile villages | R1 |
 | R4 | Friends fight in raids | R2, R3 |
 | R5 | Placeable furniture and valid-house check | recipes |
 | R6 | Town banner, moving in, town levels | R3, R5 |

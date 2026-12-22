@@ -37,8 +37,8 @@ bosses built from ordinary enemies (§4).
 | ★ | Lava layer (`LavaLayer`, bottom of the world) | **Bowser's castle** | Every earlier puzzle theme, combined | Larry guards the gate, then Bowser | final |
 
 **Boss line-up (owner, 2026-12-22).** The giant Goomba is first and the Koopalings move up behind it. There are seven
-Koopalings and six strongholds left, so the seventh guards the gate of Bowser's castle (a proposal, as is the order,
-which is the original game's). The bosses planned here before (Koopa captain, underwater swarm, cloud guy, Big Boo,
+Koopalings and six strongholds left, so the seventh guards the gate, right before Bowser's castle. The order is a proposal
+(the original game's). The bosses planned here before (Koopa captain, underwater swarm, cloud guy, Big Boo,
 Reznor) become the mini-bosses of ghost houses and side strongholds.
 
 **Cost:** every Koopaling needs an arena room (spike S12), so the arena system is now needed for stronghold 2.

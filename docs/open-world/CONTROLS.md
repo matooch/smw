@@ -74,4 +74,4 @@ This replaces the X and Y rules in QUESTIONS G1, G1a and G1b, and ticket 043.
 | A3 | In-game UI made for PC: mouse-driven inventory, crafting and trading, larger text, tooltips |
 | A4 | Windows and macOS packages, including `ow_terrain.dat` (093) |
 
-**Open:** the name of the standalone game.
+**Name:** "Super Mario Biome", a working title (QUESTIONS N6). Keep it in one place in the code so it is easy to change.
