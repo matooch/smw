@@ -55,6 +55,9 @@ fire power-up) and real puzzle skill.
 
 ## 3. Strongholds as structures
 
+**Updated 2026-12-22:** [STRONGHOLDS.md](STRONGHOLDS.md) replaces this section where they differ. The place is chosen first and
+the right biome is made around it, and nothing can be placed inside except torches.
+
 - **Placed by the generator.** Each stronghold is a hand-made prefab that the generator places deterministically from
   the seed. There is one per biome instance chosen for the story, with the nearest valid one per number. It is placed
   the same way as set dressing (056), but as a whole building.

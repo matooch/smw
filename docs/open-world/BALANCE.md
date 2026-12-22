@@ -331,6 +331,10 @@ time lost to phase changes. Example: 24 HP / 2 damage = 12 hits = 6 openings x 8
 | Gate | Larry | Nova sword 8 | 26 | **208** | 9 s + 15 s | 132 s |
 | End | Bowser | Nova sword 8 | 40 | **320** | 10 s + 40 s | 240 s |
 
+**No HP bar for three fights** (BOSSES.md decides, 2026-12-22): Iggy and Larry are pushed off the edge, 2 and 3 times. Bowser
+takes 6 thrown Mechakoopas, 9 with 3-4 players. Their HP above and below is unused; their damage and fight lengths stand.
+Big Boo takes 3 thrown blocks and Reznor 4 hits.
+
 **More players:** HP x (100 + 60 x (players - 1)) / 100, set by who is in the arena when the door locks. It doesn't drop
 when someone dies. Damage and speed don't change.
 
