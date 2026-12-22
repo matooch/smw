@@ -19,6 +19,7 @@
 #include "ow_store.h"
 #include "ow_refill.h"
 #include "ow_story.h"
+#include "ow_boss.h"
 
 typedef struct OwSwing {
   uint8_t item, left;  // Latch the starting tool through hotbar changes.
@@ -59,6 +60,7 @@ typedef struct OwState {
   OwChests chests;
   uint8_t sleeping[4];       // In a village bed at night (ticket 126), indexed like claims; wakes on any button.
   OwStory story;
+  OwBoss bosses[kOwBossSlots];  // Fights (ticket 084). Shared by the zones: a room is wider than one. Never saved to disk.
   OwBeds beds;               // Per-player bed respawn point (ticket 133), set when sleeping, used when respawning without a claim.
   OwRaids raids;
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.

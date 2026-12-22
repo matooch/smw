@@ -55,6 +55,7 @@ int main(void) {
 	a.nregions = 2, a.regions = regs;
 	a.found = 0x57;
 	a.beaten = 0x55;
+	a.minis = 0x201, a.rewards[2] = 0x41;
 	for (int p = 0; p < 4; p++) a.player[p].keys = a.beaten;
 	CHECK(OwMaskSet(&a.no_build, 32, 511, true));
 	CHECK(OwMaskSet(&a.no_build, -1, 0, true));
@@ -67,14 +68,15 @@ int main(void) {
 	a.puzzle = (OwPuzzle){.count = 1, .channels = 128, .parts = {{-3, 73, 52, kPuzzleTimed, 7, 2, 0}}};
 	size_t mask_bytes = 2 + kOwPartBytes + 4 + 2 * kOwMaskBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 16);
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 17);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwBossBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(!memcmp(&a.puzzle, &b.puzzle, sizeof(a.puzzle)));
 	CHECK(!memcmp(&a.no_build, &b.no_build, sizeof(a.no_build)));
 	CHECK(OwMaskHas(&b.no_build, -1, 0) && OwMaskHas(&b.no_build, 32, 511));
 	CHECK(!OwMaskHas(&b.no_build, -32, 0) && !OwMaskHas(&b.no_build, 12, 1));
+	CHECK(b.minis == 0x201 && b.rewards[2] == 0x41 && !b.rewards[0] && !b.gate_open && !b.bowser_beaten);
 	CHECK(b.found == 0x57 && b.beaten == 0x55 && !b.castle_open);
 	for (int p = 0; p < 4; p++) CHECK(b.player[p].keys == 0x55);
 	CHECK(!memcmp(&a.raids, &b.raids, sizeof(a.raids)));
@@ -99,9 +101,24 @@ int main(void) {
 	OwSaveFree(&b);
 	a.dialogue.player[2] = (OwTalk){123, kOwSell, 17};
 	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
-	// Versions 5-10 end with the region list immediately after their fixed records.
 	size_t start = 28 + 4 * 67;
 	size_t tail = 4 + a.nregions * 8 + 4;
+	// A reward needs its beaten boss, and Bowser needs his gate open.
+	for (int bad = 0; bad < 2; bad++) {
+		memcpy(again, buf, n);
+		again[n - tail - kOwBossBytes + (bad ? 1 : 4)] = bad ? 1 : 2;
+		SetChecksum(again, n);
+		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
+	}
+	// v16 lacks the gate, Bowser, mini-boss and reward bits. The older layouts below are cut from it.
+	memmove(buf + n - tail - kOwBossBytes, buf + n - tail, tail);
+	n -= kOwBossBytes;
+	buf[5] = 16;
+	SetChecksum(buf, n);
+	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
+	CHECK(!b.minis && !b.rewards[2] && b.beaten == 0x55 && !memcmp(&a.beds, &b.beds, sizeof(a.beds)) && b.nregions == 2);
+	OwSaveFree(&b);
+	// Versions 5-10 end with the region list immediately after their fixed records.
 	for (int version = 5; version <= 10; version++) {
 		size_t stride = version == 5 ? 0 : version == 6 ? 12 : 16;
 		size_t mid = (version >= 8 ? kOwDialogueBytes : 0) + (version >= 9 ? kOwClaimBytes : 0) +

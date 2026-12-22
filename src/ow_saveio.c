@@ -300,6 +300,10 @@ void OwSaveBoot(void) {
   g_ow.story.found = g_loaded.found;
   g_ow.story.beaten = g_loaded.beaten;
   g_ow.story.castle_open = g_loaded.castle_open;
+  g_ow.story.gate_open = g_loaded.gate_open;
+  g_ow.story.bowser_beaten = g_loaded.bowser_beaten;
+  g_ow.story.minis = g_loaded.minis;
+  memcpy(g_ow.story.rewards, g_loaded.rewards, sizeof(g_loaded.rewards));
   g_ow.dialogue = g_loaded.dialogue;
   memcpy(g_ow.inv, g_loaded.inv, sizeof(g_ow.inv));
   for (int p = 0; p < 4; p++) {
@@ -352,6 +356,10 @@ void OwSaveWrite(void) {
   d.found = g_ow.story.found;
   d.beaten = g_ow.story.beaten;
   d.castle_open = g_ow.story.castle_open;
+  d.gate_open = g_ow.story.gate_open;
+  d.bowser_beaten = g_ow.story.bowser_beaten;
+  d.minis = g_ow.story.minis;
+  memcpy(d.rewards, g_ow.story.rewards, sizeof(d.rewards));
   for (int p = 0; p < 4; p++)
     d.player[p].keys = g_ow.story.keys[p];
   for (int p = 0; p < 4; p++) {

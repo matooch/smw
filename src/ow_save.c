@@ -49,7 +49,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->puzzle.count > kPuzzleMax || d->no_build.count > kOwMaskWords || d->refill.count > kOwRefillN || d->chests.used > kChestMax)
     return 0;
   size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
-             4 + d->chests.used * kChestBytes + 2 + d->puzzle.count * kOwPartBytes + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + 4 + (size_t)d->nregions * 8 + 4;
+             4 + d->chests.used * kChestBytes + 2 + d->puzzle.count * kOwPartBytes + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwBossBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -109,6 +109,10 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p + 4, (uint32_t)d->beds.y[i], 4);
     p[8] = d->beds.valid[i];
   }
+  p[0] = d->gate_open, p[1] = d->bowser_beaten, Put(p + 2, d->minis, 2);
+  for (int i = 0; i < 4; i++)
+    Put(p + 4 + 2 * i, d->rewards[i], 2);
+  p += kOwBossBytes;
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -179,6 +183,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   size_t story = regions;
   if (in[5] >= 14) regions += kOwStoryBytes;
   if (has_beds) regions += kOwBedBytes;
+  size_t bosses = regions;
+  if (in[5] >= 17) regions += kOwBossBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -321,10 +327,21 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
         return "bad shared keys";
     }
   }
+  if (in[5] >= 17) {
+    const uint8_t *q = in + bosses;
+    out->gate_open = q[0], out->bowser_beaten = q[1], out->minis = Get(q + 2, 2);
+    if (out->gate_open > out->castle_open || out->bowser_beaten > out->gate_open)
+      return "bad boss progress";
+    for (int i = 0; i < 4; i++) {
+      out->rewards[i] = Get(q + 4 + 2 * i, 2);
+      if (out->rewards[i] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8))
+        return "reward for an unbeaten boss";
+    }
+  }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;
   if (has_beds) {  // Ticket 133: the bed respawn points.
-    const uint8_t *q = in + regions - kOwBedBytes;
+    const uint8_t *q = in + bosses - kOwBedBytes;
     for (int i = 0; i < 4; i++, q += kOwBedEntryBytes) {
       out->beds.x[i] = (int32_t)(uint32_t)Get(q, 4);
       out->beds.y[i] = (int32_t)(uint32_t)Get(q + 4, 4);
