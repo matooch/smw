@@ -34,7 +34,7 @@ int OwCaveSpawnRow(const uint8_t *column, int height, int playerRow, bool ceilin
 enum {
   kOwSprKoopaGreen = 0x04, kOwSprKoopaRed = 0x05, kOwSprBobOmb = 0x0D, kOwSprGoomba = 0x0F,
   kOwSprBuzzyBeetle = 0x11, kOwSprSpiny = 0x13, kOwSprDryBones = 0x30, kOwSprMontyMole = 0x4D,
-  kOwSprParaGoomba = 0x10, kOwSprSumoBro = 0x9A,
+  kOwSprParaGoomba = 0x10, kOwSprCheepCheep = 0x15, kOwSprSumoBro = 0x9A,
   kOwSprCharginChuck = 0x91, kOwSprRex = 0xAB, kOwSprSwooper = 0xBE,
 };
 

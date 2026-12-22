@@ -15,7 +15,8 @@
 enum {
   kFortSwitch, kFortBlock, kFortDoor, kFortLock, kFortPush, kFortTimed,  // The parts of ticket 083.
   kFortChest, kFortLantern, kFortExit, kFortPipe, kFortGate, kFortBoss, kFortEnemy,
-  kFortCap  // Ticket 086a: a mushroom cap that throws players up. Two cells wide, one part each.
+  kFortCap,  // Ticket 086a: a mushroom cap that throws players up. Two cells wide, one part each.
+  kFortRaft  // Ticket 086b: three cells wide, solid from above only, floats on the room's water. x: its left cell, y: its lowest place.
 };
 enum { kFortChestKey, kFortChestSupply, kFortChestReward };
 
@@ -23,8 +24,12 @@ typedef struct OwFortPart {
   uint8_t kind, x, y, channel;  // The bottom cell of a two-high part.
   uint8_t a, b;  // Block: solid while its channel is on; a = 1 for a bridge, which a finished room keeps. Push: the end cell. Timed: a = seconds. Chest: a = kFortChest*. Enemy: a =
                  // sprite. Chest and lock: b = their bit in OwFortSave. Cap: a = its right half, b = asleep while its channel is off.
+                 // Switch: a = drawn as a valve. Door: a = seconds until it shuts again, or 0.
 } OwFortPart;
-typedef struct OwFortRoom { uint8_t x, y, w, h, first, count; } OwFortRoom;  // Parts first..first + count - 1.
+typedef struct OwFortRoom {
+  uint8_t x, y, w, h, first, count;  // Parts first..first + count - 1.
+  uint8_t water, off, on, end;       // Channel + 1 of its water, or 0. Its top row while the channel is off, on, and in a finished room.
+} OwFortRoom;
 typedef struct OwFortDef {
   uint8_t number, w, h, entry, rooms;  // number: 1-7 as in OwStoryFind. entry: the row players stand in to come in.
   const char *const *map;  // '#' castle stone, 'o' a coin, '?' a coin block, else air.
@@ -54,6 +59,7 @@ typedef struct OwFortUse {
   uint8_t enemies;                // Enemies still to appear, one bit each.
   uint8_t fresh;                  // The room has just started.
   uint8_t dirty;                  // Some tiles do not match the state yet.
+  uint16_t level;                 // The water's surface, in pixels from the sheet's top.
 } OwFortUse;
 
 // Where a global player is, noted by the zone that runs them each frame.
@@ -104,7 +110,18 @@ const OwFortUse *OwFortUseOf(const OwForts *s, int f, int room);
 const OwFortPart *OwFortPartAt(const OwForts *s, int f, int sx, int sy, int *push);
 bool OwFortOn(const OwForts *s, int f, int room, int channel);  // False in a finished room: its switches are dead.
 bool OwFortPartSolid(const OwForts *s, int f, int room, const OwFortPart *p);
-bool OwFortCell(const OwForts *s, int f, int sx, int sy);  // The cell should be castle stone.
+int OwFortTile(const OwForts *s, int f, int sx, int sy);  // Castle stone, water or air.
+static inline bool OwFortCell(const OwForts *s, int f, int sx, int sy) { return OwFortTile(s, f, sx, sy) == kMatCastleStone; }
+// Water (ticket 086b). Heights are pixels from the sheet's top.
+enum { kFortDry = 0x7fff, kFortRaftWide = 3 };
+int OwFortLevel(const OwForts *s, int f, int room);  // The surface, or kFortDry.
+int OwFortRaftTop(const OwForts *s, int f, int room, const OwFortPart *raft);
+static inline int OwFortLevelRow(int px) { return (px + 15) >> 4; }  // The first row that is wholly under a surface, or a raft's row.
+// The raft top under feet at (x, y) pixels, x the player's left edge, or -1.
+int OwFortRaftUnder(const OwForts *s, int f, int room, int x, int feet);
+// The room's water moves one pixel towards where its channel wants it, with the push blocks on its rafts. It waits while
+// body() finds someone in a block's way.
+void OwFortFlow(OwForts *s, int f, int room, bool (*body)(int f, int sx, int sy));
 bool OwFortToggle(OwForts *s, int f, int room, const OwFortPart *p);
 bool OwFortKeyThere(const OwForts *s, int f, int room);  // The room's key chest is still full.
 bool OwFortUnlock(OwForts *s, int f, int room, const OwFortPart *p, int player);

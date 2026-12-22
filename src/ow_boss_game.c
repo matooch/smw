@@ -58,7 +58,7 @@ bool OwBossStart(int kind, int stronghold, const OwArena *arena) {
 
 static void Gate(const OwArena *a, int x, bool shut) {
   for (int i = 1; i <= 2; i++)
-    OwWriteCastleTile(x, a->floor - i, shut);
+    OwWriteCastleTile(x, a->floor - i, shut ? kMatCastleStone : kMatAir);
 }
 
 static void StepFight(OwBoss *b) {

@@ -532,18 +532,17 @@ void OwSyncPuzzleTile(int x, int y, uint8_t tile) {
   OwRetileAround(x, y);
 }
 
-void OwWriteCastleTile(int wx, int wy, bool solid) {
-  int x = wx - g_ow.window_x0, y = wy - g_ow.window_y0;
-  uint8_t tile = solid ? kMatCastleStone : kMatAir;
-  if (!solid && OwTileAt(wx, y) != kMatCastleStone) return;  // A torch stays.
+void OwWriteCastleTile(int wx, int wy, uint8_t tile) {
+  int x = wx - g_ow.window_x0, y = wy - g_ow.window_y0, now = OwTileAt(wx, y);
+  if (tile != kMatCastleStone && now != kMatCastleStone && now != kMatWater && now != kMatAir) return;  // A torch stays.
   if ((unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH) {
-    if (OwTileAt(wx, y) == tile) return;
+    if (now == tile) return;
     OwSyncPuzzleTile(x, y, tile);
     OwZonesNoteEdit(wx, wy, tile);
   } else {
     OwStoreSet(&g_ow.edits, wx, wy, tile == OwGenTile(g_ow.seed, wx, wy) ? kOwNoEdit : tile);
   }
-  if (!solid) DetachTorches(-1, x, y);
+  if (tile != kMatCastleStone) DetachTorches(-1, x, y);
 }
 
 // Heavy boots: Down in the air drops the player, who breaks the soft blocks under both feet. With a block in hand and no

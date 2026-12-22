@@ -68,6 +68,7 @@ static const OwEnemyDef kOwTableUnderground[] = {
 static const OwEnemyDef kOwPlaced[] = {
 	{ kOwSprParaGoomba, 2, 2, 0 },
 	{ kOwSprSumoBro, 10, 6, 0 },
+	{ kOwSprCheepCheep, 2, 4, 0 },
 };
 #define OW_TABLE(a) { a, (int)(sizeof(a) / sizeof((a)[0])) }
 static const struct {
