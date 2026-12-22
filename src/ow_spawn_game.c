@@ -70,8 +70,9 @@ static int SpawnRow(int wx, int playerRow, bool cave, bool ceiling) {
     int tile = OwTileAt(wx, y);
     bool blocked = tile == kMatCastleStone || OwLiquid(tile) || OwIsNoBuild(wx, wy) ||
         (outpost.count && wy >= outpost.floor - 7 && wy <= outpost.floor + 2);
-    column[y] = blocked ? kSpawnBlocked : OwPassable(tile) && tile != kMatLedge ? kSpawnFree : kSpawnSolid;
-    if (!cave && !OwPassable(tile))
+    column[y] = blocked ? kSpawnBlocked : OwPassable(tile) && !OwOneWay(tile) ? kSpawnFree : kSpawnSolid;
+    // Outside, half the columns put an enemy on the hill and half on the ground in front of it.
+    if (!cave && (!OwPassable(tile) || (OwOneWay(tile) && OwHash3(g_ow.seed + 164, wx, 0) & 1)))
       return y && column[y] == kSpawnSolid && column[y - 1] == kSpawnFree ? y - 1 : -1;
   }
   return cave ? OwCaveSpawnRow(column, kOwWindowH, playerRow, ceiling) : -1;

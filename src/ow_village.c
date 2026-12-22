@@ -2,6 +2,8 @@
 #include "ow_decor.h"
 #include "ow_fort.h"
 #include "ow_rng.h"
+#include "ow_scene.h"
+#include "ow_world.h"
 #include <string.h>
 
 OwVillage OwVillageAt(uint64_t seed, int x)
@@ -181,6 +183,47 @@ static int HouseTile(OwHouse h, int x, int y, int floor, bool chest)
 	return kMatBackWall;
 }
 
+// Rows from..to of column c hold nothing but air, plants and the hills behind.
+static bool Open(const uint8_t out[kOwChunk][kOwChunk], int c, int from, int to)
+{
+	if (from < 0 || to >= kOwChunk) return false;
+	for (int r = from; r <= to; r++)
+		if (out[r][c] != kMatAir && !OwFoliage(out[r][c]) && !OwHillBody(out[r][c])) return false;
+	return true;
+}
+
+// The solid and floating part of the decoration pass, where the scenes left room: pipes of 2-3 rows, single blocks
+// or rows of 3, and coins.
+static void PlaceDecor(uint64_t seed, int x0, int y0, const uint8_t decor[kOwChunk][kOwChunk], uint8_t out[kOwChunk][kOwChunk])
+{
+	for (int r = 0; r < kOwChunk; r++) {
+		bool line = false;  // The coin line being copied: half of them, whole or not at all.
+		for (int c = 0; c < kOwChunk; c++) {
+			int x = x0 + c, d = decor[r][c], ground = OwSurface2(seed, x) - y0;
+			if (d == kDecorNone || d & kDecorBody || r >= ground || (x > 10 && x < 22) || OwShaftNear(seed, x, 3)) continue;  // Column 16: the start.
+			uint32_t h = OwHash3(seed + 0x164B10u, x, r + y0);
+			if (d == kDecorPipe && h % 3 && c + 1 < kOwChunk && ground < kOwChunk) {
+				int top = ground - 2 - (int)(h >> 8) % 2;
+				if (!Open(out, c, top - 3, ground - 1) || !Open(out, c + 1, top - 3, ground - 1)) continue;
+				for (int y = top; y < ground; y++) out[y][c] = out[y][c + 1] = kMatPipe;
+				for (int i = 0; i < 2; i++)  // Covered grass reads back as dirt (ow_level.c).
+					if (out[ground][c + i] == kMatGrass) out[ground][c + i] = kMatDirt;
+			} else if (d == kDecorQBlock || d == kDecorTurnBlock) {
+				int w = d == kDecorTurnBlock && c + 2 < kOwChunk ? 3 : 1;
+				for (int i = 0; i < w; i++)
+					if (OwSurface2(seed, x + i) != ground + y0 || !Open(out, c + i, r - 3, r) || !Open(out, c + i, r, ground - 1)) w = 0;
+				for (int i = 0; i < w; i++) out[r][c + i] = i == w / 2 ? kMatCoinBlock : kMatBrick;
+			} else if (d == kDecorCoin) {
+				if (!c || decor[r][c - 1] != kDecorCoin) {
+					line = h & 1;
+					for (int i = c; i < kOwChunk && decor[r][i] == kDecorCoin; i++) line &= out[r][i] == kMatAir && (!r || out[r - 1][i] == kMatAir);
+				}
+				if (line) out[r][c] = kMatCoin;
+			}
+		}
+	}
+}
+
 static void Settle(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 {
 	OwGenChunk(seed, cx, cy, out);
@@ -218,27 +261,31 @@ static void Settle(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk
 		return;
 	uint8_t decor[kOwChunk][kOwChunk];
 	OwDecorate(seed, cx, cy, out, decor);
+	OwScenePaint(seed, cx, cy, out);
+	PlaceDecor(seed, x0, y0, decor, out);
 	for (int c = 0; c < kOwChunk; c++) {
 		int x = x0 + c;
 		// Split plant anchors into two sizes without increasing density.
 		// Structures below retain priority over the surface decorations.
 		int row = OwSurface2(seed, x) - 1 - y0;
-		if ((unsigned)row < kOwChunk && out[row][c] == kMatAir) {
+		if ((unsigned)row < kOwChunk && (out[row][c] == kMatAir || OwHillBody(out[row][c]))) {
 			if (decor[row][c] == kDecorBush)
 				out[row][c] = kMatBush;
 			else if (decor[row][c] == kDecorPlant)
 				out[row][c] = OwHash3(seed, x, 129) & 1 ? kMatPlant : kMatTuft;
 		}
-		if (OwSurfaceBiome(seed, x) == kSurfaceForest)
-			for (int r = 0; r < kOwChunk; r++)
-				if (decor[r][c] == (kDecorTrunk | kDecorBody) && out[r][c] == kMatAir)  // A cap until trees have crowns.
-					out[r][c] = r && !decor[r - 1][c] ? kMatCap : kMatWood;
 		if (cy != 3 || OwSurfaceBiome(seed, x) != kSurfaceKingdom) continue;
 		OwVillage v = OwVillageAt(seed, x);
 		if (!v.count) {
-			for (int r = 0; r < kOwChunk; r++)
-				if (decor[r][c] == (kDecorTrunk | kDecorBody))
-					out[r][c] = (r == 0 || out[r - 1][c] == kMatAir) ? kMatCap : kMatStalk;
+			// A mushroom to jump on, three wide, where nothing else stands.
+			int top = 0, base = OwSurface2(seed, x) - 1 - y0;
+			while (top < kOwChunk && decor[top][c] != (kDecorTrunk | kDecorBody)) top++;
+			int room = top < 4 ? 0 : top - 4;  // To jump on it, below any blocks.
+			if (!c || c == kOwChunk - 1 || base >= kOwChunk || top > base || !Open(out, c, top, base) ||
+			    !Open(out, c - 1, room, top + 1) || !Open(out, c, room, top) || !Open(out, c + 1, room, top + 1) ||
+			    OwShaftNear(seed, x, 2)) continue;
+			for (int r = top; r <= base; r++) out[r][c] = r == top ? kMatCap : kMatStalk;
+			out[top][c - 1] = out[top][c + 1] = kMatCap;
 			continue;
 		}
 		int floor = v.floor - y0;

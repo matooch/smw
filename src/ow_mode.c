@@ -169,7 +169,7 @@ static bool CastleBox(const char *spec) {
 
 static bool CanStand(int x, int y) {  // For SMW_OW_FINDBIOME.
   uint8_t t = OwGenTile(g_ow.seed, x, y), up = OwGenTile(g_ow.seed, x, y - 1);
-  return (!OwPassable(t) || t == kOwLedge) && OwPassable(up) && up != kOwLedge && up != kOwLava;
+  return (!OwPassable(t) || OwOneWay(t)) && OwPassable(up) && !OwOneWay(up) && up != kOwLava;
 }
 
 // SMW_OW_BOSS=1: a lantern room and Bramblebrow's den at the start. Up at the gate starts the fight, as often as you like.

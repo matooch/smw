@@ -36,16 +36,34 @@ typedef enum OwMat {
 	kMatWater = 240, kMatLava,  // Generated in closed basins; they never flow.
 	kMatLedge,                  // Solid from above only: a walkway, mushroom cap or root, by biome. Mines as wood.
 	kMatStoneBrick = 99, kMatFence, kMatLamp, kMatSign, kMatRope, kMatAnvil, kMatPot, kMatCharmTable,
-	kMatTuft = 160, kMatPlant, kMatBush, kMatEnd
+	kMatTuft = 160, kMatPlant, kMatBush,
+	// Ticket 164: surface scenery. Tops are solid from above only. A hill's number is how far back it stands.
+	kMatHillTop, kMatHillTop1, kMatHillTop2, kMatHill, kMatHill1, kMatHill2,
+	kMatLeafTop, kMatLeaf,
+	kMatPipe, kMatCoin, kMatEnd
 } OwMat;
 
 static inline int OwLiquid(int id) {
 	return id == kMatWater || id == kMatLava;
 }
 
+static inline int OwHillTop(int id) {
+	return id >= kMatHillTop && id <= kMatHillTop2;
+}
+
+static inline int OwHillBody(int id) {
+	return id >= kMatHill && id <= kMatHill2;
+}
+
+// Solid from above only.
+static inline int OwOneWay(int id) {
+	return id == kMatLedge || id == kMatCap || id == kMatLeafTop || OwHillTop(id);
+}
+
 // The item whose hardness and drop a tile has.
 static inline int OwMineAs(int id) {
-	return id == kMatLedge ? kMatStalk : id;
+	return id == kMatLedge ? kMatStalk : OwHillTop(id) ? kMatDirt : id == kMatLeafTop || id == kMatLeaf ? kMatWood :
+	       id == kMatPipe ? kMatStone : id;
 }
 
 static inline int OwFoliage(int id) {
@@ -70,6 +88,7 @@ OwSurfaceFamily OwSurfaceBiomeOf(uint64_t seed, int x);
 int     OwSurface2(uint64_t seed, int x);  // Surface row (0 = top of world).
 int     OwCavern(uint64_t seed, int x, int y);  // Large cavern noise only, excluding narrow tunnels.
 int     OwCaveCoinBlock(uint64_t seed, int x, int y);
+int     OwShaftNear(uint64_t seed, int x, int d);  // A shaft mouth within d columns of x.
 void    OwGenChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);  // out[row][col], material ids.
 
 #endif

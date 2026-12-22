@@ -115,7 +115,7 @@ static void Run(void)
 			int row = surface - 1;
 			while (OwGenTile(seed, col, row) == kMatStalk) row--;
 			CHECK(OwGenTile(seed, col, row) == kMatCap);
-			CHECK(surface - row >= 4 && surface - row <= 6);
+			CHECK(surface - row >= 3 && surface - row <= 4);
 			trees++;
 		}
 		CHECK(trees > 0);

@@ -50,6 +50,8 @@ static int MatAt(const uint8_t mid[kOwChunk][kOwChunk], int x0, int y0,
 	const uint8_t left[kOwChunk][kOwChunk], const uint8_t right[kOwChunk][kOwChunk],
 	int x, int y)
 {
+	if (y < y0 || y >= y0 + kOwChunk)
+		return kMatAir;
 	if (x >= x0 && x < x0 + kOwChunk)
 		return mid[y - y0][x - x0];
 	if (x >= x0 - kOwChunk && x < x0)
@@ -122,7 +124,7 @@ static int FlatRunWidth(const uint8_t mid[kOwChunk][kOwChunk], int x0, int y0,
 static int CanopyHeight(uint64_t seed, int x)
 {
 	uint32_t h = OwHash3(seed + 0x056C01D6u, x, 8);
-	return OwSurfaceBiome(seed, x) == kSurfaceKingdom ? 4 + h % 3 : 8 + h % 5;
+	return OwSurfaceBiome(seed, x) == kSurfaceKingdom ? 3 + h % 2 : 8 + h % 5;
 }
 
 // --- Surface decoration candidates ------------------------------------------------

@@ -3,6 +3,7 @@
 #include "ow_level.h"
 #include "ow_mode.h"
 #include "ow_pocket_draw.h"
+#include "ow_scene_draw.h"
 #include "ow_terrain_render.h"
 #include "ow_fort_draw.h"
 #include "ow_gen2.h"
@@ -30,7 +31,7 @@ static int DrawTile(int x, int y) {
       cells[i][j].biome = kBiomeIdRootHollow;
       tile = tile == kMatPlank ? kMatDirt : tile == kMatBackWall ? kMatAir : tile;
     }
-    cells[i][j].id = 1 + OwPocketLook(cells[i][j].biome, tile);
+    cells[i][j].id = 1 + (cells[i][j].biome == kBiomeIdCount ? OwSceneLook(g_ow.seed, x, tile) : OwPocketLook(cells[i][j].biome, tile));
     if (OwFortLookAt(x, y, &cells[i][j].fort))  // Bricks behind a stronghold's rooms (ticket 082).
       cells[i][j].biome = kBiomeIdCastleRuins;
     if (cells[i][j].fort.art && tile != kOwTorch)
@@ -104,7 +105,7 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   int frame = (g_ow.clock / 7 + (unsigned)(wx >> 4)) % 3;
   for (int i = 0; torch && i < n; i++)
     colors[i] = TorchPixel((wx + i) & 15, wy & 15, frame);
-  bool drawn = torch || OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors) || OwTerrainRenderRun(Material, wx, wy, n, colors);
+  bool drawn = torch || OwSceneDrawRun(Material, wx, wy, n, colors) || OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors) || OwTerrainRenderRun(Material, wx, wy, n, colors);
   bool cave = (drawn || !id) && (cells[(wy >> 4) & 31][(wx >> 4) & 63].wood || Cave(wx >> 4, wy >> 4));
   if (!drawn && !cave && inside)
     return false;  // Leave native objects to the wide foreground renderer.
