@@ -1,6 +1,6 @@
 # 085 — Stronghold 1, playable from start to key
 
-Phase: 7 · Depends on: 082, 084 · Branch: ow/085-stronghold-1 (from ow/int-1222 once both are merged) · Status: todo · Owner: Opus
+Phase: 7 · Depends on: 082, 084 · Branch: ow/085-stronghold-1 (from ow/int-1222 once both are merged) · Status: accepted, merged · Owner: Opus
 
 Design: [STRONGHOLDS.md](../STRONGHOLDS.md) section 5, [BOSSES.md](../BOSSES.md) section 2, [SCRIPT.md](../SCRIPT.md) sections 4-6.
 
