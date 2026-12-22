@@ -41,6 +41,7 @@ uint16_t OwBeyondMap16(int wx, int y);  // Ticket 104 (render side): the look Ma
 // Village solids use 0x134..135, passable props 0x60..66. The extended renderer supplies their art.
 // Blocks without a map16 yet place as nothing (ticket 036): they read as the blank tile.
 uint16_t OwTileToMap16(uint8_t t) {
+  if (OwFoliage(t)) return 0x67 + t - kOwTuft;
   if (t == kOwPlank || t == kOwRoof) return 0x134 + t - kOwPlank;
   if (t >= kOwBackWall && t <= kOwCap) return 0x60 + t - kOwBackWall;
   switch (t) {
@@ -59,6 +60,7 @@ uint16_t OwTileToMap16(uint8_t t) {
 // ground pieces as dirt (a block whose cover is dug away then reads as grass, like Minecraft's grass spread). Any
 // other registry block reads from its map16; anything else, the blank tile included, reads as air.
 uint8_t OwMap16ToTile(uint16_t m) {
+  if (m >= 0x67 && m <= 0x69) return kOwTuft + m - 0x67;
   if (m == 0x134 || m == 0x135) return kOwPlank + m - 0x134;
   if (m >= 0x60 && m <= 0x66) return kOwBackWall + m - 0x60;
   m = OwBiomeBase(m);

@@ -144,7 +144,8 @@ void OwBoot(void) {
   // SMW_OW_EQUIP=N: every player's equip slot starts as item N (debug, ticket 029).
   // Script 18 starts a fresh world at a trader with enough money for any offer.
   bool trade_script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 18;
-  if (getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 22)
+  int script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
+  if (script == 22 || (script == 25 && !getenv("SMW_OW_EQUIP")))
     OwInvAdd(&g_ow.inv[0], kOwItemCopperSword);
   if (getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 20) {
     OwInvAdd(&g_ow.inv[0], kOwItemHammer);

@@ -87,7 +87,7 @@ static int Field(OwTerrainCellFn cell, int x, int y) {
     return a;
   // Exposed contours and grass caps keep their own look.
   if ((!Blends(b) && u < 3) || (!Blends(c) && v < 3) || (!Blends(d) && u + v < 4) ||
-      (id == kMatGrass && !cell(tx, ty - 1) && (y & 15) < 6))
+      (id == kMatGrass && (!cell(tx, ty - 1) || OwFoliage(cell(tx, ty - 1))) && (y & 15) < 6))
     return a;
   uint32_t h = Noise(x >> 2, y >> 2), j = Noise(x >> 1, y >> 1);
   int wx = 15 - 2 * u + dx * ((int)(h % 7) - 3 + (int)(j % 5) - 2);
@@ -178,6 +178,54 @@ static int CopyRun(const TerrainCell *entry, int wx, int wy, int n, uint16_t *ou
   return 1;
 }
 
+// Ticket 129 stand-ins until 078. Original silhouettes using the grass
+// pack palette. Empty pixels show the background through the tile.
+static void FoliageRun(int id, int x, int y, int n, uint16_t *out) {
+  static const char art[3][12][17] = {
+    {
+      "", "", "", "", "", "", "",
+      "      7    7    ",
+      "   7  76  76    ",
+      "   67 66 76 7   ",
+      "    67667666    ",
+      "     666666     ",
+    }, {
+      "       11       ",
+      "      1771      ",
+      "       11       ",
+      "       66       ",
+      "       66  7776 ",
+      "  7776 66 7766  ",
+      "   6766666666   ",
+      "    666666      ",
+      "       66       ",
+      "       66       ",
+      "      7667      ",
+      "     666666     ",
+    }, {
+      "      2222      ",
+      "     277762     ",
+      "   2277766622   ",
+      "  277766667762  ",
+      "  276666677662  ",
+      " 27666766666662 ",
+      " 26667776666762 ",
+      " 26766666667762 ",
+      " 26666676666662 ",
+      "  266666666662  ",
+      "   2226666222   ",
+      "      2332      ",
+    }
+  };
+  for (int i = 0; i < n; i++) {
+    int c = y < 4 ? 0 : art[id - kMatTuft][y - 4][x + i];
+    out[i] = c > ' ' ? s_col[kMatGrass][c - '0'] : 0;
+  }
+}
+
+// Foliage never joins terrain edges or participates in blending.
+static int Ground(int id) { return OwFoliage(id) ? kMatAir : id; }
+
 int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *out) {
   int tx = wx >> 4, ty = wy >> 4;
   TerrainCell *entry = &s_cache[ty & 31][tx & 127];
@@ -186,6 +234,10 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
   if (same && *checked && cell == s_reader)
     return CopyRun(entry, wx, wy, n, out);
   int center = cell(tx, ty);
+  if (OwFoliage(center) && OwTerrainRenderReady()) {
+    FoliageRun(center, wx & 15, wy & 15, n, out);
+    return 1;
+  }
   int id = center;
   if (id == kOwTerrainOutOfRange)
     id = kMatStone;
@@ -202,7 +254,8 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
   uint8_t materials[9] = {center, north, e, s, w, ne, se, sw, nw};
   if (s_cache_enabled && same && !memcmp(entry->materials, materials, sizeof(materials)))
     return CopyRun(entry, wx, wy, n, out);
-  uint8_t mask = OwBlobMask(north, e, s, w, ne, se, sw, nw);
+  north = Ground(north);
+  uint8_t mask = OwBlobMask(north, Ground(e), Ground(s), Ground(w), Ground(ne), Ground(se), Ground(sw), Ground(nw));
   if (id == kMatCap)
     mask = OwBlobMask(0, e == kMatCap || s == kMatStalk, 0, w == kMatCap || s == kMatStalk, 0, 0, 0, 0);
   int frame = OwBlobFrame(mask, tx, ty);

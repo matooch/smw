@@ -982,6 +982,10 @@ static bool OwScriptPad(uint32 *pad) {
       printf("ow adj t%u: mario x %d y %d\n", t, *(uint16 *)(g_ram + 0x94), *(uint16 *)(g_ram + 0x96));
     return true;
   }
+  if (script == 25) {  // Walk through a surface plant after a swing (equip 17 for cape instead).
+    *pad = tick < 140 ? 0 : tick % 20 < 2 ? 0x82 : 0x80;
+    return true;
+  }
   if (script == 23) {  // Fireball check (ticket 124, use SMW_OW_EQUIP=18): walk right, tap Y every 20 frames.
     unsigned t = tick;
     *pad = t % 20 < 2 ? 0x82 : 0x80;

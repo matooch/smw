@@ -182,14 +182,23 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 		}
 		return;
 	}
-	if (cy != 3 || (OwSurfaceBiome(seed, x0) != kSurfaceKingdom &&
-	    OwSurfaceBiome(seed, x0 + kOwChunk - 1) != kSurfaceKingdom))
+	// Only chunks intersecting the surface band can have ground anchors.
+	if (cy < 2 || cy > 4)
 		return;
 	uint8_t decor[kOwChunk][kOwChunk];
 	OwDecorate(seed, cx, cy, out, decor);
 	for (int c = 0; c < kOwChunk; c++) {
 		int x = x0 + c;
-		if (OwSurfaceBiome(seed, x) != kSurfaceKingdom) continue;
+		// Split plant anchors into two sizes without increasing density.
+		// Structures below retain priority over the surface decorations.
+		int row = OwSurface2(seed, x) - 1 - y0;
+		if ((unsigned)row < kOwChunk && out[row][c] == kMatAir) {
+			if (decor[row][c] == kDecorBush)
+				out[row][c] = kMatBush;
+			else if (decor[row][c] == kDecorPlant)
+				out[row][c] = OwHash3(seed, x, 129) & 1 ? kMatPlant : kMatTuft;
+		}
+		if (cy != 3 || OwSurfaceBiome(seed, x) != kSurfaceKingdom) continue;
 		OwVillage v = OwVillageAt(seed, x);
 		if (!v.count) {
 			for (int r = 0; r < kOwChunk; r++)

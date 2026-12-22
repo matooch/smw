@@ -220,16 +220,15 @@ OwToolRect OwToolHitBox(int player) {
   return (OwToolRect){right ? x + 14 : x + 2 - reach, center - 8, reach, 16};
 }
 
-// Bush and plant are the ground foliage kinds in OwDecorate. They occupy
-// generated air, so an explicit air edit marks a cut across window reloads.
+// Instant, no drop. Use the same window and journal path as mining.
 static void CutFoliage(OwToolRect box) {
   for (int y = box.y >> 4; y <= (box.y + box.h - 1) >> 4; y++)
     for (int x = box.x >> 4; x <= (box.x + box.w - 1) >> 4; x++) {
       if ((unsigned)x >= kOwWindowW || (unsigned)y >= kOwWindowH)
         continue;
-      int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
-      if (OwTileAt(wx, y) == kOwAir && OwHasFoliage(&g_ow.edits, g_ow.seed, wx, wy))
-        OwStoreSet(&g_ow.edits, wx, wy, kOwAir);
+      int wx = g_ow.window_x0 + x;
+      if (OwFoliage(OwTileAt(wx, y)) && OwSetTile(x, y, kMap16Blank) && OwMineLog())
+        printf("ow cut f%u at %d,%d\n", g_ow.clock, wx, g_ow.window_y0 + y);
     }
 }
 
@@ -244,12 +243,9 @@ static bool HammerImpact(int player, OwFlight *f, OwToolRect box) {
         continue;
       int wx = g_ow.window_x0 + x;
       int tile = OwTileAt(wx, y);
-      if (tile == kOwAir) {
-        if (AimTile(x, y) >= 0 && OwEditAllowed(player, x, y) && OwHasFoliage(&g_ow.edits, g_ow.seed, wx, g_ow.window_y0 + y)) {
-          CutFoliage((OwToolRect){x * 16, y * 16, 16, 16});
-          return true;
-        }
-        continue;
+      if (OwFoliage(tile) && AimTile(x, y) >= 0 && OwEditAllowed(player, x, y)) {
+        CutFoliage((OwToolRect){x * 16, y * 16, 16, 16});
+        return true;
       }
       if (OwPassable(tile))
         continue;
@@ -387,6 +383,8 @@ void OwPlayerEdit(int player) {
     g_ow.edit_mode[player] = kOwEditIdle;
     return;
   }
+  if (player_current_power_up == 2 && timer_active_cape_spin)
+    CutFoliage((OwToolRect){player_xpos - 16, player_ypos + 8, 48, 24});
   int tx, ty;
   OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, (io_controller_hold1 & 8) != 0,
               (io_controller_hold1 & 4) != 0, player_current_power_up != 0, &tx, &ty);
