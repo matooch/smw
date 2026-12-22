@@ -16,7 +16,9 @@ enum {
   kFortSwitch, kFortBlock, kFortDoor, kFortLock, kFortPush, kFortTimed,  // The parts of ticket 083.
   kFortChest, kFortLantern, kFortExit, kFortPipe, kFortGate, kFortBoss, kFortEnemy,
   kFortCap,  // Ticket 086a: a mushroom cap that throws players up. Two cells wide, one part each.
-  kFortRaft  // Ticket 086b: three cells wide, solid from above only, floats on the room's water. x: its left cell, y: its lowest place.
+  kFortRaft,  // Ticket 086b: three cells wide, solid from above only, floats on the room's water. x: its left cell, y: its lowest place.
+  kFortBeat,  // Ticket 086c: a block that comes and goes with the room's clock.
+  kFortLift   // Ticket 086c: a cloud, three cells wide, solid from above only, that goes to and fro. x, y: where it starts, its left cell.
 };
 enum { kFortChestKey, kFortChestSupply, kFortChestReward };
 
@@ -25,6 +27,8 @@ typedef struct OwFortPart {
   uint8_t a, b;  // Block: solid while its channel is on; a = 1 for a bridge, which a finished room keeps. Push: the end cell. Timed: a = seconds. Chest: a = kFortChest*. Enemy: a =
                  // sprite. Chest and lock: b = their bit in OwFortSave. Cap: a = its right half, b = asleep while its channel is off.
                  // Switch: a = drawn as a valve. Door: a = seconds until it shuts again, or 0.
+  uint8_t c;     // Beat: solid while (clock + c) % a < b. Lift: a, b = where it turns back, c = seconds until its channel goes off, or 0;
+                 // channel kFortChannels: it always runs.
 } OwFortPart;
 typedef struct OwFortRoom {
   uint8_t x, y, w, h, first, count;  // Parts first..first + count - 1.
@@ -60,6 +64,7 @@ typedef struct OwFortUse {
   uint8_t fresh;                  // The room has just started.
   uint8_t dirty;                  // Some tiles do not match the state yet.
   uint16_t level;                 // The water's surface, in pixels from the sheet's top.
+  uint16_t phase[kFortChannels];  // How far the lifts on each channel are on their round. Not saved. Those on none follow the clock.
 } OwFortUse;
 
 // Where a global player is, noted by the zone that runs them each frame.
@@ -99,6 +104,8 @@ const OwFortSite *OwFortRect(uint64_t seed, int x, int y);
 int OwFortAt(uint64_t seed, int x, int y, int *sx, int *sy);
 // True in the stump and shaft of a stronghold, walls included.
 bool OwFortShaft(uint64_t seed, int x, int y);
+// The beanstalk up to the cloud tower: 1 its stem, 2..6 its leaves from the left, 0 elsewhere.
+int OwFortBeanstalk(uint64_t seed, int x, int y);
 void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);  // Writes the strongholds over a finished chunk.
 
 // State.
@@ -117,8 +124,12 @@ enum { kFortDry = 0x7fff, kFortRaftWide = 3 };
 int OwFortLevel(const OwForts *s, int f, int room);  // The surface, or kFortDry.
 int OwFortRaftTop(const OwForts *s, int f, int room, const OwFortPart *raft);
 static inline int OwFortLevelRow(int px) { return (px + 15) >> 4; }  // The first row that is wholly under a surface, or a raft's row.
-// The raft top under feet at (x, y) pixels, x the player's left edge, or -1.
-int OwFortRaftUnder(const OwForts *s, int f, int room, int x, int feet);
+// The top of the raft or lift under feet at (x, y) pixels, x the player's left edge, or -1. *dx: how far it has just gone sideways.
+int OwFortRaftUnder(const OwForts *s, int f, int room, int x, int feet, int *dx);
+// Lifts (ticket 086c). They move a pixel a frame and wait at both ends. x, y: pixels from the sheet's corner; returns the last step sideways.
+enum { kFortLiftWait = 60, kFortBeatBlink = 30 };
+int OwFortLiftAt(const OwForts *s, int f, int room, const OwFortPart *lift, int *x, int *y);
+int OwFortBeatLeft(const OwForts *s, int f, int room, const OwFortPart *beat);  // Frames it stays solid, 0 while it is not.
 // The room's water moves one pixel towards where its channel wants it, with the push blocks on its rafts. It waits while
 // body() finds someone in a block's way.
 void OwFortFlow(OwForts *s, int f, int room, bool (*body)(int f, int sx, int sy));
@@ -128,6 +139,7 @@ bool OwFortUnlock(OwForts *s, int f, int room, const OwFortPart *p, int player);
 // Moves push block i of the room one cell if nothing is there; `blocked` says someone is.
 bool OwFortMove(OwForts *s, int f, int room, int i, int dx, int dy, bool blocked);
 bool OwFortBossRoom(int f, int room);
+bool OwFortHoused(int f);  // Its boss has moved in: he has a room, or a vault behind his gate.
 bool OwFortArenaGate(int f, int room);  // The room's gate leads to a boss with an arena of his own, and after him to the vault, the next room.
 bool OwFortCapAwake(const OwForts *s, int f, int room, const OwFortPart *cap);  // Its channel is on and no push block rests on it.
 bool OwFortBounces(const OwForts *s, int f, int sx, int sy);  // The cell is a cap that is awake.

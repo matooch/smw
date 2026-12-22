@@ -106,7 +106,8 @@ static inline bool OwStructSetNoBuild(int x, int y, bool on) {
 
 static inline bool OwIsNoBuild(int x, int y) {
   int sx, sy;
-  return g_ow.arena || OwMaskHas(&g_ow.no_build, x, y) || OwFortAt(g_ow.seed, x, y, &sx, &sy);
+  return g_ow.arena || OwMaskHas(&g_ow.no_build, x, y) || OwFortAt(g_ow.seed, x, y, &sx, &sy) ||
+         OwFortBeanstalk(g_ow.seed, x, y);
 }
 
 // Public story API. Players are global 0..3, strongholds and keys are 1..7.

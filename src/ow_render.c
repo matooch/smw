@@ -123,7 +123,7 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   bool drawn = (!torch && (OwSceneDrawRun(Material, wx, wy, n, colors) ||
                            OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors))) ||
                OwTerrainRenderRun(DrawTile, wx, wy, n, g_ow.clock, colors);
-  bool cave = (drawn || !id) && (cells[(wy >> 4) & 31][(wx >> 4) & 63].wood || Cave(wx >> 4, wy >> 4));
+  bool cave = (drawn || !id) && (cells[(wy >> 4) & 31][(wx >> 4) & 63].wood || part.art || Cave(wx >> 4, wy >> 4));
   if (!drawn)
     memset(colors, 0, n * sizeof(*colors));  // Air beyond the table must not wrap to a native tile.
   if (cave) {
@@ -166,6 +166,8 @@ bool OwRenderConfigure(Ppu *ppu) {
     plot_next[i] = plot_head[bucket];
     plot_head[bucket] = i;
   }
+  if (ppu->vScroll[1] & 0x200)  // So high up that the backdrop would come round to its blank rows: it stays at its top.
+    ppu->vScroll[1] = 0;
   ppu->extTerrainRun = TerrainRun;
   ppu->fullWorldForeground = true;
   return true;
