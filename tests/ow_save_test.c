@@ -64,12 +64,14 @@ int main(void) {
 	CHECK(OwMaskSet(&a.no_build, 12, 1, false));
 	CHECK(!OwMaskSet(&a.no_build, 12, 512, true));
 	CHECK(a.no_build.count == 2);
-	size_t mask_bytes = 4 + 2 * kOwMaskBytes;
+	a.puzzle = (OwPuzzle){.count = 1, .channels = 128, .parts = {{-3, 73, 52, kPuzzleTimed, 7, 2, 0}}};
+	size_t mask_bytes = 2 + kOwPartBytes + 4 + 2 * kOwMaskBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 15);
+	CHECK(buf[5] == 16);
 	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
+	CHECK(!memcmp(&a.puzzle, &b.puzzle, sizeof(a.puzzle)));
 	CHECK(!memcmp(&a.no_build, &b.no_build, sizeof(a.no_build)));
 	CHECK(OwMaskHas(&b.no_build, -1, 0) && OwMaskHas(&b.no_build, 32, 511));
 	CHECK(!OwMaskHas(&b.no_build, -32, 0) && !OwMaskHas(&b.no_build, 12, 1));
@@ -127,6 +129,14 @@ int main(void) {
 	// Reconstruct v14 and v13 without the no-build mask.
 	size_t story = n - tail - kOwBedBytes - kOwStoryBytes;
 	memcpy(again, buf, story - mask_bytes);
+	// v15 has the mask but no puzzle header or parts.
+	size_t skip = 2 + kOwPartBytes;
+	again[5] = 15;
+	memcpy(again + story - mask_bytes, buf + story - mask_bytes + skip, n - story + mask_bytes - skip);
+	SetChecksum(again, n - skip);
+	CHECK(!OwSaveParse(again, n - skip, 1234, &b));
+	CHECK(!b.puzzle.count && !b.puzzle.channels && b.no_build.count == a.no_build.count);
+	OwSaveFree(&b);
 	again[5] = 14;
 	memcpy(again + story - mask_bytes, buf + story, kOwStoryBytes + kOwBedBytes + tail);
 	SetChecksum(again, n - mask_bytes);

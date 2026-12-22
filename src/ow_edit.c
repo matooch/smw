@@ -56,7 +56,8 @@ static void OwSetTileAt(int x, int y, uint16_t map16) {
 bool OwSetTile(int x, int y, uint16_t map16) {
   if ((map16 != kMap16Blank && OwTileToMap16(OwMap16ToTile(map16)) != map16) || x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
     return false;
-  if (OwTileAt(g_ow.window_x0 + x, y) == kMatCastleStone) return false;
+  if (OwTileAt(g_ow.window_x0 + x, y) == kMatCastleStone ||
+      OwPartAt(&g_ow.puzzle, g_ow.window_x0 + x, g_ow.window_y0 + y)) return false;
   OwSetTileAt(x, y, map16);
   OwZonesNoteEdit(g_ow.window_x0 + x, g_ow.window_y0 + y, OwMap16ToTile(map16));
   // Ticket 046: after the tile changed, re-pick the pieces of the 3x3 around it. Looks only: the edit store keeps the
@@ -388,6 +389,98 @@ static void PlaceBomb(int p, int x, int y) {
   }
 }
 
+// Only puzzle transitions and journal replay may replace protected stone.
+void OwSyncPuzzleTile(int x, int y, uint8_t tile) {
+  OwSetTileAt(x, y, OwTileToMap16(tile));
+  OwRetileAround(x, y);
+}
+
+static void PuzzleWrite(int wx, int wy, bool solid) {
+  int x = wx - g_ow.window_x0, y = wy - g_ow.window_y0;
+  uint8_t tile = solid ? kMatCastleStone : kMatAir;
+  if ((unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH) {
+    if (OwTileAt(wx, y) == tile) return;
+    OwSyncPuzzleTile(x, y, tile);
+    OwZonesNoteEdit(wx, wy, tile);
+  } else {
+    OwStoreSet(&g_ow.edits, wx, wy, tile);
+  }
+}
+
+static void PuzzleRefresh(const OwPart *p) {
+  for (int j = 0; j < OwPartHeight(p); j++)
+    PuzzleWrite(p->x, p->y - j, OwPartSolid(&g_ow.puzzle, p));
+}
+
+static bool MoveCrate(OwPart *p, int dx, int dy) {
+  int wx = p->x + dx, wy = p->y + dy;
+  int x = wx - g_ow.window_x0, y = wy - g_ow.window_y0;
+  if ((unsigned)wy >= kOwWorldRows ||
+      !OwPuzzleMove(&g_ow.puzzle, p, dx, dy, OwTileAt(wx, y), BodyInTile(x, y)))
+    return false;
+  PuzzleWrite(wx - dx, wy - dy, false);
+  PuzzleWrite(wx, wy, true);
+  if (getenv("SMW_OW_SCRIPT"))
+    printf("ow puzzle f%u %s to %d,%d\n", g_ow.clock, dx ? "push" : "fall", wx, wy);
+  return true;
+}
+
+void OwPuzzleStep(void) {
+  if (!g_ow.puzzle.count || !OwPrimaryZone()) return;
+  for (int i = 0; i < g_ow.puzzle.count; i++) {
+    OwPart *p = &g_ow.puzzle.parts[i];
+    if (OwPuzzleTick(p)) {
+      PuzzleRefresh(p);
+      if (getenv("SMW_OW_SCRIPT")) printf("ow puzzle f%u platform expired\n", g_ow.clock);
+    }
+    if (p->kind == kPuzzlePush && !(g_ow.clock & 3))
+      MoveCrate(p, 0, 1);
+  }
+}
+
+bool OwPuzzleInteract(int player, uint8_t press) {
+  OwPuzzle *q = &g_ow.puzzle;
+  int feet = player_ypos + 32, center = player_xpos + 8;
+  for (int i = 0; i < q->count; i++) {
+    OwPart *p = &q->parts[i];
+    int dx = (p->x - g_ow.window_x0) * 16 + 8 - center;
+    int dy = feet - (p->y - g_ow.window_y0) * 16;
+    if (abs(dx) > 24) continue;
+    if (p->kind == kPuzzleSwitch && (press & 0x40) && dy >= 0 && dy <= 36) {
+      OwPuzzleToggle(q, p->channel);
+      for (int j = 0; j < q->count; j++)
+        if (q->parts[j].channel == p->channel) PuzzleRefresh(&q->parts[j]);
+      if (getenv("SMW_OW_SCRIPT")) printf("ow puzzle f%u switch channels %u\n", g_ow.clock, q->channels);
+      return true;
+    }
+    if (p->kind == kPuzzleLock && (press & 8) && dy >= -12 && dy <= 24 &&
+        OwPuzzleUnlock(p, &g_ow.inv[player])) {
+      PuzzleRefresh(p);
+      if (getenv("SMW_OW_SCRIPT")) printf("ow puzzle f%u unlocked with key\n", g_ow.clock);
+      return true;
+    }
+  }
+  return false;
+}
+
+static void PuzzleWalk(void) {
+  OwPuzzle *q = &g_ow.puzzle;
+  for (int i = 0; i < q->count; i++) {
+    OwPart *p = &q->parts[i];
+    int dx = (p->x - g_ow.window_x0) * 16 - player_xpos;
+    int dy = player_ypos + 32 - (p->y - g_ow.window_y0) * 16;
+    int dir = dx > 0 ? 1 : -1;
+    if (p->kind == kPuzzlePush && abs(dx) <= 16 && dy >= 8 && dy <= 20 &&
+        (io_controller_hold1 & (dir > 0 ? 1 : 2)))
+      MoveCrate(p, dir, 0);
+    if (!dx && getenv("SMW_OW_SCRIPT")) {
+      if (p->kind == kPuzzleDoor && !OwPartSolid(q, p)) printf("ow puzzle f%u passed door\n", g_ow.clock);
+      if (p->kind == kPuzzleTimed && p->remaining && abs(dy) <= 2)
+        printf("ow puzzle f%u riding platform (%u left)\n", g_ow.clock, p->remaining);
+    }
+  }
+}
+
 void OwPlayerEdit(int player) {
   StepThrows(player);
   OwSwing *swing = &g_ow.swing[player];
@@ -400,6 +493,7 @@ void OwPlayerEdit(int player) {
     g_ow.edit_mode[player] = kOwEditIdle;
     return;
   }
+  if (g_ow.puzzle.count && !g_ow.inv[player].open) PuzzleWalk();
   if (player_current_power_up == 2 && timer_active_cape_spin)
     CutFoliage((OwToolRect){player_xpos - 16, player_ypos + 8, 48, 24});
   int tx, ty;

@@ -29,7 +29,7 @@ typedef struct OwItemDef {
   OwToolDef tool;
 } OwItemDef;
 
-enum { kOwItemKey1 = 64, kOwItemIdMax = 70 };  // The highest id with a row; above it OwItem returns a kKindNone row.
+enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemIdMax = 70 };  // The highest id with a row; above it OwItem returns a kKindNone row.
 
 const OwItemDef *OwItem(uint8_t id);  // Never NULL: unknown ids return a kKindNone row.
 

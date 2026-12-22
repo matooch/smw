@@ -70,6 +70,8 @@ bool OwZonesOn(void) {
   return true;
 }
 
+bool OwPrimaryZone(void) { return !g_ow_zones || g_running == 0; }
+
 int OwZoneSlots(void) {
   return g_ow_zones && g_live >= 0 ? M.zone[g_live].nslots : g_simultaneous_players;
 }
@@ -181,8 +183,12 @@ static void ApplyJournal(int z) {
       continue;
     }
     uint8_t tile = OwWorldTile(store, g_ow.seed, e->x, e->y);
-    if (OwTileAt(e->x, y) != tile)
-      OwSetTile(x, y, OwTileToMap16(tile));
+    if (OwTileAt(e->x, y) != tile) {
+      if (OwTileAt(e->x, y) == kMatCastleStone || tile == kMatCastleStone)
+        OwSyncPuzzleTile(x, y, tile);
+      else
+        OwSetTile(x, y, OwTileToMap16(tile));
+    }
     g_journal_applied++;
   }
   g_applying = false;
@@ -594,7 +600,7 @@ void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, bool replay, int 
 
 static size_t SharedBytes(void) {
   return sizeof(g_ow.chests) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) +
-         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.no_build) + sizeof(g_ow.beds) + sizeof(g_ow.refill);
+         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.no_build) + sizeof(g_ow.puzzle) + sizeof(g_ow.beds) + sizeof(g_ow.refill);
 }
 
 void OwZonesSave(ByteArray *out) {
@@ -612,6 +618,7 @@ void OwZonesSave(ByteArray *out) {
   memcpy(p, &g_ow.beds, sizeof(g_ow.beds)); p += sizeof(g_ow.beds);
   memcpy(p, &g_ow.story, sizeof(g_ow.story)); p += sizeof(g_ow.story);
   memcpy(p, &g_ow.no_build, sizeof(g_ow.no_build)); p += sizeof(g_ow.no_build);
+  memcpy(p, &g_ow.puzzle, sizeof(g_ow.puzzle)); p += sizeof(g_ow.puzzle);
   memcpy(p, &g_ow.refill, sizeof(g_ow.refill));
 }
 
@@ -637,6 +644,7 @@ void OwZonesLoad(const ByteArray *in) {
   memcpy(&g_ow.beds, p, sizeof(g_ow.beds)); p += sizeof(g_ow.beds);
   memcpy(&g_ow.story, p, sizeof(g_ow.story)); p += sizeof(g_ow.story);
   memcpy(&g_ow.no_build, p, sizeof(g_ow.no_build)); p += sizeof(g_ow.no_build);
+  memcpy(&g_ow.puzzle, p, sizeof(g_ow.puzzle)); p += sizeof(g_ow.puzzle);
   memcpy(&g_ow.refill, p, sizeof(g_ow.refill));
   g_live = -1;
   Enter(ShownZone());
@@ -677,6 +685,7 @@ uint32_t OwZonesHash(void) {
   h = Fnv(h, &g_ow.beds, sizeof(g_ow.beds));
   h = Fnv(h, &g_ow.story, sizeof(g_ow.story));
   h = Fnv(h, &g_ow.no_build, sizeof(g_ow.no_build));
+  h = Fnv(h, &g_ow.puzzle, sizeof(g_ow.puzzle));
   h = Fnv(h, &g_ow.dialogue, sizeof(g_ow.dialogue));
   h = Fnv(h, &g_ow.refill, sizeof(g_ow.refill));
   uint64_t store = OwStoreHash(&g_ow.edits);

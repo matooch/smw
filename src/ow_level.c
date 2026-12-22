@@ -321,6 +321,11 @@ void OwSpawnPlayer(void) {
     return;
   }
   int start = g_ow.spawn_x - g_ow.window_x0;
+  if (OwPartAt(&g_ow.puzzle, g_ow.spawn_x + 1, g_ow.window_y0 + 14)) {
+    player_xpos = start * 16;
+    player_ypos = 16 * 16 - 32;
+    return;
+  }
   if (g_ow.window_y0 > 180) {
     OwVillage v = OwOutpostAt(g_ow.seed, g_ow.spawn_x);
     if (v.count && v.floor == g_ow.window_y0 + 16 && StandsOn(start, 16)) {
