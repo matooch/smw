@@ -1,6 +1,7 @@
 // Ticket 144: the underground biomes in the generated world. Seeds 1-3.
 #include "test.h"
 #include "ow_biome.h"
+#include "ow_fort.h"
 #include "ow_noise.h"
 #include "ow_pocket.h"
 #include "ow_pocket_draw.h"
@@ -77,6 +78,10 @@ static void CheckRoom(uint64_t seed) {
 			int x0 = cx * kOwBiomePocketW, y0 = cy * kOwBiomePocketH, d;
 			OwBiomeId b = OwDeepBiomeAt(seed, x0 + 40, y0 + 30, &d);
 			if (b == kBiomeIdCount || b == kBiomeIdLavaLayer) continue;
+			bool fort = false;  // A stronghold's rectangle need not follow the cells.
+			for (int i = 0; i < 4; i++)
+				fort |= OwFortRect(seed, x0 + (i & 1) * (kOwBiomePocketW - 1), y0 + (i >> 1) * (kOwBiomePocketH - 1)) != NULL;
+			if (fort) continue;
 			for (int v = 15; v < 45; v++)
 				for (int u = 10; u < 70; u++)
 					CHECK(OwDeepBiomeAt(seed, x0 + u, y0 + v, &d) == b);

@@ -17,6 +17,7 @@
 #include "ow_input.h"
 #include "ow_trade.h"
 #include "ow_items.h"
+#include "ow_rng.h"
 #include "ow_level.h"
 #include "ow_mode.h"
 #include "ow_zones.h"
@@ -139,6 +140,37 @@ static void DrawBombs(const Canvas *c) {
       int y = (b->y - g_ow.window_y0) * 16 + 2 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
       BombArt(c, x, y, (b->fuse / (b->fuse > 60 ? 12 : 4)) & 1, false);
     }
+}
+
+// Ticket 086a: a Sumo Bro's lightning and flames. Their stock tiles are not among those the world keeps loaded.
+static void DrawSumoFire(const Canvas *c) {
+  static const char *const bolt[] = {"....#####.", "...#+++#..", "..#+*+#...", ".#+*+###..", "#+**+++#..", "####+*+#..",
+                                     "...#*+#...", "..#*+#....", ".#*+#.....", ".#+#......", "#+#.......", "##........"};
+  int left = (int16)mirror_current_layer1_xpos, top = (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+  for (int k = 0; k < 12; k++) {
+    if (spr_current_status[k] < 8 || spr_spriteid[k] != 0x2b || spr_decrementing_table1540[k])
+      continue;
+    int x = (int16)PAIR16(spr_xpos_hi[k], spr_xpos_lo[k]) - left, y = (int16)PAIR16(spr_ypos_hi[k], spr_ypos_lo[k]) - top;
+    for (int j = 0; j < 12; j++)
+      for (int i = 0; i < 10; i++)
+        if (bolt[j][i] != '.')
+          Fill(c, x + 3 + (g_ow.clock & 4 ? 9 - i : i), y + 2 + j, 1, 1, bolt[j][i] == '#' ? 0xffb05000 : bolt[j][i] == '+' ? 0xffffd020 : 0xffffffe0);
+  }
+  for (int k = 0; k < 10; k++) {
+    int left_over = cluster_spr_table0f4a[k];
+    if (cluster_spr_spriteid[k] != 6 || !left_over)
+      continue;
+    int x = (int16)PAIR16(cluster_spr_xpos_hi[k], cluster_spr_xpos_lo[k]) - left;
+    int foot = (int16)PAIR16(cluster_spr_ypos_hi[k], cluster_spr_ypos_lo[k]) - top + 32;
+    int tall = IntMin(IntMin(left_over / 2, 64 - left_over / 2) + 6, 30);  // Grows, burns and dies down.
+    for (int j = 0; j < tall; j++)
+      for (int i = 0; i < 16; i++) {
+        int sway = (OwHash3(90, j >> 2, g_ow.clock / 4 + k) & 3) * j / tall;
+        int half = (tall - j) * 8 / tall + (j < 5 ? 0 : 1), d = abs(i - 8 - sway + 1);
+        if (d <= half)
+          Fill(c, x + i, foot - 1 - j, 1, 1, d * 3 < half && j < tall / 2 ? 0xfffff8c0 : d * 3 < half * 2 ? 0xffffc020 : d < half ? 0xfff07010 : 0xffa82008);
+      }
+  }
 }
 
 // Ticket 082: the stronghold key floats over whoever carries it. It is not an item, so no slot shows it.
@@ -741,6 +773,7 @@ static void FortHud(const Canvas *c, int player) {
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
   DrawBombs(&world);
+  DrawSumoFire(&world);
   if (count > 4)
     count = 4;
   g_hud_width = width, g_hud_first = first, g_hud_count = count;

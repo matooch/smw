@@ -8,6 +8,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 BUILD = os.path.join(ROOT, 'assets', 'forts', 'build.py')
 with open(os.path.join(ROOT, 'assets', 'forts', '1-root-fort.txt')) as f:
     GOOD = f.read()
+with open(os.path.join(ROOT, 'assets', 'forts', '2-spore-keep.txt')) as f:
+    CAPS = f.read()
 
 # (what is wrong, text to replace, its replacement, the reason the checker must give)
 BROKEN = [
@@ -19,6 +21,13 @@ BROKEN = [
     ('a ledge an expert reaches', '#...............####\n#............BB.####\n', '#...............####\n#..........##BB.####\n',
      'an expert gets past without the switch'),
     ('steps that vanish for good', '  B block 0 bridge\n', '  B block 0 wall\n', 'the boss cannot be reached any more'),
+]
+BROKEN_CAPS = [
+    ('half a cap', '.....^^...^^..######', '.....^^...^...######', 'cap must be two cells wide'),
+    ('a height without its cap', '.....^^...^^..######', '.....^^.......######', 'cannot get into room 2'),
+    ('a cap nobody needs', '#.........o...######', '#..........##.######', 'an expert gets past without the cap'),
+    ('a cap that never wakes', '  a switch 0               # wakes the cap and shuts itself in\n', '  a switch 1\n', 'cannot get into room 4'),
+    ('a last room without a gate', '  Z gate\n', '  Z door 0\n', 'needs a boss, or a gate in its last room'),
 ]
 
 
@@ -32,8 +41,8 @@ def check(text):
 
 
 assert subprocess.run([sys.executable, BUILD, '--check']).returncode == 0
-for what, old, new, reason in BROKEN:
-    assert GOOD.count(old) >= 1, what
-    code, said = check(GOOD.replace(old, new, 1))
+for good, what, old, new, reason in [(GOOD,) + b for b in BROKEN] + [(CAPS,) + b for b in BROKEN_CAPS]:
+    assert good.count(old) >= 1, what
+    code, said = check(good.replace(old, new, 1))
     assert code and reason in said, '%s: %s' % (what, said)
-print('ok (%d broken maps refused)' % len(BROKEN))
+print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS))

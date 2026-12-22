@@ -32,8 +32,7 @@ static int DrawTile(int x, int y) {
       tile = tile == kMatPlank ? kMatDirt : tile == kMatBackWall ? kMatAir : tile;
     }
     cells[i][j].id = 1 + (cells[i][j].biome == kBiomeIdCount ? OwSceneLook(g_ow.seed, x, tile) : OwPocketLook(cells[i][j].biome, tile));
-    if (OwFortLookAt(x, y, &cells[i][j].fort))  // Bricks behind a stronghold's rooms (ticket 082).
-      cells[i][j].biome = kBiomeIdCastleRuins;
+    OwFortLookAt(x, y, &cells[i][j].fort);
     if (cells[i][j].fort.art && tile != kOwTorch)
       cells[i][j].id = 1 + kOwAir;  // Castle stone looks like the walls; a part stands out against them.
   }
@@ -97,8 +96,7 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   OwFortLook part = cells[(wy >> 4) & 31][(wx >> 4) & 63].fort;
   if (part.art && !torch) {
     for (int i = 0; i < n; i++)
-      if (!(colors[i] = OwFortPixel(part, (wx + i) & 15, wy & 15, g_ow.clock)))
-        colors[i] = OwPocketBackdrop(kBiomeIdCastleRuins, wx + i, wy);
+      colors[i] = OwFortPixel(part, wx + i, wy, g_ow.clock);
     *in_front = false;
     return true;
   }
@@ -115,7 +113,7 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
     OwBiomeId biome = cells[(wy >> 4) & 31][(wx >> 4) & 63].biome;
     for (int i = 0; i < n; ++i)
       if (!colors[i])
-        colors[i] = OwPocketBackdrop(biome, wx + i, wy);
+        colors[i] = part.number ? OwFortBackdrop(part.number, wx + i, wy, g_ow.clock) : OwPocketBackdrop(biome, wx + i, wy);
   }
   *in_front = false;
   if (inside && !OwPassable(id) && id < kMatWater) {

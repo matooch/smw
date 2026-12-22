@@ -6371,6 +6371,8 @@ void Spr02B_SumoLightning(uint8 k) {  // 02deb0
         }
       }
     }
+    if (g_ow.active)
+      return;  // The HUD draws it (ticket 086a).
     GenericGFXRtDraw4Tiles8x8Square(k, 0);
     OamEnt *oam = get_OamEnt(oam_buf, spr_oamindex[k]);
     oam[65].flags ^= 0xC0;
@@ -6392,7 +6394,7 @@ void Spr02B_SumoLightning_02DF2C(uint8 k) {  // 02df2c
   SetHiLo(&cluster_spr_xpos_hi[j], &cluster_spr_xpos_lo[j],
       PAIR16(kSpr02B_SumoLightning_FireInitialXPosHi[v2], kSpr02B_SumoLightning_FireInitialXPosLo[v2]) + r0w);
   cluster_spr_ypos_lo[j] = spr_ypos_lo[k] - 16;
-  cluster_spr_ypos_hi[j] = spr_ypos_hi[k];  // bug wtf?
+  cluster_spr_ypos_hi[j] = spr_ypos_hi[k] - (g_ow.active && spr_ypos_lo[k] < 16);  // bug wtf?
   cluster_spr_table0f4a[j] = 127;
   if (cluster_spr_xpos_hi[j] ==
         ((cluster_spr_xpos_lo[j] < (uint8)mirror_current_layer1_xpos) + HIBYTE(mirror_current_layer1_xpos)))
@@ -7968,7 +7970,8 @@ void ClusterSpr06_SumoBroFlame(uint8 k) {  // 02f91c
       --cluster_spr_table0f4a[k];
     misc_scratch7e185e = 2 * kClusterSpr06_SumoBroFlame_DATA_02F90C[v1 >> 3];
     ClusterSpr06_SumoBroFlame_CheckPlayerContact(k);
-    ClusterSpr06_SumoBroFlame_02F940(k);
+    if (!g_ow.active)
+      ClusterSpr06_SumoBroFlame_02F940(k);
   } else {
     cluster_spr_spriteid[k] = 0;
   }

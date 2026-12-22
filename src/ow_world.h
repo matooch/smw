@@ -55,6 +55,7 @@ enum { kOwWorldRows = 512 };
 // One generated tile (a chunk cache keyed by chunk, evicted first-in first-out, sits behind it: pure, same answer
 // whatever the cache holds). Rows above the world are air, below it bedrock.
 uint8_t OwGenTile(uint64_t seed, int x, int y);
+void    OwWorldForget(void);  // The strongholds have moved (OwFortSetPlaces): what was generated before is stale.
 // The window at world column x0, world row y0 (table row 0): out[row][col].
 void    OwGenWindowAt(uint64_t seed, int x0, int y0, uint8_t out[kOwWindowH][kOwWindowW]);
 // World row of table row 0 for a start at world column col: the generated surface lands on table row 16.

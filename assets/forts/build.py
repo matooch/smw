@@ -16,12 +16,14 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADER = os.path.join(HERE, '..', '..', 'src', 'ow_fort_data.h')
-ENEMIES = {'goomba': 0x0F}  # SMW sprite ids.
+ENEMIES = {'goomba': 0x0F, 'paragoomba': 0x10, 'sumo': 0x9A}  # SMW sprite ids.
 CHESTS = {'key': 0, 'supply': 1, 'reward': 2}
 TWO_HIGH = {'door', 'lock', 'gate'}
 KINDS = {'switch': 'Switch', 'block': 'Block', 'door': 'Door', 'lock': 'Lock', 'push': 'Push', 'timed': 'Timed',
          'chest': 'Chest', 'lantern': 'Lantern', 'exit': 'Exit', 'pipe': 'Pipe', 'gate': 'Gate', 'boss': 'Boss',
-         'enemy': 'Enemy'}
+         'enemy': 'Enemy', 'cap': 'Cap'}
+OPEN = '.o'   # Air and a coin.
+BARE = '#?' + OPEN  # A coin block is as solid as a wall.
 LIMITS = {'push': 8, 'lock': 4, 'chest': 2, 'enemy': 6}  # Per room.
 APRON_ROWS = 5  # The entrance opens on this many rows of clear air (ow_fort.c).
 
@@ -80,7 +82,7 @@ def parse(text, name):
             fort.rooms.append(room)
         elif words == ['map'] and room:
             in_map = True
-        elif room and len(words) > 1 and len(words[0]) == 1 and words[0] not in '#.' and words[1] in KINDS:
+        elif room and len(words) > 1 and len(words[0]) == 1 and words[0] not in BARE and words[1] in KINDS:
             if words[0] in room.decl:
                 raise Bad(where + 'letter %s is declared twice' % words[0])
             room.decl[words[0]] = (words[1], words[2:], where)
@@ -105,21 +107,29 @@ def build_part(fort, room, letter, cells):
             raise Bad(where + '%s: argument %d must be one of %s' % (kind, i + 1, ', '.join(options)))
         return args[i]
 
-    if len(args) != {'switch': 1, 'door': 1, 'block': 2, 'timed': 2, 'chest': 1, 'enemy': 1, 'push': len(cells)}.get(kind, 0):
+    spare = kind == 'switch' and args[1:] == ['spare']  # Not needed to get through.
+    if spare:
+        args = args[:1]
+    if kind == 'cap' and len(args) > 1 or kind != 'cap' and len(args) != {'switch': 1, 'door': 1, 'block': 2, 'timed': 2, 'chest': 1, 'enemy': 1, 'push': len(cells)}.get(kind, 0):
         raise Bad(where + '%s: wrong number of arguments' % kind)
     if kind in TWO_HIGH:
         bottoms = [c for c in cells if (c[0], c[1] - 1) in cells and (c[0], c[1] + 1) not in cells]
         if len(cells) != 2 * len(bottoms):
             raise Bad(where + '%s must be two cells high' % kind)
         cells = bottoms
+    if kind == 'cap' and any(sum((x + d, y) in cells for d in (-1, 1)) != 1 for x, y in cells):
+        raise Bad(where + 'cap must be two cells wide')
     for i, (x, y) in enumerate(cells):
         p = Part(kind, room, x, y)
+        p.spare = spare
         if kind in ('switch', 'door', 'block', 'timed'):
             p.channel = number(0, 3)
         if kind == 'block':
             p.a = int(choice(1, ('bridge', 'wall')) == 'bridge')
         elif kind == 'timed':
             p.a = number(1, 60, 1)
+        elif kind == 'cap':  # One part a cell. a: its right half. b: asleep while its channel is off.
+            p.a, p.b, p.channel = int((x - 1, y) in cells), len(args), number(0, 3) if args else 0
         elif kind == 'chest':
             p.a = CHESTS[choice(0, CHESTS)]
         elif kind == 'enemy':
@@ -147,11 +157,11 @@ def layout(fort, name):
             if x >= fort.w or y >= fort.h or (x, y) in fort.owner:
                 raise Bad(where + 'overlaps another room or leaves the sheet')
             c = room.map[y - room.y][x - room.x]
-            if c not in '#.' and c not in room.decl:
+            if c not in BARE and c not in room.decl:
                 raise Bad(where + 'unknown letter "%s" at %d,%d' % (c, x - room.x, y - room.y))
             fort.owner[x, y] = room
-            fort.grid[y][x] = '#' if c == '#' else '.'
-            if c not in '#.':
+            fort.grid[y][x] = c if c in BARE else '.'
+            if c not in BARE:
                 cells.setdefault(c, []).append((x, y))
         for letter in room.decl:
             if letter not in cells:
@@ -161,7 +171,7 @@ def layout(fort, name):
             if sum(p.kind == kind for p in room.parts) > most:
                 raise Bad(where + 'more than %d of %s' % (most, kind))
         for p in room.parts:
-            if p.kind == 'push' and fort.grid[p.b][p.a] == '#':
+            if p.kind == 'push' and fort.grid[p.b][p.a] not in OPEN:
                 raise Bad(where + 'a push block ends inside a wall')
             if p.kind in counts:  # A number in the stronghold: its bit in the saved state.
                 p.b = counts[p.kind]
@@ -171,8 +181,13 @@ def layout(fort, name):
     if len(fort.owner) != fort.w * fort.h:
         raise Bad(name + ': the rooms leave a gap in the sheet')
     fort.parts = [p for room in fort.rooms for p in room.parts]
-    if sum(p.kind == 'boss' for p in fort.parts) != 1 or sum(p.kind == 'lantern' for p in fort.parts) < 1:
+    bosses = [p.room for p in fort.parts if p.kind == 'boss']
+    if len(bosses) > 1 or not any(p.kind == 'lantern' for p in fort.parts):
         raise Bad(name + ': needs one boss and a lantern')
+    # Until its boss is built a stronghold ends at a gate that stays shut.
+    fort.goal = bosses[0] if bosses else fort.rooms[-1]
+    if not bosses and not any(p.kind == 'gate' for p in fort.goal.parts):
+        raise Bad(name + ': needs a boss, or a gate in its last room')
 
 
 def openings(fort, name):
@@ -180,12 +195,12 @@ def openings(fort, name):
     for (x, y), room in fort.owner.items():
         for dx, dy in ((1, 0), (0, 1)):
             other = fort.owner.get((x + dx, y + dy))
-            if other and other is not room and grid[y][x] != grid[y + dy][x + dx]:
+            if other and other is not room and (grid[y][x] in OPEN) != (grid[y + dy][x + dx] in OPEN):
                 raise Bad('%s: the openings of rooms %d and %d do not line up at %d,%d' % (name, room.n, other.n, x, y))
         edge = x in (0, fort.w - 1) or y in (0, fort.h - 1)
-        if edge and grid[y][x] != '#' and (x or room.n != 1):
+        if edge and grid[y][x] in OPEN and (x or room.n != 1):
             raise Bad('%s: room %d is open to the outside at %d,%d' % (name, room.n, x, y))
-    door = [y for y in range(fort.h) if grid[y][0] != '#']
+    door = [y for y in range(fort.h) if grid[y][0] in OPEN]
     if len(door) < 2 or door != list(range(door[0], door[-1] + 1)) or len(door) > APRON_ROWS:
         raise Bad(name + ': the entrance must be one opening, 2 to %d high, in the left edge of room 1' % APRON_ROWS)
     fort.entry = door[-1]
@@ -194,8 +209,9 @@ def openings(fort, name):
 class Search:
     """Every state one player can get into. A state is (x, y, up, across, dyn): the cell of the feet, what is left of the
     jump, and dyn = (finished rooms, room, channels, push cells, open locks, has key). Rooms start over when left."""
-    def __init__(self, fort, tall, up, across, midair, without=None):
+    def __init__(self, fort, tall, up, across, midair, bounce, without=None):
         self.fort, self.tall, self.up, self.across, self.midair, self.without = fort, tall, up, across, midair, without
+        self.bounce = bounce  # Up and across from a cap.
         self.cache = {}
         self.start = {r.n: tuple((p.x, p.y) for p in r.parts if p.kind == 'push') for r in fort.rooms}
         self.part_cells = {}
@@ -214,20 +230,36 @@ class Search:
 
     def solid_now(self, x, y, dyn):
         done, here, channels, push, locks = dyn[:5]
-        if self.fort.grid[y][x] == '#':
+        if self.fort.grid[y][x] not in OPEN:
             return True
         room = self.fort.owner[x, y]
         finished = room.n <= done
-        blocks = [(p.a, p.b) for p in room.parts if p.kind == 'push'] if finished else \
-            push if room.n == here else self.start[room.n]
-        if (x, y) in blocks:
+        if (x, y) in self.blocks(room, dyn):
             return True
         p = self.part_cells.get((x, y))
-        if not p:
+        if not p or (p.kind == 'cap' and self.gone(p)):
             return False
         on = room.n == here and channels >> p.channel & 1
-        return {'switch': True, 'door': not (finished or on), 'block': p.a if finished else on,
+        return {'switch': True, 'cap': True, 'door': not (finished or on), 'block': p.a if finished else on,
                 'timed': finished or on, 'lock': not (finished or locks >> p.b & 1)}.get(p.kind, False)
+
+    def blocks(self, room, dyn):
+        if room.n <= dyn[0]:
+            return [(p.a, p.b) for p in room.parts if p.kind == 'push']
+        return dyn[3] if room.n == dyn[1] else self.start[room.n]
+
+    def gone(self, cap):  # A room's caps count as one part.
+        return self.without and self.without.kind == 'cap' and self.without.room is cap.room
+
+    def bounces(self, x, y, dyn):
+        """The cell is a cap that is awake: its channel is on, and no push block rests on it."""
+        p = self.part_cells.get((x, y))
+        if not p or p.kind != 'cap' or self.gone(p):
+            return False
+        left = x - p.a
+        if any(c in self.blocks(p.room, dyn) for c in ((left, y - 1), (left + 1, y - 1))):
+            return False
+        return not p.b or p.room.n <= dyn[0] or (p.room.n == dyn[1] and dyn[2] >> p.channel & 1)
 
     def fits(self, x, y, dyn):
         return not any(self.solid(x, y - i, dyn) for i in range(self.tall))
@@ -268,9 +300,10 @@ class Search:
     def moves(self, state):
         x, y, up, across, dyn = state
         ground = self.solid(x, y + 1, dyn)
+        cap = ground and self.bounces(x, y + 1, dyn)
         if ground:
-            up, across = self.up, self.across
-        if ground or self.midair:
+            up, across = self.bounce if cap else (self.up, self.across)
+        if (ground and not cap) or self.midair:
             for new in self.actions(x, y, dyn):
                 yield x, y, 0 if ground else up, across, new
         steps = []
@@ -326,20 +359,23 @@ class Search:
 
 
 def play(fort, name):
-    boss = next(p for p in fort.parts if p.kind == 'boss').room
-    careful = Search(fort, 2, 3, 4, False).run()
+    careful = Search(fort, 2, 3, 4, False, (7, 3)).run()
     missing = {r.n for r in fort.rooms} - careful.rooms()
     if missing:
         raise Bad('%s: a careful player cannot get into room %d' % (name, min(missing)))
     ways_out = {(p.x, p.y) for p in fort.parts if p.kind in ('exit', 'pipe')}
-    for what, goal in (('the boss', lambda s: s != 'out' and s[4][1] == boss.n),
+    for what, goal in (('the boss' if any(p.kind == 'boss' for p in fort.goal.parts) else 'the gate', lambda s: s != 'out' and s[4][1] == fort.goal.n),
                        ('the way out', lambda s: s == 'out' or s[:2] in ways_out)):
         lost = [s for s in careful.lost(goal) if s != 'out']
         if lost:
             raise Bad('%s: room %d: %s cannot be reached any more from %d,%d' % (name, lost[0][4][1], what, *lost[0][:2]))
     for p in fort.parts:
-        if p.kind in ('switch', 'push', 'lock') or (p.kind == 'chest' and p.a == CHESTS['key']):
-            if max(Search(fort, 1, 5, 9, True, p).run().rooms()) > p.room.n:
+        if p.kind in ('push', 'cap') and p is not next(q for q in p.room.parts if q.kind == p.kind):
+            continue  # These count as one part.
+        if p.spare:
+            continue
+        if p.kind in ('switch', 'push', 'lock', 'cap') or (p.kind == 'chest' and p.a == CHESTS['key']):
+            if max(Search(fort, 1, 5, 9, True, (8, 12), p).run().rooms()) > p.room.n:
                 raise Bad('%s: room %d: an expert gets past without the %s at %d,%d' %
                           (name, p.room.n, p.kind, p.x - p.room.x, p.y - p.room.y))
     return len(careful.back)

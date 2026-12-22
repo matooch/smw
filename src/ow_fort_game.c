@@ -11,6 +11,8 @@
 #include "ow_edit.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_save.h"
+#include "ow_saveio.h"
 #include "ow_spawn.h"
 #include "ow_world.h"
 #include "ow_zones.h"
@@ -163,7 +165,7 @@ void OwFortStep(void) {
   OwForts *s = &g_ow.forts;
   for (int slot = 0; slot < Slots(); slot++) {
     const OwFortMan *m = Note(slot);
-    if (!m->alive || !m->fort || !m->room || s->save[m->fort - 1].checkpoint == m->room)
+    if (!m->alive || !m->fort || !m->room || s->save[m->fort - 1].checkpoint >= m->room)
       continue;
     const OwFortRoom *r = &OwFortDefAt(m->fort - 1)->room[m->room - 1];
     for (int i = r->first; i < r->first + r->count; i++) {
@@ -227,8 +229,9 @@ static void Go(int player) {
 
 int OwFortNext(void) {
   for (int f = 0; f < OwFortCount(); f++)
-    if (!OwStoryBossBeaten(OwFortDefAt(f)->number))
-      return f;
+    for (int room = 1; room <= OwFortDefAt(f)->rooms && !OwStoryBossBeaten(OwFortDefAt(f)->number); room++)
+      if (OwFortBossRoom(f, room))
+        return f;
   return -1;
 }
 
@@ -255,7 +258,7 @@ bool OwFortInteract(int slot, uint8_t press) {
   const OwFortSite *site = OwFortSiteAt(g_ow.seed, f);
   if (!m->room) {  // The door on the apron: the short way to the lantern once it is lit.
     if (!(press & kOwActPlace) || abs(m->x + 2 * 16) > 20 || !s->save[f].checkpoint ||
-        !WarpToRoom(player, f, s->save[f].checkpoint, kFortExit))
+        !(WarpToRoom(player, f, s->save[f].checkpoint, kFortExit) || WarpToRoom(player, f, s->save[f].checkpoint, kFortLantern)))
       return false;
     Go(player);
     return true;
@@ -302,6 +305,11 @@ bool OwFortInteract(int slot, uint8_t press) {
       return true;
     if (p->kind == kFortGate && m->room < OwFortDefAt(f)->rooms && OwFortBossRoom(f, m->room + 1) && BossGate(f, r + 1))
       return true;
+    if (p->kind == kFortGate && m->room == OwFortDefAt(f)->rooms) {
+      // TODO(084d): Iggy's fight starts here. Until then the gate stays shut.
+      io_sound_ch3 = 42;
+      return true;
+    }
     if ((p->kind == kFortExit || p->kind == kFortPipe) && abs(dx) <= 12) {  // In front of it: the boss's gate is two tiles on.
       WarpToApron(player, f);
       Go(player);
@@ -326,6 +334,21 @@ void OwFortPush(int slot) {
       printf("ow fort f%u room %d block %d pushed to %d,%d\n", g_ow.clock, m->room, n, x + dir, y), fflush(stdout);
     n++;
   }
+}
+
+// Landing on a cap throws the player up. The height is that of any jump: 4 tiles, or 8 with jump held all the way.
+void OwFortBounce(int slot) {
+  const OwFortMan *m = Note(slot);
+  if (!m->fort || !m->room || player_in_air_flag)
+    return;
+  int f = m->fort - 1, y = (m->y + 32) >> 4;
+  if (!OwFortBounces(&g_ow.forts, f, (m->x + 4) >> 4, y) && !OwFortBounces(&g_ow.forts, f, (m->x + 11) >> 4, y))
+    return;
+  player_yspeed = -112;
+  player_in_air_flag = 11;
+  io_sound_ch3 = 8;  // The springboard's.
+  if (Log())
+    printf("ow fort f%u room %d bounce at %d,%d\n", g_ow.clock, m->room, (m->x + 8) >> 4, y), fflush(stdout);
 }
 
 bool OwFortNoSprint(void) {
@@ -359,9 +382,35 @@ bool OwFortWall(int x, int y) {
   return OwFortAt(g_ow.seed, x, y, &sx, &sy) && OwTileAt(x, y - g_ow.window_y0) != kOwTorch;
 }
 
-// An old world can have caves and buildings where the stronghold now stands, and a saved one closes its rooms again.
-// The same edits on every machine: this follows the saved world alone.
+// Changed tiles in the box; a saved player there counts for many.
+static int EditsIn(int x0, int y0, int x1, int y1) {
+  int n = 0;
+  uint8_t tile;
+  for (int y = y0; y <= y1; y++)
+    for (int x = x0; x <= x1; x++)
+      n += OwStoreFind(&g_ow.edits, x, y, &tile);
+  const OwSaveData *d = OwSavedPlayers();
+  for (int p = -1; d && p < 4; p++) {
+    if (p >= 0 && !d->player[p].zone)
+      continue;
+    int x = p < 0 ? d->window_x0 + d->xpos / 16 : d->player[p].x0 + d->player[p].x / 16;
+    int y = p < 0 ? d->window_y0 + d->ypos / 16 : d->player[p].y0 + d->player[p].y / 16;
+    if (x >= x0 && x <= x1 && y >= y0 && y <= y1)
+      n += 10000;
+  }
+  return n;
+}
+
+// A stronghold that is new to a saved world goes where nobody has dug or built; from then on its place is saved. If there
+// is no such place, its walls and rooms replace what was there, and edits outside them stay. A saved world also closes
+// its rooms again. The same edits on every machine: this follows the saved world alone.
 void OwFortBoot(void) {
+  for (int f = 0; f < OwFortCount(); f++) {
+    if (!g_ow.forts.place[f])
+      g_ow.forts.place[f] = OwFortChoose(g_ow.seed, f, EditsIn);
+    if (OwFortSetPlaces(g_ow.forts.place))
+      OwWorldForget();
+  }
   for (int f = 0; f < OwFortCount(); f++) {
     const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
     const OwFortDef *d = OwFortDefAt(f);
@@ -374,6 +423,8 @@ void OwFortBoot(void) {
           continue;
         uint8_t gen = OwGenTile(g_ow.seed, s->x + x, s->y + y), now = OwWorldTile(&g_ow.edits, g_ow.seed, s->x + x, s->y + y);
         uint8_t want = OwFortCell(&g_ow.forts, f, x, y) ? kMatCastleStone : gen == kMatCastleStone ? kMatAir : gen;
+        if ((gen == kMatCoin && now == kMatAir) || (gen == kMatCoinBlock && now == kOwUsedBlock))
+          continue;  // Taken.
         if (now != want && !(now == kOwTorch && want == kMatAir))
           OwStoreSet(&g_ow.edits, s->x + x, s->y + y, want == gen ? kOwNoEdit : want), changed++;
       }

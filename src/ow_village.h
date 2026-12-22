@@ -29,6 +29,7 @@ bool OwClaim(OwClaims *claims, int player, const OwVillage *v, int x);
 bool OwCanBuild(const OwClaims *claims, int player, const OwVillage *v, int x, int y);
 OwVillage OwVillageAt(uint64_t seed, int x);
 OwVillage OwOutpostAt(uint64_t seed, int x);
+void OwOutpostForget(void);  // See OwWorldForget.
 OwVillage OwNearestOutpost(uint64_t seed, int x);
 int OwNearestVillageStart(uint64_t seed, int x);
 // Ticket 138: the name of the village or outpost that starts at column left.

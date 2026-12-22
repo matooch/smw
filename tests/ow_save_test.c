@@ -76,6 +76,7 @@ int main(void) {
 	OwFortTick(&a.forts, 1);  // Room 5 is in use, with room 4 still to be tidied up.
 	a.forts.man[0] = (OwFortMan){0};
 	a.forts.key[2] = 1;
+	a.forts.place[0] = 7, a.forts.place[1] = 600;
 	size_t mask_bytes = 2 + 4 + 2 * kOwMaskBytes;
 	// Ticket 160: a dead villager in a house that lost one before, a friend, and a village at odds with player 1.
 	a.folks.rec[0] = (OwFolk){.left = v.left, .home = 1, .used = 1, .gen = 1, .died = 29001, .grudge = 2, .points = {4, 0, 100, 1}};
@@ -86,12 +87,13 @@ int main(void) {
 	a.folks.village[0] = folks.village[0] = (OwStanding){.left = v.left, .warned = {0, 28001}, .since = {5, 28401}, .debt = {0, 6}};
 	size_t folk_bytes = 4 + 2 * kOwFolkBytes + 4 + kOwStandingBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 21);
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 22);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(OwArmor(&b.inv[2]) == 7);
 	CHECK(!memcmp(&folks, &b.folks, sizeof(folks)));
+	CHECK(!memcmp(a.forts.place, b.forts.place, sizeof(a.forts.place)));
 	CHECK(!memcmp(a.forts.save, b.forts.save, sizeof(a.forts.save)) && !memcmp(a.forts.key, b.forts.key, 4));
 	CHECK(a.forts.save[0].finished == 15 && OwFortUseOf(&b.forts, 0, 5) && OwFortUseOf(&b.forts, 0, 4)->closing);
 	CHECK(!memcmp(&a.no_build, &b.no_build, sizeof(a.no_build)));
@@ -127,9 +129,24 @@ int main(void) {
 	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
 	size_t start = 28 + 4 * 67;
 	size_t tail = 4 + a.nregions * 8 + 4;
-	static uint8_t v21[sizeof(buf)], v16[sizeof(buf)];
-	size_t n21 = n;
-	memcpy(v21, buf, n);
+	static uint8_t v22[sizeof(buf)], v16[sizeof(buf)];
+	size_t n22 = n;
+	memcpy(v22, buf, n);
+	// A place must be one of the candidates, and only a stronghold that exists has one.
+	for (int bad = 0; bad < 2; bad++) {
+		memcpy(again, buf, n);
+		again[n - tail - kFortPlaceBytes + (bad ? 2 * kFortMax - 1 : 1)] = 3;
+		SetChecksum(again, n);
+		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
+	}
+	// v21 lacks the places: the first stronghold keeps the one it had, the second is still to be placed.
+	memmove(buf + n - tail - kFortPlaceBytes, buf + n - tail, tail);
+	n -= kFortPlaceBytes;
+	buf[5] = 21;
+	SetChecksum(buf, n);
+	CHECK(!OwSaveParse(buf, n, 1234, &b));
+	CHECK(b.forts.place[0] == OwFortChoose(1234, 0, NULL) && !b.forts.place[1] && b.inv[2].acc[1] == kOwItemHeavyBoots && b.key_clock == 777 && b.nregions == 2);
+	OwSaveFree(&b);
 	// Accessories must be accessories, and not two of a kind.
 	for (int bad = 0; bad < 2; bad++) {
 		memcpy(again, buf, n);
@@ -283,7 +300,7 @@ int main(void) {
 			OwSaveFree(&b);
 		}
 	}
-	memcpy(buf, v21, n21), n = n21;
+	memcpy(buf, v22, n22), n = n22;
 	// Rejections: wrong seed, every truncation, trailing byte, any single flipped byte, empty.
 	CHECK(OwSaveParse(buf, n, 99, &b) != NULL);
 	for (size_t i = 0; i < n; i++) CHECK(OwSaveParse(buf, i, 1234, &b) != NULL);
