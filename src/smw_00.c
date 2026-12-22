@@ -2325,6 +2325,8 @@ void GameMode14_InLevel() {  // 00a1da
           HackHandleWalljump();
         LmHook_LevelTileAnimations();
       } else {
+        if (g_ow.arena && g_simultaneous_coop)
+          SmwStepLocalCoop();
         GameMode14_InLevel_InMode7Level();
       }
       uint16 v2 = mirror_current_layer1_ypos;

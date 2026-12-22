@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 enum { kOwBossSlots = 4, kOwBossShots = 8, kOwBossSpots = 8 };
-enum { kOwBossNone, kOwBossBramblebrow, kOwBossLemmy = 4, kOwBossKinds };
+enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossLemmy = 4, kOwBossKinds };
 
 enum {
   kBossCountdown, kBossWipe, kBossIntro, kBossWalk, kBossCrouch, kBossLeap, kBossLand, kBossStun, kBossTremble,
@@ -80,6 +80,7 @@ typedef struct OwBossDef {
   const OwBossState *states;
   const char *before, *after;  // What he says, in two rows.
   uint16_t level;  // A boss room of the original game (ticket 084b); its own code fights, ow_arena.c hands on the hits. 0: an arena in the world.
+  uint8_t falls;   // No HP: he must be pushed over the edge this often. hp is how far he is from it, step the frames of his climb back.
 } OwBossDef;
 extern const OwBossDef kOwBossDefs[kOwBossKinds];
 
@@ -90,6 +91,7 @@ static inline bool OwBossHalves(const OwBoss *b) { return b->body[1].alive; }
 
 int OwBossHp(int base, int players);
 int OwBossThirds(const OwBoss *b);           // Lost thirds of his HP, 0-3: the stock bosses' own hit count.
+int OwBossPush(const OwBoss *b, bool stomp);  // Frames a hit pushes him for.
 int OwBossFlags(const OwBoss *b, int body);  // State flags as they apply to one body.
 int OwBossLeapY(int t, bool half);           // Height in 1/16 px at frame t of a leap.
 void OwBossBox(const OwBoss *b, int body, int *x0, int *y0, int *x1, int *y1);  // Hurt box, px, exclusive end.
@@ -110,6 +112,7 @@ bool OwBossShield(int slot);          // This player can't be hurt now.
 bool OwBossRespawn(int slot);         // The loaded player died: true = back at the lantern.
 bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h);  // Window px.
 int OwBossRoomHit(OwBoss *b, int player, int damage, bool bomb);  // In a stock room, whose own code found the hit. The HP taken.
+void OwBossRoomWon(OwBoss *b, int player);   // He is beaten: the key, on this very frame.
 void OwBossRoomOver(OwBoss *b, int player);  // The stock room has ended the level.
 bool OwBossQuiet(void);               // A fight is near this zone: no ordinary spawns.
 bool OwBossDrawn(void);

@@ -52,7 +52,7 @@ bool OwIsResident(int player, int32_t village) {
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
   X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(forts); X(raids); X(folks);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
@@ -74,7 +74,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
   X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(forts); X(raids); X(folks);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
@@ -180,8 +180,8 @@ static void BossRoom(void) {
   OwBossTestRoom(kOwBossBramblebrow, &(OwArena){x + 10, x + 37, x + 9, x + 38, x - 3, x + 9, x, y, 8});
 }
 
-// SMW_OW_ARENA=lemmy (debug, ticket 084b): a lantern room and a gate to that boss's room at the start, open to the world on the left.
-static void ArenaRoom(void) {
+// SMW_OW_ARENA=lemmy or iggy (debug, tickets 084b and 084d): a lantern room and a gate to that boss's room at the start, open to the world on the left.
+static void ArenaRoom(int kind) {
   int x = g_ow.spawn_x, y = OwStartY0(g_ow.seed, x) + 16;
   char spec[80];
   snprintf(spec, sizeof(spec), "%d,%d,%d,%d", x - 4, y - 9, x + 11, y);
@@ -191,7 +191,7 @@ static void ArenaRoom(void) {
     if (i > 2) OwStoreSet(&g_ow.edits, x + 10, y - i, kMatCastleStone);
     else OwStoreSet(&g_ow.edits, x - 4, y - i, kMatAir);
   }
-  OwBossTestRoom(kOwBossLemmy, &(OwArena){x + 10, x + 10, x + 9, x + 9, x - 3, x + 9, x, y, 8});
+  OwBossTestRoom(kind, &(OwArena){x + 10, x + 10, x + 9, x + 9, x - 3, x + 9, x, y, 8});
 }
 
 void OwBoot(void) {
@@ -350,7 +350,8 @@ void OwBoot(void) {
   const char *box = getenv("SMW_OW_CASTLESTONE");
   if (box) CastleBox(box);
   if (getenv("SMW_OW_BOSS") && atoi(getenv("SMW_OW_BOSS"))) BossRoom();
-  if (getenv("SMW_OW_ARENA") && !strcmp(getenv("SMW_OW_ARENA"), "lemmy")) ArenaRoom();
+  const char *arena = getenv("SMW_OW_ARENA");
+  if (arena) ArenaRoom(strcmp(arena, "iggy") ? kOwBossLemmy : kOwBossIggy);
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);

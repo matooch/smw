@@ -745,7 +745,12 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
   Fill(c, kX, kY, kW, 6, 0xff4a2430);
   if (fill) Fill(c, kX, kY, fill, 6, b->flash ? 0xffffffff : 0xffe03848);
   if (fill) Fill(c, kX, kY, fill, 1, 0xffff98a0);
-  for (int i = 1; i < 3; i++) Fill(c, kX + kW * i / 3, kY, 1, 6, 0xffffffff);
+  int falls = kOwBossDefs[b->kind].falls;
+  for (int i = 1; i < 3 && !falls; i++) Fill(c, kX + kW * i / 3, kY, 1, 6, 0xffffffff);
+  for (int i = 0; i < falls; i++) {  // One lamp for each time he must still go over.
+    Fill(c, kX + kW + 6 + i * 8, kY - 1, 6, 8, 0xff10141c);
+    Fill(c, kX + kW + 7 + i * 8, kY, 4, 6, i < falls - b->phase - (b->state == kBossBeaten) ? 0xffffd23f : 0xff4a2430);
+  }
   if (b->state == kBossBeaten || (!b->attacks && (b->state == kBossIntro ? b->timer >= kBossNameFrames : b->state == kBossWalk)))
     Banner(c, 30, b->state == kBossBeaten ? kOwBossDefs[b->kind].after : kOwBossDefs[b->kind].before, 0xffffffff);
 }

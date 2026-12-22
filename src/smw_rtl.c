@@ -219,8 +219,8 @@ static const uint16 kCoopExtraPalettes[2][10] = {
 // fights and cutscenes assume one player: the Mode 7 Koopaling and Bowser rooms (misc_nmito_use_flag bits 6 and 7),
 // and Reznor and the Big Boo boss, which are plain rooms with a boss sprite. The first player plays those alone.
 static bool SmwCoopBossRoom(void) {
-  if (misc_nmito_use_flag & 0xC0)
-    return true;
+  if (misc_nmito_use_flag & 0xC0)  // Open world: the tilting platform holds everyone (ticket 084d).
+    return !(g_ow.arena && (misc_nmito_use_flag & 0xC0) == 0x80);
   for (int k = 0; k < 12; ++k)
     if (spr_current_status[k] && (spr_spriteid[k] == 0xA9 || spr_spriteid[k] == 0xC5))
       return true;
@@ -982,7 +982,14 @@ static void SmwStepExtraPlayer(int p) {
   player_hide_player_tile_flags = 0;
   UpdateCurrentPlayerPositionRAM();
   SmwUpdatePlayerOnScreenPos();
+  uint16 tilt_x = player_on_tilting_platform_xpos, tilt_y = player_on_tilting_platform_ypos;
+  if (g_ow.arena)
+    player_on_tilting_platform_xpos = g_ow.tilt[p][0], player_on_tilting_platform_ypos = g_ow.tilt[p][1];
   GameMode14_InLevel_HandlePlayerState();
+  if (g_ow.arena) {
+    g_ow.tilt[p][0] = player_on_tilting_platform_xpos, g_ow.tilt[p][1] = player_on_tilting_platform_ypos;
+    player_on_tilting_platform_xpos = tilt_x, player_on_tilting_platform_ypos = tilt_y;
+  }
   if (g_ow.active)
     OwPlayerEdit(p);
   PlayerDraw();  // Collects the tiles, and moves this player's Yoshi along.

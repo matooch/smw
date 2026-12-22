@@ -83,6 +83,7 @@ typedef struct OwState {
   uint8_t arena;            // This zone is a boss room of the original game: its fight's slot in bosses + 1. 0 = the world (ticket 084b).
   uint16_t arena_floor;     // Where its players came from and go back to: the lantern's column and floor row in the world,
   int32_t arena_x;
+  uint16_t tilt[4][2];      // On the tilting platform: where each extra player stands on it when it is level.
   uint16_t arena_px, arena_py;  // and the room's entrance, where a fall puts them back.
   uint32_t snap_head;       // Journal position, only so a snapshot carries it (ticket 107): see OwSaveLoad.
   OwWorldEdits edits;       // Stored edits, sparse (107). NOT in snapshots: they hold snap_head and a load seeks the journal to it. The window's own edits are in g_ram until OwFlushWindow.

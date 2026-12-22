@@ -6,6 +6,7 @@
 #include "assets/smw_assets.h"
 #include "ow_enemy.h"
 #include "ow_mode.h"
+#include "ow_arena.h"
 #include <string.h>
 
 void (*kUnk_18137[13])(uint8) = {
@@ -8832,9 +8833,12 @@ void Spr029_KoopaKids(uint8 k) {  // 01fac1
 
 void Spr029_KoopaKid_IggyLarry(uint8 k) {  // 01faf5
   PointU16 pt;
+  if (g_ow.arena && OwArenaIggyClimbs(k))
+    return;
   if (!(spr_decrementing_table154c[k] | flag_sprites_locked)) {
     uint8 r0 = CheckPlayerPositionRelativeToSprite_Bank01_X(k);
-    if (((4 * (uint8)misc_m7_rotation + __CFSHL__(misc_m7_rotation, 1)) & 1) == r0 && (++spr_table1534[k] & 0x7F) == 0)
+    if (((4 * (uint8)misc_m7_rotation + __CFSHL__(misc_m7_rotation, 1)) & 1) == r0 &&
+        (g_ow.arena ? OwArenaIggyThrows(k) : (++spr_table1534[k] & 0x7F) == 0))
       spr_decrementing_table1564[k] = 127;
   }
   spr_xoffscreen_flag[k] = 0;
@@ -8931,6 +8935,10 @@ LABEL_35:;
 }
 
 void Spr029_KoopaKid_IggyLarry_01FC62(uint8 k, PointU16 pt) {  // 01fc62
+  if (g_ow.arena) {
+    OwArenaIggy(k, (uint8)pt.x, (int8)pt.y);
+    return;
+  }
   if (!player_current_state && !spr_table160e[k]) {
     if (spr_xpos_lo[k] < 0x20 || spr_xpos_lo[k] >= 0xD8) {
       spr_xpos_lo[k] = pt.x;

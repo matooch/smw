@@ -22,6 +22,12 @@ bool OwArenaFell(int slot);    // The game kills the loaded player. True: a fall
 int OwArenaTouch(void);        // The boss's touch damage.
 bool OwArenaStomp(uint8_t k);  // The loaded player lands on the koopaling in slot k. False: it cost HP, but no stock hit.
 bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int h);  // Window px.
+// The tilting platform (ticket 084d): Iggy, sprite slot k, stands at (x, y) in window px.
+bool OwArenaTilts(void);
+bool OwArenaPlatform(int x, int y);
+bool OwArenaIggyClimbs(uint8_t k);  // He is climbing back: the game must not move him.
+bool OwArenaIggyThrows(uint8_t k);  // Counts up to his next throw.
+void OwArenaIggy(uint8_t k, int x, int y);  // After his move: the edge and the players. Takes the place of the game's own check.
 bool OwArenaBlink(uint8_t k);  // Drawing only.
 bool OwArenaScript(int script, unsigned tick, uint32_t *pad);
 
