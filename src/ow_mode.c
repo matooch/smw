@@ -191,7 +191,7 @@ void OwBoot(void) {
   // SMW_OW_X0=n starts in the window at world column n (rounded down to a multiple of kOwRebaseCols; any int32, ticket 107).
   // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0, 30 stone in slot 1 (ticket 039: enough for a bench)
   // and one of each power-up item in bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
-  // SMW_OW_EQUIP=N: every player's equip slot starts as item N (debug, ticket 029).
+  // SMW_OW_EQUIP=N: every player starts wearing item N, a power-up or an accessory (debug, ticket 029).
   // Script 18 starts a fresh world at a trader with enough money for any offer.
   bool trade_script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 18;
   int script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
@@ -237,7 +237,7 @@ void OwBoot(void) {
     const char *equip = getenv("SMW_OW_EQUIP");
     if (equip)
       for (int p = 0; p < 4; p++)
-        g_ow.inv[p].equip = (uint8_t)atoi(equip);
+        *(OwItem(atoi(equip))->kind == kKindAccessory ? &g_ow.inv[p].acc[0] : &g_ow.inv[p].equip) = (uint8_t)atoi(equip);
   }
   // SMW_OW_SPAM=n (debug, offline): n stone edits in far columns (ticket 107), made through the journal like a window flush;
   // the self-check then shows the snapshot size does not grow with the number of edits.
@@ -1012,7 +1012,7 @@ void OwPlayerInput(int p) {
       if ((talk->line == kOwTradeLine || talk->line == kOwUpgradeLine) && back)
         *talk = (OwTalk){0};
       else
-        OwTalkAdvance(talk, OwTownFind(&g_ow.town, talk->npc)->role);
+        OwTalkAdvance(talk, OwTownFind(&g_ow.town, talk->npc)->role, OwFortNext() >= 0);
       v->quiet = !talk->line;
     }
     if (talk->line || v->quiet) {
@@ -1061,7 +1061,7 @@ void OwPlayerInput(int p) {
       if (confirm)
         OwInvCraftPick(v, OwStationsNear(g_ow.window_x0 + (player_xpos + 8) / 16, (player_ypos + 16) / 16, OwTileAt));
     } else {
-      if (in->cell && in->cell <= kOwSlots + 3)  // The gear cells come after the slots.
+      if (in->cell && in->cell <= kOwSlots + kOwGearCells)  // The gear cells come after the slots.
         v->cursor = in->cell - 1;
       OwInvCursor(v, (press & 1) - (press >> 1 & 1), (press >> 2 & 1) - (press >> 3 & 1));
       if (confirm)

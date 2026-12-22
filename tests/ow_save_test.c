@@ -33,6 +33,8 @@ int main(void) {
 	a.clock = 30000;
 	a.inv[2].helm = 80;
 	a.inv[2].vest = 85;
+	a.inv[2].acc[1] = kOwItemHeavyBoots;
+	a.key_clock = 777;
 	a.dialogue.used = 1;
 	a.dialogue.purse[0] = (struct OwPurse){123, -42, {23, 45, 80, 0}};
 	OwVillage v = OwVillageAt(a.seed, OwNearestVillageStart(a.seed, 16));
@@ -84,8 +86,8 @@ int main(void) {
 	a.folks.village[0] = folks.village[0] = (OwStanding){.left = v.left, .warned = {0, 28001}, .since = {5, 28401}, .debt = {0, 6}};
 	size_t folk_bytes = 4 + 2 * kOwFolkBytes + 4 + kOwStandingBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 20);
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 21);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(OwArmor(&b.inv[2]) == 7);
@@ -95,6 +97,7 @@ int main(void) {
 	CHECK(!memcmp(&a.no_build, &b.no_build, sizeof(a.no_build)));
 	CHECK(OwMaskHas(&b.no_build, -1, 0) && OwMaskHas(&b.no_build, 32, 511));
 	CHECK(!OwMaskHas(&b.no_build, -32, 0) && !OwMaskHas(&b.no_build, 12, 1));
+	CHECK(b.inv[2].acc[1] == kOwItemHeavyBoots && !b.inv[2].acc[0] && b.key_clock == 777);
 	CHECK(b.minis == 0x201 && b.rewards[2] == 0x41 && !b.rewards[0] && !b.gate_open && !b.bowser_beaten);
 	CHECK(b.found == 0x57 && b.beaten == 0x55 && !b.castle_open);
 	for (int p = 0; p < 4; p++) CHECK(b.player[p].keys == 0x55);
@@ -124,9 +127,24 @@ int main(void) {
 	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
 	size_t start = 28 + 4 * 67;
 	size_t tail = 4 + a.nregions * 8 + 4;
-	static uint8_t v20[sizeof(buf)], v16[sizeof(buf)];
-	size_t n20 = n;
-	memcpy(v20, buf, n);
+	static uint8_t v21[sizeof(buf)], v16[sizeof(buf)];
+	size_t n21 = n;
+	memcpy(v21, buf, n);
+	// Accessories must be accessories, and not two of a kind.
+	for (int bad = 0; bad < 2; bad++) {
+		memcpy(again, buf, n);
+		again[n - tail - kOwAccBytes + 4] = bad ? kOwItemHeavyBoots : 80;
+		SetChecksum(again, n);
+		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
+	}
+	// v20 lacks the accessories and the time of the last key.
+	memmove(buf + n - tail - kOwAccBytes, buf + n - tail, tail);
+	n -= kOwAccBytes;
+	buf[5] = 20;
+	SetChecksum(buf, n);
+	CHECK(!OwSaveParse(buf, n, 1234, &b));
+	CHECK(!b.inv[2].acc[1] && !b.key_clock && b.inv[2].helm == 80 && !memcmp(&a.forts.save, &b.forts.save, sizeof(a.forts.save)) && b.nregions == 2);
+	OwSaveFree(&b);
 	// v19 lacks the strongholds.
 	memmove(buf + n - tail - kFortSaveBytes, buf + n - tail, tail);
 	n -= kFortSaveBytes;
@@ -265,7 +283,7 @@ int main(void) {
 			OwSaveFree(&b);
 		}
 	}
-	memcpy(buf, v20, n20), n = n20;
+	memcpy(buf, v21, n21), n = n21;
 	// Rejections: wrong seed, every truncation, trailing byte, any single flipped byte, empty.
 	CHECK(OwSaveParse(buf, n, 99, &b) != NULL);
 	for (size_t i = 0; i < n; i++) CHECK(OwSaveParse(buf, i, 1234, &b) != NULL);

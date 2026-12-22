@@ -24,7 +24,8 @@ static const uint8_t kBramblePatterns[3][4] = {
   {kBossCrouch, kBossTremble}, {kBossCrouch, kBossTremble, kBossScrape, kBossTremble}, {kBossCrouch},
 };
 const OwBossDef kOwBossDefs[kOwBossKinds] = {
-  [kOwBossBramblebrow] = {"BRAMBLEBROW", 24, 5, 6, kBramblePatterns, kBrambleStates},
+  [kOwBossBramblebrow] = {"BRAMBLEBROW", 24, 5, 6, kBramblePatterns, kBrambleStates,
+    "ME BIG. YOU SMALL.\nME DO THE MATH.", "YOUR HALF LOST IT!\nNO, YOUR HALF!"},
 };
 
 int OwBossHp(int base, int players) {  // BALANCE 4.4.

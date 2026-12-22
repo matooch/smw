@@ -3444,7 +3444,7 @@ LABEL_27:
     }
     goto LABEL_27;
   }
-  if (OwEnemyHit(k) > 0) {
+  if (OwEnemyHit(k, OwStompDamage()) > 0) {
     CheckPlayerToNormalSpriteColl_01A8D8(k);
     CheckPlayerToNormalSpriteColl_01AB46(k);
     spr_decrementing_table154c[k] = 16;

@@ -67,10 +67,19 @@ int OwArmor(const OwInv *v) {
   return defense[v->helm] + defense[v->vest];
 }
 
+bool OwWears(const OwInv *v, uint8_t accessory) { return v->acc[0] == accessory || v->acc[1] == accessory; }
+
+bool OwInvWear(OwInv *v, uint8_t accessory) {
+  int free = !v->acc[0] ? 0 : !v->acc[1] ? 1 : -1;
+  if (free < 0 || OwWears(v, accessory)) return OwInvAdd(v, accessory);
+  v->acc[free] = accessory;
+  return true;
+}
+
 void OwInvCursor(OwInv *v, int dx, int dy) {
   if (v->cursor >= 32) {
     if (dy) v->cursor = dy > 0 ? 0 : 24;
-    else v->cursor = 32 + (v->cursor - 32 + dx + 3) % 3;
+    else v->cursor = 32 + (v->cursor - 32 + dx + kOwGearCells) % kOwGearCells;
     return;
   }
   if (dy > 0 && v->cursor / 8 == 3) {  // Down from the last row goes to the equip cell.
@@ -82,9 +91,12 @@ void OwInvCursor(OwInv *v, int dx, int dy) {
 
 void OwInvPick(OwInv *v) {
   if (v->cursor >= 32) {
-    uint8_t *slot = v->cursor == 32 ? &v->equip : v->cursor == 33 ? &v->helm : &v->vest;
-    int kind = v->cursor == 32 ? kKindPowerUp : v->cursor == 33 ? kKindHelm : kKindVest;
-    if (v->hcount && (v->hcount != 1 || OwItem(v->hitem)->kind != kind)) return;
+    uint8_t *const slots[kOwGearCells] = {&v->equip, &v->helm, &v->vest, &v->acc[0], &v->acc[1]};
+    static const uint8_t kinds[kOwGearCells] = {kKindPowerUp, kKindHelm, kKindVest, kKindAccessory, kKindAccessory};
+    int cell = v->cursor - 32;
+    uint8_t *slot = slots[cell];
+    if (v->hcount && (v->hcount != 1 || OwItem(v->hitem)->kind != kinds[cell])) return;
+    if (v->hcount && cell >= 3 && v->acc[cell == 3] == v->hitem) return;
     uint8_t old = *slot;
     *slot = v->hitem;
     v->hitem = old;

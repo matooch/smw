@@ -76,6 +76,7 @@ typedef struct OwBossDef {
   uint8_t hp, touch, heavy;
   const uint8_t (*patterns)[4];  // Per phase: the first state of each attack, 0 = start again.
   const OwBossState *states;
+  const char *before, *after;  // What he says, in two rows.
 } OwBossDef;
 extern const OwBossDef kOwBossDefs[kOwBossKinds];
 

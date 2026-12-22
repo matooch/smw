@@ -162,6 +162,11 @@ static void Rooms(void) {
   for (int i = 0; i < 3; i++) OwFortTick(&s, 4), Settled(&s);
   for (int p = 0; p < 4; p++) CHECK(OwFortUseOf(&s, 0, 5 + p) || OwFortDone(&s, 0, 5 + p));
   CHECK(!OwFortDone(&s, 0, 8));
+  // The boss's room: open towards the lantern, shut towards the vault until he is beaten.
+  const OwFortPart *in = Part(0, 7, kFortGate), *out = Part(0, 8, kFortGate);
+  CHECK(OwFortBossRoom(0, 8) && !OwFortBossRoom(0, 7) && !OwFortCell(&s, 0, in->x, in->y));
+  CHECK(OwFortCell(&s, 0, out->x, out->y) && OwFortCell(&s, 0, out->x, out->y - 1));
+  CHECK(OwFortBossBeaten(&s, 0) && !OwFortBossBeaten(&s, 0) && OwFortDone(&s, 0, 8) && !OwFortCell(&s, 0, out->x, out->y));
 }
 
 int main(void) {

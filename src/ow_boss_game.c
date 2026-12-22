@@ -207,7 +207,7 @@ void OwBossPlayer(int slot) {
       if (x + 5 <= x0 || x - 5 >= x1 || y <= y0 || head >= y1) continue;
       if (player_in_air_flag && (int8)player_yspeed > 0 && y <= y0 + 16) {
         bool open = OwBossFlags(b, j) & kBossOpen;
-        Hit(b, player, j, 2, false);  // BALANCE: 1, doubled for bosses.
+        Hit(b, player, j, 2 * OwStompDamage(), false);  // BALANCE: doubled for bosses.
         b->calm[player] = 12;
         io_sound_ch1 = 2;
         BoostMarioSpeed();
@@ -478,25 +478,28 @@ void OwBossDrawLine(Ppu *ppu, uint32_t *line, int y) {
   }
 }
 
-// ---- SMW_OW_SCRIPT=34: win with stomps only. 35: stand still until the first wipe, then win.
+// ---- SMW_OW_SCRIPT=34: win with stomps only. 35: stand still until the first wipe, then win. The stronghold's scripts
+// use it too, once their fight is on.
 
 bool OwBossScript(int script, uint32_t *pad) {
   static int wipes, seen_state = -1;
   static unsigned tick;
+  static OwArena room;
   enum { kRight = 0x80, kLeft = 0x40, kUse = kPadPlace, kJump = 1 };
   *pad = 0;
   tick++;
-  if (!g_ow.booted || misc_game_mode != 20 || !g_test.height || g_ow.clock < 200) return true;
+  room = g_ow.bosses[0].kind ? g_ow.bosses[0].arena : room.height ? room : g_test;
+  if (!g_ow.booted || misc_game_mode != 20 || !room.height || g_ow.clock < 200) return true;
   int player = OwZoneLocalPlayer(), slot = 0;
   for (int s = 0; s < OwZoneSlots(); s++)
     if (OwZonePlayer(s) == player) slot = s;
-  int px = (int16) * (uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8 + (g_ow.window_x0 - g_test.x0) * 16;
+  int px = (int16) * (uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8 + (g_ow.window_x0 - room.x0) * 16;
   int air = *SmwPlayerCtxByte(slot, &player_in_air_flag), vy = (int8)*SmwPlayerCtxByte(slot, &player_yspeed);
   const OwBoss *b = &g_ow.bosses[0];
   int state = b->kind ? b->state : -1;
   if (state == kBossWipe && seen_state != kBossWipe) wipes++;
   seen_state = state;
-  int width = (g_test.x1 - g_test.x0 + 1) * 16, to = px;
+  int width = (room.x1 - room.x0 + 1) * 16, to = px;
   bool jump = false;
   if (!b->kind) {
     if (g_ow.story.beaten & 1) return true;  // Won: stay.
@@ -533,7 +536,7 @@ bool OwBossScript(int script, uint32_t *pad) {
     }
     for (int k = 0; k < 12; k++)
       if (spr_current_status[k] >= 8 && spr_spriteid[k] == kOwSprGoomba &&
-          abs((int16)GetSprXPos(k) + 8 + (g_ow.window_x0 - g_test.x0) * 16 - px) < 34)
+          abs((int16)GetSprXPos(k) + 8 + (g_ow.window_x0 - room.x0) * 16 - px) < 34)
         jump = true;
   }
   if (to < px - 6) *pad |= kLeft;

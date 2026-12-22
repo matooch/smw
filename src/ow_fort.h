@@ -69,6 +69,8 @@ typedef struct OwForts {
 
 int OwFortCount(void);
 const OwFortDef *OwFortDefAt(int f);
+const char *OwFortName(int number);
+const char *OwFortNews(int number);  // What its key brings back.
 
 // Placement and generation: pure functions of the seed.
 typedef struct OwFortSite {
@@ -101,6 +103,8 @@ bool OwFortKeyThere(const OwForts *s, int f, int room);  // The room's key chest
 bool OwFortUnlock(OwForts *s, int f, int room, const OwFortPart *p, int player);
 // Moves push block i of the room one cell if nothing is there; `blocked` says someone is.
 bool OwFortMove(OwForts *s, int f, int room, int i, int dx, int dy, bool blocked);
+bool OwFortBossRoom(int f, int room);
+bool OwFortBossBeaten(OwForts *s, int f);  // Finishes the boss's room; its way out is open from now on. True the first time.
 // One frame for everyone. Returns the strongholds (bit f) with a living player on the apron or inside.
 unsigned OwFortTick(OwForts *s, int players);
 
