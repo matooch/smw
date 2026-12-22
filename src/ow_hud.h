@@ -14,4 +14,8 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p);
 // or the air tile X would place. Display only.
 void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p);
 
+// Name tags (ticket 137) above the heads of the villagers near the local player: "PIP - TRADER"
+// on a dark plate, in the overlay pass after the world and before the HUD. Display only.
+void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count);
+
 #endif
