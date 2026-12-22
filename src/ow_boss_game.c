@@ -177,6 +177,9 @@ static void Hit(OwBoss *b, int player, int body, int damage, bool bomb) {
   io_sound_ch3 = 40;
   if (!b->hp)  // On this very frame: nothing that happens later can take the key away.
     OwStoryGiveKey(player, b->stronghold);
+  if (!b->hp && b->stronghold == 7)
+    for (int s = 0; s < OwZoneSlots(); s++)
+      if (OwZonePlayer(s) == player) OwInvAdd(&g_ow.inv[s], 124);
   if (Log())
     printf("ow boss f%u hit by p%d in %s: hp %d -> %d%s\n", g_ow.clock, player, kOwBossDefs[b->kind].states[state].name,
            before, b->hp, b->hp ? "" : ", key given"), fflush(stdout);

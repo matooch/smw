@@ -56,7 +56,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(puzzle); X(raids); X(folks);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(puzzle); X(raids); X(folks); X(farm);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -78,7 +78,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(puzzle); X(raids); X(folks);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(puzzle); X(raids); X(folks); X(farm);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -347,6 +347,19 @@ void OwBoot(void) {
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
+  if (script == 54) {  // A level field, a bed and a pot. Both peers use this setup.
+    int x = g_ow.spawn_x, y = g_ow.window_y0 + 16;
+    for (int i = -6; i <= 6; i++)
+      for (int j = -4; j <= 0; j++)
+        OwStoreSet(&g_ow.edits, x + i, y + j, j ? kMatAir : kMatDirt);
+    OwStoreSet(&g_ow.edits, x, y - 1, kMatBed);
+    OwStoreSet(&g_ow.edits, x - 4, y - 1, kMatPot);
+    g_ow.clock = 24000;
+    for (int p = 0; p < 4; p++) {
+      g_ow.inv[p] = (OwInv){.item = {86, 112, 87, 121}, .count = {1, 1, 1, 1}};
+      g_ow.hp[p].hp = 8;
+    }
+  }
   const char *box = getenv("SMW_OW_CASTLESTONE");
   if (box) CastleBox(box);
   if (getenv("SMW_OW_PUZZLEROOM") && atoi(getenv("SMW_OW_PUZZLEROOM"))) PuzzleRoom();
@@ -522,14 +535,19 @@ static bool OwHurtLog(void) {
 // Shared by DamagePlayer_Hurt and blasts, with the hit player loaded. Keep the
 // stock invulnerability guard and apply armor before taking HP. Skip the stock
 // hurt animation because its sprite lock would freeze every player.
+static void Hurt(int damage, bool lava);
 void OwPlayerHurt(int damage) {
+  Hurt(damage, false);
+}
+
+static void Hurt(int damage, bool lava) {
   if (player_current_state || timer_end_level || timer_star_power || timer_player_hurt)
     return;
   int p = SmwPlayerCtxLoaded();
   if (OwBossShield(p))
     return;
   OwMineCancel(p);
-  g_ow.hp[p].armor = OwArmor(&g_ow.inv[p]);
+  g_ow.hp[p].armor = lava ? 0 : OwArmor(&g_ow.inv[p]) + !!g_ow.farm.meals[OwZonePlayer(p)].armor;
   bool dead = OwHpDamage(&g_ow.hp[p], damage);
   if (OwHurtLog())
     printf("ow hurt p%d hp=%d\n", p, g_ow.hp[p].hp), fflush(stdout);
@@ -784,6 +802,8 @@ void OwBootStep(void) {
       OwSetTile(x, y + 1, OwTileToMap16(kOwStone));
     }
     OwPuzzleStep();
+    for (int p = 0; p < OwZoneSlots(); p++)
+      OwMealTick(&g_ow.farm.meals[OwZonePlayer(p)], &g_ow.hp[p]);
     OwStepBombs();
     if (g_ow.clock == 390 && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21 && OwFlushWindow())
       OwLoadWindow(g_ow.window_x0);
@@ -902,11 +922,11 @@ void OwPlayerInput(int p) {
   int blow = OwFolkHitsPlayer(p);
   if (blow)
     OwPlayerHurt(blow);
-  // Ticket 144: lava burns while the player's lower body is in it, 3 HP a second, so there is time to swim out.
+  // Lava bypasses armor and burns twice a second.
   if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + 28) >> 4) == kOwLava && !timer_player_hurt) {
-    OwPlayerHurt(3);
+    Hurt(g_ow.farm.meals[OwZonePlayer(p)].frost ? 1 : 2, true);
     if (timer_player_hurt)
-      timer_player_hurt = 60;
+      timer_player_hurt = 30;
   }
   if (p == 0)
     OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
@@ -962,7 +982,7 @@ void OwPlayerInput(int p) {
       if (!g_ow.sleeping[OwZonePlayer(q)])
         all = false;
     if (all) {
-      g_ow.clock = (g_ow.clock / kOwDayFrames + 1) * kOwDayFrames;
+      g_ow.clock = OwRest(g_ow.clock, g_ow.hp, OwZoneSlots());
       for (int q = 0; q < OwZoneSlots(); q++)
         g_ow.sleeping[OwZonePlayer(q)] = 0;
     }

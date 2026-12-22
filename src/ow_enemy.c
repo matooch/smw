@@ -63,7 +63,7 @@ void OwEnemyHpStep(void) {
 
 // Only registered enemies in live normal slots participate. Player contexts
 // and town actors never enter this loop.
-static void OwEnemyToolHit(uint8_t k, int damage, bool player);
+static void OwEnemyToolHit(uint8_t k, int damage, int slot);
 
 bool OwToolAttack(int slot, uint8_t item, uint16_t *hits, OwToolRect box) {
   const OwToolDef *tool = &OwItem(item)->tool;
@@ -85,7 +85,7 @@ bool OwToolAttack(int slot, uint8_t item, uint16_t *hits, OwToolRect box) {
       spr_xspeed[k] = x + ci.r6 / 2 < player_xpos + 8 ? -tool->knockback : tool->knockback;
       spr_table157c[k] = (int8)spr_xspeed[k] < 0;
     }
-    OwEnemyToolHit(k, damage, true);
+    OwEnemyToolHit(k, damage, slot);
     hit = true;
     if (item == kOwItemHammer)
       break;
@@ -93,15 +93,15 @@ bool OwToolAttack(int slot, uint8_t item, uint16_t *hits, OwToolRect box) {
   return hit;
 }
 
-void OwEnemyVillagerHit(uint8_t k, int damage) { OwEnemyToolHit(k, damage, false); }
+void OwEnemyVillagerHit(uint8_t k, int damage) { OwEnemyToolHit(k, damage, -1); }
 
-static void OwEnemyToolHit(uint8_t k, int damage, bool player) {
+static void OwEnemyToolHit(uint8_t k, int damage, int slot) {
   if (!g_ow.active || k >= kNormalSlots || spr_current_status[k] != 8 || !OwEnemyBySprite(spr_spriteid[k]))
     return;
   uint8_t id = spr_spriteid[k];
   int hp = g_ow.spr_hp[k] ? g_ow.spr_hp[k] : OwEnemyHpFor(id);
   int left = hp > damage ? hp - damage : 0;
-  g_ow.spr_hp[k] = left || !player ? left : 1;  // OwFolkStep sees the last one as a player's kill; OwEnemyHpStep then clears it.
+  g_ow.spr_hp[k] = left || slot < 0 ? left : 1;  // OwFolkStep sees the last one as a player's kill; OwEnemyHpStep then clears it.
   io_sound_ch1 = 2;
   if (left) {
     spr_yspeed[k] = -16;
@@ -109,7 +109,8 @@ static void OwEnemyToolHit(uint8_t k, int damage, bool player) {
     // Stock knock-away death and points (as in the fireball spin kill).
     spr_current_status[k] = 2;
     spr_yspeed[k] = -48;
-    if (player) GivePoints(k, 4);
+    if (slot >= 0 && id == kOwSprRex) OwInvAdd(&g_ow.inv[slot], 111);
+    if (slot >= 0) GivePoints(k, 4);
   }
   if (EnemyHpLog())
     printf("ow tool f%u k%d id %02x hp %d -> %d%s\n", g_ow.clock, k, id, hp, left, left ? "" : " killed"), fflush(stdout);
@@ -128,6 +129,7 @@ int OwEnemyHit(uint8_t k) {
   uint8_t id = spr_spriteid[k];
   // A collision can occur before the first HP step for a newly spawned slot.
   int hp = g_ow.spr_hp[k] ? g_ow.spr_hp[k] : OwEnemyHpFor(id);
+  if (hp == 1 && id == kOwSprRex) OwInvAdd(&g_ow.inv[SmwPlayerCtxLoaded()], 111);
   g_ow.spr_hp[k] = hp - 1;
   if (EnemyHpLog())
     printf("ow enemy hit k%d id %02x hp %d\n", k, id, hp - 1), fflush(stdout);

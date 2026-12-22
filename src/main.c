@@ -28,6 +28,7 @@
 #include "game_menu.h"
 #include "ow_cam.h"
 #include "ow_mode.h"
+#include "ow_craft.h"
 #include "ow_folk_game.h"
 #include "ow_trade.h"
 #include "ow_items.h"
@@ -833,6 +834,7 @@ static OwPad g_script_aim;  // The aim that goes with the script pad.
 
 static OwPad OwScriptRecord(uint32 pad) {
   OwPad ow = OwPadFromScript(pad);
+  if (g_script_aim.cell) ow.cell = g_script_aim.cell;
   ow.act |= g_script_aim.act, ow.ax = g_script_aim.ax, ow.ay = g_script_aim.ay;
   return ow;
 }
@@ -1103,6 +1105,35 @@ static bool OwScriptPad(uint32 *pad) {
   bool mouse = getenv("SMW_OW_MOUSE") != NULL;  // Scripts 18 and 27: the lists by mouse.
   if (script == 34 || script == 35)  // SMW_OW_BOSS=1: win with stomps only; 35 loses the first fight on purpose.
     return OwBossScript(script, pad);
+  if (script == 54) {  // Seed 1. Till, sow grain, water, compost, sleep, harvest, bake and eat.
+    *pad = 0;
+    int side = g_coop && CoopLocalPlayer(g_coop) ? -2 : 2;
+    if (tick >= 200 && tick <= 500 && tick % 100 == 0) {
+      OwPadAim(&g_script_aim, side, 1, 0, 0);
+      *pad = (tick / 100 - 1) * kPadSlot | kPadPlace;
+    }
+    if (tick == 600) *pad = kPadPlace;
+    if (tick == 700) {
+      OwPadAim(&g_script_aim, side, 1, 0, 0);
+      *pad = kPadSlot | kPadPlace;
+    }
+    if (side < 0 && tick > 700) return true;  // Only one crafting menu at a time.
+    if (tick == 750 || tick == 810) *pad = kPadCraft;
+    if (tick == 780) {
+      for (int i = 0; i < kOwRecipeCount; i++)
+        if (kOwRecipes[i].out == 114) g_script_aim.cell = i + 1;
+      *pad = kPadBreak;
+    }
+    if (tick == 850) *pad = 4 * kPadSlot | kPadPlace;
+    if (tick % 50 == 25 && tick < 1000) {
+      const OwInv *v = &g_ow.inv[0];
+      printf("farm t%u clock %u hp %d stage %d slots %d/%d/%d/%d bread %d eat %d wait %d\n",
+             tick, g_ow.clock, g_ow.hp[0].hp, OwCropStage(g_ow.farm.plots, g_ow.clock),
+             v->item[0], v->item[1], v->item[2], v->item[3], OwInvCount(v, 114),
+             g_ow.farm.meals[0].eating, g_ow.farm.meals[0].wait), fflush(stdout);
+    }
+    return true;
+  }
   if (script == 33) {  // Walk left to an edge, then bridge from it with place held (SMW_OW_GIVE=1).
     int x = ((player_xpos + 2) >> 4) - 1, y = (player_ypos + 24) >> 4;
     bool edge = OwPassable(OwTileAt(g_ow.window_x0 + x, y + 1)) && !player_in_air_flag;
@@ -1323,7 +1354,7 @@ static bool OwScriptPad(uint32 *pad) {
         *pad = t[i][1];
     if (tick % 20 == 0 && tick >= 220 && tick <= 760) {
       const OwInv *v = &g_ow.inv[0];
-      printf("ow inv t%u: open %d cur %d held %dx%d | s0 %dx%d s3 %dx%d s8 %dx%d | mario y %d\n", tick, v->open, v->cursor, v->hitem, v->hcount, v->item[0], v->count[0], v->item[3], v->count[3], v->item[8], v->count[8], (int)*(uint16 *)(g_ram + 0x96));
+      printf("ow inv t%u: open %d cur %d held %dx%d | s0 %dx%d s3 %dx%d s8 %dx%d | mario y %d\n", tick, v->open, v->cursor, v->hitem, v->hcount, v->item[0], v->count[0], v->item[3], OwInvCount(v, 114), v->item[8], v->count[8], (int)*(uint16 *)(g_ram + 0x96));
       fflush(stdout);
     }
     return true;

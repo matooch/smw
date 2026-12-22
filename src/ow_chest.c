@@ -23,6 +23,9 @@ static OwChest Roll(uint64_t seed, int x, int y) {
     c.item[i] = r < 2 ? (r ? kOwItemBomb : kOwItemCopperPick) : common[OwRngRange(&rng, sizeof(common))];
     c.count[i] = r < 2 ? 1 : 2 + OwRngRange(&rng, 5);
   }
+  if (y == OwSurface2(seed, x) - 1 && OwColumnVariant(seed, x) == kVariantSnow &&
+      !(OwHash3(seed + 163, x, y) & 3))
+    c.item[n] = 125, c.count[n] = 1;
   return c;
 }
 
