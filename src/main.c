@@ -770,6 +770,8 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 //   move the recipe cursor, Y crafts the bench; prints page/rcursor and the inventory every 20 frames.
 // SMW_OW_SCRIPT=13: place-adjacent check (ticket 041): an X tap next to the ground places, then a jump and an X tap
 //   in mid-air is refused (no neighbour); prints Mario's position at both taps.
+// SMW_OW_SCRIPT=17: fireball check (ticket 124, use SMW_OW_EQUIP=18): walk right and tap Y every 20 frames (no down:
+//   holding down ducks, and SMW refuses the fireball while ducking); with SMW_OW_LOG the melts are logged.
 // SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
 // SMW_OW_SCRIPT=15: track the first armed Goomba or Koopa ahead and jump onto it; with SMW_OW_ENEMY_HP
 // and SMW_OW_LOG this checks enemy HP (ticket 053).
@@ -860,6 +862,13 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = t >= 100 && t < 103 ? 0x200 : t >= 120 && t < 150 ? 1 : t >= 150 && t < 153 ? 0x200 : 0;
     if (t == 101 || t == 151)
       printf("ow adj t%u: mario x %d y %d\n", t, *(uint16 *)(g_ram + 0x94), *(uint16 *)(g_ram + 0x96));
+    return true;
+  }
+  if (script == 17) {  // Fireball check (ticket 124, use SMW_OW_EQUIP=18): walk right, tap Y every 20 frames.
+    unsigned t = tick;
+    *pad = t % 20 < 2 ? 0x82 : 0x80;
+    if (t % 100 == 0 && t >= 100)
+      printf("ow fire t%u: mario x %d\n", t, *(uint16 *)(g_ram + 0x94)), fflush(stdout);
     return true;
   }
   if (script == 8 || script == 9) {  // SMW_OW_APART reverses the joiner for split tests.
