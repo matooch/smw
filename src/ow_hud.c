@@ -630,6 +630,38 @@ int OwHudCell(int x, int y) {
   return 0;
 }
 
+static void Centered(const Canvas *c, int middle, int y, const char *text, uint32_t color) {
+  int x = middle - (int)strlen(text) * 3;
+  Text(c, x + 1, y + 1, text, 0xff10141c);
+  Text(c, x, y, text, color);
+}
+
+// Ticket 084: the countdown at the gate, the name when the fight starts, and the HP bar with a mark at each phase.
+static void BossHud(const Canvas *c, const OwBoss *b) {
+  if (!b || b->state == kBossWipe) return;
+  const char *name = kOwBossDefs[b->kind].name;
+  Canvas big = {c->pixels, c->pitch, c->scale * 2, c->offset / 2};
+  if (b->state == kBossCountdown) {
+    char text[4];
+    snprintf(text, sizeof(text), "%d", (kBossCountdownFrames - b->timer + 59) / 60);
+    Fill(c, 74, 34, 108, 32, 0xff10141c);
+    Centered(c, 128, 38, "GATE CLOSES IN", 0xffffffff);
+    Centered(&big, 64, 24, text, 0xffffd23f);
+    return;
+  }
+  if (b->state == kBossIntro && b->timer < kBossNameFrames)
+    Centered(&big, 64, 24, name, 0xffffd23f);
+  // At the top, not above the hotbar: there it hid Goombas whenever the camera followed a jump.
+  enum { kW = 132, kX = 128 - kW / 2, kY = 16 };
+  int fill = (b->hp * kW + b->hp_max - 1) / b->hp_max;
+  Centered(c, 128, kY - 10, name, 0xffffffff);
+  Fill(c, kX - 2, kY - 2, kW + 4, 10, 0xff10141c);
+  Fill(c, kX, kY, kW, 6, 0xff4a2430);
+  if (fill) Fill(c, kX, kY, fill, 6, b->flash ? 0xffffffff : 0xffe03848);
+  if (fill) Fill(c, kX, kY, fill, 1, 0xffff98a0);
+  for (int i = 1; i < 3; i++) Fill(c, kX + kW * i / 3, kY, 1, 6, 0xffffffff);
+}
+
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
   DrawBombs(&world);
@@ -677,6 +709,11 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
         Fill(&c, bx, by, fill, 3, 0xffffd23f);
     }
   }
+  for (int i = first; i < first + count && i < 4; i++)
+    if (!g_ow_zones || OwZonePlayer(i) == OwZoneLocalPlayer()) {
+      BossHud(&c, OwBossShown(OwZonePlayer(i)));
+      break;
+    }
   unsigned phase = g_ow.clock % kOwDayFrames;
   if (phase >= kRaidDusk && phase < kRaidDusk + 180 && g_ow.town.count &&
       OwRaidFind(&g_ow.raids, g_ow.town.left, g_ow.clock / kOwDayFrames + 1)) {

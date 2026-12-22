@@ -1,0 +1,117 @@
+#ifndef OW_BOSS_H
+#define OW_BOSS_H
+
+// Boss framework (ticket 084, BOSSES.md 1 and 2). ow_boss.c is the pure fight: state tables, movement, hits. It knows
+// only arena pixels, so world re-bases and zones can't move a boss. ow_boss_game.c joins it to players, sprites, tiles
+// and drawing.
+#include <stdbool.h>
+#include <stdint.h>
+
+enum { kOwBossSlots = 4, kOwBossShots = 8, kOwBossSpots = 8 };
+enum { kOwBossNone, kOwBossBramblebrow, kOwBossKinds };
+
+enum {
+  kBossCountdown, kBossWipe, kBossIntro, kBossWalk, kBossCrouch, kBossLeap, kBossLand, kBossStun, kBossTremble,
+  kBossCall, kBossScrape, kBossCharge, kBossDizzy, kBossSplit, kBossBeaten, kBossStates,
+};
+enum { kBossOpen = 1, kBossHeavy = 2, kBossSafe = 4 };  // State flags: opening, heavy damage, can't be hurt.
+enum { kBossEvShake = 1, kBossEvThud = 2, kBossEvGrowl = 4, kBossEvScrape = 8 };  // Sounds and shake of this frame.
+enum {
+  kBossCountdownFrames = 300, kBossWipeFrames = 60, kBossFreezeFrames = 60, kBossNameFrames = 90, kBossDropFrames = 40,
+  kBossSplitFrames = 90, kBossHopFrames = 24, kBossExitFrame = 75, kBossGoneFrames = 60,
+  kBossHitWait = 20, kBossAwakeWait = 150, kBossBombWait = 90, kBossMaxMinions = 6,
+};
+
+// World columns and rows, inclusive. floor is the row of the floor tiles. The gates are two tiles high, above it.
+typedef struct OwArena {
+  int32_t x0, x1;          // First and last column inside.
+  int32_t gate_in, gate_out;
+  int32_t lobby_x0, lobby_x1, lantern;  // The lantern room and where its players stand after a death.
+  uint16_t floor, height;  // Rows inside.
+} OwArena;
+
+typedef struct OwBossBody {  // Bottom centre in 1/16 px from the arena's left wall and floor (up is negative).
+  int32_t x, y;
+  int16_t vx;
+  int8_t dir;  // -1 left, 1 right.
+  uint8_t alive;
+} OwBossBody;
+
+typedef struct OwBossShot {  // A floor wave, in px; y is always the floor.
+  int16_t x;
+  int8_t vx;
+  uint8_t life;
+  uint8_t hit;  // Players already hit.
+  uint8_t pad;
+} OwBossShot;
+
+// No implicit padding: the raw bytes are in the snapshot and the hash.
+typedef struct OwBoss {
+  OwArena arena;
+  OwBossBody body[2];
+  int32_t px[4], py[4];    // Every player: centre and feet, px from the arena's left wall and floor.
+  OwBossShot shot[kOwBossShots];
+  int16_t spot[kOwBossSpots];
+  uint16_t timer, attacks;  // Frames into the state (counts up); attacks so far.
+  uint16_t hp, hp_max;
+  uint16_t bomb_wait;
+  uint8_t kind, state, phase, step;  // kind 0 = none. step = place in the attack pattern; in phase 3 also the jumping half.
+  uint8_t stronghold, target, players, dead;  // players and dead are masks of global players.
+  uint8_t away[4];         // Frames since each player was seen.
+  uint8_t hit_wait[4], open_hits[4];
+  uint8_t calm[4];         // Frames without contact after a stomp.
+  uint8_t spots, minions, minion_count, events;  // minions = alive last frame; minion_count collects this frame's.
+  uint8_t flash, pad;
+} OwBoss;
+_Static_assert(sizeof(OwBoss) == 192, "OwBoss must have no hidden padding");
+
+typedef struct OwBossState {
+  const char *name;
+  uint16_t frames[3];  // Per phase.
+  uint8_t flags;
+} OwBossState;
+
+typedef struct OwBossDef {
+  const char *name;
+  uint8_t hp, touch, heavy;
+  const uint8_t (*patterns)[4];  // Per phase: the first state of each attack, 0 = start again.
+  const OwBossState *states;
+} OwBossDef;
+extern const OwBossDef kOwBossDefs[kOwBossKinds];
+
+static inline int OwBossWidth(const OwBoss *b) { return (b->arena.x1 - b->arena.x0 + 1) * 16; }
+static inline unsigned OwBossAlive(const OwBoss *b) { return b->players & ~b->dead; }
+static inline bool OwBossFighting(const OwBoss *b) { return b->kind && b->state > kBossWipe; }
+static inline bool OwBossHalves(const OwBoss *b) { return b->body[1].alive; }
+
+int OwBossHp(int base, int players);
+int OwBossFlags(const OwBoss *b, int body);  // State flags as they apply to one body.
+int OwBossLeapY(int t, bool half);           // Height in 1/16 px at frame t of a leap.
+void OwBossBox(const OwBoss *b, int body, int *x0, int *y0, int *x1, int *y1);  // Hurt box, px, exclusive end.
+void OwBossBegin(OwBoss *b, int kind, int stronghold, const OwArena *arena);
+void OwBossStep(OwBoss *b);
+// Damage by one player. body: which half. Returns the HP taken; 0 = nothing (waiting, safe or not a fighter).
+int OwBossHit(OwBoss *b, int player, int body, int damage, bool bomb);
+
+// ---- Game side, ow_boss_game.c.
+struct Ppu;
+// Starts a fight in the given room: a 5 s countdown, then every living player in the lantern room (or already inside)
+// goes in. The caller builds the room, with gate_in open and gate_out closed, and checks that the boss isn't beaten.
+bool OwBossStart(int kind, int stronghold, const OwArena *arena);
+void OwBossGameStep(void);            // Each zone's frame, before its players.
+bool OwBossInput(int slot);           // Loaded player: starts the test fight; true = this player can't act.
+void OwBossPlayer(int slot);          // Loaded player, after moving: position, contact, stomps.
+bool OwBossShield(int slot);          // This player can't be hurt now.
+bool OwBossRespawn(int slot);         // The loaded player died: true = back at the lantern.
+bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h);  // Window px.
+bool OwBossQuiet(void);               // A fight is near this zone: no ordinary spawns.
+bool OwBossDrawn(void);
+void OwBossDrawLine(struct Ppu *ppu, uint32_t *line, int y);
+const OwBoss *OwBossShown(int player);  // The fight this player is in or next to, for the HUD.
+void OwBossTestRoom(const OwArena *arena);  // SMW_OW_BOSS=1.
+bool OwBossTestSpawn(uint16_t *x, uint16_t *y);
+bool OwBossScript(int script, uint32_t *pad);
+bool OwBossGateTile(int i, int *x, int *y);        // Gate tiles that must be saved open: i = 0.. until false.
+bool OwBossSavedPlace(int player, int *x, int *y);  // A fighter is saved at the lantern: world px of its xpos, ypos.
+
+#endif

@@ -358,7 +358,7 @@ static void CutFoliage(int player, OwToolRect box) {
 }
 
 static bool HammerImpact(int player, OwFlight *f, OwToolRect box) {
-  if (OwToolAttack(kOwItemHammer, &f->hits, box))
+  if (OwToolAttack(player, kOwItemHammer, &f->hits, box))
     return true;
   for (int y = box.y >> 4; y <= (box.y + box.h - 1) >> 4; y++)
     for (int x = box.x >> 4; x <= (box.x + box.w - 1) >> 4; x++) {
@@ -412,7 +412,7 @@ static void StepThrows(int player) {
   }
   if (b->dir) {
     bool caught = OwBoomerangStep(b, x, y);
-    OwToolAttack(kOwItemBoomerang, &b->hits, FlightBox(b));
+    OwToolAttack(player, kOwItemBoomerang, &b->hits, FlightBox(b));
     if (caught) {
       if (OwMineLog())
         printf("ow boomerang caught f%u p%d\n", g_ow.clock, player);
@@ -436,7 +436,7 @@ static bool OwBlastProtected(int slot, int x, int y) {
 static void Detonate(int slot, const OwBomb *b) {
   int x = b->x - g_ow.window_x0, y = b->y - g_ow.window_y0;
   uint16_t hits = 0;
-  OwToolAttack(kOwItemBomb, &hits, (OwToolRect){x * 16 - 24, y * 16 - 24, 65, 65});
+  OwToolAttack(slot, kOwItemBomb, &hits, (OwToolRect){x * 16 - 24, y * 16 - 24, 65, 65});
   for (int dy = -2; dy <= 2; dy++) {
     for (int dx = -2; dx <= 2; dx++) {
       int wx = b->x + dx, wy = b->y + dy;
@@ -506,7 +506,7 @@ void OwSyncPuzzleTile(int x, int y, uint8_t tile) {
   OwRetileAround(x, y);
 }
 
-static void PuzzleWrite(int wx, int wy, bool solid) {
+void OwPuzzleWrite(int wx, int wy, bool solid) {
   int x = wx - g_ow.window_x0, y = wy - g_ow.window_y0;
   uint8_t tile = solid ? kMatCastleStone : kMatAir;
   if ((unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH) {
@@ -521,7 +521,7 @@ static void PuzzleWrite(int wx, int wy, bool solid) {
 
 static void PuzzleRefresh(const OwPart *p) {
   for (int j = 0; j < OwPartHeight(p); j++)
-    PuzzleWrite(p->x, p->y - j, OwPartSolid(&g_ow.puzzle, p));
+    OwPuzzleWrite(p->x, p->y - j, OwPartSolid(&g_ow.puzzle, p));
 }
 
 static bool MoveCrate(OwPart *p, int dx, int dy) {
@@ -530,8 +530,8 @@ static bool MoveCrate(OwPart *p, int dx, int dy) {
   if ((unsigned)wy >= kOwWorldRows ||
       !OwPuzzleMove(&g_ow.puzzle, p, dx, dy, OwTileAt(wx, y), BodyInTile(x, y)))
     return false;
-  PuzzleWrite(wx - dx, wy - dy, false);
-  PuzzleWrite(wx, wy, true);
+  OwPuzzleWrite(wx - dx, wy - dy, false);
+  OwPuzzleWrite(wx, wy, true);
   if (getenv("SMW_OW_SCRIPT"))
     printf("ow puzzle f%u %s to %d,%d\n", g_ow.clock, dx ? "push" : "fall", wx, wy);
   return true;
@@ -597,6 +597,7 @@ static void PuzzleWalk(void) {
 }
 
 void OwPlayerEdit(int player) {
+  OwBossPlayer(player);
   StepThrows(player);
   OwSwing *swing = &g_ow.swing[player];
   if (swing->left && !--swing->left)
@@ -608,8 +609,10 @@ void OwPlayerEdit(int player) {
     return;
   }
   if (g_ow.puzzle.count && !g_ow.inv[player].open) PuzzleWalk();
-  if (player_current_power_up == 2 && timer_active_cape_spin)
+  if (player_current_power_up == 2 && timer_active_cape_spin) {
     CutFoliage(player, (OwToolRect){player_xpos - 16, player_ypos + 8, 48, 24});
+    OwBossToolHit(player, kOwItemCape, player_xpos - 16, player_ypos + 8, 48, 24);
+  }
   int tx, ty;
   if (!OwPlayerTarget(player, &tx, &ty))
     tx = ty = -1;  // Not a tile: nothing below acts on it, and a running mine stops.
@@ -619,7 +622,7 @@ void OwPlayerEdit(int player) {
     if (!swing->left)
       swing->left = OwItem(swing->item)->tool.swing_frames;
     OwToolRect box = OwToolHitBox(player);
-    OwToolAttack(swing->item, &swing->hits, box);
+    OwToolAttack(player, swing->item, &swing->hits, box);
     CutFoliage(player, box);
     return;
   }

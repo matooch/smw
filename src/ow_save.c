@@ -49,7 +49,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->puzzle.count > kPuzzleMax || d->no_build.count > kOwMaskWords || d->refill.count > kOwRefillN || d->chests.used > kChestMax)
     return 0;
   size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
-             4 + d->chests.used * kChestBytes + 2 + d->puzzle.count * kOwPartBytes + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + 4 + (size_t)d->nregions * 8 + 4;
+             4 + d->chests.used * kChestBytes + 2 + d->puzzle.count * kOwPartBytes + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -119,6 +119,10 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p, a->npc, 4), Put(p + 4, (uint32_t)a->left, 4);
     for (int j = 0; j < 4; j++) Put(p + 8 + j * 2, a->spent[j], 2);
   }
+  p[0] = d->gate_open, p[1] = d->bowser_beaten, Put(p + 2, d->minis, 2);
+  for (int i = 0; i < 4; i++)
+    Put(p + 4 + 2 * i, d->rewards[i], 2);
+  p += kOwBossBytes;
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -191,6 +195,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (has_beds) regions += kOwBedBytes;
   size_t market = regions;
   if (in[5] >= 17) regions += kOwMarketBytes;
+  size_t bosses = regions;
+  if (in[5] >= 18) regions += kOwBossBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -351,6 +357,17 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
         a->spent[j] = Get(q + 8 + j * 2, 2);
         if (a->spent[j] > 380) return "bad purse";
       }
+    }
+  }
+  if (in[5] >= 18) {
+    const uint8_t *q = in + bosses;
+    out->gate_open = q[0], out->bowser_beaten = q[1], out->minis = Get(q + 2, 2);
+    if (out->gate_open > out->castle_open || out->bowser_beaten > out->gate_open)
+      return "bad boss progress";
+    for (int i = 0; i < 4; i++) {
+      out->rewards[i] = Get(q + 4 + 2 * i, 2);
+      if (out->rewards[i] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8))
+        return "reward for an unbeaten boss";
     }
   }
   uint32_t count = Get(in + regions, 4);

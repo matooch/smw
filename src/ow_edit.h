@@ -19,6 +19,7 @@ bool OwPuzzleInteract(int player, uint8_t press);  // press: kOwActBreak, kOwAct
 bool OwPlaceTarget(int p, int *tx, int *ty);
 bool OwPlayerTarget(int p, int *tx, int *ty);
 uint8_t OwAimSide(int p);  // The pointer's side of the player: 1 left, 2 right, 0 without a pointer.
+void OwPuzzleWrite(int wx, int wy, bool solid);  // Castle stone or air at a world cell, from the primary zone.
 
 // Replay the journal verbatim. Detached torches already have their own entries.
 bool OwApplyTile(int x, int y, uint16_t map16);

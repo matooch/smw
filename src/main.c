@@ -1004,6 +1004,8 @@ static bool OwScriptPad(uint32 *pad) {
   unsigned s = tick++ / 60 % 10;
   g_script_aim = (OwPad){0};
   bool mouse = getenv("SMW_OW_MOUSE") != NULL;  // Scripts 18 and 27: the lists by mouse.
+  if (script == 34 || script == 35)  // SMW_OW_BOSS=1: win with stomps only; 35 loses the first fight on purpose.
+    return OwBossScript(script, pad);
   if (script == 33) {  // Walk left to an edge, then bridge from it with place held (SMW_OW_GIVE=1).
     int x = ((player_xpos + 2) >> 4) - 1, y = (player_ypos + 24) >> 4;
     bool edge = OwPassable(OwTileAt(g_ow.window_x0 + x, y + 1)) && !player_in_air_flag;

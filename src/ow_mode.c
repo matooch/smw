@@ -55,7 +55,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(no_build); X(puzzle); X(raids);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(puzzle); X(raids);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -77,7 +77,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(no_build); X(puzzle); X(raids);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(puzzle); X(raids);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -197,6 +197,17 @@ static void PuzzleRoom(void) {
 static bool CanStand(int x, int y) {  // For SMW_OW_FINDBIOME.
   uint8_t t = OwGenTile(g_ow.seed, x, y), up = OwGenTile(g_ow.seed, x, y - 1);
   return (!OwPassable(t) || t == kOwLedge) && OwPassable(up) && up != kOwLedge && up != kOwLava;
+}
+
+// SMW_OW_BOSS=1: a lantern room and Bramblebrow's den at the start. Up at the gate starts the fight, as often as you like.
+static void BossRoom(void) {
+  int x = g_ow.spawn_x, y = OwStartY0(g_ow.seed, x) + 16;
+  char spec[80];
+  snprintf(spec, sizeof(spec), "%d,%d,%d,%d", x - 4, y - 9, x + 38, y);
+  if (!CastleBox(spec)) return;
+  for (int i = 3; i <= 8; i++)
+    OwStoreSet(&g_ow.edits, x + 9, y - i, kMatCastleStone);
+  OwBossTestRoom(&(OwArena){x + 10, x + 37, x + 9, x + 38, x - 3, x + 9, x, y, 8});
 }
 
 void OwBoot(void) {
@@ -327,6 +338,7 @@ void OwBoot(void) {
   const char *box = getenv("SMW_OW_CASTLESTONE");
   if (box) CastleBox(box);
   if (getenv("SMW_OW_PUZZLEROOM") && atoi(getenv("SMW_OW_PUZZLEROOM"))) PuzzleRoom();
+  if (getenv("SMW_OW_BOSS") && atoi(getenv("SMW_OW_BOSS"))) BossRoom();
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);
@@ -502,6 +514,8 @@ void OwPlayerHurt(int damage) {
   if (player_current_state || timer_end_level || timer_star_power || timer_player_hurt)
     return;
   int p = SmwPlayerCtxLoaded();
+  if (OwBossShield(p))
+    return;
   OwMineCancel(p);
   g_ow.hp[p].armor = OwArmor(&g_ow.inv[p]);
   bool dead = OwHpDamage(&g_ow.hp[p], damage);
@@ -591,6 +605,8 @@ void OwRespawn(void) {
   OwMineCancel(p);
   int player = OwZonePlayer(p);
   g_ow.sleeping[player] = 0;  // Ticket 126: death ends the sleep.
+  if (OwBossRespawn(p))
+    return;
   // A bed point stores the world floor row. OwTileAt takes a window-relative row.
   if (!g_ow.claims.house[player] && g_ow.beds.valid[player] &&
       OwTileAt(g_ow.beds.x[player], g_ow.beds.y[player] - 1 - g_ow.window_y0) != kOwBed) {
@@ -761,6 +777,7 @@ void OwBootStep(void) {
       OwLoadWindow(g_ow.window_x0);
     OwNpcStep(&g_ow.town, g_ow.seed, g_ow.window_x0, g_ow.window_y0, g_ow.clock);
     OwRaidStep();
+    OwBossGameStep();
     OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
     OwEnemyHpStep();    // Enemy HP per slot (ticket 053): set when a slot becomes alive, cleared when it goes to 0.
   }
@@ -884,6 +901,11 @@ void OwPlayerInput(int p) {
   const char *kill_frame = getenv("SMW_OW_KILL");
   if (kill_frame && player == 0 && misc_game_mode == 20 && snes_frame_counter == strtoul(kill_frame, NULL, 10))
     DamagePlayer_Kill();
+  if (OwBossInput(p)) {
+    player_xspeed = player_yspeed = 0;
+    OwTakeInput(p);
+    return;
+  }
   if (ChestInput(player, p, !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && use, press, in->cell, confirm, back)) {
     player_xspeed = player_yspeed = 0;
     OwTakeInput(p);

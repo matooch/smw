@@ -9,7 +9,7 @@
 // When a slot becomes alive with an OwEnemyDef sprite, set its HP from the table;
 // when a slot's status goes to 0, clear its HP. Called every frame while in-level.
 void OwEnemyHpStep(void);
-bool OwToolAttack(uint8_t item, uint16_t *hits, OwToolRect box);
+bool OwToolAttack(int slot, uint8_t item, uint16_t *hits, OwToolRect box);
 void OwSpriteContact(uint8_t k);
 // After stock stomp/fire immunity checks: remaining HP, or -1 for stock rules.
 int OwEnemyHit(uint8_t k);

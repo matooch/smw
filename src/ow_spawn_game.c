@@ -127,7 +127,7 @@ static bool DebugSpawn(uint32_t frame) {
 // and advances the same on every machine, so the same frames decide the same spawns everywhere.
 void OwSpawnGameStep(void) {
   uint32_t frame = g_ow.clock;  // Review 050: in the snapshot; snes_frame_counter is native and not rolled back.
-  if (frame % 8 || DebugSpawn(frame) || !SpawnEnabled())
+  if (frame % 8 || DebugSpawn(frame) || !SpawnEnabled() || OwBossQuiet())
     return;
   // Scripts 22 and 20 use the normal spawn path with one fixed sparring partner.
   int script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
