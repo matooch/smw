@@ -11,6 +11,10 @@
 // Crafting stations. kStationNone: the recipe needs no station (crafts anywhere).
 enum { kStationNone = 0, kStationBench = 1, kStationFurnace = 2 };
 
+// World column and window row, as for OwTileAt.
+uint8_t OwStationsNear(int x, int y, uint8_t (*tile)(int, int));
+const char *OwStationName(uint8_t station);
+
 // One recipe: `out_count` of `out` from up to 3 inputs (in[i] 0 = unused). `station` is a
 // kStation* value; `stations` masks in OwCanCraft / OwCraft carry 1 << station for each
 // station in range (a kStationNone recipe ignores the mask).

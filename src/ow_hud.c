@@ -701,7 +701,8 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
   int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8) / 16, ty = (*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16) / 16;
   snprintf(info, sizeof(info), "SEED %llu  X %d Y %d", (unsigned long long)g_ow.seed, tx, ty);
   if (v->page) {  // Ticket 039: the crafting page.
-    int pw = 200, px = (256 - pw) / 2, py = 26;
+    uint8_t stations = OwStationsNear(tx, ty, OwTileAt);
+    int pw = 236, px = (256 - pw) / 2, py = 26;
     int n = kOwRecipeCount, rows = n < 8 ? n : 8;
     int start = n > 8 ? v->rcursor - 3 : 0;  // 8 visible rows around the cursor, clamped to the list.
     if (start < 0)
@@ -714,7 +715,7 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
     for (int row = 0; row < rows; row++) {
       int i = start + row, y = py + row * (kCell + 2);
       const OwRecipe *r = &kOwRecipes[i];
-      bool can = OwCanCraft(v, r, 0xff);  // shortcut: every station counts as available, as in OwInvCraftPick.
+      bool can = OwCanCraft(v, r, stations);
       Fill(&c, px, y, pw, kCell, i == v->rcursor ? 0xffffd23f : 0xff3a4150);
       Fill(&c, px + 1, y + 1, pw - 2, kCell - 2, can ? 0xff1e222c : 0xff14161c);
       if (can)
@@ -722,6 +723,8 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
       else
         IconDim(&c, px + 2, y + 1, r->out);
       Text(&c, px + 16, y + 4, OwItem(r->out)->name, can ? 0xffffffff : 0xff6a6e78);
+      if (r->station && !(stations & (1u << r->station)))
+        Text(&c, px + 94, y + 4, OwStationName(r->station), 0xffffb765);
       for (int j = 0; j < 3 && r->in[j]; j++) {  // Inputs, right to left: icon + count.
         int ix = px + pw - 27 * (j + 1) + 2;
         if (can)

@@ -1,5 +1,6 @@
 #include "test.h"
 #include "ow_spawn.h"
+#include "ow_hp.h"
 #include "ow_gen2.h"
 #include <string.h>
 
@@ -28,6 +29,14 @@ static int InTable(int biome, bool underground, uint8_t sprite)
 static bool Torch(int x, int y) { return x == -32 && y == -1; }
 
 TEST_MAIN(
+	OwHp victim = {0};
+	victim.hp = 20;
+	victim.armor = 2;
+	CHECK(OwContactDamage(0xff) == 4);
+	CHECK(OwContactDamage(kOwSprGoomba) == 2);
+	CHECK(OwContactDamage(kOwSprKoopaGreen) == 3);
+	CHECK(OwContactDamage(kOwSprSpiny) == 5);
+	CHECK(!OwHpDamage(&victim, OwContactDamage(kOwSprCharginChuck)) && victim.hp == 14);
 	CHECK(OwSpawnNearTorch(-32, 7, Torch));
 	CHECK(OwSpawnNearTorch(-25, 2, Torch));
 	CHECK(!OwSpawnNearTorch(-24, 0, Torch));

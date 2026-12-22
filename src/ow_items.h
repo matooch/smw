@@ -16,7 +16,7 @@ typedef enum OwDigKind { kDigNone, kDigPick, kDigShovel, kDigAxe } OwDigKind;
 
 typedef struct OwToolDef {
   uint8_t kind, dig_kind, reach, swing_frames, damage, knockback;
-  uint64_t fast_on;  // Bit per material id.
+  uint8_t fast_groups;
 } OwToolDef;
 
 typedef struct OwItemDef {
@@ -27,6 +27,7 @@ typedef struct OwItemDef {
   uint16_t map16;      // game tile for blocks that have one today (0 = none yet).
   uint32_t body, edge;  // icon colors 0xAARRGGBB.
   OwToolDef tool;
+  uint8_t dig_groups;  // A bench accepts both axes and picks.
 } OwItemDef;
 
 enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemIdMax = 70 };  // The highest id with a row; above it OwItem returns a kKindNone row.

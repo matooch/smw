@@ -6,6 +6,24 @@
 #include "ow_world.h"
 #include <string.h>
 
+// Frozen pre-154 tool masks and timing rule. Cover empty hands and non-dig tools too.
+static int LegacyFrames(int block, int selected) {
+	const OwItemDef *b = OwItem(block), *item = OwItem(selected);
+	int pick = item->tool.dig_kind == kDigPick ? item->tool_tier : 0;
+	if (!b->hardness || b->tool_tier > pick || item->tool.kind >= kToolMelee)
+		return -1;
+	const uint64_t soft = 0x1f6;  // 1, 2, 4..8
+	const uint64_t wood = (UINT64_C(1) << 24) | (UINT64_C(1) << kMatStalk) | (UINT64_C(1) << kMatCap) |
+		(UINT64_C(1) << kMatPlank) | (UINT64_C(15) << kMatDoor);
+	const uint64_t stone = 0x0f087ffe;  // 1..14, coal, 24..27
+	uint64_t mask = pick ? stone : item->tool.dig_kind == kDigAxe ? wood :
+		item->tool.dig_kind == kDigShovel ? soft : 0;
+	if (block >= 64 || !(mask >> block & 1)) return b->hardness;
+	int frames = b->hardness / (1 + (pick ? pick : 2 * item->tool_tier));
+	int minimum = pick ? 2 : 1;
+	return frames < minimum ? minimum : frames;
+}
+
 static void TestTools(void) {
 	OwInv bombs = {0};
 	for (int i = 0; i < 21; i++)
@@ -27,23 +45,6 @@ static void TestTools(void) {
 		int tier = id % 4 + 1;
 		CHECK(item->kind == kKindTool && item->max_stack == 1 && item->tool_tier == tier);
 		CHECK(item->tool.kind == kToolDig && item->tool.reach && item->tool.swing_frames);
-		for (int m = 0; m <= kOwItemIdMax; m++) {
-			int hard = OwItem(m)->hardness;
-			int gate = m >= 11 && m <= 14 ? m - 10 : 0;
-			int soft = m == 1 || m == 2 || (m >= 4 && m <= 8);
-			int wood = m == kMatStalk || m == kMatCap || m == kOwBench;
-			int expected = hard;
-			if (!hard || gate > (id >= 48 ? tier : 0))
-				expected = -1;
-			else if (id >= 48 && m <= 27 && m != kOwTorch) {
-				expected /= 1 + tier;
-				if (expected < 2) expected = 2;
-			} else if (id < 48 && (id < 44 ? soft : wood)) {
-				expected /= 1 + 2 * tier;
-				if (!expected) expected = 1;
-			}
-			CHECK(OwDigFrames(m, id) == expected);
-		}
 	}
 	CHECK(OwDigFrames(kMatStalk, 44) == 4 && OwDigFrames(kMatCap, 44) == 2);
 }
@@ -75,6 +76,10 @@ static void TestThrows(void) {
 TEST_MAIN(
 	TestThrows();
 	TestTools();
+	for (int block = 0; block <= kOwItemIdMax; block++)
+		for (int selected = 0; selected <= kOwItemIdMax; selected++)
+			CHECK(OwDigFrames(block, selected) == LegacyFrames(block, selected));
+	for (int id = 4; id <= 9; id++) CHECK(OwItemIsBlock(id) && OwItem(id)->max_stack == 99);
 	for (int tier = 1; tier <= 4; tier++) {
 		int id = kOwItemCopperSword + tier - 1;
 		const OwToolDef *sword = &OwItem(id)->tool;
@@ -101,7 +106,7 @@ TEST_MAIN(
 	CHECK(OwItem(10)->hardness == 30 && OwItem(11)->hardness == 40 && OwItem(12)->hardness == 50);
 	CHECK(OwItem(13)->hardness == 60 && OwItem(14)->hardness == 80 && OwItem(15)->hardness == 0);
 	// Materials 4-15: generator v2's OwMat numbers, stack 99; ores need the matching pick tier.
-	for (int id = 4; id <= 15; id++)
+	for (int id = 10; id <= 15; id++)
 		CHECK(OwItem(id)->kind == kKindMaterial && OwItem(id)->max_stack == 99);
 	CHECK(OwItem(10)->tool_tier == 0 && OwItem(11)->tool_tier == 1 && OwItem(12)->tool_tier == 2);
 	CHECK(OwItem(13)->tool_tier == 3 && OwItem(14)->tool_tier == 4 && OwItem(15)->tool_tier == 0);
@@ -109,9 +114,9 @@ TEST_MAIN(
 	CHECK(OwItem(16)->kind == kKindPowerUp && OwItem(16)->power_up == 1 && OwItem(16)->max_stack == 1);
 	CHECK(OwItem(17)->kind == kKindPowerUp && OwItem(17)->power_up == 2 && OwItem(17)->max_stack == 1);
 	CHECK(OwItem(18)->kind == kKindPowerUp && OwItem(18)->power_up == 3 && OwItem(18)->max_stack == 1);
-	// Crafted blocks 24-27: hardness 15, glass has a solid tile.
+	// Crafted blocks 24-27: hardness 15, all have solid tiles.
 	for (int id = 24; id <= 27; id++)
-		CHECK(OwItem(id)->kind == kKindBlock && OwItem(id)->hardness == 15 && !!OwItem(id)->map16 == (id == kOwItemGlass));
+		CHECK(OwItem(id)->kind == kKindBlock && OwItem(id)->hardness == 15 && OwItemIsBlock(id));
 	// Bars 32-35: materials, stack 99.
 	for (int id = 32; id <= 35; id++)
 		CHECK(OwItem(id)->kind == kKindMaterial && OwItem(id)->max_stack == 99);
@@ -129,7 +134,7 @@ TEST_MAIN(
 		CHECK(m && owners == 1);
 	}
 	// Unknown ids (the gaps, above the table, 0) are kKindNone rows, never NULL.
-	CHECK(OwItem(0)->kind == kKindNone && OwItem(kMatCoal)->kind == kKindMaterial && OwItem(23)->kind == kKindNone);
+	CHECK(OwItem(0)->kind == kKindNone && OwItemIsBlock(kMatCoal) && OwItem(23)->kind == kKindNone);
 	CHECK(OwItem(31)->kind == kKindNone && OwItem(kOwItemBomb)->max_stack == 20);
 	CHECK(OwItem(52)->kind == kKindNone && OwItem(255)->kind == kKindNone);
 	CHECK(OwItem(255) != NULL);

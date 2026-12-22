@@ -77,7 +77,7 @@ TEST_MAIN(
 	CHECK(OwItemPowerUp(kOwItemMushroom) == 1 && OwItemPowerUp(kOwItemCape) == 2 && OwItemPowerUp(kOwItemFlower) == 3);
 	CHECK(!OwItemPowerUp(0) && !OwItemPowerUp(1) && !OwItemPowerUp(3) && !OwItemPowerUp(4) && !OwItemPowerUp(15) && !OwItemPowerUp(19) && !OwItemPowerUp(255));
 	CHECK(OwItemIsBlock(1) && OwItemIsBlock(2) && OwItemIsBlock(kOwTileCount - 1));
-	CHECK(!OwItemIsBlock(0) && !OwItemIsBlock(kOwTileCount) && !OwItemIsBlock(kOwItemMushroom) && !OwItemIsBlock(255));
+	CHECK(!OwItemIsBlock(0) && OwItemIsBlock(4) && !OwItemIsBlock(kOwItemMushroom) && !OwItemIsBlock(255));
 	memset(&v, 0, sizeof(v));  // Power-ups do not stack: each takes its own slot, count 1.
 	CHECK(OwInvAdd(&v, kOwItemMushroom) && v.item[0] == kOwItemMushroom && v.count[0] == 1);
 	CHECK(OwInvAdd(&v, kOwItemMushroom) && v.item[1] == kOwItemMushroom && v.count[1] == 1);
@@ -139,15 +139,17 @@ TEST_MAIN(
 	OwInvRecipeMove(&v, -1); CHECK(v.rcursor == (uint8_t)kOwRecipeCount - 1);
 	// Y crafts the recipe under the cursor: the bench needs 8 stone + 4 dirt and no station.
 	v.rcursor = 0;
-	OwInvCraftPick(&v);
+	OwInvCraftPick(&v, 0);
 	CHECK(OwInvCount(&v, kOwBench) == 1 && OwInvCount(&v, 3) == 0 && OwInvCount(&v, 2) == 0);
-	OwInvCraftPick(&v);  // Nothing left: no craft, no change.
+	OwInvCraftPick(&v, 0);  // Nothing left: no craft, no change.
 	CHECK(OwInvCount(&v, kOwBench) == 1);
-	// A recipe that needs a station crafts too: every station counts as available (0xff).
+	// The furnace needs a nearby bench.
 	for (int i = 0; i < kOwSlots; i++) { v.item[i] = 0; v.count[i] = 0; }
 	v.item[0] = 3; v.count[0] = 20;  // 20 stone: recipe 1 is the furnace, which needs a bench.
 	v.rcursor = 1;
-	OwInvCraftPick(&v);
+	OwInvCraftPick(&v, 0);
+	CHECK(!OwInvCount(&v, 25));
+	OwInvCraftPick(&v, 1 << kStationBench);
 	CHECK(OwInvCount(&v, 25) == 1);
 
 )

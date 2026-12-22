@@ -15,7 +15,19 @@ static const OwRecipe *Recipe(uint8_t out) {
 #define BENCH_MASK ((uint8_t)(1 << kStationBench))
 #define FURNACE_MASK ((uint8_t)(1 << kStationFurnace))
 
+static uint8_t StationTile(int x, int y) {
+	if (x == -10 && y == 0) return kMatVillageBench;
+	if (x == 10 && y == 0) return kMatBench;
+	if (x == 10 && y == 6) return kMatFurnace;
+	return kMatAir;
+}
+
 TEST_MAIN(
+	CHECK(OwStationsNear(-4, 0, StationTile) == BENCH_MASK);
+	CHECK(OwStationsNear(10, 0, StationTile) == (BENCH_MASK | FURNACE_MASK));
+	CHECK(OwStationsNear(10, 7, StationTile) == FURNACE_MASK);
+	CHECK(!OwStationsNear(4, 1, StationTile));
+	CHECK(!OwStationsNear(0, 0, StationTile));
 	OwInv v; OwInv saved;
 	// Every recipe's ids exist in the registry.
 	CHECK(kOwRecipeCount > 0);
@@ -158,6 +170,14 @@ TEST_MAIN(
 	v.count[1] = 97;                     // 2 free now.
 	CHECK(OwCraft(&v, brick, FURNACE_MASK));
 	CHECK(v.item[0] == 0 && v.item[1] == 26 && v.count[1] == 99);
+
+	// One empty slot fits all four torches, with neither input exhausted.
+	for (int i = 0; i < kOwSlots; i++) { v.item[i] = 3; v.count[i] = 99; }
+	v.item[0] = kMatCoal;
+	v.item[1] = kMatStalk;
+	v.item[2] = v.count[2] = 0;
+	CHECK(OwCraft(&v, Recipe(kOwItemTorch), 0));
+	CHECK(v.item[2] == kOwItemTorch && v.count[2] == 4);
 
 	// Next-tier pick: the recipe consumes the previous pick.
 	const OwRecipe *iron_pick = Recipe(49);

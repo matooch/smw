@@ -133,8 +133,7 @@ void OwInvRecipeMove(OwInv *v, int dy) {
     v->rcursor = OwListMove(v->rcursor, dy, kOwRecipeCount);  // Wraps both ways.
 }
 
-void OwInvCraftPick(OwInv *v) {
-  // shortcut: every station counts as available (0xff); station proximity comes with station blocks.
+void OwInvCraftPick(OwInv *v, uint8_t stations) {
   if (v->rcursor < (uint8_t)kOwRecipeCount)
-    OwCraft(v, &kOwRecipes[v->rcursor], 0xff);
+    OwCraft(v, &kOwRecipes[v->rcursor], stations);
 }

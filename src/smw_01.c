@@ -3412,7 +3412,7 @@ LABEL_27:
           uint8 v4 = spr_spriteid[k];
           v3 = v4 >= 0x53;
           if (v4 != 83)
-            DamagePlayer_Hurt();
+            OwSpriteContact(k);
         }
       }
       return v3;
@@ -3427,6 +3427,12 @@ LABEL_27:
       return v3;
     }
     goto LABEL_27;
+  }
+  if (OwEnemyHit(k) > 0) {
+    CheckPlayerToNormalSpriteColl_01A8D8(k);
+    CheckPlayerToNormalSpriteColl_01AB46(k);
+    spr_decrementing_table154c[k] = 16;
+    return 0;
   }
   if (player_riding_yoshi_flag | player_spin_jump_flag) {
     SpawnContactEffectFromAbove(k);
@@ -3443,10 +3449,6 @@ LABEL_62:;
       spr_decrementing_table1540[sprites_lakitu_cloud_slot_index] = 31;
     return v10 >= 0x1E;
   }
-  // Open-world enemy HP (ticket 053): a plain stomp on a Goomba or green Koopa with HP left
-  // takes 1 HP, bounces Mario and keeps the enemy alive; only the last hit runs the code below.
-  if (OwEnemyStompHit(k))
-    return 0;
   CheckPlayerToNormalSpriteColl_01A8D8(k);
   if (spr_table187b[k]) {
     uint8 v5 = CheckPlayerPositionRelativeToSprite_Bank01_X(k);

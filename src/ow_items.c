@@ -8,14 +8,7 @@
 #include "ow_items.h"
 #include "ow_world.h"
 
-#define MAT(id) (UINT64_C(1) << (id))
-#define SOFT (MAT(kMatGrass) | MAT(kMatDirt) | MAT(kMatSand) | MAT(kMatGravel) | \
-              MAT(kMatClay) | MAT(kMatMud) | MAT(kMatSnow))
-#define WOOD (MAT(kMatStalk) | MAT(kMatCap) | MAT(24) | MAT(kMatPlank) | MAT(kMatDoor) | \
-              MAT(kMatBed) | MAT(kMatChest) | MAT(kMatVillageBench))
-// Preserve the pick bonus on all previously mineable blocks, including the crafted blocks.
-#define PICK (SOFT | MAT(kMatStone) | MAT(kMatIce) | MAT(kMatCopper) | MAT(kMatIron) | \
-              MAT(kMatSilver) | MAT(kMatGold) | MAT(kMatGem) | MAT(kMatCoal) | MAT(24) | MAT(25) | MAT(26) | MAT(27))
+enum { SOFT = 1, WOOD = 2, STONE = 4, PICK = SOFT | STONE };
 #define DIG(type, mask) { kToolDig, type, 16, 12, 0, 0, mask }
 
 // The row for ids with no item: empty name, nothing stackable, no colors, nothing drawable.
@@ -23,33 +16,33 @@ static const OwItemDef kNone = { "", kKindNone, 0, 0, 0, 0, 0, 0, 0 };
 
 static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [0] = kNone,
-  [1] = { "GRASS", kKindBlock, 99, 8, 0, 0, 0x14A, 0xff5fb83cu, 0xff2f6a1au },
-  [2] = { "DIRT", kKindBlock, 99, 8, 0, 0, 0x14E, 0xff8a5a30u, 0xff4a2d14u },
-  [3] = { "STONE", kKindBlock, 99, 20, 0, 0, 0x130, 0xff8c8f96u, 0xff4b4e55u },
-  [4] = { "SAND", kKindMaterial, 99, 6, 0, 0, 0x129, 0xffe0c060u, 0xffb09040u },
-  [5] = { "GRAVEL", kKindMaterial, 99, 10, 0, 0, 0x141, 0xff9a8f80u, 0xff6a6156u },
-  [6] = { "CLAY", kKindMaterial, 99, 10, 0, 0, 0x133, 0xffb06a4au, 0xff7a4630u },
-  [7] = { "MUD", kKindMaterial, 99, 8, 0, 0, 0x12E, 0xff6a5230u, 0xff463418u },
-  [8] = { "SNOW", kKindMaterial, 99, 6, 0, 0, 0x111, 0xffeef4f8u, 0xffb8c4ccu },
-  [9] = { "ICE", kKindMaterial, 99, 14, 0, 0, 0x12C, 0xffa8d8f0u, 0xff6898b8u },
-  [10] = { "COPPER ORE", kKindMaterial, 99, 30, 0, 0, 0x16D, 0xff8c8f96u, 0xffc06830u },
-  [11] = { "IRON ORE", kKindMaterial, 99, 40, 0, 1, 0x16C, 0xff8c8f96u, 0xffa8b0b8u },
-  [12] = { "SILVER ORE", kKindMaterial, 99, 50, 0, 2, 0x131, 0xff8c8f96u, 0xffd0d8e0u },
-  [13] = { "GOLD ORE", kKindMaterial, 99, 60, 0, 3, 0x16B, 0xff8c8f96u, 0xffe0b020u },
-  [14] = { "GEM", kKindMaterial, 99, 80, 0, 4, 0x16A, 0xff40c0d0u, 0xff207080u },
-  [15] = { "BEDROCK", kKindMaterial, 99, 0, 0, 0, 0x143, 0xff303038u, 0xff18181cu },
+  [1] = { "GRASS", kKindBlock, 99, 8, 0, 0, 0x14A, 0xff5fb83cu, 0xff2f6a1au, .dig_groups = SOFT },
+  [2] = { "DIRT", kKindBlock, 99, 8, 0, 0, 0x14E, 0xff8a5a30u, 0xff4a2d14u, .dig_groups = SOFT },
+  [3] = { "STONE", kKindBlock, 99, 20, 0, 0, 0x130, 0xff8c8f96u, 0xff4b4e55u, .dig_groups = STONE },
+  [4] = { "SAND", kKindBlock, 99, 6, 0, 0, 0x129, 0xffe0c060u, 0xffb09040u, .dig_groups = SOFT },
+  [5] = { "GRAVEL", kKindBlock, 99, 10, 0, 0, 0x141, 0xff9a8f80u, 0xff6a6156u, .dig_groups = SOFT },
+  [6] = { "CLAY", kKindBlock, 99, 10, 0, 0, 0x133, 0xffb06a4au, 0xff7a4630u, .dig_groups = SOFT },
+  [7] = { "MUD", kKindBlock, 99, 8, 0, 0, 0x12E, 0xff6a5230u, 0xff463418u, .dig_groups = SOFT },
+  [8] = { "SNOW", kKindBlock, 99, 6, 0, 0, 0x111, 0xffeef4f8u, 0xffb8c4ccu, .dig_groups = SOFT },
+  [9] = { "ICE", kKindBlock, 99, 14, 0, 0, 0x12C, 0xffa8d8f0u, 0xff6898b8u, .dig_groups = STONE },
+  [10] = { "COPPER ORE", kKindMaterial, 99, 30, 0, 0, 0x16D, 0xff8c8f96u, 0xffc06830u, .dig_groups = STONE },
+  [11] = { "IRON ORE", kKindMaterial, 99, 40, 0, 1, 0x16C, 0xff8c8f96u, 0xffa8b0b8u, .dig_groups = STONE },
+  [12] = { "SILVER ORE", kKindMaterial, 99, 50, 0, 2, 0x131, 0xff8c8f96u, 0xffd0d8e0u, .dig_groups = STONE },
+  [13] = { "GOLD ORE", kKindMaterial, 99, 60, 0, 3, 0x16B, 0xff8c8f96u, 0xffe0b020u, .dig_groups = STONE },
+  [14] = { "GEM", kKindMaterial, 99, 80, 0, 4, 0x16A, 0xff40c0d0u, 0xff207080u, .dig_groups = STONE },
+  [15] = { "BEDROCK", kKindMaterial, 99, 0, 0, 0, 0x143, 0xff303038u, 0xff18181cu, .dig_groups = STONE },
   [16] = { "MUSHROOM", kKindPowerUp, 1, 0, 1, 0, 0, 0xffd82800u, 0xff801000u },
   [17] = { "CAPE", kKindPowerUp, 1, 0, 2, 0, 0, 0xffffd800u, 0xffb09000u },
   [18] = { "FLOWER", kKindPowerUp, 1, 0, 3, 0, 0, 0xffff8c00u, 0xff5fb83cu },
-  [kMatCoal] = { "COAL", kKindMaterial, 99, 25, 0, 0, 0x169, 0xff484859u, 0xff181822u },
+  [kMatCoal] = { "COAL", kKindBlock, 99, 25, 0, 0, 0x169, 0xff484859u, 0xff181822u, .dig_groups = STONE },
   [kOwTorch] = { "TORCH", kKindBlock, 99, 1, 0, 0, 0x6a, 0xffff8c00u, 0xff684018u },
   [21] = kNone,
   [kOwStrongholdKey] = { "FORT KEY", kKindMaterial, 99, 0, 0, 0, 0, 0xffffd85cu, 0xff493421u },
   [23] = kNone,
-  [24] = { "BENCH", kKindBlock, 99, 15, 0, 0, 0, 0xffa06830u, 0xff684018u },
-  [25] = { "FURNACE", kKindBlock, 99, 15, 0, 0, 0, 0xffd05020u, 0xff802810u },
-  [26] = { "BRICK", kKindBlock, 99, 15, 0, 0, 0, 0xffb04830u, 0xff702818u },
-  [kOwItemGlass] = { "GLASS", kKindBlock, 99, 15, 0, 0, 0x136, 0xffc8e8f0u, 0xff88b0c0u },
+  [24] = { "BENCH", kKindBlock, 99, 15, 0, 0, 0x137, 0xffa06830u, 0xff684018u, .dig_groups = WOOD | STONE },
+  [25] = { "FURNACE", kKindBlock, 99, 15, 0, 0, 0x138, 0xffd05020u, 0xff802810u, .dig_groups = STONE },
+  [26] = { "BRICK", kKindBlock, 99, 15, 0, 0, 0x139, 0xffb04830u, 0xff702818u, .dig_groups = STONE },
+  [kOwItemGlass] = { "GLASS", kKindBlock, 99, 15, 0, 0, 0x136, 0xffc8e8f0u, 0xff88b0c0u, .dig_groups = STONE },
   [kOwItemHammer] = { "HAMMER", kKindTool, 1, 0, 0, 0, 0, 0xffb0b8c0u, 0xff404858u, { kToolThrow, kDigNone, 0, 0, 2 } },
   [kOwItemBoomerang] = { "BOOMERANG", kKindTool, 1, 0, 0, 0, 0, 0xffcdf6ffu, 0xff264472u, { kToolThrow, kDigNone, 96, 0, 1 } },
   [kOwItemBomb] = { "BOMB", kKindTool, 20, 0, 0, 0, 0, 0xff42425cu, 0xff131326u, { kToolBomb, kDigNone, 32, 0, 3 } },
@@ -76,8 +69,8 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [51] = { "GOLD PICK", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u, DIG(kDigPick, PICK) },
   [52] = kNone, [53] = kNone, [54] = kNone, [55] = kNone,
   [56] = kNone, [57] = kNone, [58] = kNone,  // Protected village structures.
-  [kMatStalk] = { "STALK", kKindMaterial, 99, 12, 0, 0, 0, 0xfff0d998u, 0xffaa7946u },
-  [kMatCap] = { "CAP", kKindMaterial, 99, 8, 0, 0, 0, 0xffed5748u, 0xff913635u },
+  [kMatStalk] = { "STALK", kKindMaterial, 99, 12, 0, 0, 0, 0xfff0d998u, 0xffaa7946u, .dig_groups = WOOD },
+  [kMatCap] = { "CAP", kKindMaterial, 99, 8, 0, 0, 0, 0xffed5748u, 0xff913635u, .dig_groups = WOOD },
   [61] = kNone, [62] = kNone, [63] = kNone,
   [64] = { "KEY 1", kKindKey, 1, 0, 0, 0, 0, 0xffff7666u, 0xff493421u },
   [65] = { "KEY 2", kKindKey, 1, 0, 0, 0, 0, 0xffffa052u, 0xff493421u },
@@ -98,7 +91,7 @@ int OwDigFrames(uint8_t block, uint8_t selected_item) {
   int pick = tool->dig_kind == kDigPick ? item->tool_tier : 0;
   if (tool->kind == kToolMelee || tool->kind == kToolThrow || tool->kind == kToolBomb || !b->hardness || b->tool_tier > pick)
     return -1;
-  if (block >= 64 || !(tool->fast_on & MAT(block)))
+  if (!(tool->fast_groups & b->dig_groups))
     return b->hardness;
   // Specialists beat same-tier picks even on soft blocks where picks hit their two-frame floor.
   int frames = b->hardness / (1 + (pick ? pick : 2 * item->tool_tier));

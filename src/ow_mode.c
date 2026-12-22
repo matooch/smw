@@ -21,6 +21,7 @@
 #include "ow_village.h"
 #include "ow_clock.h"
 #include "ow_level.h"
+#include "ow_craft.h"
 #include "ow_world.h"
 #include "ow_rebase.h"
 #include "ow_saveio.h"
@@ -906,7 +907,7 @@ void OwPlayerInput(int p) {
     if (v->page) {  // Crafting page (ticket 039): Up / Down move the recipe cursor, Y crafts it.
       OwInvRecipeMove(v, (press >> 2 & 1) - (press >> 3 & 1));
       if (press & 0x40)
-        OwInvCraftPick(v);
+        OwInvCraftPick(v, OwStationsNear(g_ow.window_x0 + (player_xpos + 8) / 16, (player_ypos + 16) / 16, OwTileAt));
     } else {
       OwInvCursor(v, (press & 1) - (press >> 1 & 1), (press >> 2 & 1) - (press >> 3 & 1));
       if (press & 0x40)

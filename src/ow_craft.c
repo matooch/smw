@@ -9,6 +9,28 @@ enum { kItemDirt = 2, kItemStone = 3, kItemSand = 4, kItemClay = 6, kItemMud = 7
        kItemGem = 14, kItemBench = 24, kItemFurnace = 25, kItemBrick = 26, kItemGlass = 27,
        kItemCopperBar = 32, kItemIronBar = 33, kItemSilverBar = 34, kItemGoldBar = 35 };
 
+static const uint8_t kStationBlocks[] = {
+  [kStationBench] = kMatBench, [kStationFurnace] = kMatFurnace,
+};
+
+const char *OwStationName(uint8_t station) {
+  return OwItem(kStationBlocks[station])->name;
+}
+
+uint8_t OwStationsNear(int x, int y, uint8_t (*tile)(int, int)) {
+  enum { radius = 6 };
+  uint8_t mask = 0;
+  for (int dy = -radius; dy <= radius; dy++)
+    for (int dx = -radius; dx <= radius; dx++) {
+      if (dx * dx + dy * dy > radius * radius) continue;
+      uint8_t id = tile(x + dx, y + dy);
+      if (id == kMatVillageBench) id = kMatBench;
+      for (unsigned i = 1; i < sizeof(kStationBlocks); i++)
+        if (id == kStationBlocks[i]) mask |= 1u << i;
+    }
+  return mask;
+}
+
 // The recipe table. Order: stations, bars and materials, tools, power-ups.
 const OwRecipe kOwRecipes[] = {
   // Station blocks: the bench needs no station, the furnace a bench.
@@ -75,7 +97,7 @@ static bool OwRoomFor(const OwInv *v, uint8_t item, uint8_t n) {
   int room = 0;
   for (int i = 0; i < kOwSlots; i++) {
     if (!v->item[i])
-      room++;
+      room += max;
     else if (v->item[i] == item && v->count[i] < max)
       room += max - v->count[i];
   }

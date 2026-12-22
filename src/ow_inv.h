@@ -35,7 +35,7 @@ typedef struct OwInv {
 
 // The SMW power-up an item gives: 1 mushroom (big), 2 cape, 3 fire flower; 0 (small) for anything else.
 uint8_t OwItemPowerUp(uint8_t item);
-// True for placeable block items (OwTile ids 1..kOwTileCount-1).
+// True for placeable block items with a registry Map16 number.
 bool OwItemIsBlock(uint8_t item);
 
 // One block of `item` into a matching non-full stack (hotbar first), else the first empty slot (hotbar first).
@@ -66,6 +66,6 @@ int OwListMove(int cursor, int dy, int count);
 // Ticket 039: Up / Down on the crafting page move `rcursor`, wrapping over the recipe count.
 void OwInvRecipeMove(OwInv *v, int dy);
 // Ticket 039: Y on the crafting page crafts the recipe at `rcursor` (see OwCraft).
-void OwInvCraftPick(OwInv *v);
+void OwInvCraftPick(OwInv *v, uint8_t stations);
 
 #endif
