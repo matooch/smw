@@ -53,9 +53,9 @@ bool OwIsResident(int player, int32_t village) {
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(forts); X(raids); X(folks); X(farm);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(no_build); X(forts); X(raids); X(folks); X(farm);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -75,9 +75,9 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(forts); X(raids); X(folks); X(farm);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(no_build); X(forts); X(raids); X(folks); X(farm);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -181,8 +181,8 @@ static void BossRoom(void) {
   OwBossTestRoom(kOwBossBramblebrow, &(OwArena){x + 10, x + 37, x + 9, x + 38, x - 3, x + 9, x, y, 8});
 }
 
-// SMW_OW_ARENA=lemmy (debug, ticket 084b): a lantern room and a gate to that boss's room at the start, open to the world on the left.
-static void ArenaRoom(void) {
+// SMW_OW_ARENA=lemmy or iggy (debug, tickets 084b and 084d): a lantern room and a gate to that boss's room at the start, open to the world on the left.
+static void ArenaRoom(int kind) {
   int x = g_ow.spawn_x, y = OwStartY0(g_ow.seed, x) + 16;
   char spec[80];
   snprintf(spec, sizeof(spec), "%d,%d,%d,%d", x - 4, y - 9, x + 11, y);
@@ -192,7 +192,7 @@ static void ArenaRoom(void) {
     if (i > 2) OwStoreSet(&g_ow.edits, x + 10, y - i, kMatCastleStone);
     else OwStoreSet(&g_ow.edits, x - 4, y - i, kMatAir);
   }
-  OwBossTestRoom(kOwBossLemmy, &(OwArena){x + 10, x + 10, x + 9, x + 9, x - 3, x + 9, x, y, 8});
+  OwBossTestRoom(kind, &(OwArena){x + 10, x + 10, x + 9, x + 9, x - 3, x + 9, x, y, 8});
 }
 
 void OwBoot(void) {
@@ -204,7 +204,7 @@ void OwBoot(void) {
   // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0, 30 stone in slot 1 (ticket 039: enough for a bench)
   // and one of each power-up item in bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
   // SMW_OW_GIVE=4: a copper sword, helm and vest, as a new player has for the first stronghold; 5: the same in nova.
-  // SMW_OW_EQUIP=N: every player starts wearing item N, a power-up or an accessory (debug, ticket 029).
+  // SMW_OW_EQUIP=N: every player starts wearing item N, a power-up or an accessory (debug, ticket 029), or with tool N in slot 0.
   // Script 18 starts a fresh world at a trader with enough money for any offer.
   bool trade_script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 18;
   int script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
@@ -254,9 +254,12 @@ void OwBoot(void) {
     }
   {
     const char *equip = getenv("SMW_OW_EQUIP");
-    if (equip)
-      for (int p = 0; p < 4; p++)
+    for (int p = 0; equip && p < 4; p++) {
+      if (OwItem(atoi(equip))->kind == kKindTool)
+        g_ow.inv[p].item[0] = (uint8_t)atoi(equip), g_ow.inv[p].count[0] = 1;
+      else
         *(OwItem(atoi(equip))->kind == kKindAccessory ? &g_ow.inv[p].acc[0] : &g_ow.inv[p].equip) = (uint8_t)atoi(equip);
+    }
   }
   // SMW_OW_SPAM=n (debug, offline): n stone edits in far columns (ticket 107), made through the journal like a window flush;
   // the self-check then shows the snapshot size does not grow with the number of edits.
@@ -376,7 +379,8 @@ void OwBoot(void) {
   const char *box = getenv("SMW_OW_CASTLESTONE");
   if (box) CastleBox(box);
   if (getenv("SMW_OW_BOSS") && atoi(getenv("SMW_OW_BOSS"))) BossRoom();
-  if (getenv("SMW_OW_ARENA") && !strcmp(getenv("SMW_OW_ARENA"), "lemmy")) ArenaRoom();
+  const char *arena = getenv("SMW_OW_ARENA");
+  if (arena) ArenaRoom(strcmp(arena, "iggy") ? kOwBossLemmy : kOwBossIggy);
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);

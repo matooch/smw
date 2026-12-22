@@ -146,7 +146,7 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [130] = { "REED MASK", kKindMaterial, 1, 0, 0, 0, 0, 0xffee8595u, 0xff463653u },
   [131] = { "FROST CHARM", kKindMaterial, 1, 0, 0, 0, 0, 0xffc08affu, 0xff463653u },
   [kOwItemHeavyBoots] = { "HEAVY BOOTS", kKindAccessory, 1, 0, 0, 0, 0, 0xffe1d3acu, 0xff463653u },
-  [133] = { "BOUNCE CAP", kKindMaterial, 1, 0, 0, 0, 0, 0xffda9564u, 0xff463653u },
+  [kOwItemBounceCap] = { "BOUNCE CAP", kKindTool, 1, 0, 0, 0, 0, 0xffda9564u, 0xff463653u, .tool = { .kind = kToolCap } },
   [134] = { "TIDE CHARM", kKindMaterial, 1, 0, 0, 0, 0, 0xffa4db75u, 0xff463653u },
   [135] = { "CLOUD JAR", kKindMaterial, 1, 0, 0, 0, 0, 0xfff9c354u, 0xff463653u },
   [136] = { "GHOST LAMP", kKindMaterial, 1, 0, 0, 0, 0, 0xff75c8eau, 0xff463653u },

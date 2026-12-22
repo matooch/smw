@@ -184,10 +184,15 @@ def layout(fort, name):
     bosses = [p.room for p in fort.parts if p.kind == 'boss']
     if len(bosses) > 1 or not any(p.kind == 'lantern' for p in fort.parts):
         raise Bad(name + ': needs one boss and a lantern')
-    # Until its boss is built a stronghold ends at a gate that stays shut.
-    fort.goal = bosses[0] if bosses else fort.rooms[-1]
-    if not bosses and not any(p.kind == 'gate' for p in fort.goal.parts):
-        raise Bad(name + ': needs a boss, or a gate in its last room')
+    # A boss with an arena of his own is behind a gate; once he is beaten it leads up to the vault, the room after it.
+    # Until such a boss is built the stronghold ends at the gate.
+    gates = [room for room in fort.rooms if any(p.kind == 'gate' for p in room.parts)]
+    if not bosses and not gates:
+        raise Bad(name + ': needs a boss, or a gate')
+    fort.goal = bosses[0] if bosses else gates[0]
+    vault = fort.rooms[fort.goal.n:] if not bosses else []
+    if len(vault) > 1 or any(not {'chest', 'pipe'} <= {p.kind for p in room.parts} for room in vault):
+        raise Bad(name + ': after its gate comes one room, a vault with a chest and a pipe')
 
 
 def openings(fort, name):
@@ -360,7 +365,8 @@ class Search:
 
 def play(fort, name):
     careful = Search(fort, 2, 3, 4, False, (7, 3)).run()
-    missing = {r.n for r in fort.rooms} - careful.rooms()
+    walk = fort.rooms if fort.goal.n == len(fort.rooms) or any(p.kind == 'boss' for p in fort.goal.parts) else fort.rooms[:fort.goal.n]
+    missing = {r.n for r in walk} - careful.rooms()
     if missing:
         raise Bad('%s: a careful player cannot get into room %d' % (name, min(missing)))
     ways_out = {(p.x, p.y) for p in fort.parts if p.kind in ('exit', 'pipe')}

@@ -196,13 +196,17 @@ static int Hit(OwBoss *b, int player, int body, int damage, bool bomb) {
 
 int OwBossRoomHit(OwBoss *b, int player, int damage, bool bomb) { return Hit(b, player, 0, damage, bomb); }
 
+void OwBossRoomWon(OwBoss *b, int player) {
+  if (b->state == kBossBeaten) return;
+  b->hp = 0;
+  OwStoryGiveKey(player, b->stronghold);
+  b->state = kBossBeaten;
+  b->timer = 0;
+}
+
 void OwBossRoomOver(OwBoss *b, int player) {
   if (!b->kind) return;
-  if (b->state != kBossBeaten) {  // The game says he is gone.
-    b->hp = 0;
-    OwStoryGiveKey(player, b->stronghold);
-    b->state = kBossBeaten;
-  }
+  OwBossRoomWon(b, player);
   int left = kOwBossDefs[b->kind].states[kBossBeaten].frames[0] - kBossRoomEndFrames;
   if (b->timer < left) b->timer = left;
 }

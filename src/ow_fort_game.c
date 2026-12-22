@@ -70,15 +70,16 @@ static bool BodyIn(int f, int sx, int sy) {
 // Starts the boss of the room `den`, whose lantern room is the one before it. Nothing happens once he is beaten, or while a
 // fight is on.
 static bool BossGate(int f, const OwFortRoom *den) {
+  bool away = OwFortArenaGate(f, den - OwFortDefAt(f)->room + 1);  // `den` is the lantern room itself: he is not in the keep.
   const OwFortDef *d = OwFortDefAt(f);
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
-  const OwFortRoom *lobby = den - 1;
+  const OwFortRoom *lobby = away ? den : den - 1;
   int in = 0, out = 0, lantern = 0;
   if (OwStoryBossBeaten(d->number))
     return false;
   for (int i = lobby->first; i < den->first + den->count; i++) {
     if (d->parts[i].kind == kFortGate)
-      *(i < den->first ? &in : &out) = d->parts[i].x;
+      *(i < den->first || away ? &in : &out) = d->parts[i].x;
     if (d->parts[i].kind == kFortLantern)
       lantern = d->parts[i].x;
   }
@@ -86,6 +87,10 @@ static bool BossGate(int f, const OwFortRoom *den) {
     s->x + den->x + 1, s->x + den->x + den->w - 2, s->x + in, s->x + out, s->x + lobby->x + 1, s->x + in - 1,
     s->x + lantern, s->y + den->y + den->h - 1, den->h - 2,
   };
+  if (away) {
+    arena.x0 = arena.x1 = arena.gate_out = arena.gate_in;
+    arena.lobby_x1 = s->x + lobby->x + lobby->w - 1;
+  }
   return OwBossStart(d->number, d->number, &arena);  // Boss kinds are numbered like the strongholds.
 }
 
@@ -229,17 +234,17 @@ static void Go(int player) {
 
 int OwFortNext(void) {
   for (int f = 0; f < OwFortCount(); f++)
-    for (int room = 1; room <= OwFortDefAt(f)->rooms && !OwStoryBossBeaten(OwFortDefAt(f)->number); room++)
-      if (OwFortBossRoom(f, room))
-        return f;
+    if (OwBossBuilt(OwFortDefAt(f)->number) && !OwStoryBossBeaten(OwFortDefAt(f)->number))
+      return f;
   return -1;
 }
 
-// The boss's reward, once for each player: worn at once if there is a free place for it.
+// The boss's reward, once for each player: into the bag, or worn at once if there is a free place for it.
 static bool TakeReward(int slot, int player, int number) {
-  static const uint8_t kReward[kOwKeyCount + 1] = {[1] = kOwItemHeavyBoots};  // BALANCE 6.
+  static const uint8_t kReward[kOwKeyCount + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap};  // BALANCE 6.
   uint16_t *taken = &g_ow.story.rewards[player];
-  if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryBit(number) || !OwInvWear(&g_ow.inv[slot], kReward[number]))
+  if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryBit(number) ||
+      !(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&g_ow.inv[slot], kReward[number]))
     return false;
   *taken |= OwStoryBit(number);
   io_sound_ch1 = 15;
@@ -305,9 +310,11 @@ bool OwFortInteract(int slot, uint8_t press) {
       return true;
     if (p->kind == kFortGate && m->room < OwFortDefAt(f)->rooms && OwFortBossRoom(f, m->room + 1) && BossGate(f, r + 1))
       return true;
-    if (p->kind == kFortGate && m->room == OwFortDefAt(f)->rooms) {
-      // TODO(084d): Iggy's fight starts here. Until then the gate stays shut.
-      io_sound_ch3 = 42;
+    if (p->kind == kFortGate && OwFortArenaGate(f, m->room)) {
+      if (OwStoryBossBeaten(OwFortDefAt(f)->number) && m->room < OwFortDefAt(f)->rooms && WarpToRoom(player, f, m->room + 1, kFortChest))
+        Go(player);
+      else if (!BossGate(f, r))
+        io_sound_ch3 = 42;  // Nobody lives there yet, or the others are inside.
       return true;
     }
     if ((p->kind == kFortExit || p->kind == kFortPipe) && abs(dx) <= 12) {  // In front of it: the boss's gate is two tiles on.
@@ -336,7 +343,14 @@ void OwFortPush(int slot) {
   }
 }
 
-// Landing on a cap throws the player up. The height is that of any jump: 4 tiles, or 8 with jump held all the way.
+// The height is that of any jump: 4 tiles, or 8 with jump held all the way.
+void OwCapLaunch(void) {
+  player_yspeed = -112;
+  player_in_air_flag = 11;
+  io_sound_ch3 = 8;  // The springboard's.
+}
+
+// Landing on a cap throws the player up.
 void OwFortBounce(int slot) {
   const OwFortMan *m = Note(slot);
   if (!m->fort || !m->room || player_in_air_flag)
@@ -344,9 +358,7 @@ void OwFortBounce(int slot) {
   int f = m->fort - 1, y = (m->y + 32) >> 4;
   if (!OwFortBounces(&g_ow.forts, f, (m->x + 4) >> 4, y) && !OwFortBounces(&g_ow.forts, f, (m->x + 11) >> 4, y))
     return;
-  player_yspeed = -112;
-  player_in_air_flag = 11;
-  io_sound_ch3 = 8;  // The springboard's.
+  OwCapLaunch();
   if (Log())
     printf("ow fort f%u room %d bounce at %d,%d\n", g_ow.clock, m->room, (m->x + 8) >> 4, y), fflush(stdout);
 }

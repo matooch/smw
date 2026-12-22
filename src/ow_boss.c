@@ -34,6 +34,8 @@ static const uint8_t kBramblePatterns[3][4] = {
 const OwBossDef kOwBossDefs[kOwBossKinds] = {
   [kOwBossBramblebrow] = {"BRAMBLEBROW", 24, 5, 6, kBramblePatterns, kBrambleStates,
     "ME BIG. YOU SMALL.\nME DO THE MATH.", "YOUR HALF LOST IT!\nNO, YOUR HALF!"},
+  [kOwBossIggy] = {"IGGY", 1, 6, 8, NULL, kRoomStates,
+    "Stand on my floor.\nNotice anything? Hee hee!", "The floor was meant\nto tilt YOUR way!", 0x97, 2},
   [kOwBossLemmy] = {"LEMMY", 80, 8, 10, NULL, kRoomStates,
     "Pick a Lemmy, any Lemmy!\nTwo of us are lying.", "You guessed!\nAgain! Again! No?", 0x93},
 };
@@ -43,6 +45,13 @@ int OwBossHp(int base, int players) {  // BALANCE 4.4.
 }
 
 int OwBossThirds(const OwBoss *b) { return 3 - (3 * b->hp + b->hp_max - 1) / b->hp_max; }
+
+int OwBossPush(const OwBoss *b, bool stomp) {
+  static const uint8_t kFrames[2][4] = {{16, 13, 12, 11}, {24, 20, 18, 16}};
+  int n = 0;
+  for (int p = 0; p < 4; p++) n += b->players >> p & 1;
+  return kFrames[stomp][n ? n - 1 : 0];
+}
 
 int OwBossLeapY(int t, bool half) {
   return -((half ? 60 : 72) * t - 3 * t * t / 2);

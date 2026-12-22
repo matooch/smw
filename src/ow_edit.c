@@ -610,6 +610,36 @@ static void FarmAction(int slot, int tx, int ty) {
   OwEat(&g_ow.farm.meals[OwZonePlayer(slot)], v);
 }
 
+// The bounce cap (ticket 084d) goes on the ground under the tile aimed at, for 10 seconds; using it again moves it.
+static void PlaceCap(int player, int tx, int ty) {
+  int sx, sy, fall = 0;
+  bool ground = tx >= 0 && AimTile(tx, ty) >= 0 && !AimSolid(AimTile(tx, ty));
+  while (ground && fall < 4 && AimTile(tx, ty + 1) >= 0 && !AimSolid(AimTile(tx, ty + 1))) ty++, fall++;
+  if (!ground || AimTile(tx, ty + 1) < 0 || !AimSolid(AimTile(tx, ty + 1)) || !OwWorldOn() ||
+      OwFortAt(g_ow.seed, g_ow.window_x0 + tx, g_ow.window_y0 + ty, &sx, &sy)) {
+    io_sound_ch3 = 42;
+    return;
+  }
+  g_ow.caps[OwZonePlayer(player)] = (OwCap){g_ow.window_x0 + tx, g_ow.window_y0 + ty, g_ow.clock + kCapFrames};
+  io_sound_ch3 = 8;
+  if (getenv("SMW_OW_LOG"))
+    printf("ow cap f%u p%d at %d,%d\n", g_ow.clock, player, g_ow.window_x0 + tx, g_ow.window_y0 + ty), fflush(stdout);
+}
+
+// Nobody stands on it: whoever falls on a cap, anyone's, is thrown up.
+static void CapBounce(int player) {
+  if (!OwWorldOn() || !player_in_air_flag || (int8)player_yspeed <= 0) return;
+  for (int i = 0; i < 4; i++) {
+    const OwCap *cap = &g_ow.caps[i];
+    int dx = (int16)player_xpos - (cap->x - g_ow.window_x0) * 16, dy = (int16)player_ypos + 32 - (cap->y - g_ow.window_y0) * 16;
+    if (cap->until <= g_ow.clock || abs(dx) >= 20 || dy < 2 || dy >= 14) continue;
+    OwCapLaunch();
+    if (getenv("SMW_OW_LOG"))
+      printf("ow cap f%u bounces p%d\n", g_ow.clock, player), fflush(stdout);
+    return;
+  }
+}
+
 void OwPlayerEdit(int player) {
   OwBossPlayer(player);
   StepThrows(player);
@@ -623,6 +653,7 @@ void OwPlayerEdit(int player) {
     return;
   }
   if (!g_ow.inv[player].open) OwFortPush(player), OwFortBounce(player);
+  CapBounce(player);
   Pound(player);
   if (player_current_power_up == 2 && timer_active_cape_spin) {
     CutFoliage(player, (OwToolRect){player_xpos - 16, player_ypos + 8, 48, 24});
@@ -653,7 +684,9 @@ void OwPlayerEdit(int player) {
     OwMineStart(player, tx, ty);
   if ((a->press & kOwActPlace) && !g_ow.inv[player].open)
     FarmAction(player, tx, ty);
-  if ((a->held & kOwActPlace) && OwPlaceTarget(player, &tx, &ty))
+  if ((a->press & kOwActPlace) && OwInvSelectedItem(&g_ow.inv[player]) == kOwItemBounceCap)
+    PlaceCap(player, tx, ty);
+  else if ((a->held & kOwActPlace) && OwPlaceTarget(player, &tx, &ty))
     OwPlace(player, tx, ty);
 }
 

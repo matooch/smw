@@ -23,12 +23,27 @@ enum {
   kKoopaling = 0x29,  // Lemmy or Wendy, and their dummies (spr_table1570 set). spr_table151c:
   kInPipe = 0, kRising = 1, kOut = 2,
   kDuckFrames = 24, kFallHp = 4,
+  // Iggy: the ends of the platform, and his way back up. Hanging, then up, then a run inwards at 1 px a frame.
+  kEdgeLeft = 0x20, kEdgeRight = 0xd8, kEdgeHalf = (kEdgeRight - kEdgeLeft) / 2,
+  kClimbRun = 48, kClimbUp = 16, kClimbHang = 40, kIggyBall = 0xa7,
 };
 
 static OwBoss *Fight(void) { return &g_ow.bosses[g_ow.arena - 1]; }
 
 static bool Is(int k, int state) {
   return spr_current_status[k] == 8 && spr_spriteid[k] == kKoopaling && spr_table151c[k] == state;
+}
+
+static int Koopaling(void) {  // His slot, or -1. For Lemmy's room see Is().
+  for (int k = 0; k < 12; k++)
+    if (spr_current_status[k] == 8 && spr_spriteid[k] == kKoopaling) return k;
+  return -1;
+}
+
+// Where he stands on the tilted floor: the middle of his feet, 16 px up. The game's point has rubbish above its low bytes.
+static void IggyAt(int k, int *x, int *y) {
+  PointU16 pt = Spr029_KoopaKid_IggyLarry_01FD50(k);
+  *x = (uint8)pt.x, *y = (int8)pt.y;
 }
 
 static void ClearEndings(void) {
@@ -66,6 +81,7 @@ void OwArenaEnter(int fight, int zone) {
   g_ow.arena_floor = b->arena.floor;
   g_ow.window_x0 = kFarColumn + zone * kFarStep;
   g_ow.window_y0 = 0;
+  misc_m7_rotation = counter_direction_to_tilt_platform = counter_tilting_platform_phase = 0;
   LoadRoom(kOwBossDefs[b->kind].level, -1);
   g_ow.arena_px = player_xpos, g_ow.arena_py = player_ypos;
 }
@@ -115,6 +131,13 @@ void OwArenaStep(void) {
       for (int s = 0; s < OwZoneSlots(); s++) b->players &= ~(1 << OwZonePlayer(s));
     return;
   }
+  if (OwArenaTilts()) {
+    int k = Koopaling(), x = k < 0 ? 0 : spr_xpos_lo[k];
+    b->hp_max = kEdgeHalf;
+    b->hp = b->state == kBossBeaten || k < 0 ? 0 : IntMin(kEdgeHalf, IntMax(1, IntMin(x - kEdgeLeft, kEdgeRight - x)));
+    if (b->state == kBossIntro) timer_wait_before_next_tilting_platform_phase = 64;  // Level until the fight is on.
+    return;
+  }
   for (int k = 0; k < 12; k++) {
     if (spr_table1570[k]) continue;
     if (b->state == kBossIntro && Is(k, kInPipe)) spr_decrementing_table1540[k] = 48;  // Nobody comes out before the fight is on.
@@ -130,6 +153,7 @@ bool OwArenaFell(int slot) {
   } else if (!hp->hp) {
     OwHpFill(hp);  // Hurt after the fight ended, on the way out.
   }
+  if (OwArenaTilts()) g_ow.arena_px = HIBYTE(misc_m7_rotation) ? 168 : 72, g_ow.arena_py = -48;  // From above, to the high side.
   player_xpos = player_current_xpos = g_ow.arena_px;
   player_ypos = player_current_ypos = g_ow.arena_py;
   player_xspeed = player_yspeed = player_current_state = 0;
@@ -138,7 +162,10 @@ bool OwArenaFell(int slot) {
   return true;
 }
 
-int OwArenaTouch(void) { return kOwBossDefs[Fight()->kind].touch; }
+int OwArenaTouch(void) {
+  const OwBossDef *def = &kOwBossDefs[Fight()->kind];
+  return spr_spriteid[spr_current_slotid] == kIggyBall ? def->heavy : def->touch;
+}
 
 // Takes the HP. True when that crosses a third: the stock boss, who counts to three, then takes one of his hits.
 static bool Struck(int k, int slot, int damage, bool bomb) {
@@ -157,8 +184,100 @@ bool OwArenaStomp(uint8_t k) {
   return spr_table1570[k] || Struck(k, SmwPlayerCtxLoaded(), 2 * OwStompDamage(), false);  // BALANCE: doubled for bosses.
 }
 
+// ---- Iggy. The game's own code tilts the platform and walks, throws and falls.
+
+bool OwArenaTilts(void) { return (misc_nmito_use_flag & 0xc0) == 0x80; }
+
+bool OwArenaPlatform(int x, int y) { return CheckTiltingPlatformCollision(x, y).retval; }
+
+bool OwArenaIggyThrows(uint8_t k) {
+  const OwBoss *b = Fight();
+  if (b->state != kBossWalk || ++spr_table1534[k] < (b->phase ? 72 : 128)) return false;
+  spr_table1534[k] = 0;
+  return true;
+}
+
+bool OwArenaIggyClimbs(uint8_t k) {
+  OwBoss *b = Fight();
+  if (!b->step) return false;
+  int hang = --b->step - kClimbRun, side = spr_xpos_lo[k] < 128 ? 1 : -1;
+  if (hang < 0) spr_xpos_lo[k] += side;
+  uint8 y = spr_ypos_lo[k];
+  if (hang > 0) spr_ypos_lo[k] += IntMin(hang, kClimbUp) + (hang > kClimbUp ? hang >> 2 & 1 : 0);
+  spr_table157c[k] = side < 0;
+  spr_table1602[k] = hang > 0 ? 3 : spr_table1602[k];
+  Spr029_KoopaKid_IggyLarry_Draw(k, Spr029_KoopaKid_IggyLarry_01FD50(k));
+  spr_ypos_lo[k] = y;
+  if (hang == 0) io_sound_ch1 = 37;  // Angrier.
+  return true;
+}
+
+static void Pushed(int k, int slot, bool stomp) {
+  OwBoss *b = Fight();
+  int player = OwZonePlayer(slot), frames = OwBossPush(b, stomp);
+  if (b->state != kBossWalk || b->step || b->hit_wait[player]) return;
+  b->hit_wait[player] = kBossHitWait;
+  b->flash = 8;
+  b->target = player;
+  if (spr_decrementing_table154c[k] < frames) spr_decrementing_table154c[k] = frames;
+  spr_decrementing_table1564[k] = 0;
+  io_sound_ch3 = 40;
+  if (getenv("SMW_OW_LOG"))
+    printf("ow arena f%u p%d pushes for %d frames at %d, rotation %d\n", g_ow.clock, player, frames, spr_xpos_lo[k], misc_m7_rotation), fflush(stdout);
+}
+
+static void TouchIggy(int k, int x, int y) {
+  OwBoss *b = Fight();
+  int slot = SmwPlayerCtxLoaded(), player = OwZonePlayer(slot);
+  if (player_current_state || b->calm[player] || abs((int16)player_xpos + 8 - x) >= 14 || (int16)player_ypos + 30 <= y - 16 ||
+      (int16)player_ypos + 16 >= y - 4)
+    return;
+  b->calm[player] = 8;
+  if (!player_in_air_flag) {
+    DamagePlayer_Hurt();
+    return;
+  }
+  Pushed(k, slot, true);
+  BoostMarioSpeed();
+  uint8 sx = spr_xpos_lo[k], sy = spr_ypos_lo[k];
+  spr_xpos_lo[k] = x - 8, spr_ypos_lo[k] = y - 16;
+  SpawnContactEffectFromAbove(k);
+  spr_xpos_lo[k] = sx, spr_ypos_lo[k] = sy;
+}
+
+void OwArenaIggy(uint8_t k, int x, int y) {
+  OwBoss *b = Fight();
+  if (b->state == kBossWalk && (spr_xpos_lo[k] < kEdgeLeft || spr_xpos_lo[k] >= kEdgeRight)) {
+    spr_decrementing_table154c[k] = 0;
+    if (++b->phase < kOwBossDefs[b->kind].falls) {  // He has the rim.
+      spr_xpos_lo[k] = spr_xpos_lo[k] < 128 ? kEdgeLeft : kEdgeRight - 1;
+      b->step = kClimbHang + kClimbRun;
+    } else {
+      b->phase--;
+      spr_xpos_lo[k] = x, spr_ypos_lo[k] = y;
+      ++spr_table160e[k];
+      OwBossRoomWon(b, b->target);
+    }
+    if (getenv("SMW_OW_LOG"))
+      printf("ow arena f%u he goes over%s\n", g_ow.clock, b->step ? "" : ", key given"), fflush(stdout);
+    return;
+  }
+  TouchIggy(k, x, y);
+  for (int q = SmwCoopNextSolidPlayer(-1); q >= 0; q = SmwCoopNextSolidPlayer(q)) TouchIggy(k, x, y);
+}
+
 bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int h) {
   bool touched = false;
+  if (OwArenaTilts()) {
+    int k = Koopaling();
+    if (k < 0 || spr_table160e[k]) return false;
+    int sx, sy;
+    IggyAt(k, &sx, &sy);
+    sx -= 8, sy -= 24;
+    if (sx >= x + w || sx + 16 <= x || sy >= y + h || sy + 24 <= y) return false;
+    Pushed(k, slot, false);
+    return true;
+  }
   for (int k = 0; k < 12; k++) {
     CollInfo ci;
     if (!Is(k, kOut)) continue;
@@ -174,16 +293,47 @@ bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int
 
 bool OwArenaBlink(uint8_t k) { return !spr_table1570[k] && Fight()->flash & 2; }
 
+// Jumps on his head from the high side, or fights beside him there, and jumps the balls.
+static uint32_t IggyPad(int slot, int x, int y, bool air, unsigned tick, bool blade, bool power) {
+  enum { kRight = 0x80, kLeft = 0x40, kJump = 1 };
+  static bool held;
+  int k = Koopaling(), high = HIBYTE(misc_m7_rotation) ? 1 : -1, to = 128 + high * 24;
+  uint32_t pad = 0;
+  bool jump = false;
+  if (k >= 0 && Fight()->state == kBossWalk && !Fight()->step) {
+    int bx, by;
+    IggyAt(k, &bx, &by);
+    if (blade || power) {
+      to = bx + high * 28;
+      if (abs(x - to) < 12 && abs(y - by) < 40) pad = tick % 8 == 2 ? power ? kPadPower : kPadBreak : high > 0 ? kLeft : kRight, to = x;
+    } else {
+      to = air && y < by - 8 ? bx : bx + high * 32;
+      jump = air ? (int8)*SmwPlayerCtxByte(slot, &player_yspeed) < 0 : abs(x - to) < 10;
+    }
+  }
+  for (int i = 0; i < 12; i++) {
+    int d = GetSprXPos(i) + 8 - x;
+    if (spr_current_status[i] == 8 && spr_spriteid[i] == kIggyBall && abs(d) < 44) jump = !air || held;
+  }
+  if (jump && !air && held) jump = false;
+  held = jump;
+  if (to < x - 4 && !(pad & kRight)) pad |= kLeft;
+  if (to > x + 4 && !(pad & kLeft)) pad |= kRight;
+  return pad | (jump ? kJump : 0);
+}
+
 // SMW_OW_SCRIPT with SMW_OW_ARENA=lemmy. 70: go in and win. 71: lose the first fight on purpose, then win. 72: walk
-// outside meanwhile. 73: go in, fight for 10 seconds, leave with "go home".
+// outside meanwhile. 73: go in, fight for 10 seconds, leave with "go home". 76-79: the same with SMW_OW_ARENA=iggy;
+// 78 with SMW_OW_EQUIP=133 puts the bounce cap down and jumps on it. 74, 75: only the fight, for OwFortScript.
 bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   enum { kRight = 0x80, kLeft = 0x40, kRun = 2, kJump = 1 };
   static int fights, was = -1;
   static unsigned in_room;
   static bool held;
   *pad = 0;
+  if (script >= 76) script -= 6;
   const OwArena *room = OwBossTestArena();
-  if (!g_ow.booted || misc_game_mode != 20 || !room->height || g_ow.clock < 200) return true;
+  if (!g_ow.booted || misc_game_mode != 20 || (!room->height && !g_ow.arena) || g_ow.clock < 200) return true;
   int player = OwZoneLocalPlayer(), slot = 0;
   for (int s = 0; s < OwZoneSlots(); s++)
     if (OwZonePlayer(s) == player) slot = s;
@@ -193,12 +343,18 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   int to = x;
   bool jump = false;
   if (g_ow.arena != was && (was = g_ow.arena)) fights++;
+  if (script >= 74 && !g_ow.arena) return true;
   if (!g_ow.arena) {
     in_room = 0;
     if (script != 72 && (g_ow.story.beaten || (script == 73 && fights))) return true;  // Stay.
     int gate = (room->gate_in - g_ow.window_x0) * 16;
     to = gate - 24;
     if (script == 72 && !g_ow.story.beaten) to -= tick % 200 < 100 ? 170 : 210, jump = tick % 50 < 25;  // Then wait there for the others.
+    const OwCap *cap = &g_ow.caps[player];
+    if (script == 72 && OwInvSelectedItem(&g_ow.inv[slot]) == kOwItemBounceCap) {
+      if (cap->until > g_ow.clock) to = (cap->x - g_ow.window_x0) * 16 + 8, jump = true;
+      else to = x, *pad = tick % 60 ? 0 : kPadPlace;
+    }
     if (script != 72 && !g_ow.bosses[0].kind && abs(x - to) < 10 && tick % 30 == 0) *pad = kPadPlace;
   } else {
     if (script == 73 && ++in_room > 600) {
@@ -206,6 +362,10 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
       return true;
     }
     if (script == 71 && fights == 1) return true;
+    if (OwArenaTilts()) {
+      *pad = IggyPad(slot, x, y, air, tick, blade, power);
+      return true;
+    }
     int k = 0;
     while (k < 12 && !(spr_current_status[k] == 8 && spr_spriteid[k] == kKoopaling && !spr_table1570[k])) k++;
     if (k == 12) return true;

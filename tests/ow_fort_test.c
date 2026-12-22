@@ -54,7 +54,7 @@ static void Spore(void) {
   const OwFortSite *a = OwFortSiteAt(seed, 0), *s = OwFortSiteAt(seed, 1);
   const OwFortDef *d = OwFortDefAt(1);
   int distance = s->left + 40 - 16, sx, sy, depth;
-  CHECK(d->number == 2 && d->w == 60 && d->h == 30 && d->rooms == 7);
+  CHECK(d->number == 2 && d->w == 60 && d->h == 30 && d->rooms == 8);
   CHECK((distance >= 300 && distance <= 600) || (distance <= -300 && distance >= -600));
   CHECK(s->top == 215 && (s->left >= a->left + 80 || a->left >= s->left + 80 || s->top >= a->top + 60));
   OwForts fresh = {0};
@@ -240,9 +240,12 @@ static void Caps(void) {
   s.man[0].room = 0;
   for (int i = 0; i < kFortEmptyFrames; i++) OwFortTick(&s, 1);
   CHECK(!OwFortBounces(&s, 1, cork->x, cork->y + 1));
-  // The last gate stays shut while no boss lives behind it.
+  // The gate to a boss in an arena stays shut until he is beaten; then the vault is open too.
   const OwFortPart *gate = Part(1, 7, kFortGate);
   CHECK(OwFortCell(&s, 1, gate->x, gate->y) && OwFortCell(&s, 1, gate->x, gate->y - 1));
+  CHECK(OwFortArenaGate(1, 7) && !OwFortArenaGate(1, 8) && !OwFortArenaGate(0, 7) && !OwFortArenaGate(0, 8));
+  CHECK(OwFortBossBeaten(&s, 1) && !OwFortBossBeaten(&s, 1) && OwFortDone(&s, 1, 7) && !OwFortCell(&s, 1, gate->x, gate->y));
+  CHECK(Part(1, 8, kFortChest)->a == kFortChestReward && Part(1, 8, kFortPipe));
   CHECK(OwFortStalk(1, 5, 28) == 0 && OwFortStalk(1, 28, 28) == 1 && OwFortStalk(1, 29, 27) == 2 && !OwFortStalk(1, 30, 27));
 }
 

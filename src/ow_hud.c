@@ -10,6 +10,7 @@
 #include "ow_edit.h"
 #include "ow_folk_game.h"
 #include "ow_fort_game.h"
+#include "ow_fort_draw.h"
 #include "ow_craft.h"
 #include "ow_clock.h"
 #include "ow_hp.h"
@@ -174,6 +175,24 @@ static void DrawPlots(const Canvas *c) {
       Fill(c, x + 2, top - 1, 12, 6, petal);
       Fill(c, x + 6, top, 4, 4, 0xffffef80);
     }
+  }
+}
+
+static uint32_t Argb(uint16_t c) { return 0xff000000 | (c & 31) << 19 | (c & 992) << 6 | (c & 31744) >> 7; }
+
+// Ticket 084d. A cap blinks in its last second and a half.
+static void DrawCaps(const Canvas *c) {
+  for (int p = 0; p < 4; p++) {
+    const OwCap *cap = &g_ow.caps[p];
+    uint32_t left = cap->until - g_ow.clock;
+    if (!OwWorldOn() || cap->until <= g_ow.clock || (left < 90 && left & 8) || abs(cap->x - g_ow.window_x0) > 1024) continue;
+    int x = (cap->x - g_ow.window_x0) * 16 - 8 - (int16)mirror_current_layer1_xpos;
+    int y = (cap->y - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    for (int j = 0; j < 16; j++)
+      for (int i = 0; i < 32; i++) {
+        uint16_t v = OwCapPixel(i, j, true, 0);
+        if (v) Fill(c, x + i, y + j, 1, 1, Argb(v));
+      }
   }
 }
 
@@ -708,7 +727,12 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
   Fill(c, kX, kY, kW, 6, 0xff4a2430);
   if (fill) Fill(c, kX, kY, fill, 6, b->flash ? 0xffffffff : 0xffe03848);
   if (fill) Fill(c, kX, kY, fill, 1, 0xffff98a0);
-  for (int i = 1; i < 3; i++) Fill(c, kX + kW * i / 3, kY, 1, 6, 0xffffffff);
+  int falls = kOwBossDefs[b->kind].falls;
+  for (int i = 1; i < 3 && !falls; i++) Fill(c, kX + kW * i / 3, kY, 1, 6, 0xffffffff);
+  for (int i = 0; i < falls; i++) {  // One lamp for each time he must still go over.
+    Fill(c, kX + kW + 6 + i * 8, kY - 1, 6, 8, 0xff10141c);
+    Fill(c, kX + kW + 7 + i * 8, kY, 4, 6, i < falls - b->phase - (b->state == kBossBeaten) ? 0xffffd23f : 0xff4a2430);
+  }
   if (b->state == kBossBeaten || (!b->attacks && (b->state == kBossIntro ? b->timer >= kBossNameFrames : b->state == kBossWalk)))
     Banner(c, 30, b->state == kBossBeaten ? kOwBossDefs[b->kind].after : kOwBossDefs[b->kind].before, 0xffffffff);
 }
@@ -716,7 +740,7 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
 // Ticket 085. A new key, for everyone wherever they are, once the boss has had his last word; the name of the stronghold
 // this player walked into; and what was in the reward chest. The last two are kept here and are only a picture.
 static void FortHud(const Canvas *c, int player) {
-  static struct { int fort, frames, gift; unsigned rewards; } seen[4] = {{-1}, {-1}, {-1}, {-1}};
+  static struct { int fort, frames, gift, gift_of; unsigned rewards; } seen[4] = {{-1}, {-1}, {-1}, {-1}};
   const OwStory *s = &g_ow.story;
   const OwFortMan *m = &g_ow.forts.man[player];
   uint32_t since = g_ow.clock + 1 - s->key_clock;
@@ -726,9 +750,12 @@ static void FortHud(const Canvas *c, int player) {
     Banner(c, 58, since < 390 ? text : OwFortNews(s->last_key), 0xffffd23f);
   }
   int fort = m->fort && m->room ? m->fort : 0;
-  if (s->rewards[player] & ~seen[player].rewards && seen[player].fort >= 0) seen[player].gift = 300;
+  static const char *const gifts[] = {NULL, "Heavy boots: stomps hit twice\nas hard. Down in the air: BAM!",
+                                      "Bounce cap: put it down with place,\nland on it, hold jump to go high."};
+  for (int n = 1; n < countof(gifts); n++)
+    if (s->rewards[player] & ~seen[player].rewards & OwStoryBit(n) && seen[player].fort >= 0) seen[player].gift = 300, seen[player].gift_of = n;
   seen[player].rewards = s->rewards[player];
-  if (seen[player].gift && seen[player].gift--) Banner(c, 30, "Heavy boots: stomps hit twice\nas hard. Down in the air: BAM!", 0xffffd23f);
+  if (seen[player].gift && seen[player].gift--) Banner(c, 30, gifts[seen[player].gift_of], 0xffffd23f);
   if (fort != seen[player].fort) seen[player].fort = fort, seen[player].frames = fort ? 180 : 0;
   if (seen[player].frames && seen[player].frames--) Banner(c, 8, OwFortName(OwFortDefAt(fort - 1)->number), 0xffffffff);
 }
@@ -736,6 +763,7 @@ static void FortHud(const Canvas *c, int player) {
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
   DrawPlots(&world);
+  DrawCaps(&world);
   DrawBombs(&world);
   DrawSumoFire(&world);
   if (count > 4)
@@ -1129,7 +1157,7 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
         color = 0xffffd23f;  // The mine's own gold, as the progress bar.
       else if (OwMineFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8), item) >= 0)
         color = 0xffffffff;
-    } else if (item == kOwItemBomb) {
+    } else if (item == kOwItemBomb || item == kOwItemBounceCap) {
       color = o < 0 ? 0 : 0xffa8d8f0;
     } else if (!OwItemIsBlock(item)) {
       if (o >= 0) return;  // Air and nothing to put there.

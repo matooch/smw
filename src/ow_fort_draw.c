@@ -126,7 +126,7 @@ static const char *const kPipe[16] = {
 // ---- Stronghold 2.
 
 // Pixel (x, y) of a cap, 32 x 16. `dip`: rows it is pressed down.
-static uint16_t CapPixel(int x, int y, bool awake, int dip) {
+uint16_t OwCapPixel(int x, int y, bool awake, int dip) {
   static const uint8_t curve[16] = {9, 7, 5, 4, 3, 3, 2, 2, 1, 1, 1, 0, 0, 0, 0, 0};
   static const uint8_t spots[][3] = {{8, 6, 7}, {17, 4, 8}, {25, 7, 5}};  // Middle, and radius squared.
   int end = x < 16 ? x : 31 - x, top = curve[end] + dip;
@@ -326,7 +326,7 @@ static uint16_t Shape(OwFortLook look, int x, int y, uint32_t clock) {
     }
     break;
   case kArtPipe: c = kPipe[v][u]; break;
-  case kArtCap: return CapPixel(look.row * 16 + u, v, look.state, look.state == 3 ? 3 : 0);
+  case kArtCap: return OwCapPixel(look.row * 16 + u, v, look.state, look.state == 3 ? 3 : 0);
   case kArtStalk: return StalkPixel(look.state == 1 ? u - 16 : u, y);
   case kArtCoin: return CoinPixel(u, v, clock);
   case kArtWall: return WallPixel(look.state, x, y);

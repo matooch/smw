@@ -11,7 +11,7 @@
 typedef enum OwKind { kKindNone, kKindBlock, kKindMaterial, kKindPowerUp, kKindTool, kKindKey, kKindHelm, kKindVest, kKindAccessory } OwKind;
 
 enum { kOwItemGlass = 27, kOwItemHammer, kOwItemBoomerang, kOwItemBomb, kOwItemCopperSword = 36, kOwItemCopperShovel = 40, kOwItemCopperAxe = 44 };
-typedef enum OwToolKind { kToolNone, kToolDig, kToolMelee, kToolThrow, kToolBomb } OwToolKind;
+typedef enum OwToolKind { kToolNone, kToolDig, kToolMelee, kToolThrow, kToolBomb, kToolCap } OwToolKind;
 typedef enum OwDigKind { kDigNone, kDigPick, kDigShovel, kDigAxe } OwDigKind;
 
 typedef struct OwToolDef {
@@ -30,9 +30,11 @@ typedef struct OwItemDef {
   uint8_t dig_groups;  // A bench accepts both axes and picks.
 } OwItemDef;
 
-enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemHeavyBoots = 132, kOwItemWoodPick = 142, kOwItemIdMax = 142 };  // The highest id with a row; above it OwItem returns a kKindNone row.
+enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemHeavyBoots = 132, kOwItemBounceCap = 133, kOwItemWoodPick = 142, kOwItemIdMax = 142 };  // The highest id with a row; above it OwItem returns a kKindNone row.
 
 const OwItemDef *OwItem(uint8_t id);  // Never NULL: unknown ids return a kKindNone row.
+
+enum { kCapFrames = 600 };  // A bounce cap's life: 10 seconds.
 
 // Claim an overlapping normal sprite once per swing. The caller owns the mask.
 static inline int OwSwingDamage(const OwToolDef *tool, uint16_t *hits, int slot) {

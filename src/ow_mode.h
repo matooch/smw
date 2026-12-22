@@ -30,6 +30,8 @@ typedef struct OwSwing {
   uint8_t villager;  // Home + 1 of the villager this blow is meant for (ticket 160).
 } OwSwing;
 
+typedef struct OwCap { int32_t x, y; uint32_t until; } OwCap;  // World tile, and the clock when it is gone.
+
 // One player's open-world buttons this frame (ticket 145), from their OwPad.
 typedef struct OwActs {
   uint8_t held, press;  // kOwAct* buttons; press is the first frame.
@@ -73,6 +75,7 @@ typedef struct OwState {
   OwBoss bosses[kOwBossSlots];  // Fights (ticket 084). Shared by the zones: a room is wider than one. Never saved to disk.
   OwBeds beds;               // Per-player bed respawn point (ticket 133), set when sleeping, used when respawning without a claim.
   OwRaids raids;
+  OwCap caps[4];            // Each global player's bounce cap (ticket 084d). Never saved to disk: it lasts 10 seconds.
   OwForts forts;            // Stronghold rooms, keys and lanterns (ticket 082).
   OwFarm farm;
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
@@ -86,6 +89,7 @@ typedef struct OwState {
   uint16_t arena_floor;     // Where its players came from and go back to: the lantern's column and floor row in the world,
   int32_t arena_x;
   uint16_t arena_px, arena_py;  // and the room's entrance, where a fall puts them back.
+  uint16_t tilt[4][2];      // On the tilting platform: where each extra player stands on it when it is level (ticket 084d).
   uint32_t snap_head;       // Journal position, only so a snapshot carries it (ticket 107): see OwSaveLoad.
   OwWorldEdits edits;       // Stored edits, sparse (107). NOT in snapshots: they hold snap_head and a load seeks the journal to it. The window's own edits are in g_ram until OwFlushWindow.
 } OwState;
