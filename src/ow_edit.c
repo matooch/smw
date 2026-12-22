@@ -106,7 +106,7 @@ static bool AimSolid(int o) {
 
 bool OwEditAllowed(int slot, int tx, int ty) {
   int x = g_ow.window_x0 + tx;
-  OwVillage v = OwVillageAt(g_ow.seed, x);
+  OwVillage v = g_ow.window_y0 + ty > 200 ? OwOutpostAt(g_ow.seed, x) : OwVillageAt(g_ow.seed, x);
   return OwCanBuild(&g_ow.claims, OwZonePlayer(slot), &v, x, g_ow.window_y0 + ty);
 }
 

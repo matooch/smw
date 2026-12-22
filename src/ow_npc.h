@@ -2,6 +2,9 @@
 #define OW_NPC_H
 #include <stdint.h>
 
+// Reserved conversation id for the shared cavern stock (saved in OwTalk).
+#define kOwCaveTrader UINT32_MAX
+
 enum { kNpcTrader, kNpcSmith, kNpcGuide, kNpcInnkeeper, kNpcRoles };
 enum { kNpcIdle, kNpcWalk, kNpcGoHome, kNpcInside };
 typedef struct {

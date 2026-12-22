@@ -21,6 +21,77 @@ OwVillage OwVillageAt(uint64_t seed, int x)
 	return v;
 }
 
+// One search per band. Keep a window of separation even across band edges.
+// Probe the full hut span in the large-cavern field before levelling the site.
+enum { kBand = 3000, kHutPitch = 9 };
+
+static OwVillage OutpostSite(uint64_t seed, int band)
+{
+	uint32_t h = OwHash3(seed + 116, band, 0);
+	int n = 1 + h % 3, width = n * kHutPitch + 2;
+	for (int i = 1; i <= 1024; i++) {
+		uint32_t r = OwHash3(seed + 116, band, i);
+		int64_t start = (int64_t)band * kBand + 300 + r % 2300;
+		if (start < INT32_MIN || start > INT32_MAX - width) continue;
+		int left = (int)start;
+		int floor = 210 + (r >> 16) % 280;
+		int x;
+		for (x = 0; x < width; x += 3)
+			if (!OwCavern(seed, left + x, floor - 4) ||
+			    !OwCavern(seed, left + x, floor - 7) ||
+			    !OwCavern(seed, left + x, floor - 1)) break;
+		// Settlement records (claims, raids, dialogue) are keyed by left.
+		if (x < width || OwVillageAt(seed, left).count) continue;
+		OwVillage v = {left, left + width - 1, floor, n, {{0}}};
+		for (int j = 0; j < n; j++) {
+			int a = left + 2 + j * kHutPitch;
+			v.houses[j] = (OwHouse){a, a + 5, floor - 4};
+		}
+		return v;
+	}
+	return (OwVillage){0};
+}
+
+// Memoize only pure generation results, as in ow_world.c.
+static OwVillage BandSite(uint64_t seed, int band)
+{
+	static struct { uint64_t seed; int band, valid; OwVillage site; } cache[4];
+	int i = band & 3;
+	if (!cache[i].valid || cache[i].seed != seed || cache[i].band != band) {
+		cache[i].site = OutpostSite(seed, band);
+		cache[i].seed = seed;
+		cache[i].band = band;
+		cache[i].valid = 1;
+	}
+	return cache[i].site;
+}
+
+static int Band(int x)
+{
+	return x / kBand - (x % kBand < 0);
+}
+
+OwVillage OwOutpostAt(uint64_t seed, int x)
+{
+	OwVillage v = BandSite(seed, Band(x));
+	return x >= v.left && x <= v.right ? v : (OwVillage){0};
+}
+
+OwVillage OwNearestOutpost(uint64_t seed, int x)
+{
+	OwVillage best = {0};
+	int distance = 1000000;
+	for (int i = 0; i * kBand < distance + kBand; i++) {
+		for (int side = 0; side <= (i != 0); side++) {
+			OwVillage v = BandSite(seed, Band(x) + (side ? i : -i));
+			if (!v.count) continue;
+			int d = x < v.left ? v.left - x : x > v.right ? x - v.right : 0;
+			if (d < distance) best = v, distance = d;
+		}
+	}
+	return best;
+}
+
 bool OwClaim(OwClaims *claims, int player, const OwVillage *v, int x)
 {
 	int best = -1, distance = 0;
@@ -84,6 +155,26 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 	OwGenChunk(seed, cx, cy, out);
 	// Kingdom hills (120 +/- 4), trees and foundations fit in rows 96..127.
 	int x0 = cx * kOwChunk, y0 = cy * kOwChunk;
+	if (cy >= 6) {
+		for (int c = 0; c < kOwChunk; c++) {
+			int x = x0 + c;
+			OwVillage v = OwOutpostAt(seed, x);
+			if (!v.count) continue;
+			for (int r = 0; r < kOwChunk; r++) {
+				int y = y0 + r;
+				if (y < v.floor - 7 || y > v.floor + 2) continue;
+				int tile = y < v.floor ? kMatAir : kMatStone;
+				if (x == v.left + 1 && y == v.floor - 4) tile = kMatGem;
+				for (int i = 0; i < v.count; i++) {
+					OwHouse h = v.houses[i];
+					if (x >= h.left && x <= h.right && y >= h.top && y <= v.floor)
+						tile = HouseTile(h, x, y, v.floor);
+				}
+				out[r][c] = tile;
+			}
+		}
+		return;
+	}
 	if (cy != 3 || (OwSurfaceBiome(seed, x0) != kSurfaceKingdom &&
 	    OwSurfaceBiome(seed, x0 + kOwChunk - 1) != kSurfaceKingdom))
 		return;

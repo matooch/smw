@@ -8,6 +8,7 @@ int OwPrice(uint8_t item, bool sell, bool resident) {
     [1] = 2, 2, 4, 2, 2, 4, 2, 2, 4,  // surface materials
     [10] = 6, 10, 16, 24, 40,         // ores and gem
     [16] = 12, 32, 24,                // power-ups
+    [kOwItemTorch] = 4,
     [24] = 16, 24, 6, 6,              // crafted blocks
     [32] = 12, 20, 32, 48,            // bars
     [48] = 30, 50, 80, 120,           // picks
@@ -18,14 +19,18 @@ int OwPrice(uint8_t item, bool sell, bool resident) {
 
 OwOffers OwTradeOffers(uint64_t seed, uint32_t npc, const OwInv *v) {
   OwOffers o = {0};
-  uint8_t pool[] = {1, 2, 3, 16, 17, 18, 24, 25, 26, 27, 48, 49, 50, 51};
-  OwRng rng;
-  OwRngSeed(&rng, seed ^ ((uint64_t)npc << 32));
-  o.buys = 4 + OwRngRange(&rng, 3);
-  for (int i = 0; i < o.buys; i++) {
-    int j = OwRngRange(&rng, sizeof(pool) - i);
-    o.stock[i] = pool[j];
-    pool[j] = pool[sizeof(pool) - i - 1];
+  if (npc == kOwCaveTrader) {
+    o = (OwOffers){.stock = {kOwItemTorch, kMatCopper, kMatIron, kMatSilver, kMatGold}, .buys = 5};
+  } else {
+    uint8_t pool[] = {1, 2, 3, 16, 17, 18, 24, 25, 26, 27, 48, 49, 50, 51};
+    OwRng rng;
+    OwRngSeed(&rng, seed ^ ((uint64_t)npc << 32));
+    o.buys = 4 + OwRngRange(&rng, 3);
+    for (int i = 0; i < o.buys; i++) {
+      int j = OwRngRange(&rng, sizeof(pool) - i);
+      o.stock[i] = pool[j];
+      pool[j] = pool[sizeof(pool) - i - 1];
+    }
   }
   for (int i = 0; i < kOwSlots; i++)
     if (v->count[i] && OwPrice(v->item[i], true, false))

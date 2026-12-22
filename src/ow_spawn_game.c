@@ -89,6 +89,11 @@ void OwSpawnGameStep(void) {
     return;  // No air above the column's surface.
   // The spawn position, window-relative pixels like the sprite positions: the candidate tile's
   // centre, so the sprite stands fully inside the column's air and falls onto its surface.
+  if (g_ow.window_y0 + airrow > 200) {
+    OwVillage v = OwOutpostAt(g_ow.seed, wx);
+    int row = g_ow.window_y0 + airrow;
+    if (v.count && row >= v.floor - 7 && row < v.floor) return;
+  }
   int x = (wx - (int)g_ow.window_x0) * 16 + 8;
   int y = airrow * 16 + 8;
   uint8_t id = OwSpawnPick(g_ow.seed, frame, wx, airrow, kOwBiomePlains, false, OwAliveEnemies(),
@@ -206,7 +211,7 @@ void OwRaidStep(void) {
       present |= bit;
     }
   }
-  if (!g_ow.town.count) return;
+  if (!g_ow.town.count || g_ow.town.floor > 200) return;
   int left = g_ow.town.left;
   OwRaid *r = OwRaidFind(&g_ow.raids, left, night);
   if (!r && phase != kRaidDusk) return;

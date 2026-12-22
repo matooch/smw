@@ -35,6 +35,7 @@ typedef enum OwMat {
 // per region by the generator).
 OwSurfaceFamily OwSurfaceBiomeOf(uint64_t seed, int x);
 int     OwSurface2(uint64_t seed, int x);  // Surface row (0 = top of world).
+int     OwCavern(uint64_t seed, int x, int y);  // Large cavern noise only, excluding narrow tunnels.
 void    OwGenChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);  // out[row][col], material ids.
 
 #endif

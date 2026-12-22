@@ -169,7 +169,14 @@ void OwBoot(void) {
     g_ow.window_x0 = (int32_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(long)(kOwRebaseCols - 1));
   g_ow.spawn_x = g_ow.window_x0 + 16;
   bool settle = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 19;
-  if (settle || trade_script || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
+  OwVillage outpost = {0};
+  if (getenv("SMW_OW_FINDOUTPOST") && atoi(getenv("SMW_OW_FINDOUTPOST")))
+    outpost = OwNearestOutpost(g_ow.seed, g_ow.spawn_x);
+  if (outpost.count) {
+    g_ow.spawn_x = outpost.houses[0].left + 2;
+    g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+    printf("ow outpost: spawn column %d floor %d huts %d\n", g_ow.spawn_x, outpost.floor, outpost.count);
+  } else if (settle || trade_script || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
     g_ow.spawn_x = OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
     if (settle) {
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
@@ -180,7 +187,7 @@ void OwBoot(void) {
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     printf("ow village: spawn column %d\n", g_ow.spawn_x);
   }
-  g_ow.window_y0 = (uint16_t)OwStartY0(g_ow.seed, g_ow.spawn_x);  // Ticket 102: the surface lands on table row 16.
+  g_ow.window_y0 = outpost.count ? outpost.floor - 16 : (uint16_t)OwStartY0(g_ow.seed, g_ow.spawn_x);  // Ticket 102: the surface lands on table row 16.
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
@@ -540,7 +547,7 @@ void OwPlayerInput(int p) {
       const OwNpc *npc = OwNpcTalkTarget(&g_ow.town, g_ow.window_x0, g_ow.window_y0,
                                          (int16)player_xpos + 8, (int16)player_ypos + 32);
       if (npc)
-        OwTalkStart(&g_ow.dialogue, player, g_ow.town.left, npc, g_ow.clock);
+        OwTalkStart(&g_ow.dialogue, player, g_ow.town.left, npc, npc->id == kOwCaveTrader ? 0 : g_ow.clock);
     } else if (talk->line == kOwLiveLine) {
       if ((press | io_controller_press2) & 0x80) {
         if ((io_controller_press2 & 0x80) && g_ow.town.count) {

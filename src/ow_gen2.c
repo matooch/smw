@@ -283,6 +283,11 @@ static int GenIsCave(uint64_t seed, int x, int y, int surf)
 	int32_t n1 = OwGrad2(seed + 0x243F6A88u, x, y, kGenNoodleScale);
 	if (n1 < kGenNoodleTh && n1 > -kGenNoodleTh)
 		return 1;  // Noodle tunnel: noise near its zero crossing.
+	return OwCavern(seed, x, y);
+}
+
+int OwCavern(uint64_t seed, int x, int y)
+{
 	int depth = y - kGenCaveStartRow;
 	if (depth < 0)
 		depth = 0;

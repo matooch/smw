@@ -27,28 +27,33 @@ static int Destination(const OwNpc *a, int phase, int door) {
 
 void OwNpcStep(OwTown *town, uint64_t seed, int x0, int y0, uint32_t clock) {
   memset(town, 0, sizeof(*town));
-  OwVillage v = FindTown(seed, x0);
+  bool cave = y0 + kOwWindowH > 200;
+  OwVillage v = cave ? OwNearestOutpost(seed, x0 + kOwWindowW / 2) : FindTown(seed, x0);
+  if (v.right < x0 || v.left >= x0 + kOwWindowW) return;
   if (!v.count || v.floor < y0 || v.floor - 2 >= y0 + kOwWindowH) return;
   town->left = v.left;
   town->floor = v.floor;
-  town->count = v.count > 5 ? 5 : v.count;
+  town->count = cave ? 1 : v.count > 5 ? 5 : v.count;
   int phase = OwDayPhase(clock);
   int travel = (clock % (kOwDayFrames / 100)) / 2;
   for (int i = 0; i < town->count; i++) {
     OwNpc *a = &town->actors[i];
     a->id = OwHash3(seed + 111, v.left, i);
+    if (cave) a->id = kOwCaveTrader;
+    else if (a->id == kOwCaveTrader) a->id--;
     a->home = i;
     a->role = i % kNpcRoles;
     int door = (v.houses[i].left - v.left) * 16;
-    int from = Destination(a, phase, door);
-    int to = Destination(a, phase + 1, door);
+    // Cave traders patrol the first hut continuously, including midnight.
+    int from = cave ? door + (phase & 1 ? 80 : 0) : Destination(a, phase, door);
+    int to = cave ? door + (phase & 1 ? 0 : 80) : Destination(a, phase + 1, door);
     a->facing_left = to < from;
     if (travel < abs(to - from)) {
       a->x = from + (a->facing_left ? -travel : travel);
-      a->state = phase == 59 ? kNpcGoHome : kNpcWalk;
+      a->state = !cave && phase == 59 ? kNpcGoHome : kNpcWalk;
     } else {
       a->x = to;
-      a->state = phase >= 59 ? kNpcInside : kNpcIdle;
+      a->state = !cave && phase >= 59 ? kNpcInside : kNpcIdle;
     }
   }
 }

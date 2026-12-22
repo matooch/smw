@@ -20,6 +20,8 @@ typedef struct {
 bool OwClaim(OwClaims *claims, int player, const OwVillage *v, int x);
 bool OwCanBuild(const OwClaims *claims, int player, const OwVillage *v, int x, int y);
 OwVillage OwVillageAt(uint64_t seed, int x);
+OwVillage OwOutpostAt(uint64_t seed, int x);
+OwVillage OwNearestOutpost(uint64_t seed, int x);
 int OwNearestVillageStart(uint64_t seed, int x);
 void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);
 

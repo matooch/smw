@@ -14,6 +14,7 @@
 #include "ow_saveio.h"
 #include "ow_store.h"
 #include "ow_world.h"
+#include "ow_village.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -312,6 +313,14 @@ void OwSpawnPlayer(void) {
     return;
   }
   int start = g_ow.spawn_x - g_ow.window_x0;
+  if (g_ow.window_y0 > 180) {
+    OwVillage v = OwOutpostAt(g_ow.seed, g_ow.spawn_x);
+    if (v.count && v.floor == g_ow.window_y0 + 16 && StandsOn(start, 16)) {
+      player_xpos = start * 16;
+      player_ypos = 16 * 16 - 32;
+      return;
+    }
+  }
   int c = start, r = -1;  // Skip shafts and cave mouths.
   for (; c < start + 64 && r < 0; c++)
     r = SpawnRow(c);
