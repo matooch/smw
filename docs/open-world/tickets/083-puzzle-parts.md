@@ -1,6 +1,6 @@
 # 083 — Puzzle parts: switches, doors, locked doors, push blocks, timed platforms
 
-Phase: 11 · Depends on: 080, 081 · Branch: ow/083-puzzle-parts · Status: todo · Owner: Codex
+Phase: 11 · Depends on: 080, 081 · Branch: ow/083-puzzle-parts · Status: done · Owner: Codex
 
 Read `docs/open-world/STORY.md` §3 ("Puzzle parts").
 
@@ -23,3 +23,15 @@ A small fixed set of parts, as world tiles or entities whose state is in `g_ow` 
       against walls, the timer).
 - [ ] The script solves the room, and its log shows each step. Frames of each step viewed, never committed.
 - [ ] Self-check: 0 mismatches. Online 8/9: 0 "diverged".
+
+## Done and review (Codex via the queue, Claude review, 2026-12-22)
+The queue committed 2d342ea, marked UNREVIEWED, gate pass. **Accept.**
+- **Script 28 solves `SMW_OW_PUZZLEROOM=1`:** switch → door passed → block pushed and fallen → platform ridden →
+  unlocked with a key → the platform expires.
+- **Checks:**
+  - 38 tests pass.
+  - Self-checks, including forced two zones: 0 mismatches.
+  - Online to 3,600: 0 divergences.
+- **My frame (460):** Mario on the timed platform inside the castle-stone test room, with the switch blocks beside
+  him.
+- **Branch chain:** 080 → 081 → 083 is not merged into `ow/int-1222` yet.
