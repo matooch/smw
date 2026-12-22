@@ -25,10 +25,29 @@
 const uint8_t *GameMenuGlyph(unsigned char ch);  // game_menu.c: 5 columns, bit n = row n.
 
 enum { kCell = 14, kIcon = 12, kBarW = 8 * kCell };
-typedef struct Canvas { uint8_t *pixels; int pitch, scale, offset; } Canvas;
+// A world canvas (width set) takes positions on the native screen and follows the zoom, clipped to the picture.
+typedef struct Canvas { uint8_t *pixels; int pitch, scale, offset, width, zoom_q8; } Canvas;
+
+static Canvas WorldCanvas(uint8_t *pixels, int pitch, int width, int scale) {
+  return (Canvas){pixels, pitch, scale, (width - 256) / 2, width, SmwLocalCoopZoomQ8()};
+}
+
+// A native position from the middle of the picture to output pixels.
+static int Zoomed(const Canvas *c, int from_middle, int size) {
+  int64_t d = 224 * 256, n = d + 2 * c->zoom_q8;
+  int64_t v = 2 * from_middle * d * c->scale + size * n * c->scale;
+  return v < 0 ? 0 : (int)(v / (2 * n));
+}
 
 static void Fill(const Canvas *c, int x, int y, int w, int h, uint32_t color) {
-  x = (x + c->offset) * c->scale, y *= c->scale, w *= c->scale, h *= c->scale;
+  if (c->width) {
+    int right = IntMin(Zoomed(c, x + w - 128, c->width), c->width * c->scale);
+    int bottom = IntMin(Zoomed(c, y + h - 112, 224), 224 * c->scale);
+    x = Zoomed(c, x - 128, c->width), y = Zoomed(c, y - 112, 224);
+    w = right - x, h = bottom - y;
+  } else {
+    x = (x + c->offset) * c->scale, y *= c->scale, w *= c->scale, h *= c->scale;
+  }
   for (int row = 0; row < h; row++) {
     uint32_t *out = (uint32_t *)(c->pixels + (y + row) * c->pitch) + x;
     for (int col = 0; col < w; col++)
@@ -115,8 +134,7 @@ static void DrawBombs(const Canvas *c) {
       if (b->fuse <= 1) continue;
       int x = (b->x - g_ow.window_x0) * 16 + 2 - (int16)mirror_current_layer1_xpos;
       int y = (b->y - g_ow.window_y0) * 16 + 2 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
-      if (x >= -c->offset && x <= 244 + c->offset && y >= 0 && y <= 212)
-        BombArt(c, x, y, (b->fuse / (b->fuse > 60 ? 12 : 4)) & 1, false);
+      BombArt(c, x, y, (b->fuse / (b->fuse > 60 ? 12 : 4)) & 1, false);
     }
 }
 
@@ -128,8 +146,6 @@ static void DrawThrows(const Canvas *c, int p) {
       continue;
     int x = (int32_t)(f->x - (uint32_t)g_ow.window_x0 * 16) - (int16)mirror_current_layer1_xpos;
     int y = f->y - g_ow.window_y0 * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
-    if (x < 8 - c->offset || x > 248 + c->offset || y < 8 || y > 216)
-      continue;
     int phase = (g_ow.clock / 4) & 3;
     if (i)
       Boomerang(c, x - 6, y - 6, phase, false);
@@ -559,8 +575,8 @@ int OwHudCell(int x, int y) {
 }
 
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
-  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
-  DrawBombs(&c);
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
+  DrawBombs(&world);
   if (count > 4)
     count = 4;
   g_hud_width = width, g_hud_first = first, g_hud_count = count;
@@ -664,10 +680,13 @@ void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int f
       snprintf(tag, sizeof(tag), "%s - %s", kNpcNames[a->id % 32], kNpcRoleWords[a->role % kNpcRoles]);
       int tw = 6 * (int)strlen(tag) - 1;
       // The sprite's screen position, then the plate centred over the head, 2 px above it.
-      int bx = nx - (int16)mirror_current_layer1_xpos + 8 - (tw + 2) / 2;
-      int by = ny - 32 - (int16)mirror_current_layer1_ypos - 11;
-      if (bx < 0) bx = 0;
-      if (bx + tw + 2 > 256) bx = 256 - tw - 2;
+      // The text keeps its size at any zoom.
+      int bx, by;
+      OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), nx - (int16)mirror_current_layer1_xpos + 8,
+                       ny - 32 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), &bx, &by);
+      bx -= (tw + 2) / 2, by -= 11;
+      if (bx < -c.offset) bx = -c.offset;
+      if (bx + tw + 2 > 256 + c.offset) bx = 256 + c.offset - tw - 2;
       if (by < 0) by = 0;
       Fill(&c, bx, by, tw + 2, 9, 0xff10141c);
       Text(&c, bx + 1, by + 1, tag, 0xffffffff);
@@ -887,7 +906,8 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
   const OwInv *v = &g_ow.inv[p];
   if (v->open || g_ow.dialogue.player[OwZonePlayer(p)].line || !SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9)
     return;  // The inventory screen is open, or the player is bubbled or dying.
-  DrawThrows(&(Canvas){pixels, pitch, pixel_scale, (width - 256) / 2}, p);
+  Canvas world = WorldCanvas(pixels, pitch, width, pixel_scale);
+  DrawThrows(&world, p);
   if (OwToolSwingActive(p)) {
     static const int8_t arc[][2] = {{3, -13}, {7, -11}, {11, -8}, {13, -4}, {13, 1}, {11, 7}};
     const OwSwing *swing = &g_ow.swing[p];
@@ -897,10 +917,7 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
     int dir = (swing->side ? swing->side == 2 : *SmwPlayerCtxByte(p, &player_facing_direction) & 1) ? 1 : -1;
     int x = box.x + (dir < 0 ? box.w : 0) - (int16)mirror_current_layer1_xpos;
     int y = box.y + box.h / 2 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
-    Canvas canvas = {pixels, pitch, pixel_scale, (width - 256) / 2};
-    // Fill is unclipped. Keep the entire sweep inside the viewport.
-    if (x >= 18 - canvas.offset && x < 256 + canvas.offset - 18 && y >= 17 && y < 212)
-      ToolArt(&canvas, item, x, y, dir, arc[phase][0], arc[phase][1], false);
+    ToolArt(&world, item, x, y, dir, arc[phase][0], arc[phase][1], false);
   }
   int tx, ty;
   bool aimed = g_ow.acts[p].aimed;  // A pointer always shows its tile, red when nothing can be done there.
