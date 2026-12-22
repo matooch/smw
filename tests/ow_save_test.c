@@ -48,16 +48,21 @@ int main(void) {
 	OwRefillAdd(&a.refill, 999999, -2, 7);
 	a.beds.x[1] = v.houses[0].left + 1, a.beds.y[1] = v.floor, a.beds.valid[1] = 1;  // Ticket 133: two bed respawn points.
 	a.beds.x[3] = 999999, a.beds.y[3] = 300, a.beds.valid[3] = 1;
-	a.player[1] = (OwPlayerRecord){ 3, 4, -1024, 88, 123, 234, 0x87654321u };
+	a.player[1] = (OwPlayerRecord){ 3, 4, 0, -1024, 88, 123, 234, 0x87654321u };
 	a.player[3].coins = 100;
 	a.chests.used = 1;
 	a.chests.entries[0] = (OwChest){-84, 105, {kChestCoins}, {7}};
 	a.nregions = 2, a.regions = regs;
+	a.found = 0x57;
+	a.beaten = 0x55;
+	for (int p = 0; p < 4; p++) a.player[p].keys = a.beaten;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 13);
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + kOwBedBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 14);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + kOwStoryBytes + kOwBedBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
+	CHECK(b.found == 0x57 && b.beaten == 0x55 && !b.castle_open);
+	for (int p = 0; p < 4; p++) CHECK(b.player[p].keys == 0x55);
 	CHECK(!memcmp(&a.raids, &b.raids, sizeof(a.raids)));
 	CHECK(!memcmp(&a.claims, &b.claims, sizeof(a.claims)));
 	CHECK(!memcmp(&a.chests, &b.chests, sizeof(a.chests)));
@@ -107,6 +112,17 @@ int main(void) {
 		for (int i = 0; i < 4; i++) CHECK(!b.beds.valid[i] && !b.beds.x[i] && !b.beds.y[i]);  // Ticket 133: an older save loads with no bed points.
 		OwSaveFree(&b);
 	}
+	// Strip only the v14 story extension to reconstruct a v13 save.
+	size_t story = n - tail - kOwBedBytes - kOwStoryBytes;
+	memcpy(again, buf, story);
+	again[5] = 13;
+	memcpy(again + story, buf + story + kOwStoryBytes, kOwBedBytes + tail);
+	SetChecksum(again, n - kOwStoryBytes);
+	CHECK(!OwSaveParse(again, n - kOwStoryBytes, 1234, &b));
+	CHECK(!b.found && !b.beaten && !b.castle_open);
+	for (int p = 0; p < 4; p++) CHECK(!b.player[p].keys);
+	CHECK(!memcmp(&a.beds, &b.beds, sizeof(a.beds)) && b.nregions == 2);
+	OwSaveFree(&b);
 	// v11 wrote refills or chests. Both v12 layouts wrote refills, then chests or beds.
 	for (int version = 11; version <= 12; version++) {
 		for (int chest = 0; chest <= 1; chest++) {
@@ -145,7 +161,7 @@ int main(void) {
 	CHECK(OwSaveParse(buf, n + 1, 1234, &b) != NULL);
 	for (size_t i = 0; i < n; i++) { buf[i] ^= 0x40; CHECK(OwSaveParse(buf, n, 1234, &b) != NULL); buf[i] ^= 0x40; }
 	CHECK(OwSaveParse(NULL, 0, 1234, &b) != NULL);
-	// Versions 1-3 are refused with their own reason, 13 is unknown; a window row past the world's last is refused.
+	// Versions 1-3 are refused with their own reason, the next version is unknown; a window row past the world's last is refused.
 	{
 		uint8_t old[sizeof(buf)];
 		memcpy(old, buf, n);

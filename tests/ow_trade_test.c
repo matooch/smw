@@ -52,7 +52,7 @@ static void Run(void) {
   TestSmith();
   for (int i = 0; i <= 255; i++) {
     int price = OwPrice(i, false, false);
-    CHECK((price > 0) == (OwItem(i)->kind != kKindNone && i != kOwBedrock));
+    CHECK((price > 0) == (OwItem(i)->kind != kKindNone && OwItem(i)->kind != kKindKey && i != kOwBedrock));
     CHECK(price == 2 * OwPrice(i, true, false));
   }
   CHECK(OwPrice(kOwDirt, false, false) == 2);

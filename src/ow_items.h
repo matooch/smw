@@ -8,7 +8,7 @@
 // here and a new block or item is one table row.
 #include <stdint.h>
 
-typedef enum OwKind { kKindNone, kKindBlock, kKindMaterial, kKindPowerUp, kKindTool } OwKind;
+typedef enum OwKind { kKindNone, kKindBlock, kKindMaterial, kKindPowerUp, kKindTool, kKindKey } OwKind;
 
 enum { kOwItemGlass = 27, kOwItemHammer, kOwItemBoomerang, kOwItemBomb, kOwItemCopperSword = 36, kOwItemCopperShovel = 40, kOwItemCopperAxe = 44 };
 typedef enum OwToolKind { kToolNone, kToolDig, kToolMelee, kToolThrow, kToolBomb } OwToolKind;
@@ -29,7 +29,7 @@ typedef struct OwItemDef {
   OwToolDef tool;
 } OwItemDef;
 
-enum { kOwItemIdMax = 60 };  // The highest id with a row; above it OwItem returns a kKindNone row.
+enum { kOwItemKey1 = 64, kOwItemIdMax = 70 };  // The highest id with a row; above it OwItem returns a kKindNone row.
 
 const OwItemDef *OwItem(uint8_t id);  // Never NULL: unknown ids return a kKindNone row.
 

@@ -378,7 +378,7 @@ void OwZonesExport(OwSaveData *d) {
     Enter(z);
     for (int s = 0; s < m->nslots; s++) {
       int p = m->slot_player[s];
-      d->player[p] = (OwPlayerRecord){ m->slot_player[0] + 1, M.lives[p], m->x0, m->y0,
+      d->player[p] = (OwPlayerRecord){ m->slot_player[0] + 1, M.lives[p], g_ow.story.keys[p], m->x0, m->y0,
                                       m->wx[s] - m->x0 * 16, m->wy[s] - m->y0 * 16, g_ow.coins[s] };
       d->inv[p] = g_ow.inv[s];
       d->hp[p] = g_ow.hp[s].hp;
@@ -594,7 +594,7 @@ void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, bool replay, int 
 
 static size_t SharedBytes(void) {
   return sizeof(g_ow.chests) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) +
-         sizeof(g_ow.sleeping) + sizeof(g_ow.beds) + sizeof(g_ow.refill);
+         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.beds) + sizeof(g_ow.refill);
 }
 
 void OwZonesSave(ByteArray *out) {
@@ -610,6 +610,7 @@ void OwZonesSave(ByteArray *out) {
   memcpy(p, &g_ow.claims, sizeof(g_ow.claims)); p += sizeof(g_ow.claims);
   memcpy(p, &g_ow.sleeping, sizeof(g_ow.sleeping)); p += sizeof(g_ow.sleeping);
   memcpy(p, &g_ow.beds, sizeof(g_ow.beds)); p += sizeof(g_ow.beds);
+  memcpy(p, &g_ow.story, sizeof(g_ow.story)); p += sizeof(g_ow.story);
   memcpy(p, &g_ow.refill, sizeof(g_ow.refill));
 }
 
@@ -633,6 +634,7 @@ void OwZonesLoad(const ByteArray *in) {
   memcpy(&g_ow.claims, p, sizeof(g_ow.claims)); p += sizeof(g_ow.claims);
   memcpy(&g_ow.sleeping, p, sizeof(g_ow.sleeping)); p += sizeof(g_ow.sleeping);
   memcpy(&g_ow.beds, p, sizeof(g_ow.beds)); p += sizeof(g_ow.beds);
+  memcpy(&g_ow.story, p, sizeof(g_ow.story)); p += sizeof(g_ow.story);
   memcpy(&g_ow.refill, p, sizeof(g_ow.refill));
   g_live = -1;
   Enter(ShownZone());
@@ -671,6 +673,7 @@ uint32_t OwZonesHash(void) {
   h = Fnv(h, &g_ow.claims, sizeof(g_ow.claims));
   h = Fnv(h, &g_ow.sleeping, sizeof(g_ow.sleeping));
   h = Fnv(h, &g_ow.beds, sizeof(g_ow.beds));
+  h = Fnv(h, &g_ow.story, sizeof(g_ow.story));
   h = Fnv(h, &g_ow.dialogue, sizeof(g_ow.dialogue));
   h = Fnv(h, &g_ow.refill, sizeof(g_ow.refill));
   uint64_t store = OwStoreHash(&g_ow.edits);

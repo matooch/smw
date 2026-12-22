@@ -32,7 +32,7 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
   for (int i = 0; i < 4; i++, p += kInvBytes) {
     memcpy(out->inv[i].item, p, kOwSlots), memcpy(out->inv[i].count, p + kOwSlots, kOwSlots), out->inv[i].selected = p[2 * kOwSlots];
     for (int s = 0; s < kOwSlots; s++)
-      if ((p[s] && OwItem(p[s])->kind == kKindNone) || p[kOwSlots + s] > OwItem(p[s])->max_stack ||
+      if (OwItem(p[s])->kind == kKindKey || (p[s] && OwItem(p[s])->kind == kKindNone) || p[kOwSlots + s] > OwItem(p[s])->max_stack ||
           (p[s] == 0) != (p[kOwSlots + s] == 0))  // Any registry item (review 036: bars, picks, ... from crafting).
         return "bad inventory";
     if (out->inv[i].selected >= kOwHotbar)
@@ -49,7 +49,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->refill.count > kOwRefillN || d->chests.used > kChestMax)
     return 0;
   size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
-             4 + d->chests.used * kChestBytes + kOwBedBytes + 4 + (size_t)d->nregions * 8 + 4;
+             4 + d->chests.used * kChestBytes + kOwStoryBytes + kOwBedBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -87,6 +87,11 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     memcpy(p + 8, c->item, kChestSlots);
     memcpy(p + 8 + kChestSlots, c->count, kChestSlots);
   }
+  *p++ = d->found;
+  *p++ = d->beaten;
+  *p++ = d->castle_open;
+  for (int i = 0; i < 4; i++)
+    *p++ = d->player[i].keys;
   for (int i = 0; i < 4; i++, p += kOwBedEntryBytes) {  // Ticket 133: the bed respawn points.
     Put(p, (uint32_t)d->beds.x[i], 4);
     Put(p + 4, (uint32_t)d->beds.y[i], 4);
@@ -146,6 +151,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       regions += 4 + used * kChestBytes;
     }
   }
+  size_t story = regions;
+  if (in[5] >= 14) regions += kOwStoryBytes;
   if (has_beds) regions += kOwBedBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
@@ -248,8 +255,20 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     memcpy(c->count, q + 8 + kChestSlots, kChestSlots);
     for (int j = 0; j < kChestSlots; j++) {
       int id = c->item[j], amount = c->count[j];
-      if ((!id != !amount) || amount > (id == kChestCoins ? kOwMaxStack : OwItem(id)->max_stack))
+      if (OwItem(id)->kind == kKindKey || (!id != !amount) || amount > (id == kChestCoins ? kOwMaxStack : OwItem(id)->max_stack))
         return "bad chest stack";
+    }
+  }
+  if (in[5] >= 14) {
+    const uint8_t *q = in + story;
+    out->found = q[0], out->beaten = q[1], out->castle_open = q[2];
+    if (out->found > kOwAllKeys || (out->beaten & ~out->found) ||
+        out->castle_open != (out->beaten == kOwAllKeys))
+      return "bad story progress";
+    for (int i = 0; i < 4; i++) {
+      out->player[i].keys = q[3 + i];
+      if (out->player[i].keys != out->beaten)
+        return "bad shared keys";
     }
   }
   uint32_t count = Get(in + regions, 4);

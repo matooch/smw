@@ -78,6 +78,14 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [56] = kNone, [57] = kNone, [58] = kNone,  // Protected village structures.
   [kMatStalk] = { "STALK", kKindMaterial, 99, 12, 0, 0, 0, 0xfff0d998u, 0xffaa7946u },
   [kMatCap] = { "CAP", kKindMaterial, 99, 8, 0, 0, 0, 0xffed5748u, 0xff913635u },
+  [61] = kNone, [62] = kNone, [63] = kNone,
+  [64] = { "KEY 1", kKindKey, 1, 0, 0, 0, 0, 0xffff7666u, 0xff493421u },
+  [65] = { "KEY 2", kKindKey, 1, 0, 0, 0, 0, 0xffffa052u, 0xff493421u },
+  [66] = { "KEY 3", kKindKey, 1, 0, 0, 0, 0, 0xffffd85cu, 0xff493421u },
+  [67] = { "KEY 4", kKindKey, 1, 0, 0, 0, 0, 0xff76dc88u, 0xff493421u },
+  [68] = { "KEY 5", kKindKey, 1, 0, 0, 0, 0, 0xff62ddedu, 0xff493421u },
+  [69] = { "KEY 6", kKindKey, 1, 0, 0, 0, 0, 0xff91aaffu, 0xff493421u },
+  [70] = { "KEY 7", kKindKey, 1, 0, 0, 0, 0, 0xffef93edu, 0xff493421u },
 };
 
 const OwItemDef *OwItem(uint8_t id) {
