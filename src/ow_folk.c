@@ -179,7 +179,7 @@ void OwFolkMove(OwFolk *a, const OwPersona *p, int plan_x, bool inside, int door
     } else if (!a->cool) {
       a->facing_left = a->goal < a->x;
       a->swing = kFolkSwing;
-      a->cool = 60 - 4 * p->skill;
+      a->cool = 120 - 12 * p->skill;
     }
   } else if (a->mode == kFolkReturn) {
     int to = inside ? door : plan_x;

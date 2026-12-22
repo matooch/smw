@@ -28,6 +28,9 @@
 #include "game_menu.h"
 #include "ow_cam.h"
 #include "ow_mode.h"
+#include "ow_folk_game.h"
+#include "ow_trade.h"
+#include "ow_items.h"
 #include "ow_village.h"
 #include "ow_zones.h"
 #include "ow_hud.h"
@@ -992,6 +995,91 @@ static void OwDeviceScript(unsigned tick) {
   }
 }
 
+// Ticket 160. All start in a village with the trader's favourite in slot 1, a copper sword in slot 2 and 500 coins; use SMW_OW_LOG=1.
+// SMW_OW_SCRIPT=50: every 400 frames talk to the trader, look at the shop, buy once and give a gift
+//   (SMW_OW_CLOCK_JUMP=520:36000,920:36000,... for a new day each time); prints the points and a price.
+// SMW_OW_SCRIPT=51: click the trader with the sword (nothing may happen), hit once and again with Down held, get chased, pay.
+// SMW_OW_SCRIPT=52: stand by while a raid comes (SMW_OW_RAID=1 SMW_OW_CLOCK=21000 SMW_OW_FRAIL=9), then visit whoever moved in.
+// SMW_OW_SCRIPT=53: online: the host turns the village against itself and stays, the joiner keeps trading.
+static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
+  enum { kNext = 1, kDown = 0x20, kRight = 0x80, kLeft = 0x40, kClose = 0x100 };
+  *pad = 0;
+  int slot = 0, player = g_ow_zones ? OwZoneLocalPlayer() : 0;
+  while (slot < 3 && OwZonePlayer(slot) != player) slot++;
+  const OwTown *town = &g_ow.town;
+  if (tick < 120 || !town->count || misc_game_mode != 20) return;
+  int target = 0, x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos);
+  for (int i = 0; script == 52 && i < town->count; i++)
+    if (town->actors[i].graves) target = i;
+  if (script == 52 && town->actors[target].state == kNpcGone && !OwIsNight(g_ow.clock))  // The house stands empty: visit who misses them.
+    for (int i = 0; i < town->count; i++)
+      if (OwFolkFriend(g_ow.seed, town->left, i, town->count) == target) target = i, i = town->count;
+  const OwNpc *a = &town->actors[target];
+  const OwTalk *talk = &g_ow.dialogue.player[player];
+  const OwFolk *f = OwFolkFind(&g_ow.folks, town->left, target);
+  int dx = (town->left - g_ow.window_x0) * 16 + a->x - x, dir = abs(dx) <= 6 ? 0 : dx > 0 ? kRight : kLeft;
+  unsigned t = (tick - 120) % 400;
+  if (tick % 100 == 0)
+    printf("ow folk t%u p%d: villager %d hp %d/%d state %d line %u points %d hostile %d coins %u hp %d\n", tick, player, target, a->hp, a->hp_max, a->state,
+           talk->line, f ? f->points[player] : 0, OwHostile(&g_ow.folks, player, town->left), g_ow.coins[slot], g_ow.hp[slot].hp), fflush(stdout);
+  if (script == 50 || (script == 53 && player)) {
+    if (tick == 121) *pad = 1 * kPadSlot;
+    else if (t < 200 || (t >= 280 && t < 300)) *pad = dir;
+    else if (t == 200) *pad = kPadPlace;
+    else if (t == 215 || t == 230 || t == 245) *pad = talk->line && !OwShopOpen(talk->line) ? kNext : 0;
+    else if (t == 250 && talk->line == kOwBuy) {
+      int item = OwTradeOffers(g_ow.seed, talk->npc, &g_ow.inv[slot]).stock[0];
+      printf("ow folk t%u p%d day %u level %d: %s costs %d\n", tick, player, g_ow.clock / kOwDayFrames, OwFolkLevel(player, a),
+             OwItem(item)->name, OwPrice(item, false, OwLevelDiscount(OwFolkLevel(player, a)))), fflush(stdout);
+    } else if (t == 255) *pad = talk->line == kOwBuy ? kNext : 0;
+    else if (t == 270 || t == 350 || t == 365) *pad = talk->line ? kClose : 0;
+    else if (t >= 300 && t < 312) *pad = kDown | (t == 305 ? kPadPlace : 0);
+  } else if (script == 52) {
+    static bool dead;
+    bool visit = target && !a->graves;
+    if (a->state == kNpcGone && !dead) printf("ow folk t%u: villager %d died\n", tick, target), fflush(stdout);
+    dead = a->state == kNpcGone;
+    if ((a->graves && !dead) || (visit && !OwIsNight(g_ow.clock))) {
+      if (t < 200) *pad = dir;
+      else if (t == 200) *pad = kPadPlace;
+      else if (t == 320 || t == 340 || t == 360) *pad = talk->line ? kNext : 0;
+    }
+  } else {
+    static unsigned since;
+    static int stage;
+    unsigned wait = tick - since;
+    bool go = false;
+    if (tick == 121) *pad = 2 * kPadSlot;
+    else if (stage == 0) {  // Click on him with the sword, without Down.
+      if (dir) *pad = dir, since = tick;
+      else if (wait == 10) {
+        OwPadAim(&g_script_aim, dx > 0 ? 1 : dx < 0 ? -1 : 0, 0, 0, 0), *pad = kPadBreak;
+      } else if (wait == 50) printf("ow folk t%u: after a plain click hp %d/%d\n", tick, a->hp, a->hp_max), go = true;
+    } else if (stage == 1 || stage == 2) {
+      if (abs(dx) > 14) *pad = dx > 0 ? kRight : kLeft, since = tick;
+      else if (wait < 12) *pad = wait > 8 ? kDown : 0;
+      else if (wait == 12) *pad = kDown | kPadBreak;
+      else if (wait < 20) *pad = kDown;
+      else if (wait >= 150) printf("ow folk t%u: after blow %d hp %d/%d warned %d hostile %d\n", tick, stage, a->hp, a->hp_max,
+                                  OwWarned(&g_ow.folks, player, town->left, g_ow.clock), OwHostile(&g_ow.folks, player, town->left)), go = true;
+    } else if (stage == 3) {  // Stay a while, then pay.
+      if (wait > 300 && script == 51) go = true;
+    } else if (stage == 4) {
+      if (talk->line) go = true;
+      else if (tick % 4 == 0 && abs(dx) <= 12) *pad = kPadPlace;
+      else *pad = dir;
+    } else if (stage == 5) {
+      if (wait % 60 == 59) {
+        printf("ow folk t%u: line %u \"%s\" coins %u\n", tick, talk->line, OwTalkText(talk->line), g_ow.coins[slot]);
+        *pad = kNext;
+        if (!talk->line) go = true;
+      }
+    }
+    if (go) stage++, since = tick;
+    fflush(stdout);
+  }
+}
+
 // SMW_OW_SCRIPT=29: hold aims from SMW_OW_AIM; 30: synthetic mouse, wheel and keys; 31, 32: carry and throw with keys or
 //   with controller 1. SMW_OW_MOUSE=1: scripts 18 (shop) and 27 (chest) click their lists.
 static bool OwScriptPad(uint32 *pad) {
@@ -1008,6 +1096,10 @@ static bool OwScriptPad(uint32 *pad) {
     OwCarryScript(tick, script == 32);
   if (script >= 30 && script <= 32)
     return false;
+  if (script >= 50 && script <= 53) {
+    OwFolkScript(script, tick, pad);
+    return true;
+  }
   if (script == 29) {  // SMW_OW_AIM="x,y,act,frames ...": from step 200, aim at each tile offset in turn; act b(reak), p(lace) or n.
     static const char *at;
     static int left, x, y;

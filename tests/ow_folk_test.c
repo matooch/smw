@@ -169,7 +169,7 @@ static void Moves(void) {
       CHECK(a->x >= 0 && a->x <= 640);
       struck += a->swing == kFolkStrike, home |= a->x == 0;
     }
-    CHECK(i ? !struck : struck >= 3);
+    CHECK(i ? !struck : struck == 2);
     CHECK(home == (i == 1));
     if (i == 2) CHECK(a->x < 200);
     // Hurt fighters run too.

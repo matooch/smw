@@ -70,7 +70,7 @@ static bool Hurt(const OwNpc *a, int damage, int player) {
   if (!wound) return false;
   io_sound_ch1 = wound == kWoundDied ? 8 : 2;
   if (Log())
-    printf("ow villager f%u village %d home %d hp %d by p%d%s\n", g_ow.clock, g_ow.town.left, a->home, OwFolkHp(f, &who, g_ow.clock),
+    printf("ow villager f%u village %d home %d hp %d by p%d%s\n", g_ow.clock, g_ow.town.left, a->home, wound == kWoundDied ? 0 : OwFolkHp(f, &who, g_ow.clock),
            player, wound == kWoundDied ? " died" : ""), fflush(stdout);
   if (player < 0) return true;
   unsigned witnesses = 0;

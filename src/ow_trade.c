@@ -21,7 +21,7 @@ int OwPrice(uint8_t item, bool sell, int off) {
     [kMatStalk] = 4, [kMatCap] = 2,
   };
   int buy = item <= kOwItemIdMax ? prices[item] : 0;
-  return sell ? buy / 2 : (buy * (100 - off) + 99) / 100;
+  return sell ? buy / 2 : (buy * (100 - off) + 50) / 100;
 }
 
 OwOffers OwTradeOffers(uint64_t seed, uint32_t npc, const OwInv *v) {

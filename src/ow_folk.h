@@ -27,7 +27,7 @@ typedef struct OwPersona {
 OwPersona OwPersonaOf(uint64_t seed, int32_t left, int home, int count, int gen);
 bool OwHasTrait(const OwPersona *p, int trait);
 static inline int OwFolkMaxHp(const OwPersona *p) { return 8 + 2 * p->skill; }
-static inline int OwFolkDamage(const OwPersona *p) { return 1 + p->skill / 2; }
+static inline int OwFolkDamage(const OwPersona *p) { return 1 + p->skill / 4; }
 
 enum { kFolkMax = 256, kStandingMax = 32, kFolkMourning = 5, kFolkSafe = 40, kFolkSwing = 16, kFolkStrike = 8, kFolkReach = 20 };
 enum { kFolkCalm, kFolkFlee, kFolkFight, kFolkDodge, kFolkReturn };

@@ -295,7 +295,7 @@ void OwBoot(void) {
     g_ow.spawn_x = outpost.houses[0].left + 2;
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     printf("ow outpost: spawn column %d floor %d huts %d\n", g_ow.spawn_x, outpost.floor, outpost.count);
-  } else if (settle || trade_script || script == 27 || script == 26 || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
+  } else if (settle || trade_script || (script >= 50 && script <= 53) || script == 27 || script == 26 || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
     g_ow.spawn_x = OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
     if (script == 27) {
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
@@ -310,6 +310,15 @@ void OwBoot(void) {
     if (script == 26) {
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
       g_ow.spawn_x = v.houses[1].left + 2;
+    }
+    if (script >= 50 && script <= 53) {  // Ticket 160: the trader's favourite in slot 0, a sword in slot 1, money.
+      OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
+      OwPersona who = OwPersonaOf(g_ow.seed, v.left, 0, v.count > 5 ? 5 : v.count, 0);
+      for (int p = 0; p < 4; p++) {
+        for (int i = 0; i < 20; i++) OwInvAdd(&g_ow.inv[p], who.likes);
+        g_ow.inv[p].item[1] = kOwItemCopperSword, g_ow.inv[p].count[1] = 1;
+        g_ow.coins[p] = 500;
+      }
     }
     if (settle) {
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
@@ -719,20 +728,20 @@ void OwBootStep(void) {
   g_ow.clock++;  // Day/night clock (ticket 049): one step per simulated frame. Rollback replays
                  // the same frames through the same hook, and the clock is in the snapshot, so
                  // a replay advances it identically.
-  // SMW_OW_CLOCK_JUMP=frame:value (debug, ticket 127): on the frame whose counter is `frame`, add
+  // SMW_OW_CLOCK_JUMP=frame:value,... (debug, ticket 127): on the frame whose counter is `frame`, add
   // `value` frames to the clock, to cross a dawn without waiting it out. The same frame counter
   // fires the same way in a rollback replay, so the jump is part of the simulated frame.
-  static int jump_parsed;
-  static long jump_frame = -1, jump_val;
-  if (!jump_parsed) {
-    jump_parsed = 1;
+  static int jumps = -1;
+  static long jump[16][2];
+  if (jumps < 0) {
+    jumps = 0;
     const char *s = getenv("SMW_OW_CLOCK_JUMP");
-    long f, v;
-    if (s && sscanf(s, "%ld:%ld", &f, &v) == 2 && f >= 0 && v > 0)
-      jump_frame = f, jump_val = v;
+    for (int n; s && jumps < 16 && sscanf(s, "%ld:%ld%n", &jump[jumps][0], &jump[jumps][1], &n) == 2 && jump[jumps][1] > 0; jumps++)
+      s += n + (s[n] == ',');
   }
-  if (jump_frame >= 0 && snes_frame_counter == (int)jump_frame)
-    g_ow.clock += (uint32_t)jump_val;
+  for (int i = 0; i < jumps; i++)
+    if (snes_frame_counter == (int)jump[i][0])
+      g_ow.clock += (uint32_t)jump[i][1];
   OwRefillStep();
   OwShiftTestStep();
   // SMW_OW_RISE=n (debug, ticket 103): player 0 floats up n px a frame (use SMW_OW_CAMY=100,124,3,5,1 so the camera follows him in the air), to climb back
