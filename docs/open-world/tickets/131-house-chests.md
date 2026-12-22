@@ -1,6 +1,6 @@
 # 131 — Chests in houses, with loot
 
-Phase: villages · Depends on: 110, 113 · Branch: ow/131-house-chests · Status: todo · Owner: Codex
+Phase: villages · Depends on: 110, 113 · Branch: ow/131-house-chests · Status: done · Owner: Codex
 
 `VILLAGES.md` §4: chests hold loot on generation. Each chest's loot is generated once, and saved when it's opened.
 
@@ -24,3 +24,11 @@ Phase: villages · Depends on: 110, 113 · Branch: ow/131-house-chests · Status
       round trip.
 - [ ] Frames viewed and listed (never committed): a chest in a house, and the chest screen.
 - [ ] Self-check: 0 mismatches. Online 8/9 at a village with the same env: 0 "diverged".
+
+## Done and review (Codex via the queue, Claude review, 2026-12-22)
+The queue committed 9957e3c, marked UNREVIEWED, gate pass. **Accept.**
+- **Script 27:** opens a chest (6 iron bars, 6 coins, 3 copper ore), takes everything, and after a reload the chest
+  is still empty.
+- **Self-checks:** 0 mismatches.
+- **My frame:** the CHEST and INVENTORY screen.
+- **Online:** my run at a village (chain end) to frame 3,600 gave 0 divergences.

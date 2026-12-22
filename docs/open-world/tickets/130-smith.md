@@ -1,6 +1,6 @@
 # 130 — The smith: upgrade tools with ore
 
-Phase: villages · Depends on: 112, 113, 120 · Branch: ow/130-smith · Status: todo · Owner: Codex
+Phase: villages · Depends on: 112, 113, 120 · Branch: ow/130-smith · Status: done · Owner: Codex
 
 `VILLAGES.md` §2: the smith upgrades picks and armor with ores. Armor doesn't exist yet, so this ticket covers tools
 only.
@@ -22,3 +22,9 @@ only.
 - [ ] `make -j8` (no warnings) and `make test` pass. Unit-test the upgrade rules (cost, refusal, slot replacement).
 - [ ] Frames viewed and listed (never committed): the upgrade screen, before and after.
 - [ ] Self-check: 0 mismatches. Online 8/9 at a village with the same env on both machines: 0 "diverged".
+
+## Done and review (Codex via the queue, Claude review, 2026-12-22)
+The queue committed bd795f1, marked UNREVIEWED, gate pass. **Accept.**
+- **Script 26:** a copper pick (tool 48) plus 3 iron bars and 40 coins becomes an iron pick (tool 49).
+- **Checks:** self-check: 0 mismatches. Online to 3,600: 0 divergences.
+- **My frame:** the UPGRADE screen, "COPPER PICK 3 IRON BARS 40 COINS".

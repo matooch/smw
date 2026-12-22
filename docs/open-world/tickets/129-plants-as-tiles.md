@@ -1,6 +1,6 @@
 # 129 — Plants and grass tufts as real world tiles, cut by the cape and the sword
 
-Phase: 5b/9 · Depends on: 056, 121, 124 · Branch: ow/129-plants-as-tiles · Status: todo · Owner: Codex
+Phase: 5b/9 · Depends on: 056, 121, 124 · Branch: ow/129-plants-as-tiles · Status: done · Owner: Codex
 
 ## Problem
 `OwDecorate` (056) decides bushes, plants and grass tufts, but they're a local overlay: never stored as world tiles
@@ -28,3 +28,11 @@ and never drawn (078 is "later", waiting on art). So the cape (124) and the swor
       the plants are gone.
 - [ ] Self-check walk and a cut script: 0 mismatches. World check: 0 differing tiles. Online 8/9 with the same env:
       0 "diverged".
+
+## Done and review (Codex via the queue, Claude review, 2026-12-22)
+The queue committed f738209, marked UNREVIEWED, gate pass. **Accept.**
+- **Density:** 16% over 10,000 columns.
+- **Cutting:** the sword and the cape both cut plants (script 25), with 0 mismatches and world checks 0. Fireballs
+  cut none.
+- **My frame:** a tuft and a bush on the surface before the sword cut.
+- **Online:** Codex ran only 1,200 frames. My 3,600-frame run on the chain end (131) gave 0 divergences.
