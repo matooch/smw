@@ -34,7 +34,7 @@ enum {
   kSelfCheckPeriod = 300, kSelfCheckFrames = 60,
 };
 
-typedef struct Round { uint32_t inputs, extra; uint8_t apu; uint8_t pad[3]; } Round;
+typedef struct Round { uint32_t inputs, extra; uint8_t apu; uint8_t pad[3]; OwPad ow[4]; } Round;
 
 static Meta M;
 static ByteArray g_blob[kMaxZones];
@@ -511,6 +511,8 @@ static void RunRound(const Round *r, bool replay) {
       pads[s] = s < M.zone[z].nslots ? PadOf(r, M.zone[z].slot_player[s]) : 0;
     bool show = z == shown && !replay;
     RtlCoopInput in = { (r->inputs & 0xC0000000u) | pads[0] | pads[1] << 12, r->apu, pads[2] | pads[3] << 12, !show };
+    for (int s = 0; s < M.zone[z].nslots; s++)
+      in.ow[s] = r->ow[M.zone[z].slot_player[s]];
     double t1 = g_stats ? Now() : 0;
     RtlRunCoopFrame(&in, true);
     double t2 = g_stats ? Now() : 0;
@@ -584,17 +586,20 @@ static void ForceZones(void) {
 
 void OwZonesFrame(uint32_t inputs, const OwZonesHooks *hooks) {
   g_hooks = hooks;
-  Round r = { inputs, (uint32_t)(RtlLocalPlayerInput(2) | (uint32_t)RtlLocalPlayerInput(3) << 12), RtlApuPort2(), { 0 } };
+  Round r = { inputs, (uint32_t)(RtlLocalPlayerInput(2) | (uint32_t)RtlLocalPlayerInput(3) << 12), RtlApuPort2() };
+  for (int p = 0; p < 4; p++)
+    r.ow[p] = *RtlOwPad(p);
   g_last = r;
   RunRound(&r, false);
 }
 
 // ---- Save, load and hash of the whole multi-zone state (the snapshot of one frame, for rollback and the self-check).
 
-void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, bool replay, int local, const OwZonesHooks *hooks) {
+void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, const OwPad ow[4], bool replay, int local, const OwZonesHooks *hooks) {
   g_local = local;
   g_hooks = hooks;
-  Round r = { pads, extra, apu, {0} };
+  Round r = { pads, extra, apu };
+  memcpy(r.ow, ow, sizeof(r.ow));
   RunRound(&r, replay);
 }
 

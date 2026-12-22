@@ -323,7 +323,7 @@ void OwShiftTestStep(void) {
 // ---- Mode 2: run 60 frames plain, then the same 60 frames shifted out and back, and diff RAM.
 
 enum { kDiffPeriod = 100, kDiffFrames = 60 };
-typedef struct DiffFrame { uint32_t controllers, extra; uint8_t apu_port2; } DiffFrame;
+typedef struct DiffFrame { uint32_t controllers, extra; uint8_t apu_port2; OwPad ow[4]; } DiffFrame;
 
 // SMW_OW_SHIFT_LAYOUT=1: print where each part of the rollback state starts, to read the "state offset" lines.
 typedef struct Counter { SaveLoadInfo base; size_t n; } Counter;
@@ -383,6 +383,7 @@ void OwShiftTestAfterFrame(uint32_t inputs) {
     return;
   }
   rec[recorded++] = (DiffFrame){ inputs, RtlLocalPlayerInput(2) | (uint32_t)RtlLocalPlayerInput(3) << 12, g_ram[kSmwRam_APUI02] };
+  memcpy(rec[recorded - 1].ow, RtlOwPad(0), sizeof(rec[0].ow));
   if (recorded < kDiffFrames)
     return;
   uint32 counter = snes_frame_counter;
@@ -396,6 +397,7 @@ void OwShiftTestAfterFrame(uint32_t inputs) {
   int s = ShiftTestOut();
   for (int i = 0; i < kDiffFrames; i++) {
     RtlCoopInput in = { rec[i].controllers, rec[i].apu_port2, rec[i].extra, true };
+    memcpy(in.ow, rec[i].ow, sizeof(in.ow));
     RtlRunCoopFrame(&in, true);
     g_rtl_game_info->draw_ppu_frame();
   }

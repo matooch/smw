@@ -28,6 +28,33 @@ int OwEditLatch(bool allowed, bool solid) {
 	return !allowed ? kOwEditNone : solid ? kOwEditDig : kOwEditPlace;
 }
 
+void OwAimAnchor(int xpos, int ypos, int *cx, int *cy) {
+	*cx = (xpos + 8) >> 4;
+	*cy = (ypos + 24) >> 4;
+}
+
+bool OwInReach(int dx, int dy) {
+	return dx * dx + dy * dy <= kOwReach * (kOwReach + 1);
+}
+
+// Walk a straight line pixel by pixel to a point inside each side of the target. The first tile that blocks ends the
+// line; getting into the target is seeing it.
+bool OwAimVisible(int px, int py, int tx, int ty, bool (*blocks)(int tx, int ty)) {
+	static const int8_t kPoints[4][2] = {{1, 8}, {14, 8}, {8, 1}, {8, 14}};
+	for (int k = 0; k < 4; k++) {
+		int dx = tx * 16 + kPoints[k][0] - px, dy = ty * 16 + kPoints[k][1] - py;
+		int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, n = ax > ay ? ax : ay;
+		for (int i = 0; i <= n; i++) {
+			int x = (px + (n ? dx * i / n : 0)) >> 4, y = (py + (n ? dy * i / n : 0)) >> 4;
+			if (x == tx && y == ty)
+				return true;
+			if (blocks(x, y))
+				break;
+		}
+	}
+	return false;
+}
+
 bool OwBodyOverlapsTile(int xpos, int ypos, int big, int tx, int ty) {
 	// SMW's own Mario clip box (StandardSpriteToSpriteCollisionChecks_GetMarioClipping, smw_03.c:3414): x+2, 12 wide;
 	// y+6 and 26 tall when big (standing), y+20 and 12 tall when small (tables at smw_03.c:272-273).

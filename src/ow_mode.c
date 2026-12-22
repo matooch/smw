@@ -87,7 +87,7 @@ uint32_t OwHash(uint32_t h) {
 // with those inputs the way a simultaneous-play rollback does (no sound), and compare the gameplay hashes.
 #define kSelfCheckPeriod 300
 #define kSelfCheckFrames 60
-typedef struct SelfCheckFrame { uint32_t controllers, extra; uint8_t apu_port2; } SelfCheckFrame;
+typedef struct SelfCheckFrame { uint32_t controllers, extra; uint8_t apu_port2; OwPad ow[4]; } SelfCheckFrame;
 
 void OwSelfCheckFrame(uint32_t inputs) {
   if (g_ow_zones) {  // Zones: the state is every zone and the shared world (src/ow_zones.c).
@@ -113,12 +113,14 @@ void OwSelfCheckFrame(uint32_t inputs) {
     return;
   }
   rec[recorded++] = (SelfCheckFrame){ inputs, RtlLocalPlayerInput(2) | (uint32_t)RtlLocalPlayerInput(3) << 12, g_ram[kSmwRam_APUI02] };
+  memcpy(rec[recorded - 1].ow, RtlOwPad(0), sizeof(rec[0].ow));
   if (recorded < kSelfCheckFrames)
     return;
   uint32_t live = CoopGameplayHash(), counter = snes_frame_counter;
   RtlLoadRollbackState(&state);
   for (int i = 0; i < kSelfCheckFrames; i++) {
     RtlCoopInput in = { rec[i].controllers, rec[i].apu_port2, rec[i].extra, true };
+    memcpy(in.ow, rec[i].ow, sizeof(in.ow));
     RtlRunCoopFrame(&in, true);
     g_rtl_game_info->draw_ppu_frame();
   }

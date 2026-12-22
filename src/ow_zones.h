@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "ow_pad.h"
+
 struct ByteArray;
 struct OwSaveData;
 void OwZonesExport(struct OwSaveData *save);
@@ -22,7 +24,7 @@ uint32_t OwZonesHash(void);
 // Draw hooks main.c gives: draw runs the PPU for the zone that just ran, capture/restore keep the shown zone's image.
 typedef struct OwZonesHooks { void (*draw)(void); void (*capture)(void); void (*restore)(void); } OwZonesHooks;
 // One frame of every zone. inputs: players 1 and 2 in bits 0-23 and the plugged-controller bits as main.c builds them.
-void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, bool replay, int local, const OwZonesHooks *hooks);
+void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, const OwPad ow[4], bool replay, int local, const OwZonesHooks *hooks);
 void OwZonesFrame(uint32_t inputs, const OwZonesHooks *hooks);
 void OwZonesNoteEdit(int wx, int wy, uint8_t tile);  // OwSetTile: an edit at world (wx, wy) in the zone that is running.
 void OwZonesSelfCheck(uint32_t inputs);  // SMW_OW_SELFCHECK=1: multi-zone save/load round trip.

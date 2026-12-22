@@ -21,6 +21,14 @@ bool OwHasSolidNeighbour(bool l, bool r, bool u, bool d);
 // Edit action latched on the first frame of an X press (stays until X is released).
 enum { kOwEditIdle = 0, kOwEditDig, kOwEditPlace, kOwEditNone };
 int OwEditLatch(bool allowed, bool solid);
+
+// Ticket 145: an aim is a tile offset from the player's own tile, in reach up to 5 tiles away (a circle, 5.5 tiles).
+enum { kOwReach = 5 };
+void OwAimAnchor(int xpos, int ypos, int *cx, int *cy);
+bool OwInReach(int dx, int dy);
+// True if a line from pixel (px, py) gets to tile (tx, ty) before a tile that blocks: a block fully behind others is
+// out of sight. The target itself never blocks.
+bool OwAimVisible(int px, int py, int tx, int ty, bool (*blocks)(int tx, int ty));
 // True if a player body (SMW clip box: x+2..x+13; y+20 small or y+6 big, down to feet = ypos + 32) overlaps tile (tx, ty).
 bool OwBodyOverlapsTile(int xpos, int ypos, int big, int tx, int ty);
 

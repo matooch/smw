@@ -420,6 +420,17 @@ uint16 RtlLocalPlayerInput(int player) {
   return v & 0xfff;
 }
 
+static OwPad g_ow_pads[4];
+
+void RtlSetOwPads(const OwPad pads[4]) {
+  memcpy(g_ow_pads, pads, sizeof(g_ow_pads));
+}
+
+const OwPad *RtlOwPad(int player) {
+  assert(player >= 0 && player < 4);
+  return &g_ow_pads[player];
+}
+
 static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) {
 
   if (g_did_finish_level_hook) {
@@ -478,10 +489,13 @@ static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) 
     }
   }
   g_frame_inputs = inputs;
-  if (coop)
+  if (coop) {
     RtlSetExtraInputs(coop->extra);
-  else if (is_replay)
+    RtlSetOwPads(coop->ow);
+  } else if (is_replay) {
     g_extra_inputs = 0;
+    memset(g_ow_pads, 0, sizeof(g_ow_pads));  // The key log holds only the SNES buttons of players 1 and 2.
+  }
   g_snes->input1_currentState = inputs & 0xfff;
   g_snes->input2_currentState = (inputs >> 12) & 0xfff;
 

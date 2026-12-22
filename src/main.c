@@ -1601,7 +1601,7 @@ error_reading:;
 
         bool changed = false;
         if (zones) {
-          OwZonesOnline(input.controllers, input.extra, input.apu_port2, input.rollback, CoopLocalPlayer(g_coop), &kOwZonesHooks);
+          OwZonesOnline(input.controllers, input.extra, input.apu_port2, input.ow, input.rollback, CoopLocalPlayer(g_coop), &kOwZonesHooks);
         } else {
           changed = RtlRunCoopFrame(&input, mode != kCoopFrameLocal && mode != kCoopFrameTakeover);
           g_rtl_game_info->draw_ppu_frame();
