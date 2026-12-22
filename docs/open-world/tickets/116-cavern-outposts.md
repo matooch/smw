@@ -37,4 +37,4 @@ usage limit.
   - With `SMW_OW_FINDOUTPOST=1`, frame 120 shows a brick hut on a flat stone floor in a cave, with the trader
     inside next to Mario.
   - Walk self-check: 0 mismatches.
-- **Note:** the outpost's first frame is about 3 times rarer than the ticket's "1 per 3,000 columns". That's fine.
+- **Rarity:** 32-34 per 100,000 columns is about 1 per 3,000, as the ticket asked.
