@@ -239,6 +239,9 @@ def layout(fort, name):
     vault = fort.rooms[fort.goal.n:] if not bosses else []
     if len(vault) > 1 or any(not {'chest', 'pipe'} <= {p.kind for p in room.parts} for room in vault):
         raise Bad(name + ': after its gate comes one room, a vault with a chest and a pipe')
+    # The fight takes the last row of the gate's room for its floor, and puts its players back on that.
+    if vault and any(p.kind == 'lantern' and p.y != fort.goal.y + fort.goal.h - 2 for p in fort.goal.parts):
+        raise Bad(name + ': the last row of the gate room must be its floor')
 
 
 def openings(fort, name):

@@ -36,6 +36,8 @@ const OwBossDef kOwBossDefs[kOwBossKinds] = {
     "ME BIG. YOU SMALL.\nME DO THE MATH.", "YOUR HALF LOST IT!\nNO, YOUR HALF!"},
   [kOwBossIggy] = {"IGGY", 1, 6, 8, NULL, kRoomStates,
     "Stand on my floor.\nNotice anything? Hee hee!", "The floor was meant\nto tilt YOUR way!", 0x97, 2},
+  [kOwBossMorton] = {"MORTON", 54, 7, 9, NULL, kRoomStates,
+    "I have a long speech.\nFirst I will land on you.", "As I was saying,\now, and also, ow.", 0x9a},
   [kOwBossLemmy] = {"LEMMY", 80, 8, 10, NULL, kRoomStates,
     "Pick a Lemmy, any Lemmy!\nTwo of us are lying.", "You guessed!\nAgain! Again! No?", 0x93},
 };

@@ -4989,8 +4989,8 @@ LABEL_7:;
     if ((io_controller_hold1 & 3) != 0)
       goto LABEL_34;
     v4 = player_facing_direction;
-LABEL_33:
-    v3 = 120;
+LABEL_33:  // Twice as fast with the tide charm, like a swimmer whom the game's own shells pull along.
+    v3 = g_ow.active && OwWears(&g_ow.inv[SmwPlayerCtxLoaded()], kOwItemTideCharm) ? 0x80 : 120;
 LABEL_34:
     player_facing_direction = v4 & 1;
     uint8 v7 = 4 * (v4 & 1);

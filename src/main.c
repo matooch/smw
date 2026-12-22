@@ -1114,6 +1114,7 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
 // 63 (ticket 086b), with SMW_OW_FINDFORT=3: rooms 1-7 of stronghold 3 alone, up to the shut gate. 64 is a partner who is in the
 // water or on the raft while player 1 turns the valves, and then follows. 65 turns the first valve, leaves and comes back, twice.
 // y: the row of the next swim, s: swim to the column in that row, u: climb out of the water there.
+// 84 and 85 (ticket 084e) go on from 63 and 64: Morton, the vault and out by the pipe.
 // 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
 static uint32 OwShaftScript(void) {
   static int stage, t, dir = 1;
@@ -1176,6 +1177,9 @@ static uint32 OwFortScript(int script) {
   static const Step iggy[] = {  // The gate, the fight, up to the vault, the chest, the pipe.
     {'w', 2}, {'f', 0}, {'w', 2}, {'p', 0}, {'t', 12}, {'w', 3}, {'p', 0}, {'t', 32}, {'w', 7}, {'p', 0}, {'t', 60},
   };
+  static const Step morton[] = {  // The same, with the vault below.
+    {'w', 2}, {'f', 0}, {'w', 2}, {'p', 0}, {'t', 12}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
+  };
   static const Step sunken[] = {
     {'w', 1}, {'R', 1}, {'t', 40}, {'w', 2}, {'b', 0}, {'t', 14}, {'j', 5}, {'u', 18}, {'w', 20}, {'R', 2},
     {'w', 23}, {'t', 40}, {'u', 29}, {'j', 32}, {'b', 0}, {'w', 30}, {'t', 14}, {'w', 34}, {'w', 36}, {'j', 38}, {'j', 36}, {'j', 38}, {'w', 40}, {'R', 3},
@@ -1183,7 +1187,7 @@ static uint32 OwFortScript(int script) {
     {'w', 56}, {'j', 52}, {'y', 27}, {'s', 50}, {'b', 0}, {'y', 24}, {'s', 46}, {'u', 43}, {'w', 39},
     {'w', 36}, {'w', 38}, {'t', 5}, {'w', 36}, {'w', 35}, {'t', 6}, {'w', 34}, {'b', 0}, {'t', 12}, {'j', 36}, {'w', 31}, {'t', 4}, {'w', 19},
     {'y', 22}, {'s', 17}, {'s', 16}, {'b', 0}, {'y', 23}, {'s', 17}, {'y', 25}, {'s', 16}, {'y', 28}, {'s', 14}, {'p', 0}, {'y', 27}, {'s', 14}, {'b', 0}, {'t', 13},
-    {'w', 11}, {'j', 9}, {'j', 11}, {'j', 9}, {'p', 0}, {'w', 6}, {'w', 2}, {'p', 0}, {'t', 60}, {'R', 7}, {'t', 6},
+    {'w', 11}, {'j', 9}, {'j', 11}, {'j', 9}, {'p', 0}, {'w', 6}, {'w', 2}, {'R', 7}, {'t', 6},
   };
   static const Step sunken_partner[] = {
     {'w', 2}, {'j', 5}, {'y', 13}, {'s', 8}, {'r', 2}, {'u', 18}, {'w', 23}, {'u', 29}, {'r', 3},
@@ -1211,13 +1215,15 @@ static uint32 OwFortScript(int script) {
   static bool was_fast;
   bool fast;
   static int row, wet, longest;
-  const Step *steps = script == 63 ? sunken : script == 64 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
-  unsigned count = script == 63 ? countof(sunken) : script == 64 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
+  const Step *steps = script == 63 || script == 84 ? sunken : script == 64 || script == 85 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
+  unsigned count = script == 63 || script == 84 ? countof(sunken) : script == 64 || script == 85 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
   unsigned first = script == 45 ? 0 : script == 43 ? count - 4 : count;  // 40 ends by looking into the boss's room.
   if (script >= 43 && script <= 45)
     count = first + countof(ending);
   if (script == 74 || script == 75)  // Without the short way out, and the partner's wait.
     first -= script == 74 ? 3 : 1, count = first + countof(iggy);
+  if (script == 84 || script == 85)
+    first -= script - 84, count = first + countof(morton);
   if (script == 62) {
     for (first = 0; spore[first++].op != 'd'; ) {}
     count = first + countof(again);
@@ -1229,7 +1235,7 @@ static uint32 OwFortScript(int script) {
   const OwFortMan *m = &g_ow.forts.man[player < 0 ? 0 : player];
   if (at == count || (!m->fort && !g_ow.arena))
     return 0;
-  Step s = at < first ? steps[at] : script == 62 ? again[at - first] : script >= 74 ? iggy[at - first] : ending[at - first];
+  Step s = at < first ? steps[at] : script == 62 ? again[at - first] : script >= 84 ? morton[at - first] : script >= 74 ? iggy[at - first] : ending[at - first];
   bool air = *SmwPlayerCtxByte(slot, &player_in_air_flag) != 0, done = false;
   int dx = s.n * 16 - m->x;
   uint32 pad = dx > 2 ? 0x80 : dx < -2 ? 0x40 : 0;
@@ -1273,9 +1279,9 @@ static uint32 OwFortScript(int script) {
       OwBossScript(script, &pad);
     else if (g_ow.arena)
       OwArenaScript(script, t, &pad);
-    else if (!g_ow.bosses[0].kind && script == 74 && t % 30 == 0)  // Also after a lost fight.
+    else if (!g_ow.bosses[0].kind && (script == 74 || script == 84) && t % 30 == 0)  // Also after a lost fight.
       pad = kPadPlace;
-    done = OwStoryBossBeaten(script < 74 ? 1 : 2) && !g_ow.bosses[0].kind && !g_ow.arena;
+    done = OwStoryBossBeaten(script < 74 ? 1 : script < 84 ? 2 : 3) && !g_ow.bosses[0].kind && !g_ow.arena;
     break;
   }
   if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && t == 900 && ++stuck)) {
@@ -1300,7 +1306,7 @@ static bool OwScriptPad(uint32 *pad) {
   bool mouse = getenv("SMW_OW_MOUSE") != NULL;  // Scripts 18 and 27: the lists by mouse.
   if (script == 34 || script == 35)  // SMW_OW_BOSS=1: win with stomps only; 35 loses the first fight on purpose.
     return OwBossScript(script, pad);
-  if ((script >= 70 && script <= 73) || (script >= 76 && script <= 79))  // SMW_OW_ARENA=lemmy or iggy; see OwArenaScript.
+  if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83))  // SMW_OW_ARENA=lemmy, iggy or morton; see OwArenaScript.
     return OwArenaScript(script, tick, pad);
   if (script == 54) {  // Seed 1. Till, sow grain, water, compost, sleep, harvest, bake and eat.
     *pad = 0;
@@ -1351,7 +1357,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = tick < 200 ? 0 : tick % 120 < 20 ? 1 : tick % 120 == 26 ? 0x20 : 0;
     return true;
   }
-  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 65) || script == 74 || script == 75) {
+  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 65) || script == 74 || script == 75 || script == 84 || script == 85) {
     *pad = script == 42 ? OwShaftScript() : OwFortScript(script);
     return true;
   }

@@ -75,7 +75,7 @@ static void Sunken(void) {
   const OwFortSite *s = OwFortSiteAt(seed, 2);
   const OwFortDef *d = OwFortDefAt(2);
   int distance = s->left + 40 - 16, sx, sy, depth, ways = 0;
-  CHECK(d->number == 3 && d->w == 60 && d->h == 30 && d->rooms == 7);
+  CHECK(d->number == 3 && d->w == 60 && d->h == 30 && d->rooms == 8);
   CHECK((distance >= 500 && distance <= 900) || (distance <= -500 && distance >= -900));
   CHECK(s->top == 265);
   for (int f = 0; f < 2; f++) {
