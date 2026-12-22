@@ -30,8 +30,20 @@ typedef enum OwMat {
 	kMatCastleStone = 21,  // Structure only, no inventory item.
 	kMatPlank = 52, kMatRoof, kMatBackWall, kMatDoor, kMatBed, kMatChest, kMatVillageBench,
 	kMatStalk, kMatCap, kMatCoinBlock, kMatUsedBlock,
-	kMatTuft, kMatPlant, kMatBush, kMatEnd
+	kMatTuft, kMatPlant, kMatBush, kMatEnd,
+	// Ticket 144, numbered far from the item ids: tiles that are never items.
+	kMatWater = 240, kMatLava,  // Generated in closed basins; they never flow.
+	kMatLedge                   // Solid from above only: a walkway, mushroom cap or root, by biome. Mines as wood.
 } OwMat;
+
+static inline int OwLiquid(int id) {
+	return id == kMatWater || id == kMatLava;
+}
+
+// The item whose hardness and drop a tile has.
+static inline int OwMineAs(int id) {
+	return id == kMatLedge ? kMatStalk : id;
+}
 
 static inline int OwFoliage(int id) {
 	return id >= kMatTuft && id <= kMatBush;
@@ -44,6 +56,8 @@ static inline int OwNaturalMaterial(int id) {
 // Surface family of column x (ticket 055 biome map; the old OwBiome band
 // enum of 034 is gone -- desert and snow are now material variants picked
 // per region by the generator).
+typedef enum OwGenVariant { kVariantPlain, kVariantDesert, kVariantSnow } OwGenVariant;
+OwGenVariant OwColumnVariant(uint64_t seed, int x);
 OwSurfaceFamily OwSurfaceBiomeOf(uint64_t seed, int x);
 int     OwSurface2(uint64_t seed, int x);  // Surface row (0 = top of world).
 int     OwCavern(uint64_t seed, int x, int y);  // Large cavern noise only, excluding narrow tunnels.

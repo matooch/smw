@@ -18,11 +18,12 @@ typedef enum OwTile {
 	kOwTileCount,
 	kOwPlank = kMatPlank, kOwRoof, kOwBackWall, kOwDoor, kOwBed, kOwChest, kOwVillageBench, kOwStalk, kOwCap,
 	kOwCoinBlock = kMatCoinBlock, kOwUsedBlock = kMatUsedBlock,
-	kOwTuft = kMatTuft, kOwPlant, kOwBush
+	kOwTuft = kMatTuft, kOwPlant, kOwBush,
+	kOwWater = kMatWater, kOwLava, kOwLedge
 } OwTile;
 
 static inline int OwPassable(int t) {
-	return t == kOwAir || OwFoliage(t) || (t >= kOwBackWall && t <= kOwCap);
+	return t == kOwAir || OwFoliage(t) || OwLiquid(t) || t == kMatLedge || (t >= kOwBackWall && t <= kOwCap);
 }
 
 // Fills one window of tiles from a seed. Pure: same seed -> same bytes,
