@@ -17,6 +17,8 @@ static void TestTools(void) {
 		for (int x = -3; x <= 3; x++)
 			cells += OwInBlast(16 * x, 16 * y);
 	CHECK(cells == 13 && OwInBlast(32, 0) && !OwInBlast(32, 1) && OwInBlast(-16, -16));
+	CHECK(OwBlastProtectedTile(kMatCastleStone));
+	CHECK(OwDigFrames(kMatCastleStone, 51) == -1);
 	CHECK(OwBlastProtectedTile(kMatBedrock) && !OwBlastProtectedTile(kMatStone));
 	for (int t = kMatPlank; t <= kMatVillageBench; t++)
 		CHECK(OwBlastProtectedTile(t));

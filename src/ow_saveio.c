@@ -292,12 +292,18 @@ void OwSaveBoot(void) {
   }
   g_ow.chests.table = g_loaded.chests;
   g_ow.claims = g_loaded.claims;
+  g_ow.no_build = g_loaded.no_build;
+  g_ow.puzzle = g_loaded.puzzle;
   g_ow.raids = g_loaded.raids;
   g_ow.refill = g_loaded.refill;  // Ticket 132: the coin block refill table comes back with the world (empty from a v10 save).
   g_ow.beds = g_loaded.beds;      // Ticket 133: the bed respawn points come back with the world (invalid from a v11 save).
+  g_ow.story.found = g_loaded.found;
+  g_ow.story.beaten = g_loaded.beaten;
+  g_ow.story.castle_open = g_loaded.castle_open;
   g_ow.dialogue = g_loaded.dialogue;
   memcpy(g_ow.inv, g_loaded.inv, sizeof(g_ow.inv));
   for (int p = 0; p < 4; p++) {
+    g_ow.story.keys[p] = g_loaded.player[p].keys;
     g_ow.coins[p] = g_loaded.player[p].coins;
     g_ow.hp[p].hp = g_loaded.hp[p];  // Ticket 029: HP comes back with the world (armor does not save).
   }
@@ -331,6 +337,8 @@ void OwSaveWrite(void) {
   d.clock = g_ow.clock;  // Ticket 049: the day/night clock saves with the world.
   d.chests = g_ow.chests.table;
   d.claims = g_ow.claims;
+  d.no_build = g_ow.no_build;
+  d.puzzle = g_ow.puzzle;
   d.raids = g_ow.raids;
   d.refill = g_ow.refill;  // Ticket 132: the coin block refill table saves with the world.
   d.beds = g_ow.beds;      // Ticket 133: the bed respawn points save with the world.
@@ -341,6 +349,11 @@ void OwSaveWrite(void) {
     d.hp[p] = g_ow.hp[p].hp;         // Ticket 029: HP saves with the world.
   }
   if (g_ow_zones) OwZonesExport(&d);
+  d.found = g_ow.story.found;
+  d.beaten = g_ow.story.beaten;
+  d.castle_open = g_ow.story.castle_open;
+  for (int p = 0; p < 4; p++)
+    d.player[p].keys = g_ow.story.keys[p];
   for (int p = 0; p < 4; p++) {
     OwInvReturnHeld(&d.inv[p]);      // A stack held by the inventory screen goes back in its slots.
   }

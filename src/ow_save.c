@@ -32,7 +32,7 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
   for (int i = 0; i < 4; i++, p += kInvBytes) {
     memcpy(out->inv[i].item, p, kOwSlots), memcpy(out->inv[i].count, p + kOwSlots, kOwSlots), out->inv[i].selected = p[2 * kOwSlots];
     for (int s = 0; s < kOwSlots; s++)
-      if ((p[s] && OwItem(p[s])->kind == kKindNone) || p[kOwSlots + s] > OwItem(p[s])->max_stack ||
+      if (OwItem(p[s])->kind == kKindKey || (p[s] && OwItem(p[s])->kind == kKindNone) || p[kOwSlots + s] > OwItem(p[s])->max_stack ||
           (p[s] == 0) != (p[kOwSlots + s] == 0))  // Any registry item (review 036: bars, picks, ... from crafting).
         return "bad inventory";
     if (out->inv[i].selected >= kOwHotbar)
@@ -46,10 +46,10 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
 }
 
 size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
-  if (d->refill.count > kOwRefillN || d->chests.used > kChestMax)
+  if (d->puzzle.count > kPuzzleMax || d->no_build.count > kOwMaskWords || d->refill.count > kOwRefillN || d->chests.used > kChestMax)
     return 0;
   size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
-             4 + d->chests.used * kChestBytes + kOwBedBytes + 4 + (size_t)d->nregions * 8 + 4;
+             4 + d->chests.used * kChestBytes + 2 + d->puzzle.count * kOwPartBytes + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -87,6 +87,23 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     memcpy(p + 8, c->item, kChestSlots);
     memcpy(p + 8 + kChestSlots, c->count, kChestSlots);
   }
+  *p++ = d->puzzle.channels;
+  *p++ = d->puzzle.count;
+  for (int i = 0; i < d->puzzle.count; i++, p += kOwPartBytes) {
+    const OwPart *a = &d->puzzle.parts[i];
+    Put(p, (uint32_t)a->x, 4), Put(p + 4, a->y, 2), Put(p + 6, a->remaining, 2);
+    p[8] = a->kind, p[9] = a->channel, p[10] = a->seconds, p[11] = a->unlocked;
+  }
+  Put(p, d->no_build.count, 4), p += 4;
+  for (uint32_t i = 0; i < d->no_build.count; i++, p += kOwMaskBytes) {
+    const OwMaskWord *w = &d->no_build.words[i];
+    Put(p, (uint32_t)w->x, 4), Put(p + 4, w->y, 4), Put(p + 8, w->bits, 4);
+  }
+  *p++ = d->found;
+  *p++ = d->beaten;
+  *p++ = d->castle_open;
+  for (int i = 0; i < 4; i++)
+    *p++ = d->player[i].keys;
   for (int i = 0; i < 4; i++, p += kOwBedEntryBytes) {  // Ticket 133: the bed respawn points.
     Put(p, (uint32_t)d->beds.x[i], 4);
     Put(p + 4, (uint32_t)d->beds.y[i], 4);
@@ -146,6 +163,21 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       regions += 4 + used * kChestBytes;
     }
   }
+  size_t puzzle = regions;
+  if (in[5] >= 16) {
+    if (n < puzzle + 2 || in[puzzle + 1] > kPuzzleMax) return "bad puzzle count";
+    regions += 2 + in[puzzle + 1] * kOwPartBytes;
+  }
+  uint32_t words = 0;
+  size_t mask = regions;
+  if (in[5] >= 15) {
+    if (n < mask + 4) return "truncated no-build mask";
+    words = Get(in + mask, 4);
+    if (words > kOwMaskWords) return "oversized no-build mask";
+    regions += 4 + words * kOwMaskBytes;
+  }
+  size_t story = regions;
+  if (in[5] >= 14) regions += kOwStoryBytes;
   if (has_beds) regions += kOwBedBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
@@ -248,8 +280,45 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     memcpy(c->count, q + 8 + kChestSlots, kChestSlots);
     for (int j = 0; j < kChestSlots; j++) {
       int id = c->item[j], amount = c->count[j];
-      if ((!id != !amount) || amount > (id == kChestCoins ? kOwMaxStack : OwItem(id)->max_stack))
+      if (OwItem(id)->kind == kKindKey || (!id != !amount) || amount > (id == kChestCoins ? kOwMaxStack : OwItem(id)->max_stack))
         return "bad chest stack";
+    }
+  }
+  for (uint32_t i = 0; i < words; i++) {
+    const uint8_t *q = in + mask + 4 + i * kOwMaskBytes;
+    OwMaskWord *w = &out->no_build.words[i];
+    w->x = (int32_t)Get(q, 4), w->y = (int32_t)Get(q + 4, 4), w->bits = Get(q + 8, 4);
+    if ((w->x & 31) || (unsigned)w->y >= kOwWorldRows || !w->bits ||
+        (i && (w->y < w[-1].y || (w->y == w[-1].y && w->x <= w[-1].x))))
+      return "invalid no-build mask";
+  }
+  out->no_build.count = words;
+  if (in[5] >= 16) {
+    out->puzzle.channels = in[puzzle];
+    for (int i = 0; i < in[puzzle + 1]; i++) {
+      const uint8_t *q = in + puzzle + 2 + i * kOwPartBytes;
+      OwPart *a = &out->puzzle.parts[i];
+      a->x = (int32_t)Get(q, 4), a->y = Get(q + 4, 2), a->remaining = Get(q + 6, 2);
+      a->kind = q[8], a->channel = q[9], a->seconds = q[10], a->unlocked = q[11];
+      if (a->kind >= kPuzzleKinds || a->channel >= 8 || a->unlocked > (a->kind == kPuzzleLock) ||
+          a->remaining > 60 * a->seconds || (a->kind == kPuzzleTimed) != (a->seconds != 0) ||
+          a->y >= kOwWorldRows || a->y + 1 < OwPartHeight(a) || a->x < -1000000 || a->x > 1000031)
+        return "invalid puzzle part";
+      for (int j = 0; j < OwPartHeight(a); j++)
+        if (OwPartAt(&out->puzzle, a->x, a->y - j)) return "overlapping puzzle parts";
+      out->puzzle.count++;
+    }
+  }
+  if (in[5] >= 14) {
+    const uint8_t *q = in + story;
+    out->found = q[0], out->beaten = q[1], out->castle_open = q[2];
+    if (out->found > kOwAllKeys || (out->beaten & ~out->found) ||
+        out->castle_open != (out->beaten == kOwAllKeys))
+      return "bad story progress";
+    for (int i = 0; i < 4; i++) {
+      out->player[i].keys = q[3 + i];
+      if (out->player[i].keys != out->beaten)
+        return "bad shared keys";
     }
   }
   uint32_t count = Get(in + regions, 4);
@@ -361,7 +430,7 @@ const char *OwRegionParse(const uint8_t *in, size_t n, uint64_t seed, int *rx, i
   const uint8_t *p = in + 26;
   for (uint32_t i = 0; i < c; i++, p += 3) {
     OwEdit e = { *rx * kOwRegionTiles + p[0], *ry * kOwRegionTiles + p[1], p[2], { 0, 0, 0 } };
-    if ((!OwNaturalMaterial(e.tile) && e.tile != kOwCoinBlock && e.tile != kOwUsedBlock) || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
+    if ((!OwNaturalMaterial(e.tile) && e.tile != kMatCastleStone && e.tile != kOwCoinBlock && e.tile != kOwUsedBlock) || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
       return "bad edit list";
     out[i] = e;
   }

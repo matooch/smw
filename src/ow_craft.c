@@ -59,6 +59,7 @@ int OwInvCount(const OwInv *v, uint8_t item) {
 }
 
 bool OwCanCraft(const OwInv *v, const OwRecipe *r, uint8_t stations) {
+  if (OwItem(r->out)->kind == kKindKey) return false;
   if (r->station != kStationNone && !(stations >> r->station & 1))
     return false;
   for (int i = 0; i < 3 && r->in[i]; i++)
@@ -82,6 +83,7 @@ static bool OwRoomFor(const OwInv *v, uint8_t item, uint8_t n) {
 
 // Removes `n` of `item`, bag first then the hotbar, last slots first.
 void OwInvRemove(OwInv *v, uint8_t item, uint8_t n) {
+  if (OwItem(item)->kind == kKindKey) return;
   for (int s = kOwSlots - 1; s >= 0 && n; s--)
     if (v->item[s] == item) {
       uint8_t take = v->count[s] < n ? v->count[s] : n;

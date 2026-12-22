@@ -38,7 +38,7 @@ OwChest *OwChestOpen(OwChestTable *t, uint64_t seed, int x, int y) {
 void OwChestMove(OwChest *c, OwInv *v, uint32_t *coins, int side, int row) {
   uint8_t *id = &(side ? v->item : c->item)[row];
   uint8_t *n = &(side ? v->count : c->count)[row];
-  if (!*n) return;
+  if (!*n || OwItem(*id)->kind == kKindKey) return;
   if (!side) {
     if (*id == kChestCoins) {
       while (*n && *coins < UINT32_MAX) (*coins)++, (*n)--;

@@ -18,7 +18,14 @@ static int Material(int x, int y) {
   if (!cells[i][j].id || cells[i][j].x != x || cells[i][j].y != y) {
     cells[i][j].x = x;
     cells[i][j].y = y;
-    cells[i][j].id = 1 + OwTileAt(x, y - g_ow.window_y0);
+    int tile = OwTileAt(x, y - g_ow.window_y0);
+    // Reuse imported packs only in the draw cache. Collision stays castle stone.
+    if (tile == kMatCastleStone) {
+      const OwPart *p = OwPartAt(&g_ow.puzzle, x, y);
+      static const int look[kPuzzleKinds] = {kMatGem, kMatCopper, kMatRoof, kMatGold, kMatVillageBench, kMatIce};
+      if (p) tile = p->kind == kPuzzleSwitch && (g_ow.puzzle.channels >> p->channel & 1) ? kMatGold : look[p->kind];
+    }
+    cells[i][j].id = 1 + tile;
   }
   return cells[i][j].id - 1;
 }

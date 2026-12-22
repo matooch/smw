@@ -53,7 +53,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(raids);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(no_build); X(puzzle); X(raids);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -75,7 +75,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(raids);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(no_build); X(puzzle); X(raids);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -131,6 +131,63 @@ void OwSelfCheckFrame(uint32_t inputs) {
   }
   printf("ow selfcheck: frame %u ok (snapshot %u bytes, %llu stored edits, journal head %u)\n", (unsigned)counter, (unsigned)state.size, (unsigned long long)g_ow.edits.count, (unsigned)OwStoreHead(&g_ow.edits));
   fflush(stdout);
+}
+
+// Inclusive world coordinates. Stage the mask before writing any edits so
+// a bad or oversized debug box cannot leave a partially protected arena.
+static bool CastleBox(const char *spec) {
+  int x0, y0, x1, y1;
+  char extra;
+  if (sscanf(spec, "%9d,%4d,%9d,%4d%c", &x0, &y0, &x1, &y1, &extra) != 4 ||
+      x1 < x0 || y1 < y0 || y0 < 0 || y1 >= kOwWorldRows ||
+      (int64_t)(x1 - x0 + 1) * (y1 - y0 + 1) > kOwJournalN) {
+    fprintf(stderr, "Invalid SMW_OW_CASTLESTONE box\n");
+    return false;
+  }
+  OwNoBuild mask = g_ow.no_build;
+  for (int y = y0 + 1; y < y1; y++)
+    for (int x = x0 + 1; x < x1; x++)
+      if (!OwMaskSet(&mask, x, y, true)) {
+        fprintf(stderr, "Castle box exceeds no-build capacity\n");
+        return false;
+      }
+  g_ow.no_build = mask;
+  for (int y = y0; y <= y1; y++)
+    for (int x = x0; x <= x1; x++) {
+      bool wall = x == x0 || x == x1 || y == y0 || y == y1;
+      OwStoreSet(&g_ow.edits, x, y, wall ? kMatCastleStone : kMatAir);
+    }
+  printf("ow castle box %d,%d to %d,%d (window %d,%d)\n", x0, y0, x1, y1, g_ow.window_x0, g_ow.window_y0);
+  return true;
+}
+
+static void PuzzleRoom(void) {
+  OwPuzzle *q = &g_ow.puzzle;
+  if (q->count) return;  // Preserve a saved solution.
+  int x = g_ow.spawn_x, y = g_ow.window_y0 + 16;
+  char spec[80];
+  snprintf(spec, sizeof(spec), "%d,%d,%d,%d", x - 2, y - 6, x + 17, y + 3);
+  if (!CastleBox(spec)) return;
+  // A one-cell drop catches the crate. Its top completes the bridge.
+  for (int i = -1; i <= 16; i++)
+    if (i != 9 && i != 10)
+      OwStoreSet(&g_ow.edits, x + i, y + (i == 8), kMatCastleStone);
+  for (int j = 3; j < 6; j++) {
+    OwStoreSet(&g_ow.edits, x + 4, y - j, kMatCastleStone);
+    OwStoreSet(&g_ow.edits, x + 13, y - j, kMatCastleStone);
+  }
+  *q = (OwPuzzle){.count = 6, .parts = {
+    {x + 1, y - 2, 0, kPuzzleSwitch}, {x + 4, y - 1, 0, kPuzzleDoor},
+    {x + 7, y - 1, 0, kPuzzlePush}, {x + 9, y, 0, kPuzzleTimed, 0, 5},
+    {x + 10, y, 0, kPuzzleBlock}, {x + 13, y - 1, 0, kPuzzleLock},
+  }};
+  for (int i = 0; i < q->count; i++) {
+    OwPart *p = &q->parts[i];
+    if (OwPartSolid(q, p))
+      for (int j = 0; j < OwPartHeight(p); j++)
+        OwStoreSet(&g_ow.edits, p->x, p->y - j, kMatCastleStone);
+  }
+  OwInvAdd(&g_ow.inv[0], kOwStrongholdKey);
 }
 
 void OwBoot(void) {
@@ -234,6 +291,16 @@ void OwBoot(void) {
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
+  const char *box = getenv("SMW_OW_CASTLESTONE");
+  if (box) CastleBox(box);
+  if (getenv("SMW_OW_PUZZLEROOM") && atoi(getenv("SMW_OW_PUZZLEROOM"))) PuzzleRoom();
+  const char *keys = getenv("SMW_OW_KEYS");
+  if (keys) {
+    unsigned mask = strtoul(keys, NULL, 0);
+    for (int n = 1; n <= kOwKeyCount; n++)
+      if (mask & OwStoryBit(n))
+        OwStoryGiveKey(0, n);
+  }
   // SMW_OW_WINY0=n puts the window at world row n (debug, ticket 102): look at the deep world before the vertical
   // re-base (103) exists. It wins over a save; online both machines must set it the same, or neither.
   if (getenv("SMW_OW_WINY0")) {
@@ -637,6 +704,7 @@ void OwBootStep(void) {
       OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, 0, 0, false, &x, &y);
       OwSetTile(x, y + 1, OwTileToMap16(kOwStone));
     }
+    OwPuzzleStep();
     OwStepBombs();
     if (g_ow.clock == 390 && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21 && OwFlushWindow())
       OwLoadWindow(g_ow.window_x0);
@@ -809,6 +877,14 @@ void OwPlayerInput(int p) {
       io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
       return;
     }
+  }
+  // Give nearby parts priority over mining, bombs and held tools.
+  if (g_ow.puzzle.count && !was && !v->quiet && !player_current_state && (press & 0x48) &&
+      OwPuzzleInteract(p, press)) {
+    OwMineCancel(p);
+    press &= ~0x48;
+    io_controller_press1 &= ~0x48;
+    io_controller_hold1 &= ~0x40;
   }
   // Ticket 037: while this player is mining, mask Y from the game input (before SMW's player code reads
   // it, so Mario does not run or throw while the mine counts down). The fresh press that started the mine

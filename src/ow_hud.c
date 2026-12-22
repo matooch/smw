@@ -736,7 +736,8 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
   }
   Text(&c, x0, y0 - 16, "INVENTORY", 0xffffffff);  // Ticket 039: the page title at the top.
   int ex = x0, ey = y0 + 4 * kCell + 6;  // Equip cell: one cell below the grid, left-aligned.
-  int info_y = ey + kCell + 5;
+  int key_y = ey + kCell + 4;
+  int info_y = key_y + kCell + 5;
   Fill(&c, x0 - 6, y0 - 6, kBarW + 12, info_y + 13 - (y0 - 6), 0xff10141c);
   for (int i = 0; i < kOwSlots; i++) {
     int sx = x0 + i % 8 * kCell, sy = y0 + i / 8 * kCell + (i >= 8) * 3;  // A gap under the hotbar row.
@@ -748,6 +749,15 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
   Fill(&c, ex + 1, ey + 1, kCell - 2, kCell - 2, 0xff1e222c);
   Icon(&c, ex + 1, ey + 1, v->equip);
   Text(&c, ex + kCell + 4, ey + 3, "EQUIP", 0xffffffff);
+  Text(&c, ex + 76, ey + 3, "KEYS", 0xffffd23f);
+  for (int i = 0; i < kOwKeyCount; i++) {
+    int x = x0 + 1 + i * 16;
+    bool held = OwStoryHasKey(OwZonePlayer(p), i + 1);
+    const OwItemDef *key = OwItem(kOwItemKey1 + i);
+    Fill(&c, x, key_y, kCell, kCell, held ? 0xffffffff : 0xff3a4150);
+    Fill(&c, x + 1, key_y + 1, 12, 12, held ? key->body : 0xff1e222c);
+    Number(&c, x + 5, key_y + 3, i + 1, held ? key->edge : 0xff757d91);
+  }
   if (v->hcount) {  // The held stack rides on the cursor, offset so the slot underneath stays visible.
     int sx = v->cursor == 32 ? ex + 5 : x0 + v->cursor % 8 * kCell + 5;
     int sy = v->cursor == 32 ? ey + 5 : y0 + v->cursor / 8 * kCell + (v->cursor >= 8) * 3 + 5;
@@ -839,7 +849,7 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
   } else {
     // Air: light blue only where X could place (ticket 041). A neighbour outside the level table reads
     // as not solid, as in OwPlace.
-    if (!OwItemIsBlock(OwInvSelectedItem(v)) ||
+    if (OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty) || !OwItemIsBlock(OwInvSelectedItem(v)) ||
         !OwHasSolidNeighbour(SelSolid(SelTile(tx - 1, ty)), SelSolid(SelTile(tx + 1, ty)),
                              SelSolid(SelTile(tx, ty - 1)), SelSolid(SelTile(tx, ty + 1))))
       return;

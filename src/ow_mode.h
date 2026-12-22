@@ -6,6 +6,8 @@
 // map. See src/ow_mode.c and docs/open-world/spikes/S1-boot-into-level.md.
 #include <stdint.h>
 #include "ow_chest.h"
+#include "ow_nobuild.h"
+#include "ow_puzzle.h"
 #include <stdbool.h>
 #include "ow_inv.h"
 #include "ow_raid.h"
@@ -16,6 +18,7 @@
 #include "ow_hp.h"
 #include "ow_store.h"
 #include "ow_refill.h"
+#include "ow_story.h"
 
 typedef struct OwSwing {
   uint8_t item, left;  // Latch the starting tool through hotbar changes.
@@ -51,8 +54,11 @@ typedef struct OwState {
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   OwDialogue dialogue;
   OwClaims claims;
+  OwPuzzle puzzle;
+  OwNoBuild no_build;
   OwChests chests;
   uint8_t sleeping[4];       // In a village bed at night (ticket 126), indexed like claims; wakes on any button.
+  OwStory story;
   OwBeds beds;               // Per-player bed respawn point (ticket 133), set when sleeping, used when respawning without a claim.
   OwRaids raids;
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
@@ -65,6 +71,45 @@ typedef struct OwState {
   OwWorldEdits edits;       // Stored edits, sparse (107). NOT in snapshots: they hold snap_head and a load seeks the journal to it. The window's own edits are in g_ram until OwFlushWindow.
 } OwState;
 extern OwState g_ow;
+
+// World coordinates. Setting fails for invalid rows or a full mask.
+static inline bool OwStructSetNoBuild(int x, int y, bool on) {
+  return OwMaskSet(&g_ow.no_build, x, y, on);
+}
+
+static inline bool OwIsNoBuild(int x, int y) {
+  return OwPartAt(&g_ow.puzzle, x, y) || OwMaskHas(&g_ow.no_build, x, y);
+}
+
+// Public story API. Players are global 0..3, strongholds and keys are 1..7.
+static inline void OwStoryFind(int n) {
+  g_ow.story.found |= OwStoryBit(n);
+}
+
+static inline bool OwStoryBossBeaten(int n) {
+  return (g_ow.story.beaten & OwStoryBit(n)) != 0;
+}
+
+static inline bool OwStoryHasKey(int player, int n) {
+  return (unsigned)player < 4 && (g_ow.story.keys[player] & OwStoryBit(n)) != 0;
+}
+
+static inline bool OwStoryCastleOpen(void) {
+  return g_ow.story.castle_open != 0;
+}
+
+// A boss awards its key once, even when revisited by a different player.
+static inline bool OwStoryGiveKey(int player, int n) {
+  uint8_t bit = OwStoryBit(n);
+  if ((unsigned)player >= 4 || !bit || OwStoryBossBeaten(n))
+    return false;
+  OwStoryFind(n);
+  g_ow.story.beaten |= bit;
+  for (int p = 0; p < 4; p++)
+    g_ow.story.keys[p] |= bit;
+  g_ow.story.castle_open = g_ow.story.keys[player] == kOwAllKeys;
+  return true;
+}
 bool OwIsResident(int player, int32_t village);
 // Zones: g_ow_zones is true while the zones run; g_ow_zone_blob is true while one zone's
 // state is saved, loaded or hashed, and then the world's edit store (shared by every zone) is left out.

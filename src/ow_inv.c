@@ -13,6 +13,7 @@ bool OwItemIsBlock(uint8_t item) {
 }
 
 bool OwInvAdd(OwInv *v, uint8_t item) {
+  if (OwItem(item)->kind == kKindKey) return false;  // Story slots only.
   uint8_t max = OwItem(item)->max_stack;  // Ticket 036: the table's stack size; max 1 (power-ups, picks) never merges.
   for (int i = 0; i < kOwSlots; i++)
     if (v->item[i] == item && v->count[i] < max) {
@@ -32,7 +33,7 @@ uint8_t OwInvSelectedItem(const OwInv *v) { return v->item[v->selected]; }
 
 bool OwInvTakeSelected(OwInv *v) {
   int s = v->selected;
-  if (!v->item[s])
+  if (!v->item[s] || OwItem(v->item[s])->kind == kKindKey)
     return false;
   if (--v->count[s] == 0)
     v->item[s] = 0;
@@ -93,6 +94,7 @@ void OwInvPick(OwInv *v) {
     return;
   }
   int s = v->cursor;
+  if (OwItem(v->item[s])->kind == kKindKey || OwItem(v->hitem)->kind == kKindKey) return;
   // Same item: top the stack up to its max_stack - except items that never stack (max 1, ticket 029/036).
   uint8_t max = OwItem(v->hitem)->max_stack;
   if (v->hcount && v->item[s] == v->hitem && max > 1) {

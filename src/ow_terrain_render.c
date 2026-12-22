@@ -41,15 +41,15 @@ int OwTerrainRenderReady(void) {
   // bed, chest, bench, stalk, cap. Never write these aliases into the world.
   static const int packs[] = {kMatClay, 26, kMatMud, 27, kMatSnow, 25, 24, kMatSand, OW_TERRAIN_THEME};
   for (int k = kMatGrass; k <= kMatCap; ++k) {
-    if (!OwNaturalMaterial(k) && k < kMatPlank) continue;
-    // Stand-in until coal has its own terrain pack.
-    int pack = k == kMatCoal ? kMatIron : k < kMatCount ? k : packs[k - kMatPlank];
+    if (k != kMatCastleStone && !OwNaturalMaterial(k) && k < kMatPlank) continue;
+    // Stand-ins until castle stone and coal has its own terrain pack.
+    int pack = k == kMatCastleStone ? kMatStone : k == kMatCoal ? kMatIron : k < kMatCount ? k : packs[k - kMatPlank];
     const OwTerrainPackData *p = OwTerrainPack(k == kMatCap ? "mushroom-forest" : OwMatPackName(OwMatDrawOf(pack)->pack));
     if (!p || p->registry_id != pack)
       return 0;
     for (int i = 0; i < 7; ++i)
       s_col[k][i + 1] = 0x8000 | p->palette[i];
-    if (k == kMatCoal)
+    if (k == kMatCoal || k == kMatCastleStone)
       for (int i = 1; i <= 7; i++)
         s_col[k][i] = 0x8000 | ((s_col[k][i] & 0x7bde) >> 1);
     for (int f = 0; f < OW_TERRAIN_FRAMES; ++f)
@@ -244,7 +244,7 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
   // The overhang is visual only. Neighbour reads work across chunk seams.
   if (id == kMatAir && (cell(tx - 1, ty) == kMatCap || cell(tx + 1, ty) == kMatCap))
     id = kMatCap;
-  if (id <= kMatAir || (!OwNaturalMaterial(id) && id < kMatPlank) || id > kMatCap || !OwTerrainRenderReady())
+  if (id <= kMatAir || (id != kMatCastleStone && !OwNaturalMaterial(id) && id < kMatPlank) || id > kMatCap || !OwTerrainRenderReady())
     return 0;
   int north = cell(tx, ty - 1), e = cell(tx + 1, ty), s = cell(tx, ty + 1), w = cell(tx - 1, ty);
   int ne = cell(tx + 1, ty - 1), se = cell(tx + 1, ty + 1), sw = cell(tx - 1, ty + 1), nw = cell(tx - 1, ty - 1);

@@ -45,6 +45,7 @@ uint16_t OwTileToMap16(uint8_t t) {
   if (t == kOwPlank || t == kOwRoof) return 0x134 + t - kOwPlank;
   if (t >= kOwBackWall && t <= kOwCap) return 0x60 + t - kOwBackWall;
   switch (t) {
+  case kMatCastleStone: return 0x168;
   case kOwCoinBlock: return 0x124;
   case kOwUsedBlock: return 0x132;
   case kOwGrass: return kMap16PieceSingle;
@@ -65,6 +66,7 @@ uint8_t OwMap16ToTile(uint16_t m) {
   if (m >= 0x60 && m <= 0x66) return kOwBackWall + m - 0x60;
   m = OwBiomeBase(m);
   switch (m) {
+  case 0x168: return kMatCastleStone;
   case 0x124: return kOwCoinBlock;
   case 0x152:  // Invisible solid during the bounce. A save mid-bounce must keep the spent block.
   case 0x132: return kOwUsedBlock;
@@ -319,6 +321,11 @@ void OwSpawnPlayer(void) {
     return;
   }
   int start = g_ow.spawn_x - g_ow.window_x0;
+  if (OwPartAt(&g_ow.puzzle, g_ow.spawn_x + 1, g_ow.window_y0 + 14)) {
+    player_xpos = start * 16;
+    player_ypos = 16 * 16 - 32;
+    return;
+  }
   if (g_ow.window_y0 > 180) {
     OwVillage v = OwOutpostAt(g_ow.seed, g_ow.spawn_x);
     if (v.count && v.floor == g_ow.window_y0 + 16 && StandsOn(start, 16)) {
