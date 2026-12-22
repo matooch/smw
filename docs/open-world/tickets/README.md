@@ -185,3 +185,6 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 156 | [Each biome's own enemies](156-biome-enemy-tables.md) | 144, 153, 155 | Codex queue |
 | 147 | [Item icons](147-item-icons.md) | 146, 155 | Codex queue |
 | 151 | [Armor mock-up for the owner](151-armor-mockup.md) | 146 | Codex queue |
+| 157 | [UI pass 1: audit, style, mock-ups of every screen](157-ui-design-pass.md) | 146 | Codex (Astra) queue |
+| 158 | [UI pass 2: rebuild today's UI](158-ui-rebuild.md) | 157 approved, 145, 155 | waiting |
+| 159 | [UI pass 3: start screen, pause, settings, rebinding](159-ui-new-screens.md) | 158 | waiting |
