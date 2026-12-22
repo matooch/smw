@@ -130,6 +130,53 @@ static void BombArt(const Canvas *c, int x, int y, bool flash) {
     }
 }
 
+// Temporary original crop markers (162). All coordinates are derived at draw time.
+static void DrawPlots(const Canvas *c) {
+  for (int i = 0; i < kFarmMax; i++) {
+    const OwPlot *p = &g_ow.farm.plots[i];
+    if (!p->flags || (unsigned)(p->x - g_ow.window_x0) >= kOwWindowW ||
+        (unsigned)(p->y - g_ow.window_y0) >= kOwWindowH) continue;
+    int x = (p->x - g_ow.window_x0) * 16 - (int16)mirror_current_layer1_xpos;
+    int y = (p->y - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    if (Zoomed(c, x - 128, c->width) >= c->width * c->scale ||
+        !Zoomed(c, x + 16 - 128, c->width)) continue;
+    int stage = OwCropStage(p, g_ow.clock);
+    Fill(c, x, y, 16, 5, p->flags & kWet ? 0xff493344 : 0xff844737);
+    for (int j = 1; j < 16; j += 5)
+      Fill(c, x + j, y, 3, 2, p->flags & kWet ? 0xff96635d : 0xffe39a55);
+    if (!stage) continue;
+    int top = y - stage * 4;
+    Fill(c, x + 7, top, 2, y - top, 0xff396739);
+    Fill(c, x + 3, top, 5, 3, stage == 1 ? 0xffdfaa44 : 0xff99db48);
+    Fill(c, x + 9, top + 2, 4, 2, 0xff52af44);
+    if (stage < 3) continue;
+    // Paired berries, a root at soil level, ears of grain, caps and blossoms.
+    if (p->seed == 110) {
+      Fill(c, x + 2, top + 2, 5, 5, 0xffc72b52);
+      Fill(c, x + 9, top - 1, 5, 5, 0xffef4662);
+      Fill(c, x + 3, top + 3, 2, 1, 0xffffb69e);
+    } else if (p->seed == 111) {
+      Fill(c, x + 4, y - 6, 8, 5, 0xffff8234);
+      Fill(c, x + 6, y - 1, 4, 3, 0xffe84b24);
+    } else if (p->seed == 112) {
+      for (int j = 0; j < 3; j++) {
+        Fill(c, x + 3 + j * 4, top - 2 + j, 3, 8, 0xffd48422);
+        Fill(c, x + 3 + j * 4, top - 2 + j, 2, 6, 0xffffe066);
+      }
+    } else if (p->seed == 113 || p->seed == 123) {
+      Fill(c, x + 6, top + 3, 4, 9, 0xffffe4be);
+      Fill(c, x + 2, top + 1, 12, 5, 0xff593862);
+      Fill(c, x + 4, top - 2, 8, 6, p->seed == 113 ? 0xff63ffdb : 0xffed759c);
+      Fill(c, x + 5, top - 1, 3, 2, 0xffffffff);
+    } else {
+      uint32_t petal = p->seed == 124 ? 0xffff5022 : 0xff58cfff;
+      Fill(c, x + 5, top - 4, 6, 12, petal);
+      Fill(c, x + 2, top - 1, 12, 6, petal);
+      Fill(c, x + 6, top, 4, 4, 0xffffef80);
+    }
+  }
+}
+
 static void DrawBombs(const Canvas *c) {
   for (int p = 0; p < (g_simultaneous_coop ? OwZoneSlots() : 1); p++)
     for (int i = 0; i < kBombSlots; i++) {
@@ -688,6 +735,7 @@ static void FortHud(const Canvas *c, int player) {
 
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
+  DrawPlots(&world);
   DrawBombs(&world);
   DrawSumoFire(&world);
   if (count > 4)
@@ -709,6 +757,15 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     }
     // Keep each balance under its own hearts, including shared-screen co-op.
     Coins(&c, x + 2, y - 12, g_ow.coins[first + i]);
+    const OwMeal *meal = &g_ow.farm.meals[OwZonePlayer(first + i)];
+    if (meal->eating || meal->wait) {
+      int remaining = meal->eating ? meal->eating : meal->wait;
+      int duration = meal->eating ? 40 : 300;
+      Text(&c, x + kBarW - 25, y - 13, meal->eating ? "EAT" : "WAIT", 0xffffffff);
+      Fill(&c, x + kBarW - 25, y - 5, 24, 2, 0xff10141c);
+      Fill(&c, x + kBarW - 25, y - 5, (24 * remaining + duration - 1) / duration, 2,
+           meal->eating ? 0xff99db48 : 0xffffce30);
+    }
     int hy = y - 12 - 2 - kHeartH - 1;
     Hearts(&c, x, hy, g_ow.hp[first + i].hp);
     int ix = x + (kBarW - (kOwMaxHp / 2 * (kHeartW + kHeartGap) - kHeartGap)) / 2 - kDayIcon - 1;

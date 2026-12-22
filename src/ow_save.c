@@ -50,7 +50,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     return 0;
   size_t nfolk = 0;
   for (int i = 0; i < kFolkMax; i++) nfolk += d->folks.rec[i].used;
-  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t n = kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -143,6 +143,17 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   Put(p, d->key_clock, 4), p += 4;
   for (int i = 0; i < kFortMax; i++, p += 2)
     Put(p, d->forts.place[i], 2);
+  // Empty slots too, so allocation order survives a reload.
+  for (int i = 0; i < kFarmMax; i++, p += 16) {
+    const OwPlot *a = &d->farm.plots[i];
+    Put(p, (uint32_t)a->x, 4), Put(p + 4, a->planted, 4), Put(p + 8, a->watered, 4);
+    Put(p + 12, a->y, 2), p[14] = a->seed, p[15] = a->flags;
+  }
+  for (int i = 0; i < 4; i++, p += 10) {
+    const OwMeal *m = &d->farm.meals[i];
+    Put(p, m->wait, 2), Put(p + 2, m->mining, 2), Put(p + 4, m->armor, 2), Put(p + 6, m->frost, 2);
+    p[8] = m->food, p[9] = m->eating;
+  }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -230,6 +241,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 21) regions += kOwAccBytes;
   size_t places = regions;
   if (in[5] >= 22) regions += kFortPlaceBytes;
+  if (in[5] >= 23) regions += kFarmBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -446,6 +458,21 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       for (int j = 0; j < 4; j++) s.warned[j] = Get(q + 4 + 4 * j, 4), s.since[j] = Get(q + 20 + 4 * j, 4);
       memcpy(s.debt, q + 36, 4);
       out->folks.village[out->folks.villages++] = s;
+    }
+  }
+  if (in[5] >= 23) {
+    const uint8_t *q = in + regions - kFarmBytes;
+    for (int i = 0; i < kFarmMax; i++, q += 16) {
+      OwPlot a = {(int32_t)(uint32_t)Get(q, 4), Get(q + 4, 4), Get(q + 8, 4), Get(q + 12, 2), q[14], q[15]};
+      if (a.x < kOwGen2MinCx * kOwChunk || a.x >= (kOwGen2MaxCx + 1) * kOwChunk ||
+          a.y >= kOwWorldRows || a.flags > 7 || (a.seed && !OwCropProduct(a.seed)) ||
+          (a.flags && (!(a.flags & kTilled) || OwPlotAt(&out->farm, a.x, a.y)))) return "bad crop";
+      out->farm.plots[i] = a;
+    }
+    for (int i = 0; i < 4; i++, q += 10) {
+      OwMeal m = {Get(q, 2), Get(q + 2, 2), Get(q + 4, 2), Get(q + 6, 2), q[8], q[9]};
+      if (m.eating > 40 || (m.eating && !OwFoodHeal(m.food))) return "bad meal";
+      out->farm.meals[i] = m;
     }
   }
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))

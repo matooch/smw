@@ -233,6 +233,14 @@ static void Settle(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk
 			for (int c = 0; c < kOwChunk; c++)
 				if (out[r][c] == kMatAir && OwCaveCoinBlock(seed, cx * kOwChunk + c, cy * kOwChunk + r))
 					out[r][c] = kMatCoinBlock;
+		// Rare wild plants on the stepping stones of lava caves.
+		for (int r = 0; r + 1 < kOwChunk; r++)
+			for (int c = 0; c < kOwChunk; c++) {
+				int x = cx * kOwChunk + c, y = cy * kOwChunk + r, depth;
+				if (out[r][c] == kMatAir && out[r + 1][c] == kMatStone &&
+				    !(OwHash3(seed + 162, x, y) & 15) && OwDeepBiomeAt(seed, x, y, &depth) == kBiomeIdLavaCave)
+					out[r][c] = kMatPlant;
+			}
 		// Outposts below take precedence over cave blocks.
 	}
 	// Kingdom hills (120 +/- 4), trees and foundations fit in rows 96..127.
@@ -270,7 +278,9 @@ static void Settle(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk
 		// Structures below retain priority over the surface decorations.
 		int row = OwSurface2(seed, x) - 1 - y0;
 		if ((unsigned)row < kOwChunk && (out[row][c] == kMatAir || OwHillBody(out[row][c]))) {
-			if (decor[row][c] == kDecorBush)
+			if (OwColumnVariant(seed, x) == kVariantSnow && !(OwHash3(seed + 162, x, row + y0) & 63))
+				out[row][c] = kMatChest;
+			else if (decor[row][c] == kDecorBush)
 				out[row][c] = kMatBush;
 			else if (decor[row][c] == kDecorPlant)
 				out[row][c] = OwHash3(seed, x, 129) & 1 ? kMatPlant : kMatTuft;
@@ -292,6 +302,9 @@ static void Settle(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk
 		int floor = v.floor - y0;
 		for (int r = 0; r <= floor + 2; r++)
 			out[r][c] = r < floor ? kMatAir : r == floor ? kMatGrass : kMatDirt;
+		// Village grain between houses is covered by OwCanBuild, even after a house is claimed.
+		if (x > v.houses[0].right && x < v.houses[1].left)
+			out[floor - 1][c] = kMatTuft;
 		// Choose distinct gaps cyclically, even when the village spans chunks.
 		uint32_t roll = OwHash3(seed + 119, v.left, 0);
 		int gaps = v.count - 1;

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_edit.h"
+#include "ow_rng.h"
 #include "ow_folk_game.h"
 #include "ow_enemy.h"
 #include "ow_fort_game.h"
@@ -115,6 +116,7 @@ static bool BreakTile(int player, int x, int y) {
   int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
   bool chest = OwTileAt(wx, y) == kOwChest;
   if (!ClearTile(x, y)) return false;
+  OwUproot(&g_ow.farm, wx, wy);
   if (chest)
     OwChestMine(&g_ow.chests, player < 0 ? NULL : &g_ow.inv[player],
                 player < 0 ? NULL : &g_ow.coins[player], g_ow.seed, wx, wy);
@@ -227,6 +229,7 @@ static bool OwMineStart(int player, int tx, int ty) {
     return false;
   }
   int frames = OwMineFrames(tile, OwInvSelectedItem(&g_ow.inv[player]));
+  if (frames > 2 && g_ow.farm.meals[OwZonePlayer(player)].mining) frames = (frames * 3 + 3) / 4;
   if (frames < 0)
     return false;  // Undiggable (hardness 0 or the tier is too low).
   if (tile == kOwTorch) {
@@ -311,6 +314,7 @@ static void OwPlace(int player, int tx, int ty) {
   OwInv *inv = &g_ow.inv[player];
   if (AimSolid(o) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029).
     return;
+  if (OwPlotAt(&g_ow.farm, g_ow.window_x0 + tx, g_ow.window_y0 + ty + 1)) return;
   if (OwInvSelectedItem(inv) == kOwItemTorch ? OwMaskHas(&g_ow.no_build, g_ow.window_x0 + tx, g_ow.window_y0 + ty)
                                               : OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty)) {
     if (OwMineLog() || getenv("SMW_OW_TRACE"))
@@ -367,6 +371,13 @@ static void CutFoliage(int player, OwToolRect box) {
       int wx = g_ow.window_x0 + x;
       int tile = OwTileAt(wx, y);
       if (!OwFoliage(tile) || !OwEditAllowed(player, x, y) || !OwSetTile(x, y, kMap16Blank)) continue;
+      int wy = g_ow.window_y0 + y;
+      OwBiomeId biome = OwBiomeAt(g_ow.seed, wx, wy, OwSurface2(g_ow.seed, wx));
+      int seed = tile == kOwBush ? 110 : biome == kBiomeIdPlains || biome == kBiomeIdKingdom ? 112 : 0;
+      if (biome == kBiomeIdMushroomGrotto) seed = 123;
+      else if (biome == kBiomeIdLavaCave) seed = 124;
+      else if (wy > OwSurface2(g_ow.seed, wx) + 30) seed = 113;
+      if (seed) OwInvAdd(&g_ow.inv[player], seed);
       if (tile != kOwBush) {
         OwInvAdd(&g_ow.inv[player], 90);
         OwInvAdd(&g_ow.inv[player], 90);
@@ -473,6 +484,7 @@ static void Detonate(int slot, const OwBomb *b) {
           printf("ow bomb f%u protected castle stone at %d,%d\n", g_ow.clock, wx, wy);
         continue;
       }
+      OwUproot(&g_ow.farm, wx, wy + 1);  // Blast reaches the stalk.
       uint8_t tile = OwTileAt(wx, y + dy);
       if (!OwItem(OwMineAs(tile))->hardness)
         continue;
@@ -576,6 +588,28 @@ static void Pound(int player) {
     player_xspeed = 0, player_yspeed = 64;
 }
 
+static bool OpenAir(uint8_t tile) { return tile == kOwAir || OwHillBody(tile); }  // Hills stand behind the field.
+
+// Use on the plant or its soil. A food that doubles as seed is eaten away from a plot.
+static void FarmAction(int slot, int tx, int ty) {
+  OwInv *v = &g_ow.inv[slot];
+  int item = OwInvSelectedItem(v), x = g_ow.window_x0 + tx;
+  if (item != 86 && item != 87 && item != 121 && !OwCropProduct(item) && !OwFoodHeal(item) && item) return;
+  if ((!OwFoodHeal(item) || OwCropProduct(item)) && AimTile(tx, ty) >= 0) {
+    if (OpenAir(OwTileAt(x, ty))) ty++;
+    int y = g_ow.window_y0 + ty;
+    if (item == 86 || OwPlotAt(&g_ow.farm, x, y)) {
+      if (ty > 0 && AimTile(tx, ty) >= 0 && OpenAir(OwTileAt(x, ty - 1)) &&
+          OwEditAllowed(slot, tx, ty) && !OwIsNoBuild(x, y) &&
+          OwFarmUse(&g_ow.farm, v, g_ow.seed, x, y, OwTileAt(x, ty), g_ow.clock) && OwMineLog())
+        printf("ow farm p%d at %d,%d item %d stage %d\n", slot, x, y, item,
+               OwCropStage(OwPlotAt(&g_ow.farm, x, y), g_ow.clock)), fflush(stdout);
+      return;
+    }
+  }
+  OwEat(&g_ow.farm.meals[OwZonePlayer(slot)], v);
+}
+
 void OwPlayerEdit(int player) {
   OwBossPlayer(player);
   StepThrows(player);
@@ -617,6 +651,8 @@ void OwPlayerEdit(int player) {
     OwMineContinue(player, tx, ty);
   else if (press || ((a->held & kOwActBreak) && !g_ow.dig_cooldown[player]))  // Held: on to the next block, after a gap.
     OwMineStart(player, tx, ty);
+  if ((a->press & kOwActPlace) && !g_ow.inv[player].open)
+    FarmAction(player, tx, ty);
   if ((a->held & kOwActPlace) && OwPlaceTarget(player, &tx, &ty))
     OwPlace(player, tx, ty);
 }

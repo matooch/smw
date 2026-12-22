@@ -263,6 +263,8 @@ static void RaidDamage(int k, OwRaider *a, const OwVillage *v) {
     if ((unsigned)col >= kOwWindowW || (unsigned)row >= kOwWindowH) continue;
     int wx = g_ow.window_x0 + col, wy = g_ow.window_y0 + row;
     uint8_t tile = OwTileAt(wx, row);
+    OwPlot *plot = OwPlotAt(&g_ow.farm, wx, wy);
+    if (plot && plot->seed) OwUproot(&g_ow.farm, wx, wy);
     // Zones journal placements immediately. Without zones the live
     // window itself holds pending edits until the next flush.
     uint8_t edit;

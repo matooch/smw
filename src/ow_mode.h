@@ -19,6 +19,7 @@
 #include "ow_hp.h"
 #include "ow_store.h"
 #include "ow_refill.h"
+#include "ow_farm.h"
 #include "ow_story.h"
 #include "ow_boss.h"
 
@@ -73,6 +74,7 @@ typedef struct OwState {
   OwBeds beds;               // Per-player bed respawn point (ticket 133), set when sleeping, used when respawning without a claim.
   OwRaids raids;
   OwForts forts;            // Stronghold rooms, keys and lanterns (ticket 082).
+  OwFarm farm;
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).
   OwRaider raider[12];

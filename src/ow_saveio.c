@@ -148,6 +148,7 @@ void OwSaveBoot(void) {
   g_ow.claims = g_loaded.claims;
   g_ow.no_build = g_loaded.no_build;
   g_ow.forts = g_loaded.forts;
+  g_ow.farm = g_loaded.farm;
   g_ow.raids = g_loaded.raids;
   g_ow.refill = g_loaded.refill;  // Ticket 132: the coin block refill table comes back with the world (empty from a v10 save).
   g_ow.beds = g_loaded.beds;      // Ticket 133: the bed respawn points come back with the world (invalid from a v11 save).
@@ -200,6 +201,7 @@ void OwSaveWrite(void) {
   d.claims = g_ow.claims;
   d.no_build = g_ow.no_build;
   d.forts = g_ow.forts;
+  d.farm = g_ow.farm;
   d.raids = g_ow.raids;
   d.refill = g_ow.refill;  // Ticket 132: the coin block refill table saves with the world.
   d.beds = g_ow.beds;      // Ticket 133: the bed respawn points save with the world.

@@ -156,7 +156,7 @@ OwOffers OwTradeOffers(uint64_t seed, uint32_t npc, const OwInv *v, uint8_t keys
   } else {
     int tier = KeyCount(keys) / 2;
     uint8_t pool[] = {1, 2, 3, 16, 24, 25, 26, 27, 48 + tier, 36 + tier, 40 + tier,
-                      44 + tier, 76 + tier, 81 + tier, kOwItemBomb, 90, 59, 60, 17, 18};
+                      44 + tier, 76 + tier, 81 + tier, kOwItemBomb, 90, 59, 60, 111, 17, 18};
     int available = sizeof(pool) - (tier < 2 ? 2 : 0);
     OwRng rng;
     OwRngSeed(&rng, seed ^ ((uint64_t)npc << 32));

@@ -86,9 +86,11 @@ int main(void) {
 	a.folks.villages = folks.villages = 1;
 	a.folks.village[0] = folks.village[0] = (OwStanding){.left = v.left, .warned = {0, 28001}, .since = {5, 28401}, .debt = {0, 6}};
 	size_t folk_bytes = 4 + 2 * kOwFolkBytes + 4 + kOwStandingBytes;
+	a.farm.plots[255] = (OwPlot){-84, 100, 200, 105, 110, kTilled | kWet};
+	a.farm.meals[3] = (OwMeal){0, 120, 45, 37, 115, 32};
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 22);
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 23);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(OwArmor(&b.inv[2]) == 7);
@@ -103,6 +105,7 @@ int main(void) {
 	CHECK(b.minis == 0x201 && b.rewards[2] == 0x41 && !b.rewards[0] && !b.gate_open && !b.bowser_beaten);
 	CHECK(b.found == 0x57 && b.beaten == 0x55 && !b.castle_open);
 	for (int p = 0; p < 4; p++) CHECK(b.player[p].keys == 0x55);
+	CHECK(!memcmp(&a.farm, &b.farm, sizeof(a.farm)));
 	CHECK(!memcmp(&a.raids, &b.raids, sizeof(a.raids)));
 	CHECK(!memcmp(&a.claims, &b.claims, sizeof(a.claims)));
 	CHECK(!memcmp(&a.chests, &b.chests, sizeof(a.chests)));
@@ -129,9 +132,17 @@ int main(void) {
 	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
 	size_t start = 28 + 4 * 67;
 	size_t tail = 4 + a.nregions * 8 + 4;
-	static uint8_t v22[sizeof(buf)], v16[sizeof(buf)];
-	size_t n22 = n;
-	memcpy(v22, buf, n);
+	static uint8_t v23[sizeof(buf)], v16[sizeof(buf)];
+	size_t n23 = n;
+	memcpy(v23, buf, n);
+	// v22 lacks the plots and the meals.
+	memmove(buf + n - tail - kFarmBytes, buf + n - tail, tail);
+	n -= kFarmBytes;
+	buf[5] = 22;
+	SetChecksum(buf, n);
+	CHECK(!OwSaveParse(buf, n, 1234, &b));
+	CHECK(!b.farm.plots[255].flags && !b.farm.meals[3].eating && b.key_clock == 777 && b.nregions == 2);
+	OwSaveFree(&b);
 	// A place must be one of the candidates, and only a stronghold that exists has one.
 	for (int bad = 0; bad < 2; bad++) {
 		memcpy(again, buf, n);
@@ -300,7 +311,7 @@ int main(void) {
 			OwSaveFree(&b);
 		}
 	}
-	memcpy(buf, v22, n22), n = n22;
+	memcpy(buf, v23, n23), n = n23;
 	// Rejections: wrong seed, every truncation, trailing byte, any single flipped byte, empty.
 	CHECK(OwSaveParse(buf, n, 99, &b) != NULL);
 	for (size_t i = 0; i < n; i++) CHECK(OwSaveParse(buf, i, 1234, &b) != NULL);
