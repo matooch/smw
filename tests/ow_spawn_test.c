@@ -25,7 +25,13 @@ static int InTable(int biome, bool underground, uint8_t sprite)
 	return 0;
 }
 
+static bool Torch(int x, int y) { return x == -32 && y == -1; }
+
 TEST_MAIN(
+	CHECK(OwSpawnNearTorch(-32, 7, Torch));
+	CHECK(OwSpawnNearTorch(-25, 2, Torch));
+	CHECK(!OwSpawnNearTorch(-24, 0, Torch));
+	CHECK(!OwSpawnNearTorch(-32, 8, Torch));
 	int i; int biome; int count; int tally[256]; int spawns;
 	const OwEnemyDef *t;
 

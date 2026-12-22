@@ -42,3 +42,17 @@ OwTint OwTintFor(int phase, int depth_rows) {
   }
   return (OwTint){r, g, b};
 }
+
+int OwLightStrength(int dx, int dy) {
+  int r2 = kOwLightRadius * kOwLightRadius;
+  int d2 = dx * dx + dy * dy;
+  if (d2 >= r2) return 0;
+  int weight = (r2 - d2) * 256 / r2;
+  return weight * weight >> 8;
+}
+
+OwTint OwLitTint(OwTint ambient, int strength) {
+  return (OwTint){ambient.r + ((256 - ambient.r) * strength >> 8),
+                  ambient.g + ((256 - ambient.g) * strength >> 8),
+                  ambient.b + ((256 - ambient.b) * strength >> 8)};
+}

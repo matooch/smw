@@ -4,6 +4,11 @@
 #include "ow_tint.h"
 
 TEST_MAIN(
+	CHECK(OwLightStrength(0, 0) == 256 && !OwLightStrength(7, 0));
+	CHECK(OwLightStrength(3, -4) == OwLightStrength(-4, 3));
+	CHECK(OwLightStrength(2, 0) > OwLightStrength(5, 0));
+	OwTint deep = OwTintFor(65, 50);
+	CHECK(OwLitTint(deep, 256).r == 256 && OwLitTint(deep, 0).b == deep.b);
 	// Day equals unchanged: every day phase on (or above) the surface is 256 everywhere.
 	for (int p = 0; p < 50; p++) {
 		OwTint t = OwTintFor(p, 0);

@@ -6,7 +6,7 @@
 // path B packs replace them (070b). The game makes every registry map16 collide as solid cement (LmHook_Modify...). Icon colors are original rectangle art
 // (ticket 029): body over a darker edge; the HUD's grass icon adds its dirt band.
 #include "ow_items.h"
-#include "ow_gen2.h"
+#include "ow_world.h"
 
 #define MAT(id) (UINT64_C(1) << (id))
 #define SOFT (MAT(kMatGrass) | MAT(kMatDirt) | MAT(kMatSand) | MAT(kMatGravel) | \
@@ -42,7 +42,7 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [17] = { "CAPE", kKindPowerUp, 1, 0, 2, 0, 0, 0xffffd800u, 0xffb09000u },
   [18] = { "FLOWER", kKindPowerUp, 1, 0, 3, 0, 0, 0xffff8c00u, 0xff5fb83cu },
   [kMatCoal] = { "COAL", kKindMaterial, 99, 25, 0, 0, 0x169, 0xff484859u, 0xff181822u },
-  [20] = { "TORCH", kKindMaterial, 99, 0, 0, 0, 0, 0xffff8c00u, 0xff684018u },
+  [kOwTorch] = { "TORCH", kKindBlock, 99, 1, 0, 0, 0x6a, 0xffff8c00u, 0xff684018u },
   [21] = kNone,
   [kOwStrongholdKey] = { "FORT KEY", kKindMaterial, 99, 0, 0, 0, 0, 0xffffd85cu, 0xff493421u },
   [23] = kNone,

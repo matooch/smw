@@ -187,7 +187,7 @@ static void ApplyJournal(int z) {
       if (OwTileAt(e->x, y) == kMatCastleStone || tile == kMatCastleStone)
         OwSyncPuzzleTile(x, y, tile);
       else
-        OwSetTile(x, y, OwTileToMap16(tile));
+        OwApplyTile(x, y, OwTileToMap16(tile));
     }
     g_journal_applied++;
   }

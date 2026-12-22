@@ -389,12 +389,51 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
   int cam_col = g_ow.window_x0 + 8 + (int16)mirror_current_layer1_xpos / 16;
   int cam_row = g_ow.window_y0 + 7 + (int16)mirror_current_layer1_ypos / 16;
   OwTint t = OwTintFor(OwDayPhase(g_ow.clock), cam_row - OwSurface2(g_ow.seed, cam_col));
+  if (t.r == 256 && t.g == 256 && t.b == 256) return;
+
+  // Mirror CopyCoopPixels in Q8. At 50% the source spans twice the viewport.
+  // Sample light at tile centres, including the ring beyond the viewport.
+  // Interpolate between centres so a moving camera never snaps the glow.
+  int zoom = SmwLocalCoopZoomQ8();
+  int step = (height * 256 + 2 * zoom) / (height * scale);
+  int left = ((int16)mirror_current_layer1_xpos + 128) * 256 - width * scale * step / 2;
+  int top = (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y) * 256 - zoom;
+  left -= 8 * 256;
+  top -= 8 * 256;
+  int x0 = left >> 12, y0 = top >> 12;
+  int cols = ((left + width * scale * step) >> 12) - x0 + 2;
+  int rows = ((top + height * scale * step) >> 12) - y0 + 2;
+  enum { W = kGameMenuMaxWidth * 2 / 16 + 3, H = 34, R = kOwLightRadius };
+  assert(cols <= W && rows <= H);
+  OwTint palette[257];
+  for (int i = 0; i <= 256; i++) palette[i] = OwLitTint(t, i);
+  uint16 light[H][W] = {0};
+  for (int y = -R; y < rows + R; y++)
+    for (int x = -R; x < cols + R; x++) {
+      if (!OwTorchAt(g_ow.window_x0 + x0 + x, y0 + y)) continue;
+      for (int j = IntMax(0, y - R); j < IntMin(rows, y + R + 1); j++)
+        for (int i = IntMax(0, x - R); i < IntMin(cols, x + R + 1); i++)
+          light[j][i] = IntMax(light[j][i], OwLightStrength(i - x, j - y));
+    }
   for (int y = 0; y < height * scale; y++) {
     uint32 *out = (uint32 *)(pixel_buffer + (size_t)y * pitch);
-    for (int x = 0; x < width * scale; x++) {
-      uint32 c = out[x];
-      out[x] = (c & 0xff000000) | (uint32)((c >> 16 & 0xff) * t.r >> 8) << 16 |
-               (uint32)((c >> 8 & 0xff) * t.g >> 8) << 8 | (uint32)((c & 0xff) * t.b >> 8);
+    int row = ((top + y * step) >> 12) - y0;
+    int frac = (top + y * step) & 4095;
+    int line[W];
+    for (int i = 0; i < cols; i++)
+      line[i] = (light[row][i] * (4096 - frac) + light[row + 1][i] * frac) >> 12;
+    for (int x = 0; x < width * scale;) {
+      int pos = left + x * step;
+      int col = (pos >> 12) - x0;
+      int delta = line[col + 1] - line[col];
+      int value = line[col] * 4096 + delta * (pos & 4095);
+      int end = IntMin(width * scale, x + (4095 - (pos & 4095)) / step + 1);
+      for (; x < end; x++, value += delta * step) {
+        OwTint local = palette[value >> 12];
+        uint32 c = out[x];
+        out[x] = (c & 0xff000000) | (uint32)((c >> 16 & 0xff) * local.r >> 8) << 16 |
+                 (uint32)((c >> 8 & 0xff) * local.g >> 8) << 8 | (uint32)((c & 0xff) * local.b >> 8);
+      }
     }
   }
 }

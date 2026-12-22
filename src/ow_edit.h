@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+bool OwPlaceSupported(int x, int y, uint8_t item);
 bool OwEditAllowed(int slot, int tx, int ty);
 int OwMineFrames(uint8_t tile, uint8_t tool);
 
@@ -12,8 +13,9 @@ int OwMineFrames(uint8_t tile, uint8_t tool);
 void OwSyncPuzzleTile(int x, int y, uint8_t tile);
 bool OwPuzzleInteract(int player, uint8_t press);
 
-// Writes map16 0x25 (air) or 0x100 (solid) at tile column x, row y: level table and VRAM, through GenerateTile.
-// Returns false for any other map16 (not supported yet) or a position outside the window.
+// Replay the journal verbatim. Detached torches already have their own entries.
+bool OwApplyTile(int x, int y, uint16_t map16);
+// Edit the live table and detach unsupported torches when clearing a cell.
 bool OwSetTile(int x, int y, uint16_t map16);
 // Per frame, with that player's context loaded: Y mines a solid aimed tile (ticket 037), X places a block on an
 // air one (latched on the first held frame, repeating every 12 frames).

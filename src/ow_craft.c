@@ -46,6 +46,7 @@ const OwRecipe kOwRecipes[] = {
   { kOwItemMushroom, 1, kStationBench, { kItemCopperBar, kItemMud }, { 2, 1, 0 } },
   { kOwItemFlower,   1, kStationBench, { kItemGoldBar, kOwItemGem }, { 3, 1, 0 } },
   { kOwItemCape,     1, kStationBench, { kItemSilverBar, kOwItemGem }, { 4, 1, 0 } },
+  { kOwItemTorch, 4, kStationNone, { kMatCoal, kMatStalk }, { 1, 1 } },
 };
 
 const int kOwRecipeCount = (int)(sizeof(kOwRecipes) / sizeof(kOwRecipes[0]));

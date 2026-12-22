@@ -35,7 +35,7 @@ static void TestTools(void) {
 			int expected = hard;
 			if (!hard || gate > (id >= 48 ? tier : 0))
 				expected = -1;
-			else if (id >= 48 && m <= 27) {
+			else if (id >= 48 && m <= 27 && m != kOwTorch) {
 				expected /= 1 + tier;
 				if (expected < 2) expected = 2;
 			} else if (id < 48 && (id < 44 ? soft : wood)) {

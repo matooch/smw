@@ -342,6 +342,17 @@ void OwSpawnPlayer(void) {
   player_ypos = (r < 0 ? kOwSpawnRowFallback : r) * 16 - 32;  // Small Mario's ypos is 32 above his feet.
 }
 
+// Torches are edits only. Avoid generating chunks just to scan for lights.
+bool OwTorchAt(int wx, int y) {
+  int x = wx - g_ow.window_x0;
+  if ((unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH) {
+    int o = TableOffset(x, y);
+    return (blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8) == OwItem(kOwTorch)->map16;
+  }
+  uint8_t tile;
+  return OwStoreFind(&g_ow.edits, wx, g_ow.window_y0 + y, &tile) && tile == kOwTorch;
+}
+
 // The tile at world column wx, window row y (world row y + window_y0): from the level table inside the window, else
 // the world (generation plus the stored edits).
 uint8_t OwTileAt(int wx, int y) {

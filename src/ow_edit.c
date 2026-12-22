@@ -53,7 +53,7 @@ static void OwSetTileAt(int x, int y, uint16_t map16) {
   }
 }
 
-bool OwSetTile(int x, int y, uint16_t map16) {
+bool OwApplyTile(int x, int y, uint16_t map16) {
   if ((map16 != kMap16Blank && OwTileToMap16(OwMap16ToTile(map16)) != map16) || x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
     return false;
   if (OwTileAt(g_ow.window_x0 + x, y) == kMatCastleStone ||
@@ -75,6 +75,43 @@ bool OwSetTile(int x, int y, uint16_t map16) {
       }
     }
   return true;
+}
+
+// Like OwTileAt, use world columns and window-relative rows across rebases.
+static bool TorchSupport(int wx, int y) {
+  return OwTorchSupported(OwTileAt(wx - 1, y), OwTileAt(wx + 1, y),
+                          OwTileAt(wx, y - 1), OwTileAt(wx, y + 1));
+}
+
+// A blast or a detached torch can cross the edge of the live table.
+static bool ClearTile(int x, int y) {
+  if ((unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH)
+    return OwApplyTile(x, y, kMap16Blank);
+  int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
+  OwStoreSet(&g_ow.edits, wx, wy, OwGenTile(g_ow.seed, wx, wy) == kOwAir ? kOwNoEdit : kOwAir);
+  return true;
+}
+
+static void DetachTorches(int player, int x, int y) {
+  static const int dx[] = {-1, 1, 0, 0}, dy[] = {0, 0, -1, 1};
+  for (int i = 0; i < 4; i++) {
+    int col = g_ow.window_x0 + x + dx[i], row = y + dy[i];
+    if (!OwTorchAt(col, row) || TorchSupport(col, row)) continue;
+    // As with other blocks, mining returns the drop and explosions do not.
+    if (ClearTile(x + dx[i], row) && player >= 0)
+      OwInvAdd(&g_ow.inv[player], kOwItemTorch);
+  }
+}
+
+static bool BreakTile(int player, int x, int y) {
+  if (!ClearTile(x, y)) return false;
+  DetachTorches(player, x, y);
+  return true;
+}
+
+bool OwSetTile(int x, int y, uint16_t map16) {
+  if ((unsigned)x >= kOwWindowW || (unsigned)y >= kOwWindowH) return false;
+  return map16 == kMap16Blank ? BreakTile(-1, x, y) : OwApplyTile(x, y, map16);
 }
 
 // Every living player's body (bubbled, absent and dying players are skipped), not only the placer's: the others' positions sit in their saved contexts.
@@ -107,6 +144,17 @@ static bool AimSolid(int o) {
   return o >= 0 && (blocks_map16_table_lo[o] != 0x25 || blocks_map16_table_hi[o] != 0);
 }
 
+static bool BlockSupport(int x, int y) {
+  int o = AimTile(x, y);
+  return AimSolid(o) && !OwTorchAt(g_ow.window_x0 + x, y);
+}
+
+bool OwPlaceSupported(int x, int y, uint8_t item) {
+  if (item == kOwItemTorch) return TorchSupport(g_ow.window_x0 + x, y);
+  return OwHasSolidNeighbour(BlockSupport(x - 1, y), BlockSupport(x + 1, y),
+                             BlockSupport(x, y - 1), BlockSupport(x, y + 1));
+}
+
 bool OwEditAllowed(int slot, int tx, int ty) {
   int x = g_ow.window_x0 + tx;
   if (OwTileAt(x, ty) == kMatCastleStone) return false;
@@ -137,6 +185,11 @@ static bool OwMineStart(int player, int tx, int ty) {
   int frames = OwMineFrames(tile, OwInvSelectedItem(&g_ow.inv[player]));
   if (frames < 0)
     return false;  // Undiggable (hardness 0 or the tier is too low): the press goes to the game.
+  if (tile == kOwTorch) {
+    if (BreakTile(player, tx, ty)) OwInvAdd(&g_ow.inv[player], tile);
+    g_ow.mine_left[player] = 0;
+    return true;
+  }
   g_ow.mine_x[player] = g_ow.window_x0 + tx;
   g_ow.mine_y[player] = (uint8)ty;
   g_ow.mine_left[player] = (uint8_t)frames;
@@ -168,7 +221,7 @@ static void OwMineContinue(int player, int tx, int ty) {
   if (--g_ow.mine_left[player])
     return;
   uint8_t tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
-  if (OwSetTile(tx, ty, 0x25)) {
+  if (BreakTile(player, tx, ty)) {
     g_ow.mine_left[player] = 0;
     if (OwMineLog())
       printf("ow mine break p%d x %d tile %d,%d item %d\n", player, player_xpos, tx, ty, tile), fflush(stdout);
@@ -197,13 +250,12 @@ static void OwPlace(int player, int tx, int ty) {
       printf("ow place refused (no-build) at %d,%d\n", g_ow.window_x0 + tx, g_ow.window_y0 + ty);
     return;
   }
-  if (!OwHasSolidNeighbour(AimSolid(AimTile(tx - 1, ty)), AimSolid(AimTile(tx + 1, ty)),
-                           AimSolid(AimTile(tx, ty - 1)), AimSolid(AimTile(tx, ty + 1)))) {
+  if (!OwPlaceSupported(tx, ty, OwInvSelectedItem(inv))) {
     if (getenv("SMW_OW_TRACE"))
       printf("ow place refused (no neighbour) p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
     return;
   }
-  if (BodyInTile(tx, ty)) {
+  if (OwInvSelectedItem(inv) != kOwItemTorch && BodyInTile(tx, ty)) {
     if (getenv("SMW_OW_TRACE"))
       printf("ow place blocked p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
     return;
@@ -263,7 +315,7 @@ static bool HammerImpact(int player, OwFlight *f, OwToolRect box) {
       if (OwPassable(tile))
         continue;
       if (AimTile(x, y) >= 0 && OwEditAllowed(player, x, y) && (tile == kOwGrass || tile == kOwDirt || tile == kOwItemGlass)) {
-        if (OwSetTile(x, y, kMap16Blank) && OwMineLog())
+        if (BreakTile(player, x, y) && OwMineLog())
           printf("ow hammer break f%u tile %d at %d,%d\n", g_ow.clock, tile, x, y);
       }
       return true;
@@ -337,10 +389,7 @@ static void Detonate(int slot, const OwBomb *b) {
       if (!OwItem(tile)->hardness)
         continue;
       // No drops. A rebase during the fuse can put cells outside the level table.
-      if ((unsigned)(x + dx) < kOwWindowW && (unsigned)(y + dy) < kOwWindowH)
-        OwSetTile(x + dx, y + dy, kMap16Blank);
-      else
-        OwStoreSet(&g_ow.edits, wx, wy, OwGenTile(g_ow.seed, wx, wy) == kOwAir ? kOwNoEdit : kOwAir);
+      BreakTile(-1, x + dx, y + dy);
       if (OwMineLog() || getenv("SMW_OW_SCRIPT"))
         printf("ow bomb f%u broke tile %d at %d,%d\n", g_ow.clock, tile, wx, wy);
     }
@@ -405,6 +454,7 @@ static void PuzzleWrite(int wx, int wy, bool solid) {
   } else {
     OwStoreSet(&g_ow.edits, wx, wy, tile);
   }
+  if (!solid) DetachTorches(-1, x, y);
 }
 
 static void PuzzleRefresh(const OwPart *p) {
