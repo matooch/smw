@@ -195,4 +195,12 @@ static void StockRoom(void) {  // Ticket 084b: his own room fights; the framewor
 	CHECK(!b.kind);  // Lost.
 }
 
-TEST_MAIN(Leap(); Spots(); Hits(); Phases(); Charge(); Ends(); StockRoom())
+static void Push(void) {  // BOSSES 3: frames by the players who came in, not by those still alive.
+	OwBoss b = {.kind = kOwBossIggy, .players = 1};
+	CHECK(OwBossPush(&b, true) == 24 && OwBossPush(&b, false) == 16);
+	b.players = 15, b.dead = 8;
+	CHECK(OwBossPush(&b, true) == 16 && OwBossPush(&b, false) == 11);
+	CHECK(OwBossBuilt(kOwBossIggy) && !OwBossBuilt(3) && !OwBossBuilt(7) && kOwBossDefs[kOwBossIggy].falls == 2);
+}
+
+TEST_MAIN(Push(); Leap(); Spots(); Hits(); Phases(); Charge(); Ends(); StockRoom())

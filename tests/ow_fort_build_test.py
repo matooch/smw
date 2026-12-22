@@ -27,7 +27,8 @@ BROKEN_CAPS = [
     ('a height without its cap', '.....^^...^^..######', '.....^^.......######', 'cannot get into room 2'),
     ('a cap nobody needs', '#.........o...######', '#..........##.######', 'an expert gets past without the cap'),
     ('a cap that never wakes', '  a switch 0               # wakes the cap and shuts itself in\n', '  a switch 1\n', 'cannot get into room 4'),
-    ('a last room without a gate', '  Z gate\n', '  Z door 0\n', 'needs a boss, or a gate in its last room'),
+    ('no gate', '  Z gate ', '  Z door 0 ', 'needs a boss, or a gate'),
+    ('a vault without a way out', '  H pipe', '  H lantern', 'a vault with a chest and a pipe'),
 ]
 
 
