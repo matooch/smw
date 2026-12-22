@@ -24,7 +24,8 @@
 typedef struct OwSwing {
   uint8_t item, left;  // Latch the starting tool through hotbar changes.
   uint16_t hits;  // One bit per normal sprite slot.
-  uint8_t side, reserved;  // Toward the pointer: 1 left, 2 right. 0 follows the player's facing.
+  uint8_t side;  // Toward the pointer: 1 left, 2 right. 0 follows the player's facing.
+  uint8_t villager;  // Home + 1 of the villager this blow is meant for (ticket 160).
 } OwSwing;
 
 // One player's open-world buttons this frame (ticket 145), from their OwPad.
@@ -71,6 +72,7 @@ typedef struct OwState {
   OwBeds beds;               // Per-player bed respawn point (ticket 133), set when sleeping, used when respawning without a claim.
   OwRaids raids;
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
+  OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).
   OwRaider raider[12];
   int32_t raid_left;
   OwTown town;              // Residents of the village intersecting this zone.

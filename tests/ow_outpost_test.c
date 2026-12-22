@@ -53,8 +53,9 @@ static void Run(void) {
   for (int seed = 1; seed <= 3; seed++) CheckSites(seed);
   OwVillage v = OwNearestOutpost(1, 16);
   OwTown town;
+  static OwFolks folks;
   for (int tick = 0; tick <= kOwDayFrames; tick += 60) {
-    OwNpcStep(&town, 1, v.right, v.floor - 16, tick);
+    OwNpcStep(&town, &folks, 1, v.right, v.floor - 16, tick);
     CHECK(town.count == 1 && town.actors[0].role == kNpcTrader);
     CHECK(town.actors[0].id == kOwCaveTrader);
     CHECK(town.actors[0].state == kNpcWalk || town.actors[0].state == kNpcIdle);
@@ -65,7 +66,7 @@ static void Run(void) {
   for (int i = 1; i < o.buys; i++) CHECK(o.stock[i] == kMatCopper + i - 1);
   OwTalk talk = {kOwCaveTrader, kOwBuy, 0};
   uint32_t coins = 4;
-  OwTradeInput(&talk, 1, &inv, &coins, 0, 0, true, false);
+  OwTradeInput(&talk, 1, &inv, &coins, 0, 0, true, 0);
   CHECK(!coins && inv.item[0] == kOwItemTorch && inv.count[0] == 1);
 }
 

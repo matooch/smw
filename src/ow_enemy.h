@@ -19,6 +19,7 @@ bool OwToolAttack(uint8_t item, uint16_t *hits, OwToolRect box);
 // A stomp landed on slot k (already decided a stomp by SMW's code): subtract 1 HP,
 // bounce Mario, play the stomp sound and give the slot 16 frames of no-contact.
 // Returns true when the hit was absorbed (HP left), false when SMW's own code should run.
+void OwEnemyVillagerHit(uint8_t k, int damage);  // Ticket 160.
 bool OwEnemyStompHit(uint8_t k);
 // A fireball hit slot k: subtract 1 HP. Returns true when the hit was absorbed
 // (HP left) and the fireball is removed, false when SMW's own code should run.

@@ -19,7 +19,7 @@ typedef struct OwThrows {
   uint16_t cooldown, pending;
 } OwThrows;
 
-enum { kHammerCooldown = 120, kTurnAge = 24 };
+enum { kHammerCooldown = 120, kTurnAge = 24, kOwThrowMeant = 1 << 15 };  // In hits and pending: thrown with Down held, so it may hit villagers (160).
 
 // Differences of successive heights t*(t-24)/4 give a symmetric 36px arc.
 static inline void OwHammerStep(OwFlight *f) {
@@ -40,7 +40,7 @@ static inline bool OwBoomerangStep(OwFlight *f, uint32_t x, int y) {
     return false;
   }
   if (f->age == kTurnAge) {
-    f->hits = 0;
+    f->hits &= kOwThrowMeant;
     f->age++;
   }
   f->x += OwReturnStep((int32_t)(x - f->x));

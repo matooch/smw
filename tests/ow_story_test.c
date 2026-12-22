@@ -28,7 +28,7 @@ static void TestKeySlots(void) {
 		uint32_t coins = 0;
 		OwRecipe recipe = {.out = id, .out_count = 1};
 		CHECK(OwItem(id)->kind == kKindKey && OwItem(id)->max_stack == 1);
-		CHECK(!OwInvAdd(&v, id) && !OwPrice(id, true, false));
+		CHECK(!OwInvAdd(&v, id) && !OwPrice(id, true, 0));
 		CHECK(!OwCraft(&v, &recipe, 0));
 		// Even a stray key in the hotbar cannot be dropped or deposited.
 		v.item[0] = id;

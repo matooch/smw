@@ -16,7 +16,7 @@ typedef struct {
 
 int OwUpgrades(const OwInv *v, OwUpgrade list[kOwSlots]);
 const char *OwUpgradeRefusal(const OwInv *v, uint32_t coins, OwUpgrade u);
-int OwPrice(uint8_t item, bool sell, bool resident);
+int OwPrice(uint8_t item, bool sell, int off);  // off: percent off what they sell (OwLevelDiscount).
 OwOffers OwTradeOffers(uint64_t seed, uint32_t npc, const OwInv *v);
-void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx, int dy, bool confirm, bool resident);
+void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx, int dy, bool confirm, int off);
 #endif

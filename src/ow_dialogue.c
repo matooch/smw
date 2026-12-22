@@ -1,8 +1,10 @@
 #include "ow_dialogue.h"
+#include <stdio.h>
+#include <string.h>
 #include "ow_clock.h"
 
-// Four greetings per role, in ow_npc.h order. Keep each row within 28 glyphs.
-static const char *const kLines[] = {
+// Two rows of 28 glyphs each, with the longest words filled in. Four greetings per role, in ow_npc.h order.
+static const char *const kLines[kOwLineEnd] = {
   "",
   "Fresh stock! Mind the bees.",
   "I take coins. No more eggs.",
@@ -14,7 +16,7 @@ static const char *const kLines[] = {
   "Stand back from the sparks!",
   "The nearest minion boss?\nStill charting that trail.",
   "Mark your way back home.",
-  "Dig steps on the way down.",
+  "Hold down when you hand it\nover, and it's a gift.",
   "The hills look different\nby moonlight.",
   "Leave muddy boots outside.",
   "The top bunk is free.",
@@ -22,14 +24,129 @@ static const char *const kLines[] = {
   "The beds are soft.\nThe pillows are softer.",
   "It's late. Come back\nin the morning.",
   "Trade?",
+  [kOwLiveLine] = "Live here?",
+  [kOwUpgradeLine] = "Upgrade?",
+  [kOwTraitLine + 2 * kTraitBrave] = "Seen any trouble?\nPoint me at it.",
+  "That scar? A Goomba.\nA very sharp one.",
+  [kOwTraitLine + 2 * kTraitTimid] = "Oh! It's only you.\nIt is you, right?",
+  "Did the bush just move?\nIt moved. I'm going in.",
+  [kOwTraitLine + 2 * kTraitCheerful] = "Best day ever!\nYesterday was too!",
+  "I named a cloud after you!\nIt rained on Tuesday.",
+  [kOwTraitLine + 2 * kTraitGruff] = "What.\nHm. Morning.",
+  "You're standing in\nmy sun.",
+  [kOwTraitLine + 2 * kTraitGreedy] = "Everything has a price.\nHello is free. Today.",
+  "Is that ore in your bag?\nI'm only asking.",
+  [kOwTraitLine + 2 * kTraitGenerous] = "Have you eaten?\nEat again anyway.",
+  "I made too many socks.\nHold out your arms.",
+  [kOwTraitLine + 2 * kTraitLazy] = "I'll wave tomorrow.\nConsider yourself waved.",
+  "Work's in the morning.\nWhich one, I didn't say.",
+  [kOwTraitLine + 2 * kTraitHardWorking] = "Talk while I hammer.\nI can do both.",
+  "Hands idle?\nI have a list.",
+  [kOwTraitLine + 2 * kTraitCurious] = "What's under the stone\nunder the stone? Well?",
+  "I counted the stairs.\nThere's one too many.",
+  [kOwTraitLine + 2 * kTraitNightOwl] = "Is it morning?\nHow awful.",
+  "The moon's my favourite\nshopkeeper. Always open.",
+  [kOwKeyLine + 3 * kTraitBrave] = "You left without me?\nNext time, knock!",
+  "Four keys. I sharpened my\nspoon. I'm ready.",
+  "If that castle bites,\nbite it back.",
+  [kOwKeyLine + 3 * kTraitTimid] = "It was huge, wasn't it?\nDon't tell me. Tell me.",
+  "I hid a second bed under\nmy bed. Just in case.",
+  "I'm scared for you.\nThat's new. Usually it's me.",
+  [kOwKeyLine + 3 * kTraitCheerful] = "You did it! I made up a\nsong! It's mostly your name.",
+  "The wind sings along now!\nIt's flat, but so am I.",
+  "Seven! That's all of my\nfingers, nearly!",
+  [kOwKeyLine + 3 * kTraitGruff] = "Hm. Not bad.\nDon't get used to that.",
+  "Still alive. Good.\nSaves me a funeral.",
+  "Come back in one piece.\nThat's an order.",
+  [kOwKeyLine + 3 * kTraitGreedy] = "A key? What would one\nfetch, roughly?",
+  "Trade is up. Danger sells.\nDo be careful, though.",
+  "For you, no charge today.\nDon't make me repeat it.",
+  [kOwKeyLine + 3 * kTraitGenerous] = "You look thin. Take these\nberries. All of them.",
+  "I baked for the whole\nstreet. And for you, twice.",
+  "Whatever's in my house\nis yours. Just come home.",
+  [kOwKeyLine + 3 * kTraitLazy] = "Heard you won. I'd clap,\nbut I just sat down.",
+  "So much wind. The leaves\nrake themselves. Bliss.",
+  "I'd come along, but it's\ndownhill. And then uphill.",
+  [kOwKeyLine + 3 * kTraitHardWorking] = "One done. Good. Six more\nand then we rest.",
+  "More than half. I fixed\nnine roofs meanwhile.",
+  "Finish the job. I'll keep\nsupper warm.",
+  [kOwKeyLine + 3 * kTraitCurious] = "Was it stuffed with small\nones? I have a theory.",
+  "Is a cloud wet inside?\nDid you lick it? Did you?",
+  "A fire that warms a world.\nPlease take notes for me.",
+  [kOwKeyLine + 3 * kTraitNightOwl] = "I saw the roots glow at\nmidnight. You missed it.",
+  "The stars moved closer.\nI waved. One waved back.",
+  "I'll sit up for you.\nI'd be up anyway.",
+  [kOwLovedLine + kTraitBrave] = "For me? I'd fight\na Chuck for this.",
+  [kOwLovedLine + kTraitTimid] = "Really for me?\nI'll hide it somewhere safe.",
+  [kOwLovedLine + kTraitCheerful] = "You remembered! I'm going\nto hum all week!",
+  [kOwLovedLine + kTraitGruff] = "Hm. This is good.\nDon't tell anyone I smiled.",
+  [kOwLovedLine + kTraitGreedy] = "For free? Say it again.\nSlowly. For free.",
+  [kOwLovedLine + kTraitGenerous] = "My favourite! Wait there,\nwe're sharing it.",
+  [kOwLovedLine + kTraitLazy] = "You carried it all the way\nhere? I'd have rolled it.",
+  [kOwLovedLine + kTraitHardWorking] = "Just what I needed.\nI'll put it to use today.",
+  [kOwLovedLine + kTraitCurious] = "How did you know?\nI have to write this down.",
+  [kOwLovedLine + kTraitNightOwl] = "I'll look at it tonight,\nwhen it's properly dark.",
+  [kOwThanksLine] = "That's kind of you.\nI'll find a use for it.",
+  [kOwHatedLine] = "Oh. One of these.\nYou really shouldn't have.",
+  [kOwEnoughLine] = "One gift a day is plenty.\nHold on to that one.",
+  [kOwKeepLine] = "Keep that.\nYou need it more than I do.",
+  [kOwLikesLine] = "You know what I'd love?\n{gift}. Just a bit.",
+  [kOwDislikesLine] = "Never bring me {hate}.\nIt's a long story.",
+  [kOwNewcomerLine] = "Someone lived here before\nme. Did you know them?",
+  [kOwGiftLine] = "Take this for the road.\nNo, I insist. Go on.",
+  [kOwCloseLine] = "When the bell rings, I\nstand next to you.",
+  [kOwBestLine] = "If you ever build a town,\nsave me the noisy corner.",
+  [kOwLostLine] = "I miss {name}.\nI still set the table.",
+  [kOwHurtLine] = "That hurt.\nDon't do it again.",
+  [kOwOutLine] = "Get out of {town}!\nWe saw what you did!",
+  [kOwFineLine] = "Pay {n} coins and we'll\ncall it even?",
+  [kOwPoorLine] = "That's not enough.\nWe want {n} coins.",
+  [kOwPaidLine] = "You paid. Fine.\nWe're watching you.",
 };
 
 const char *OwTalkText(uint32_t line) {
-  if (line == kOwUpgradeLine) return "Upgrade?";
-  return line == kOwLiveLine ? "Live here?" : line <= kOwTradeLine ? kLines[line] : "";
+  return line < kOwLineEnd && kLines[line] ? kLines[line] : "";
 }
 
-void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint32_t clock) {
+void OwTalkFill(char *out, size_t size, const char *text, const OwTalkWords *w) {
+  size_t n = 0;
+  char number[12];
+  snprintf(number, sizeof(number), "%u", (unsigned)w->n);
+  const struct { const char *token, *value; } words[] = {
+    {"{town}", w->town}, {"{name}", w->name}, {"{n}", number}, {"{gift}", w->gift}, {"{hate}", w->hate}};
+  while (*text && n + 1 < size) {
+    const char *value = NULL;
+    for (size_t i = 0; *text == '{' && i < sizeof(words) / sizeof(*words); i++)
+      if (!strncmp(text, words[i].token, strlen(words[i].token))) {
+        value = words[i].value;
+        text += strlen(words[i].token);
+        break;
+      }
+    if (!value) out[n++] = *text++;
+    else while (*value && n + 1 < size) out[n++] = *value++;
+  }
+  out[n] = 0;
+}
+
+// `n` counts this villager's talks. Strangers mix small talk and work; people who know the player say more of themselves.
+static int Greeting(const OwNpc *npc, const OwTalkMood *mood, uint32_t n) {
+  const uint8_t *trait = mood->who.trait;
+  int role = 1 + npc->role * kOwGreetings, first = kOwTraitLine + 2 * trait[0], second = kOwTraitLine + 2 * trait[1];
+  if (mood->newcomer) return kOwNewcomerLine;
+  if (mood->level == kLevelStranger) return n & 1 ? role + n / 2 % kOwGreetings : first + (n >> 1 & 1);
+  switch (n % 9) {
+    case 0: return mood->keys ? kOwKeyLine + 3 * trait[0] + (mood->keys >= 7 ? 2 : mood->keys >= 4) : first;
+    case 1: return kOwLikesLine;
+    case 2: return second;
+    case 3: case 7: return role + n / 9 % kOwGreetings;
+    case 4: return first + 1;
+    case 5: return kOwDislikesLine;
+    case 6: return second + 1;
+    default: return first;
+  }
+}
+
+void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint32_t clock, const OwTalkMood *mood) {
   // Bounded FIFO for an unbounded world. Never alias two villages on a hash collision.
   int i = 0;
   while (i < kOwTalkSites && (!d->count[i] || d->left[i] != left))
@@ -40,25 +157,20 @@ void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint
     d->left[i] = left;
     d->count[i] = 0;
   }
-  uint32_t line = 1 + npc->role * kOwGreetings + (npc->id + d->count[i]) % kOwGreetings;
-  d->player[player] = (OwTalk){npc->id, OwIsNight(clock) ? kOwNightLine : line, 0};
+  bool asleep = OwIsNight(clock) && !OwHasTrait(&mood->who, kTraitNightOwl);
+  d->player[player] = (OwTalk){npc->id, asleep ? kOwNightLine : Greeting(npc, mood, npc->who % 36 + d->count[i]), asleep ? 0 : mood->page};
   if (++d->count[i] == 0)
-    d->count[i] = kOwGreetings;  // Preserve the cycle and reserve zero for unused sites.
+    d->count[i] = 36;  // Preserve the cycle and reserve zero for unused sites.
 }
 
-void OwTalkAdvance(OwTalk *talk) {
-  if (talk->line && talk->line <= kOwGreetings) {
-    talk->line = kOwTradeLine;
-    return;
-  }
-  if (talk->line > kNpcSmith * kOwGreetings && talk->line <= (kNpcSmith + 1) * kOwGreetings)
-    talk->line = kOwUpgradeLine;
-  else if (talk->line == kOwUpgradeLine)
-    talk->line = kOwUpgrade;
-  else if (talk->line > kNpcInnkeeper * kOwGreetings && talk->line < kOwNightLine)
-    talk->line = kOwLiveLine;
-  else if (talk->line == kOwTradeLine)
-    talk->line = kOwBuy;  // Keep the trader id and the conversation freeze.
-  else
-    *talk = (OwTalk){0};
+// A talk goes greeting, second page, then what the villager does for a living.
+void OwTalkAdvance(OwTalk *talk, int role) {
+  int line = talk->line, next = 0;
+  if (line == kOwOutLine) next = kOwFineLine;
+  else if (line == kOwTradeLine) next = kOwBuy;  // Keep the trader id and the conversation freeze.
+  else if (line == kOwUpgradeLine) next = kOwUpgrade;
+  else if (talk->cursor && !OwShopOpen(line)) next = kOwGiftLine + talk->cursor - 1;
+  else if (line < kOwNightLine || (line >= kOwTraitLine && line < kOwLovedLine) || (line >= kOwLikesLine && line <= kOwLostLine))
+    next = role == kNpcTrader ? kOwTradeLine : role == kNpcSmith ? kOwUpgradeLine : role == kNpcInnkeeper ? kOwLiveLine : 0;
+  *talk = next ? (OwTalk){talk->npc, next, 0} : (OwTalk){0};
 }

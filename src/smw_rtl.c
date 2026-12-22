@@ -1756,8 +1756,21 @@ static void SmwDrawTownLine(Ppu *ppu, uint32 *line, int y) {
   if (row < 0 || row >= 32) return;
   for (int i = 0; i < town->count; i++) {
     const OwNpc *a = &town->actors[i];
-    if (a->state == kNpcInside) continue;
-    int left = (town->left - g_ow.window_x0) * 16 + a->x - mirror_current_layer1_xpos;
+    int origin = (town->left - g_ow.window_x0) * 16 - mirror_current_layer1_xpos;
+    if (a->graves && row >= 20) {  // Ticket 160: a stone by the door for whoever lived here.
+      static const uint16 stone[12] = {0x078, 0x0fc, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x3ff, 0x3ff};
+      static const uint16 light[12] = {0, 0x030, 0x030, 0x0fc, 0x0fc, 0x030, 0x030, 0x030, 0x030, 0, 0, 0x155};
+      for (int c = 0; c < 10; c++) {
+        int x = origin + a->door - 13 + c;
+        if (!(stone[row - 20] >> c & 1) || x < -ppu->extraLeftRight || x >= kPpuXPixels + ppu->extraLeftRight ||
+            ppu->bgBuffers[0].data[x + kPpuExtraLeftRight] >= 0xa000)
+          continue;
+        int v = light[row - 20] >> c & 1 ? 26 : 15;
+        line[x] = ppu->brightnessMult[v] << 16 | ppu->brightnessMult[v] << 8 | ppu->brightnessMult[v + 2];
+      }
+    }
+    if (a->state == kNpcInside || a->state == kNpcGone) continue;
+    int left = origin + a->x;
     OwVillagerLook look = OwVillagerAppearance(town, i);
     unsigned step = a->x / 4;
     if (a->facing_left) step = 0u - step;
@@ -1767,6 +1780,9 @@ static void SmwDrawTownLine(Ppu *ppu, uint32 *line, int y) {
       if (talk->line && talk->npc == a->id)
         frame = 6 + ((g_ow.clock / 8) & 1);
     }
+    if (a->state == kNpcScared) frame = 8 + ((g_ow.clock / 6) & 1);
+    if (a->state == kNpcHurt) frame = 10;
+    if (a->state == kNpcRaise || a->state == kNpcStrike) frame = 11 + (a->state == kNpcStrike);
     const uint8 *pixels = kVillagerRow[kVillagerFrame[look.design][frame][row]];
     for (int c = 0; c < 16; c++) {
       int x = left + c;

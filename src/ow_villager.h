@@ -9,11 +9,11 @@ typedef struct {
 
 static inline OwVillagerLook OwVillagerAppearance(const OwTown *town, int i) {
   const OwNpc *a = &town->actors[i];
-  unsigned style = a->id % 6;
+  unsigned style = a->who % 6;
   // Only slot four repeats a role. Keep the first trader's look stable.
-  if (i == kNpcRoles && style == town->actors[0].id % 6)
+  if (i == kNpcRoles && style == town->actors[0].who % 6)
     style = (style + 1) % 6;
-  return (OwVillagerLook){6 * a->role + style, (a->id / 6) % 5, (a->id / 30) % 8};
+  return (OwVillagerLook){6 * a->role + style, (a->who / 6) % 5, (a->who / 30) % 8};
 }
 
 static inline uint32_t OwVillagerColor(OwVillagerLook look, unsigned index) {

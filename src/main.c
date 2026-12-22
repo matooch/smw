@@ -1508,6 +1508,7 @@ int main(int argc, char** argv) {
     argv += argc;
   }
   ParseConfigFile(config_file);
+  g_ow.folks.spare = g_config.spare_villagers;
 #ifdef SMW_MOBILE
   g_config.output_method = kOutputMethod_SDL;  // OpenGL here is desktop GL; SDL's renderer uses GLES or Metal.
   g_config.fullscreen = 1;  // Hides the status and navigation bars.

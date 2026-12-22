@@ -46,10 +46,13 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
 }
 
 size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
-  if (d->puzzle.count > kPuzzleMax || d->no_build.count > kOwMaskWords || d->refill.count > kOwRefillN || d->chests.used > kChestMax)
+  if (d->puzzle.count > kPuzzleMax || d->no_build.count > kOwMaskWords || d->refill.count > kOwRefillN || d->chests.used > kChestMax || d->folks.villages > kStandingMax)
     return 0;
+  size_t nfolk = 0;
+  for (int i = 0; i < kFolkMax; i++) nfolk += d->folks.rec[i].used;
   size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
-             4 + d->chests.used * kChestBytes + 2 + d->puzzle.count * kOwPartBytes + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + 4 + (size_t)d->nregions * 8 + 4;
+             4 + d->chests.used * kChestBytes + 2 + d->puzzle.count * kOwPartBytes + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes +
+             4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -109,6 +112,23 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p + 4, (uint32_t)d->beds.y[i], 4);
     p[8] = d->beds.valid[i];
   }
+  Put(p, nfolk, 4), p += 4;  // Ticket 160.
+  for (int i = 0; i < kFolkMax; i++) {
+    const OwFolk *a = &d->folks.rec[i];
+    if (!a->used) continue;
+    Put(p, (uint32_t)a->left, 4), Put(p + 4, a->died, 4), Put(p + 8, a->hurt, 4), Put(p + 12, a->day, 4), Put(p + 16, a->gen, 2);
+    p[18] = a->home;
+    memcpy(p + 19, a->points, 4), memcpy(p + 23, a->did, 4);
+    p[27] = a->wound, p[28] = a->grudge;
+    p += kOwFolkBytes;
+  }
+  Put(p, d->folks.villages, 4), p += 4;
+  for (uint32_t i = 0; i < d->folks.villages; i++, p += kOwStandingBytes) {
+    const OwStanding *s = &d->folks.village[i];
+    Put(p, (uint32_t)s->left, 4);
+    for (int j = 0; j < 4; j++) Put(p + 4 + 4 * j, s->warned[j], 4), Put(p + 20 + 4 * j, s->since[j], 4);
+    memcpy(p + 36, s->debt, 4);
+  }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -130,7 +150,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   size_t stride = in[5] == 5 ? 0 : in[5] == 6 ? 12 : kOwRecordBytes;
   size_t records = 4 * stride + (in[5] >= 8 ? kOwDialogueBytes : 0) + (in[5] >= 9 ? kOwClaimBytes : 0) +
                    (in[5] >= 10 ? kOwRaidBytes : 0);
-  if (in[5] < 5 || in[5] > kOwSaveVersion)
+  if (in[5] < 5 || in[5] > kOwSaveVersion || in[5] == 17 || in[5] == 18)  // 17 and 18: other branches (084, 082).
     return "unknown save version";
   if (n < kHead + records + 4 * kInvBytes + 4 + 4)
     return "not an open-world save (or truncated)";
@@ -179,6 +199,13 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   size_t story = regions;
   if (in[5] >= 14) regions += kOwStoryBytes;
   if (has_beds) regions += kOwBedBytes;
+  size_t beds = regions, folks = regions, standings = 0;
+  if (in[5] >= 19) {
+    if (n < folks + 4 || Get(in + folks, 4) > kFolkMax) return "bad villager count";
+    standings = folks + 4 + Get(in + folks, 4) * kOwFolkBytes;
+    if (n < standings + 4 || Get(in + standings, 4) > kStandingMax) return "bad village count";
+    regions = standings + 4 + Get(in + standings, 4) * kOwStandingBytes;
+  }
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -219,8 +246,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwTalk *t = &talk->player[i];
       t->line = Get(q + 4, 2);
       t->cursor = Get(q + 6, 2);
-      int last = in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
-      if (t->line > last || t->cursor >= kOwSlots || (!OwShopOpen(t->line) && t->cursor))
+      int last = in[5] >= 19 ? kOwLineEnd - 1 : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
+      if (t->line > last || t->cursor >= kOwSlots || (!OwShopOpen(t->line) && t->cursor >= (in[5] >= 19 ? kPages : 1)))
         return "bad dialogue line";
     }
     for (int i = 0; i < kOwTalkSites; i++, q += 8) {
@@ -324,7 +351,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;
   if (has_beds) {  // Ticket 133: the bed respawn points.
-    const uint8_t *q = in + regions - kOwBedBytes;
+    const uint8_t *q = in + beds - kOwBedBytes;
     for (int i = 0; i < 4; i++, q += kOwBedEntryBytes) {
       out->beds.x[i] = (int32_t)(uint32_t)Get(q, 4);
       out->beds.y[i] = (int32_t)(uint32_t)Get(q + 4, 4);
@@ -341,6 +368,26 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
         for (int j = 0; j < site.count; j++)
           if (site.houses[j].left + 1 == x) out->beds.y[i] = site.floor;
       }
+    }
+  }
+  if (standings) {
+    const uint8_t *q = in + folks + 4;
+    for (uint32_t i = 0; i < Get(in + folks, 4); i++, q += kOwFolkBytes) {
+      OwFolk a = {.left = (int32_t)(uint32_t)Get(q, 4), .died = Get(q + 4, 4), .hurt = Get(q + 8, 4), .day = Get(q + 12, 4),
+                  .gen = Get(q + 16, 2), .home = q[18], .used = 1, .wound = q[27], .grudge = q[28]};
+      memcpy(a.points, q + 19, 4), memcpy(a.did, q + 23, 4);
+      for (int j = 0; j < 4; j++)
+        if (a.points[j] > 100) return "bad villager";
+      if (a.home >= 5 || a.grudge > 15 || OwFolkFind(&out->folks, a.left, a.home)) return "bad villager";
+      out->folks.rec[i] = a;
+    }
+    q = in + standings + 4;
+    for (uint32_t i = 0; i < Get(in + standings, 4); i++, q += kOwStandingBytes) {
+      OwStanding s = {.left = (int32_t)(uint32_t)Get(q, 4)};
+      if (OwStandingFind(&out->folks, s.left)) return "duplicate village";
+      for (int j = 0; j < 4; j++) s.warned[j] = Get(q + 4 + 4 * j, 4), s.since[j] = Get(q + 20 + 4 * j, 4);
+      memcpy(s.debt, q + 36, 4);
+      out->folks.village[out->folks.villages++] = s;
     }
   }
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))

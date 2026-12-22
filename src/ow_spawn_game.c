@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ow_mode.h"
+#include "ow_folk_game.h"
 #include "ow_zones.h"
 #include "common_cpu_infra.h"
 #include "ow_spawn.h"
@@ -293,7 +294,7 @@ void OwRaidStep(void) {
       for (int p = 0; p < 4; p++)
         if (OwIsResident(p, left)) reward += 10;
       for (int p = 0; p < 4; p++)
-        if (players & (1u << p)) g_ow.coins[p] += reward;
+        if (players & (1u << p)) g_ow.coins[p] += reward, OwFolkRaidWon(p);
     }
     return;
   }

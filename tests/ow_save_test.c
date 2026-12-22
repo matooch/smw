@@ -66,12 +66,21 @@ int main(void) {
 	CHECK(a.no_build.count == 2);
 	a.puzzle = (OwPuzzle){.count = 1, .channels = 128, .parts = {{-3, 73, 52, kPuzzleTimed, 7, 2, 0}}};
 	size_t mask_bytes = 2 + kOwPartBytes + 4 + 2 * kOwMaskBytes;
+	// Ticket 160: a dead villager in a house that lost one before, a friend, and a village at odds with player 1.
+	a.folks.rec[0] = (OwFolk){.left = v.left, .home = 1, .used = 1, .gen = 1, .died = 29001, .grudge = 2, .points = {4, 0, 100, 1}};
+	a.folks.rec[1] = (OwFolk){.left = -99, .home = 4, .used = 1, .hurt = 77, .wound = 3, .day = 9, .did = {1, 2, 4, 15}};
+	OwFolks folks = a.folks;
+	a.folks.rec[1].mode = kFolkFight, a.folks.rec[1].x = 55, a.folks.rec[1].stepped = 9;  // The moment is not saved.
+	a.folks.villages = folks.villages = 1;
+	a.folks.village[0] = folks.village[0] = (OwStanding){.left = v.left, .warned = {0, 28001}, .since = {5, 28401}, .debt = {0, 6}};
+	size_t folk_bytes = 4 + 2 * kOwFolkBytes + 4 + kOwStandingBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 16);
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 19);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + folk_bytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(!memcmp(&a.puzzle, &b.puzzle, sizeof(a.puzzle)));
+	CHECK(!memcmp(&folks, &b.folks, sizeof(folks)));
 	CHECK(!memcmp(&a.no_build, &b.no_build, sizeof(a.no_build)));
 	CHECK(OwMaskHas(&b.no_build, -1, 0) && OwMaskHas(&b.no_build, 32, 511));
 	CHECK(!OwMaskHas(&b.no_build, -32, 0) && !OwMaskHas(&b.no_build, 12, 1));
@@ -92,11 +101,13 @@ int main(void) {
 	uint8_t again[sizeof(buf)];
 	CHECK(OwSaveSerialise(&b, again, sizeof(again)) == n && !memcmp(buf, again, n));  // Same data, same bytes.
 	OwSaveFree(&b);
+	a.dialogue.player[1] = (OwTalk){9, kOwTraitLine, kPageLost};  // A second page to come.
 	a.dialogue.player[2] = (OwTalk){123, kOwUpgrade, 1};
 	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(!memcmp(&a.dialogue, &b.dialogue, sizeof(a.dialogue)));
 	OwSaveFree(&b);
+	a.dialogue.player[1] = (OwTalk){0};
 	a.dialogue.player[2] = (OwTalk){123, kOwSell, 17};
 	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
 	// Versions 5-10 end with the region list immediately after their fixed records.
@@ -126,6 +137,23 @@ int main(void) {
 		for (int i = 0; i < 4; i++) CHECK(!b.beds.valid[i] && !b.beds.x[i] && !b.beds.y[i]);  // Ticket 133: an older save loads with no bed points.
 		OwSaveFree(&b);
 	}
+	// v16 is the same file without the villagers. From here on `buf` is that file, and `tail` still ends it.
+	static uint8_t v19[sizeof(buf)];
+	size_t n19 = n;
+	memcpy(v19, buf, n);
+	memmove(buf + n - tail - folk_bytes, buf + n - tail, tail);
+	n -= folk_bytes;
+	buf[5] = 16;
+	SetChecksum(buf, n);
+	CHECK(!OwSaveParse(buf, n, 1234, &b));
+	CHECK(!b.folks.villages && !b.folks.rec[0].used && !memcmp(&a.beds, &b.beds, sizeof(a.beds)) && b.puzzle.count == 1 && b.nregions == 2);
+	OwSaveFree(&b);
+	for (int version = 17; version <= 18; version++) {  // Other branches' layouts.
+		buf[5] = version;
+		SetChecksum(buf, n);
+		CHECK(OwSaveParse(buf, n, 1234, &b));
+	}
+	buf[5] = 16;
 	// Reconstruct v14 and v13 without the no-build mask.
 	size_t story = n - tail - kOwBedBytes - kOwStoryBytes;
 	memcpy(again, buf, story - mask_bytes);
@@ -183,6 +211,7 @@ int main(void) {
 			OwSaveFree(&b);
 		}
 	}
+	memcpy(buf, v19, n19), n = n19;
 	// Rejections: wrong seed, every truncation, trailing byte, any single flipped byte, empty.
 	CHECK(OwSaveParse(buf, n, 99, &b) != NULL);
 	for (size_t i = 0; i < n; i++) CHECK(OwSaveParse(buf, i, 1234, &b) != NULL);
