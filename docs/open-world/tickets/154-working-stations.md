@@ -1,6 +1,6 @@
 # 154 — Stations that work, blocks that can be placed, enemy damage by type
 
-Phase: 5 · Depends on: 036-042, 141 · Branch: ow/154-working-stations (from ow/int-1222) · Status: todo · Owner: Codex
+Phase: 5 · Depends on: 036-042, 141 · Branch: ow/154-working-stations (from ow/int-1222) · Status: accepted, merged · Owner: Codex
 
 Numbers and reasons: [BALANCE.md](../BALANCE.md) sections 2, 3 and 8.2.
 

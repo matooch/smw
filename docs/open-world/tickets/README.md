@@ -180,8 +180,8 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 145 | [PC controls: input, mouse aim, triggers](145-pc-input.md) | 140 | done, merged |
 | 146 | [Villager art](146-villager-art.md), first of the art list in [ART.md](../ART.md) | 111 | done, merged |
 | 153 | [Every enemy's graphics available at once](153-enemy-graphics.md) | 141 | done, merged |
-| 154 | [Working stations, placeable blocks, enemy damage](154-working-stations.md) | 141 | Codex queue |
-| 155 | [The full item list and recipe table](155-items-and-recipes.md) | 154 | Codex queue |
+| 154 | [Working stations, placeable blocks, enemy damage](154-working-stations.md) | 141 | accepted, merged |
+| 155 | [The full item list and recipe table](155-items-and-recipes.md) | 154 | accepted, merged |
 | 156 | [Each biome's own enemies](156-biome-enemy-tables.md) | 144, 153, 155 | Codex queue |
 | 147 | [Item icons](147-item-icons.md) | 146, 155 | Codex queue |
 | 151 | [Armor mock-up for the owner](151-armor-mockup.md) | 146 | Codex queue |
@@ -192,3 +192,4 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 161 | [Super Mario Biome as its own app (A1)](161-standalone-app.md) | 143, 145 | Codex queue |
 | 162 | [Eating, planting and harvest (F1, F2, F4, F5)](162-farming-and-food.md) | 155 | Codex, after 155 |
 | 163 | [Spike: Yoshis in the open world (F7)](163-spike-yoshi.md) | 145 | Codex queue |
+| 164 | [A livelier overworld: stacked hills, platforms, scenery](164-lively-overworld.md) | 144, 155 | Opus |

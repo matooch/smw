@@ -1,6 +1,6 @@
 # 155 — The full item list and recipe table
 
-Phase: 5 · Depends on: 154 · Branch: ow/155-items-and-recipes (from 154) · Status: todo · Owner: Codex
+Phase: 5 · Depends on: 154 · Branch: ow/155-items-and-recipes (from 154) · Status: accepted, merged · Owner: Codex
 
 Source of truth: [BALANCE.md](../BALANCE.md) sections 1, 3, 5.3 and 8.
 
