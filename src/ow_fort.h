@@ -1,0 +1,112 @@
+#ifndef OW_FORT_H
+#define OW_FORT_H
+
+// Strongholds (ticket 082, docs/open-world/STRONGHOLDS.md): the rooms from assets/forts/*.txt, where the generator puts
+// them, and the state of their parts. Pure: no game headers, unit-tested in tests/ow_fort_test.c. The game side is
+// ow_fort_game.c.
+//
+// A stronghold is named by its index f in the table of room files. Sheet cells (sx, sy) count from its top left corner;
+// the apron outside the entrance has columns -kFortApron..-1. A cell's tile is generated for a fresh room; every change
+// is a stored world edit that follows from OwForts through OwFortCell.
+#include <stdbool.h>
+#include <stdint.h>
+#include "ow_gen2.h"
+
+enum {
+  kFortSwitch, kFortBlock, kFortDoor, kFortLock, kFortPush, kFortTimed,  // The parts of ticket 083.
+  kFortChest, kFortLantern, kFortExit, kFortPipe, kFortGate, kFortBoss, kFortEnemy
+};
+enum { kFortChestKey, kFortChestSupply, kFortChestReward };
+
+typedef struct OwFortPart {
+  uint8_t kind, x, y, channel;  // The bottom cell of a two-high part.
+  uint8_t a, b;  // Block: solid while its channel is on; a = 1 for a bridge, which a finished room keeps. Push: the end cell. Timed: a = seconds. Chest: a = kFortChest*. Enemy: a =
+                 // sprite. Chest and lock: b = their bit in OwFortSave.
+} OwFortPart;
+typedef struct OwFortRoom { uint8_t x, y, w, h, first, count; } OwFortRoom;  // Parts first..first + count - 1.
+typedef struct OwFortDef {
+  uint8_t number, w, h, entry, rooms;  // number: 1-7 as in OwStoryFind. entry: the row players stand in to come in.
+  const char *const *map;
+  const OwFortPart *parts;
+  const OwFortRoom *room;
+} OwFortDef;
+
+enum { kFortMax = 8, kFortUses = 8, kFortPushes = 8, kFortChannels = 4, kFortApron = 8, kFortEmptyFrames = 60, kFortBlink = 90 };
+
+// Rooms are numbered from 1 here, as in the room files. Room 0 is the apron.
+typedef struct OwFortSave {
+  uint16_t finished;   // Bit n - 1: room n.
+  uint8_t checkpoint;  // The room of the last lit lantern, or 0.
+  uint8_t locks;       // Opened locks, one bit each.
+  uint8_t chests[4];   // Opened supply chests of each global player.
+} OwFortSave;
+
+// A room that is not in its generated or finished state: someone is or was just in it. Zero is a free entry.
+typedef struct OwFortUse {
+  uint8_t fort, room;             // Index + 1; 0 = free.
+  uint8_t channels;
+  uint8_t closing;                // Going back to its start, or to its finished state; free once the tiles match.
+  uint16_t timer[kFortChannels];  // Frames until the channel turns off.
+  uint8_t push[kFortPushes][2];   // Sheet cells of the push blocks, in file order.
+  uint16_t clock;                 // Frames since the room started.
+  uint8_t empty;                  // Frames without a living player.
+  uint8_t enemies;                // Enemies still to appear, one bit each.
+  uint8_t fresh;                  // The room has just started.
+  uint8_t dirty;                  // Some tiles do not match the state yet.
+} OwFortUse;
+
+// Where a global player is, noted by the zone that runs them each frame.
+typedef struct OwFortMan { uint8_t fort, room, alive, big; int16_t x, y; } OwFortMan;  // fort: index + 1. x, y: pixels from the sheet's corner.
+typedef struct OwFortWarp { uint8_t fort; int8_t x, y; } OwFortWarp;  // Where a player is being sent; fort 0 = nowhere.
+
+typedef struct OwForts {
+  OwFortSave save[kFortMax];
+  OwFortUse use[kFortUses];
+  uint8_t key[4];      // Global player: index + 1 of the stronghold whose key they carry. Never an item, so it cannot leave.
+  OwFortMan man[4];
+  OwFortWarp warp[4];
+} OwForts;
+
+int OwFortCount(void);
+const OwFortDef *OwFortDefAt(int f);
+
+// Placement and generation: pure functions of the seed.
+typedef struct OwFortSite {
+  int x, y;            // World cell of the sheet's top left corner.
+  int left, top;       // The 80 x 60 rectangle of the forced biome.
+  OwBiomeId biome;
+  int stump, ground;   // Middle column of the hollow stump and its shaft, and the ground row at it.
+} OwFortSite;
+const OwFortSite *OwFortSiteAt(uint64_t seed, int f);
+// The forced biome's rectangle at (x, y), or NULL.
+const OwFortSite *OwFortRect(uint64_t seed, int x, int y);
+// Index + 1 of the stronghold whose sheet or apron holds world cell (x, y), and the sheet cell; 0 outside.
+int OwFortAt(uint64_t seed, int x, int y, int *sx, int *sy);
+// True in the stump and shaft of a stronghold, walls included.
+bool OwFortShaft(uint64_t seed, int x, int y);
+void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);  // Writes the strongholds over a finished chunk.
+
+// State.
+int OwFortRoomAt(int f, int sx, int sy);  // Room number, 0 on the apron, -1 outside.
+static inline bool OwFortDone(const OwForts *s, int f, int room) { return room && s->save[f].finished >> (room - 1) & 1; }
+const OwFortUse *OwFortUseOf(const OwForts *s, int f, int room);
+// The part whose cells include (sx, sy) as things stand; NULL for enemies, the boss and bare cells. *push is its index
+// among the room's push blocks.
+const OwFortPart *OwFortPartAt(const OwForts *s, int f, int sx, int sy, int *push);
+bool OwFortOn(const OwForts *s, int f, int room, int channel);  // False in a finished room: its switches are dead.
+bool OwFortPartSolid(const OwForts *s, int f, int room, const OwFortPart *p);
+bool OwFortCell(const OwForts *s, int f, int sx, int sy);  // The cell should be castle stone.
+bool OwFortToggle(OwForts *s, int f, int room, const OwFortPart *p);
+bool OwFortKeyThere(const OwForts *s, int f, int room);  // The room's key chest is still full.
+bool OwFortUnlock(OwForts *s, int f, int room, const OwFortPart *p, int player);
+// Moves push block i of the room one cell if nothing is there; `blocked` says someone is.
+bool OwFortMove(OwForts *s, int f, int room, int i, int dx, int dy, bool blocked);
+// One frame for everyone. Returns the strongholds (bit f) with a living player on the apron or inside.
+unsigned OwFortTick(OwForts *s, int players);
+
+// The saved part, little-endian and of fixed size (version 18 of the world file).
+enum { kFortSaveBytes = kFortMax * 8 + kFortUses * 32 + 4 };
+void OwFortPut(const OwForts *s, uint8_t *p);
+bool OwFortGet(OwForts *s, const uint8_t *p);  // False if a value cannot be right.
+
+#endif

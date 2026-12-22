@@ -32,6 +32,7 @@
 // column's own family.
 
 #include "ow_biome.h"
+#include "ow_fort.h"
 #include "ow_gen2.h"  // kOwWorld2H (the lava layer is measured from the floor).
 #include "ow_noise.h"
 #include "ow_rng.h"
@@ -255,12 +256,12 @@ static int BiomeJitter(int32_t noise, int range)
 	return n < range ? n : range - 1;
 }
 
-OwBiomeId OwDeepBiomeAt(uint64_t seed, int x, int y, int *depth)
+OwBiomeId OwPocketOrigin(uint64_t seed, int x, int y, int *x0, int *y0)
 {
-	int lavaTop = kOwWorld2H - kBiomeFloorRows - kBiomeLavaRows;
-	if (y >= lavaTop) {
-		*depth = y - lavaTop + 1 - BiomeJitter(OwValue1(seed + kBiomeSeedPocket, x, 11), 8);
-		return *depth > 0 ? kBiomeIdLavaLayer : kBiomeIdCount;
+	const OwFortSite *site = OwFortRect(seed, x, y);
+	if (site) {
+		*x0 = site->left, *y0 = site->top;
+		return site->biome;
 	}
 	// Only cells that lie wholly in the cavern bands: a pocket cut by the surface band or the lava layer would have
 	// no room for a stronghold (60 x 30).
@@ -268,10 +269,27 @@ OwBiomeId OwDeepBiomeAt(uint64_t seed, int x, int y, int *depth)
 	OwPocketCell(x, y, &cx, &cy);
 	if (cy < kBiomePocketTop || cy > kBiomePocketBottom)
 		return kBiomeIdCount;
+	*x0 = cx * kOwBiomePocketW, *y0 = cy * kOwBiomePocketH;
 	OwBiomeId b = BiomePocketAt(seed, cx, cy);
+	// A stronghold's rectangle would cut the cell's pocket, and open its pools.
+	for (int i = 0; b != kBiomeIdCount && i < 4; i++)
+		if (OwFortRect(seed, *x0 + (i & 1) * (kOwBiomePocketW - 1), *y0 + (i >> 1) * (kOwBiomePocketH - 1)))
+			return kBiomeIdCount;
+	return b;
+}
+
+OwBiomeId OwDeepBiomeAt(uint64_t seed, int x, int y, int *depth)
+{
+	int lavaTop = kOwWorld2H - kBiomeFloorRows - kBiomeLavaRows;
+	if (y >= lavaTop) {
+		*depth = y - lavaTop + 1 - BiomeJitter(OwValue1(seed + kBiomeSeedPocket, x, 11), 8);
+		return *depth > 0 ? kBiomeIdLavaLayer : kBiomeIdCount;
+	}
+	int x0, y0;
+	OwBiomeId b = OwPocketOrigin(seed, x, y, &x0, &y0);
 	if (b == kBiomeIdCount)
 		return b;
-	int u = x - cx * kOwBiomePocketW, v = y - cy * kOwBiomePocketH;
+	int u = x - x0, v = y - y0;
 	int dx = u < kOwBiomePocketW / 2 ? u + 1 : kOwBiomePocketW - u;
 	int dy = v < kOwBiomePocketH / 2 ? v + 1 : kOwBiomePocketH - v;
 	int d = dx < dy ? dx : dy;

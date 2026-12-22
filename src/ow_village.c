@@ -1,5 +1,6 @@
 #include "ow_village.h"
 #include "ow_decor.h"
+#include "ow_fort.h"
 #include "ow_rng.h"
 #include <string.h>
 
@@ -180,7 +181,7 @@ static int HouseTile(OwHouse h, int x, int y, int floor, bool chest)
 	return kMatBackWall;
 }
 
-void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
+static void Settle(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 {
 	OwGenChunk(seed, cx, cy, out);
 	if (cy >= 4) {
@@ -257,4 +258,10 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 				out[y - y0][c] = HouseTile(h, x, y, v.floor, chest);
 		}
 	}
+}
+
+void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
+{
+	Settle(seed, cx, cy, out);
+	OwFortChunk(seed, cx, cy, out);  // Over caves, outposts and trees (ticket 082).
 }

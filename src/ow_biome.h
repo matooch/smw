@@ -84,6 +84,9 @@ OwBiomeId OwBiomeAt(uint64_t seed, int x, int y, int surfaceRow);
 // always covers the cell's middle 60 x 30, or the lava layer below its ragged top. kBiomeIdCount in ordinary rock.
 // *depth is how many tiles in from the outline (x, y) is (1 = the outermost), set unless kBiomeIdCount.
 OwBiomeId OwDeepBiomeAt(uint64_t seed, int x, int y, int *depth);
+// The pocket whose rectangle (kOwBiomePocketW x kOwBiomePocketH from *x0, *y0) holds (x, y), above the lava layer: a
+// stronghold's own (ticket 082) or an ordinary cell. kBiomeIdCount if there is none.
+OwBiomeId OwPocketOrigin(uint64_t seed, int x, int y, int *x0, int *y0);
 
 // Pocket cells of the cavern layers (ticket 055): Worley-style cells of
 // about kOwBiomePocketW x kOwBiomePocketH tiles. `cx`/`cy` are the cell
