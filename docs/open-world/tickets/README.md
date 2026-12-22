@@ -161,8 +161,10 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 083 | [Puzzle parts: switches, doors, locked doors, push blocks, timed platforms](083-puzzle-parts.md) | 080 | gameplay — Codex queue |
 | 084 | [Boss framework and Bramblebrow, the giant Goomba](084-boss-framework.md) | 079, 080, 083 | accepted, merged |
 | 085 | [Stronghold 1, playable from start to key](085-stronghold-1.md) | 082, 084 | accepted, merged |
-| 084b | [Arena zones, proven with Lemmy's pipe room](084b-arena-zones.md) | 085, 117 | Opus running |
-| 086a | [Stronghold 2, Spore keep: rooms 1-7](086a-spore-keep.md) | 085 | Opus running |
+| 084b | [Arena zones, proven with Lemmy's pipe room](084b-arena-zones.md) | 085, 117 | accepted, merged |
+| 084d | [Iggy's tilting platform, and the end of Spore keep](084d-iggy.md) | 084b, 086a | Opus running |
+| 086a | [Stronghold 2, Spore keep: rooms 1-7](086a-spore-keep.md) | 085 | accepted, merged |
+| 086b | [Stronghold 3, Sunken fort: rooms 1-7](086b-sunken-fort.md) | 086a, 144 | Opus running |
 | 086 | Strongholds 2-4 (spore keep, sunken fort, cloud tower) | 085 | content — to write |
 | 087 | Strongholds 5-7 (haunted manor, ruined fortress, magma citadel) | 086 | content — to write |
 | 088 | Ghost houses and side strongholds (optional, puzzle-first, rewards) | 083, 084 | content — to write |

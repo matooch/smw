@@ -1,6 +1,6 @@
 # 084b — Arena zones, proven with Lemmy's pipe room
 
-Phase: 7 · Depends on: 085, 117 · Branch: ow/084b-arena-zones (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 085, 117 · Branch: ow/084b-arena-zones (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [BOSSES.md](../BOSSES.md) sections 1.2-1.9 and 5 (Lemmy), [spikes/S12-bosses.md](../spikes/S12-bosses.md).
 
