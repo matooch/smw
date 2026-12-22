@@ -1,6 +1,6 @@
 # 084e — Morton's hall, and the end of the Sunken fort
 
-Phase: 7 · Depends on: 084d, 086b · Branch: ow/084e-morton (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 084d, 086b · Branch: ow/084e-morton (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [BOSSES.md](../BOSSES.md) sections 1, 1.9 and 4, [SCRIPT.md](../SCRIPT.md) (Morton's lines, guide, key news),
 [STRONGHOLDS.md](../STRONGHOLDS.md) 7 (Stronghold 3), [BALANCE.md](../BALANCE.md) section 6 (tide charm) and 4.4 (HP).
