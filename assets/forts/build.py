@@ -503,7 +503,7 @@ def header(forts):
         for r in f.rooms:
             out.append('  // %d: %s.' % (r.n, r.name))
             out += ['  {kFort%s, %d, %d, %d, %d, %d},' % (KINDS[p.kind], p.x, p.y, p.channel, p.a, p.b) for p in r.parts]
-            water = ', %d, %d, %d, %d' % (r.water[0] + 1, *r.water[1:]) if r.water else ''
+            water = ', %d, %d, %d, %d' % (r.water[0] + 1, *r.water[1:]) if r.water else ', 0, 0, 0, 0'
             rooms.append('  {%d, %d, %d, %d, %d, %d%s},' % (r.x, r.y, r.w, r.h, first, len(r.parts), water))
             first += len(r.parts)
         out += ['};', 'static const OwFortRoom kFort%dRooms[] = {' % f.n] + rooms + ['};']

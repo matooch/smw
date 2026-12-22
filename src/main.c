@@ -1110,7 +1110,7 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
 // player 1 through all of them and touches no switch. 62 pushes the cork of room 5 off its cap, leaves, comes back and does it again.
 // c: jump until a cap throws the player up, d: walk onto one; C: come down at the column. c and C hold the jump.
 // 63 (ticket 086b), with SMW_OW_FINDFORT=3: rooms 1-7 of stronghold 3 alone, up to the shut gate. 64 is a partner who is in the
-// water or on the raft while player 1 turns the valves, and then follows.
+// water or on the raft while player 1 turns the valves, and then follows. 65 turns the first valve, leaves and comes back, twice.
 // y: the row of the next swim, s: swim to the column in that row, u: climb out of the water there.
 // 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
 static uint32 OwShaftScript(void) {
@@ -1185,6 +1185,9 @@ static uint32 OwFortScript(int script) {
     {'w', 34}, {'w', 36}, {'j', 38}, {'j', 36}, {'j', 38}, {'w', 40}, {'w', 43}, {'w', 48}, {'r', 4}, {'w', 58}, {'r', 5},
     {'w', 56}, {'j', 52}, {'u', 43}, {'w', 38}, {'r', 6}, {'w', 19}, {'r', 7}, {'w', 17}, {'w', 16}, {'w', 11}, {'j', 9}, {'j', 11}, {'j', 9}, {'w', 6}, {'t', 60},
   };
+  static const Step sunken_again[] = {
+    {'w', 2}, {'b', 0}, {'t', 14}, {'w', -3}, {'t', 12}, {'w', 2}, {'b', 0}, {'t', 5}, {'w', -3}, {'t', 12}, {'w', 2}, {'t', 5},
+  };
   static const Step again[] = {
     {'w', 33}, {'w', 38}, {'w', 42}, {'t', 12}, {'w', 38}, {'j', 35}, {'w', 30}, {'d', 28}, {'w', 33}, {'t', 60},
   };
@@ -1203,8 +1206,8 @@ static uint32 OwFortScript(int script) {
   static bool was_fast;
   bool fast;
   static int row, wet, longest;
-  const Step *steps = script == 63 ? sunken : script == 64 ? sunken_partner : script == 60 || script == 62 ? spore : script == 61 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
-  unsigned count = script == 63 ? countof(sunken) : script == 64 ? countof(sunken_partner) : script == 60 || script == 62 ? countof(spore) : script == 61 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
+  const Step *steps = script == 63 ? sunken : script == 64 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 ? spore : script == 61 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
+  unsigned count = script == 63 ? countof(sunken) : script == 64 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 ? countof(spore) : script == 61 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
   unsigned first = script == 45 ? 0 : script == 43 ? count - 4 : count;  // 40 ends by looking into the boss's room.
   if (script >= 43 && script <= 45)
     count = first + countof(ending);
@@ -1307,7 +1310,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = tick < 200 ? 0 : tick % 120 < 20 ? 1 : tick % 120 == 26 ? 0x20 : 0;
     return true;
   }
-  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 64)) {
+  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 65)) {
     *pad = script == 42 ? OwShaftScript() : OwFortScript(script);
     return true;
   }
