@@ -277,7 +277,7 @@ bool OwFortInteract(int slot, uint8_t press) {
       BossGate(f, p, r);
       return true;
     }
-    if (p->kind == kFortExit || p->kind == kFortPipe) {
+    if ((p->kind == kFortExit || p->kind == kFortPipe) && abs(dx) <= 12) {  // In front of it: the boss's gate is two tiles on.
       WarpToApron(player, f);
       Go(player);
       return true;
