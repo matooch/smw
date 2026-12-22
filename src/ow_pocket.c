@@ -168,11 +168,11 @@ int OwPocketTile(uint64_t seed, int x, int y, OwBiomeId b, int depth)
 {
 	if (b == kBiomeIdLavaLayer)
 		return LavaLayer(seed, x, y);
-	int cx, cy;
-	OwPocketCell(x, y, &cx, &cy);
-	int u = x - cx * kOwBiomePocketW, v = y - cy * kOwBiomePocketH;
+	int x0 = 0, y0 = 0;
+	OwPocketOrigin(seed, x, y, &x0, &y0);
+	int u = x - x0, v = y - y0;
 	// Vary the shapes by depth too: two pockets in one column of cells must not repeat.
-	seed += (uint64_t)cy << 32;
+	seed += (uint64_t)(y0 / kOwBiomePocketH) << 32;
 	if (depth <= kRim)
 		return (b == kBiomeIdFloodedMaze && v >= kWaterRow - 1) || (b == kBiomeIdLavaCave && v >= kLavaRow - 1)
 			? kMatStone : kOwPocketRim;

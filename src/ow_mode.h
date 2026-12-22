@@ -7,7 +7,7 @@
 #include <stdint.h>
 #include "ow_chest.h"
 #include "ow_nobuild.h"
-#include "ow_puzzle.h"
+#include "ow_fort.h"
 #include <stdbool.h>
 #include "ow_inv.h"
 #include "ow_pad.h"
@@ -65,7 +65,6 @@ typedef struct OwState {
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   OwDialogue dialogue;
   OwClaims claims;
-  OwPuzzle puzzle;
   OwNoBuild no_build;
   OwChests chests;
   uint8_t sleeping[4];       // In a village bed at night (ticket 126), indexed like claims; wakes on any button.
@@ -73,6 +72,7 @@ typedef struct OwState {
   OwBoss bosses[kOwBossSlots];  // Fights (ticket 084). Shared by the zones: a room is wider than one. Never saved to disk.
   OwBeds beds;               // Per-player bed respawn point (ticket 133), set when sleeping, used when respawning without a claim.
   OwRaids raids;
+  OwForts forts;            // Stronghold rooms, keys and lanterns (ticket 082).
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).
   OwRaider raider[12];
@@ -91,7 +91,8 @@ static inline bool OwStructSetNoBuild(int x, int y, bool on) {
 }
 
 static inline bool OwIsNoBuild(int x, int y) {
-  return OwPartAt(&g_ow.puzzle, x, y) || OwMaskHas(&g_ow.no_build, x, y);
+  int sx, sy;
+  return OwMaskHas(&g_ow.no_build, x, y) || OwFortAt(g_ow.seed, x, y, &sx, &sy);
 }
 
 // Public story API. Players are global 0..3, strongholds and keys are 1..7.
@@ -144,6 +145,7 @@ void OwShiftTestStep(void);            // SMW_OW_SHIFT_TEST: scene and shifts, o
 void OwShiftTestAfterFrame(uint32_t inputs);  // SMW_OW_SHIFT_TEST=2: the diff run.
 bool OwWalkPad(uint32_t *pad);  // SMW_OW_WALK=1: scripted pad for a long walk; false when not enabled.
 void OwBootStep(void);        // Per-frame hook: runs OwBoot on the first frame.
+bool OwSpawnEnemy(uint8_t id, int x, int y);  // Window pixels. False when no sprite slot is free.
 void OwSpawnGameStep(void);   // Per-frame hook (ticket 050): spawns enemies every 8 frames while in-level; see ow_spawn_game.c.
 
 #endif

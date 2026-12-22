@@ -1,0 +1,17 @@
+#ifndef OW_FORT_GAME_H
+#define OW_FORT_GAME_H
+
+// Strongholds in the running game (ticket 082). The rules are in ow_fort.c, the looks in ow_fort_draw.c.
+#include <stdbool.h>
+#include <stdint.h>
+
+void OwFortBoot(void);  // After the saved world is in: the strongholds' tiles follow their state again.
+void OwFortStep(void);  // Every in-level frame of every zone, after the window moved.
+bool OwFortInteract(int slot, uint8_t press);  // press: kOwActBreak, kOwActPlace. True if a part or fixture took it.
+void OwFortPush(int slot);     // The loaded player walks against push blocks.
+bool OwFortNoSprint(void);     // The loaded player is inside: running is the top speed, and there is no take-off.
+bool OwFortRespawn(int slot);  // A death inside: marks the lantern or the apron as the way back.
+bool OwFortWarpCell(int player, int *x, int *floor);  // Takes the mark, as a world cell.
+bool OwFortWall(int x, int y);  // World cell: it belongs to a stronghold or its apron, and is not a torch.
+
+#endif

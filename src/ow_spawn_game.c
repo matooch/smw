@@ -88,6 +88,14 @@ static void SpawnInSlot(int k, uint8 id, int x, int y, uint32_t frame) {
     printf("ow spawn f%u id %02x x %d y %d\n", (unsigned)frame, (unsigned)id, x, y), fflush(stdout);
 }
 
+bool OwSpawnEnemy(uint8_t id, int x, int y) {
+  uint8_t k = FindFreeNormalSpriteSlot_LowPriority();
+  if (k == 0xff)
+    return false;
+  SpawnInSlot(k, id, x, y, g_ow.clock);
+  return true;
+}
+
 // Spike 079: SMW_OW_SPAWN=id,x,y replaces random spawns with one encounter.
 // Window pixels after rebase, decimal or 0x-prefixed. Use identical settings
 // on both peers. Frame 312 falls inside the first self-check replay.

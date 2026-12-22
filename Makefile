@@ -27,7 +27,7 @@ endif
 # ROM-free unit tests: each tests/X_test.c becomes its own program, no SDL, no ROM.
 # Exclude game integration modules that need SDL or game headers.
 TESTS:=$(wildcard tests/*_test.c)
-OW_SRCS:=$(filter-out src/ow_mode.c src/ow_spawn_game.c src/ow_enemy.c src/ow_level.c src/ow_render.c src/ow_family_gfx.c src/ow_edit.c src/ow_hud.c src/ow_shift.c src/ow_saveio.c src/ow_cam.c src/ow_zones.c src/ow_folk_game.c src/ow_power.c src/ow_input.c src/ow_boss_game.c,$(wildcard src/ow_*.c))
+OW_SRCS:=$(filter-out src/ow_mode.c src/ow_spawn_game.c src/ow_fort_game.c src/ow_fort_draw.c src/ow_enemy.c src/ow_level.c src/ow_render.c src/ow_family_gfx.c src/ow_edit.c src/ow_hud.c src/ow_shift.c src/ow_saveio.c src/ow_cam.c src/ow_zones.c src/ow_folk_game.c src/ow_power.c src/ow_input.c src/ow_boss_game.c,$(wildcard src/ow_*.c))
 
 all: $(TARGET_EXEC) smw_assets.dat
 $(TARGET_EXEC): $(OBJS) $(RES)
@@ -63,11 +63,11 @@ test:
 		$(CC) -O1 -Wall -Werror -I. -Isrc $$t $(OW_SRCS) -o $$bin || exit 1; \
 		./$$bin || exit 1; \
 	done
-	@if command -v python3 >/dev/null; then echo "== tests/gfx_encode_test.py"; python3 tests/gfx_encode_test.py || exit 1; echo "== tests/ow_terrain_pack_test.py"; python3 tests/ow_terrain_pack_test.py || exit 1; fi
+	@if command -v python3 >/dev/null; then echo "== tests/gfx_encode_test.py"; python3 tests/gfx_encode_test.py || exit 1; echo "== tests/ow_terrain_pack_test.py"; python3 tests/ow_terrain_pack_test.py || exit 1; echo "== tests/ow_fort_build_test.py"; python3 tests/ow_fort_build_test.py || exit 1; fi
 
 # World preview tool (tickets 035, 056): standalone, ROM-free; not part of `all`.
-ow_preview: tools/ow_preview.c src/ow_gen2.c src/ow_biome.c src/ow_pocket.c src/ow_noise.c src/ow_rng.c src/ow_decor.c
-	$(CC) -O2 -Wall -Wextra -Werror -Isrc -o tools/ow_preview tools/ow_preview.c src/ow_gen2.c src/ow_biome.c src/ow_pocket.c src/ow_noise.c src/ow_rng.c src/ow_decor.c
+ow_preview: tools/ow_preview.c src/ow_gen2.c src/ow_biome.c src/ow_pocket.c src/ow_fort.c src/ow_noise.c src/ow_rng.c src/ow_decor.c
+	$(CC) -O2 -Wall -Wextra -Werror -Isrc -o tools/ow_preview tools/ow_preview.c src/ow_gen2.c src/ow_biome.c src/ow_pocket.c src/ow_fort.c src/ow_noise.c src/ow_rng.c src/ow_decor.c
 
 clean: clean_obj clean_gen
 clean_obj:

@@ -1,15 +1,15 @@
 #ifndef OW_SAVE_H
 #define OW_SAVE_H
 
-// Open-world save bytes (ticket 022; v2 029; v3 049; v4 102; v5 107; v6 117; v7 109b; v8 112; v9 114; v10 115; v11 132 or 131; v12 134 or 133; v13 135; v14 080; v15 081; v16 083; v17 155; v18 084; v19 160). Pure: no game headers, unit-tested in tests/ow_save_test.c.
+// Open-world save bytes (ticket 022; v2 029; v3 049; v4 102; v5 107; v6 117; v7 109b; v8 112; v9 114; v10 115; v11 132 or 131; v12 134 or 133; v13 135; v14 080; v15 081; v16 083; v17 155; v18 084; v19 160; v20 082). Pure: no game headers, unit-tested in tests/ow_save_test.c.
 // Ticket 107: a world is a folder saves/ow_<seed>/ with world.dat (the players, clock, window and the list of regions
 // that have edits) and one file per region of 8x8 chunks (256 x 256 tiles) that has edits.
 // All little-endian.
-//   world.dat:  "SMWOW", 19, seed u64, window_x0 i32, window_y0 u16, xpos u16, ypos u16, clock u32,
+//   world.dat:  "SMWOW", 20, seed u64, window_x0 i32, window_y0 u16, xpos u16, ypos u16, clock u32,
 //               4 x (item[32], count[32], selected, equip, hp), 4 x (zone+1 u8 or 0, lives u8, x0 i32, y0 u16, x u16, y u16, coins u32), 4 x (npc u32, line u32), 64 x (left i32, talks u32), next u32, 4 x (village left i32, house+1 u8), 4 x (left i32, night u32, survivors u32), forced u32,
 //               refill day u32, refill count u32, count x (x i32, y i32, day u32) [v11 refill or v12+],
 //               chest count u32, chests (x i32, y i32, item[8], count[8]) [v11 chests, v12 integration or v13+],
-//               puzzle channels and count u8, parts (x i32, y and remaining u16, kind/channel/seconds/unlocked u8) [v16+]
+//               0 u8, 0 u8 [v16+; until v20 the channels and count of 12-byte debug puzzle parts, now skipped]
 //               no-build word count u32, words (aligned x i32, y i32, bits u32) [v15+]
 //               found, beaten, castle open, 4 global player key masks (all u8, v14+, zero before that),
 //               4 x (bed x i32, bed y i32, valid u8) [v12 bed branch or v13+],
@@ -17,6 +17,7 @@
 //               gate open u8, Bowser beaten u8, mini-bosses u16, 4 x rewards taken u16 [v18+, zero before],
 //               villager count u32, villagers (left i32, died, hurt and day u32, gen u16, home u8, points[4], did[4], wound, grudge u8),
 //               standing count u32, standings (left i32, warned[4] and since[4] u32, debt[4] u8) [v19+],
+//               strongholds (OwFortPut, ow_fort.c) [v20+],
 //               region count u32, regions (rx i32, ry i32), FNV-1a 32.
 //   region:     "SMWRG", 1, seed u64, rx i32, ry i32, edit count u32, edits (x u8, y u8 inside the region, tile u8) sorted
 //               by (x, y), FNV-1a 32.
@@ -27,7 +28,7 @@
 #include <stdint.h>
 #include "ow_chest.h"
 #include "ow_nobuild.h"
-#include "ow_puzzle.h"
+#include "ow_fort.h"
 #include <stddef.h>
 #include "ow_inv.h"
 #include "ow_raid.h"
@@ -47,11 +48,11 @@ typedef struct OwPlayerRecord {
 typedef struct OwSaveData {
   OwDialogue dialogue;
   OwClaims claims;
-  OwPuzzle puzzle;
   OwNoBuild no_build;
   OwChestTable chests;
   OwRaids raids;
   OwRefill refill;     // Coin block hits awaiting the once-per-day refill (ticket 132); v11 and newer.
+  OwForts forts;       // Stronghold rooms (ticket 082); the enemies, players and warps are not saved.
   OwBeds beds;         // Per-player bed respawn points (ticket 133); v13 and the bed branch of v12.
   OwFolks folks;       // Villagers and village standings (ticket 160); v19 and newer.
   uint8_t found, beaten, castle_open, gate_open, bowser_beaten;
@@ -68,9 +69,9 @@ typedef struct OwSaveData {
   int32_t (*regions)[2];  // rx, ry; allocated by OwSaveParse (free with OwSaveFree), supplied by the caller to OwSaveSerialise.
 } OwSaveData;
 
-enum { kOwSaveVersion = 19, kOwFolkBytes = 29, kOwStandingBytes = 40, kOwBossBytes = 12, kOwMarketBytes = 4 * 2 + 8 + 16 * kOwTalkSites, kOwPartBytes = 12, kOwMaskBytes = 12, kOwStoryBytes = 7, kChestBytes = 8 + 2 * kChestSlots, kOwRaidBytes = kRaidSites * 12 + 4, kOwClaimBytes = 4 * 5, kOwDialogueBytes = 4 * 8 + kOwTalkSites * 8 + 4, kOwRecordBytes = 16, kOwRegionVersion = 1, kOwV4MaxEdits = 16384, kOwRegionMaxEdits = kOwRegionTiles * kOwRegionTiles,
+enum { kOwSaveVersion = 20, kOwFolkBytes = 29, kOwStandingBytes = 40, kOwBossBytes = 12, kOwMarketBytes = 4 * 2 + 8 + 16 * kOwTalkSites, kOwPartBytes = 12, kOwMaskBytes = 12, kOwStoryBytes = 7, kChestBytes = 8 + 2 * kChestSlots, kOwRaidBytes = kRaidSites * 12 + 4, kOwClaimBytes = 4 * 5, kOwDialogueBytes = 4 * 8 + kOwTalkSites * 8 + 4, kOwRecordBytes = 16, kOwRegionVersion = 1, kOwV4MaxEdits = 16384, kOwRegionMaxEdits = kOwRegionTiles * kOwRegionTiles,
        kOwRefillHeadBytes = 8, kOwRefillEntryBytes = 12, kOwBedEntryBytes = 9, kOwBedBytes = 4 * kOwBedEntryBytes,
-       kOwWorldFileMax = 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + kOwRefillN * kOwRefillEntryBytes + 4 + kChestMax * kChestBytes + 2 + kPuzzleMax * kOwPartBytes + 4 + kOwMaskWords * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + 4 + kFolkMax * kOwFolkBytes + 4 + kStandingMax * kOwStandingBytes + 4 + 4 };  // Plus 8 bytes a region.
+       kOwWorldFileMax = 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + kOwRefillN * kOwRefillEntryBytes + 4 + kChestMax * kChestBytes + 2 + kFortSaveBytes + 4 + kOwMaskWords * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + 4 + kFolkMax * kOwFolkBytes + 4 + kStandingMax * kOwStandingBytes + 4 + 4 };  // Plus 8 bytes a region.
 enum { kOwRegionFileMax = 5 + 1 + 8 + 4 + 4 + 4 + kOwRegionMaxEdits * 3 + 4 };
 
 // Writes world.dat; returns its size, or 0 if cap is too small.
