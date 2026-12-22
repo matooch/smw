@@ -36,15 +36,20 @@ int main(void) {
 	CHECK(OwClaim(&a.claims, 1, &v, v.houses[1].left) && a.claims.house[1] == 2);
 	a.dialogue.player[2] = (OwTalk){123, kOwSell, 17};
 	a.dialogue.left[0] = -42, a.dialogue.count[0] = 7, a.dialogue.next = 1;
+	a.refill.day = 7;  // Ticket 132: three coin block hits awaiting the refill.
+	OwRefillAdd(&a.refill, -1234, 56, 7);
+	OwRefillAdd(&a.refill, 0, 300, 6);
+	OwRefillAdd(&a.refill, 999999, -2, 7);
 	a.player[1] = (OwPlayerRecord){ 3, 4, -1024, 88, 123, 234, 0x87654321u };
 	a.player[3].coins = 100;
 	a.nregions = 2, a.regions = regs;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + 4 + 16 + 4);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(!memcmp(&a.raids, &b.raids, sizeof(a.raids)));
 	CHECK(!memcmp(&a.claims, &b.claims, sizeof(a.claims)));
+	CHECK(!memcmp(&a.refill, &b.refill, sizeof(a.refill)));  // Round trip: day, count and the three entries.
 	CHECK(!memcmp(&a.dialogue, &b.dialogue, sizeof(a.dialogue)));
 	CHECK(b.player[1].zone == 3 && b.player[1].lives == 4 && b.player[1].x0 == -1024 && b.player[1].y == 234);
 	CHECK(b.player[1].coins == 0x87654321u && b.player[3].coins == 100);
@@ -55,27 +60,31 @@ int main(void) {
 	uint8_t again[sizeof(buf)];
 	CHECK(OwSaveSerialise(&b, again, sizeof(again)) == n && !memcmp(buf, again, n));  // Same data, same bytes.
 	OwSaveFree(&b);
-	// Rebuild v9 without raids, v8 without claims, v7 without dialogue and v6 without coins.
-	for (int version = 6; version <= 9; version++) {
+	// Rebuild v10 without the refill table, v9 without raids, v8 without claims, v7 without dialogue and v6 without coins.
+	for (int version = 6; version <= 10; version++) {
 		size_t start = 28 + 4 * 67, stride = version == 6 ? 12 : 16;
 		size_t dialogue = (version >= 8 ? kOwDialogueBytes : 0) + (version >= 9 ? kOwClaimBytes : 0);
-		size_t len = n - kOwRaidBytes - (kOwClaimBytes + kOwDialogueBytes - dialogue) - 4 * (16 - stride);
+		size_t refill = kOwRefillHeadBytes + 3 * kOwRefillEntryBytes;
+		size_t len = n - refill - (version >= 10 ? 0 : kOwRaidBytes) - (kOwClaimBytes + kOwDialogueBytes - dialogue) - 4 * (16 - stride);
+		size_t mid = dialogue + (version >= 10 ? kOwRaidBytes : 0);
 		again[5] = version;
 		for (int i = 0; i < 4; i++)
 			memcpy(again + start + stride * i, buf + start + 16 * i, stride);
-		memcpy(again + start + 4 * stride, buf + start + 64, dialogue);
-		memcpy(again + start + 4 * stride + dialogue, buf + start + 64 + kOwRaidBytes + kOwClaimBytes + kOwDialogueBytes,
-		       len - start - 4 * stride - dialogue);
+		memcpy(again + start + 4 * stride, buf + start + 64, mid);
+		memcpy(again + start + 4 * stride + mid, buf + start + 64 + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + refill,
+		       len - start - 4 * stride - mid);
 		uint32_t h = 2166136261u;
 		for (size_t i = 0; i < len - 4; i++) h = (h ^ again[i]) * 16777619u;
 		for (int i = 0; i < 4; i++) again[len - 4 + i] = (uint8_t)(h >> (8 * i));
 		CHECK(OwSaveParse(again, len, 1234, &b) == NULL);
 		CHECK(b.player[1].x0 == -1024 && b.player[1].y == 234 && b.nregions == 2);
-		CHECK(!b.raids.sites[1].night);
-		CHECK(b.claims.house[2] == (version == 9 ? a.claims.house[2] : 0));
+		if (version >= 10) CHECK(b.raids.sites[1].night == 4);  // v10 has raids.
+		else CHECK(!b.raids.sites[1].night);
+		CHECK(b.claims.house[2] == (version >= 9 ? a.claims.house[2] : 0));
 		if (version >= 8) CHECK(!memcmp(&a.dialogue, &b.dialogue, sizeof(a.dialogue)));
 		else CHECK(!b.dialogue.player[2].line && !b.dialogue.next && !b.dialogue.count[0]);
 		for (int i = 0; i < 4; i++) CHECK(b.player[i].coins == (version == 6 ? 0 : a.player[i].coins));
+		CHECK(!b.refill.count && !b.refill.day);  // Ticket 132: an older save loads with an empty refill table.
 		OwSaveFree(&b);
 	}
 	// Rejections: wrong seed, every truncation, trailing byte, any single flipped byte, empty.
@@ -84,7 +93,7 @@ int main(void) {
 	CHECK(OwSaveParse(buf, n + 1, 1234, &b) != NULL);
 	for (size_t i = 0; i < n; i++) { buf[i] ^= 0x40; CHECK(OwSaveParse(buf, n, 1234, &b) != NULL); buf[i] ^= 0x40; }
 	CHECK(OwSaveParse(NULL, 0, 1234, &b) != NULL);
-	// Versions 1-3 are refused with their own reason, 11 is unknown; a window row past the world's last is refused.
+	// Versions 1-3 are refused with their own reason, 12 is unknown; a window row past the world's last is refused.
 	{
 		uint8_t old[sizeof(buf)];
 		memcpy(old, buf, n);
@@ -93,7 +102,7 @@ int main(void) {
 			const char *why = OwSaveParse(old, n, 1234, &b);
 			CHECK(why && strstr(why, "older version"));
 		}
-		old[5] = 11;
+		old[5] = 12;
 		CHECK(OwSaveParse(old, n, 1234, &b) && strstr(OwSaveParse(old, n, 1234, &b), "unknown"));
 		a.window_y0 = 600;
 		n = OwSaveSerialise(&a, buf, sizeof(buf));
