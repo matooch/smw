@@ -3,7 +3,10 @@
 #include "ow_blob.h"
 #include "ow_gen2.h"
 #include "ow_matdraw.h"
+#include <stdlib.h>
+#include <string.h>
 
+static int s_cache_enabled;
 static int s_state;  // 0 untried, 1 ready, -1 failed
 static uint8_t s_px[kMatEnd][OW_TERRAIN_FRAMES][256];  // pixel indices 0..7 of each 16x16 frame
 static uint16_t s_col[kMatEnd][8];                     // 0x8000 | BGR555; [0] unused
@@ -58,6 +61,8 @@ int OwTerrainRenderReady(void) {
                    &s_px[k][f][(q & 1) * 8 * 16 + (q >> 1) * 8]);
       }
   }
+  const char *setting = getenv("SMW_OW_TERRAIN_CACHE");
+  s_cache_enabled = !setting || strcmp(setting, "0");
   s_state = 1;
   return 1;
 }
@@ -105,21 +110,32 @@ static int Field(OwTerrainCellFn cell, int x, int y) {
   return winner;
 }
 
-int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *out) {
-  int tx = wx >> 4, ty = wy >> 4, id = cell(tx, ty);
-  if (id == kOwTerrainOutOfRange)
-    id = kMatStone;
-  // The overhang is visual only. Neighbour reads work across chunk seams.
-  if (id == kMatAir && (cell(tx - 1, ty) == kMatCap || cell(tx + 1, ty) == kMatCap))
-    id = kMatCap;
-  if (id <= kMatAir || (!OwNaturalMaterial(id) && id < kMatPlank) || id > kMatCap || !OwTerrainRenderReady())
-    return 0;
-  int north = cell(tx, ty - 1), e = cell(tx + 1, ty), s = cell(tx, ty + 1), w = cell(tx - 1, ty);
-  int ne = cell(tx + 1, ty - 1), se = cell(tx + 1, ty + 1), sw = cell(tx - 1, ty + 1), nw = cell(tx - 1, ty - 1);
-  uint8_t mask = OwBlobMask(north, e, s, w, ne, se, sw, nw);
-  if (id == kMatCap)
-    mask = OwBlobMask(0, e == kMatCap || s == kMatStalk, 0, w == kMatCap || s == kMatStalk, 0, 0, 0, 0);
-  int frame = OwBlobFrame(mask, tx, ty);
+// World coordinates determine both the variant and the seam noise. The raw
+// 3x3 neighbourhood determines occupancy, overhangs and blend families, even
+// for the one-pixel rim (Field samples towards the centre at a shared edge).
+// Material IDs select immutable decoded packs and palettes for this process.
+typedef struct {
+  int tx, ty;
+  uint8_t materials[9];
+  uint16_t pixels[16 * 16];
+} TerrainCell;
+
+static TerrainCell s_cache[32][128];  // Direct mapped by position, render only.
+
+// Only skip validation for subsequent runs of a cell in the same draw.
+// Standalone callers and the first run after a rollback always check the key.
+static OwTerrainCellFn s_reader;
+static uint8_t s_checked[32][128];
+
+int OwTerrainBeginDraw(OwTerrainCellFn cell) {
+  s_reader = cell;
+  memset(s_checked, 0, sizeof(s_checked));
+  return s_cache_enabled;
+}
+
+static void ComposeRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *out,
+                       int id, int frame, int north, int blend) {
+  int tx = wx >> 4, ty = wy >> 4;
   const uint8_t *own = s_px[id][frame];
   int ox = wx & 15, oy = wy & 15;
   for (int i = 0; i < n; ++i)
@@ -131,13 +147,9 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
     for (int i = 0; i < n; ++i)
       if (!out[i]) out[i] = s_col[kMatBackWall][wall[oy * 16 + ox + i]];
   }
+  if (!blend)
+    return;
   int a = Family(id);
-  if (!Blends(a))
-    return 1;
-  int other = a == kMatDirt ? kMatStone : kMatDirt;
-  if (Family(north) != other && Family(e) != other && Family(s) != other && Family(w) != other &&
-      Family(ne) != other && Family(se) != other && Family(sw) != other && Family(nw) != other)
-    return 1;
   int interior = OwBlobFrame(255, tx, ty);
   for (int i = 0; i < n; ++i) {
     int x = wx + i, y = wy, t = Field(cell, x, y);
@@ -159,5 +171,52 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
     else if ((en || el) && Noise(x >> 1, y >> 1) % 3 != 0)
       out[i] = s_col[t][4];
   }
+}
+
+static int CopyRun(const TerrainCell *entry, int wx, int wy, int n, uint16_t *out) {
+  memcpy(out, entry->pixels + (wy & 15) * 16 + (wx & 15), n * sizeof(*out));
   return 1;
+}
+
+int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *out) {
+  int tx = wx >> 4, ty = wy >> 4;
+  TerrainCell *entry = &s_cache[ty & 31][tx & 127];
+  uint8_t *checked = &s_checked[ty & 31][tx & 127];
+  int same = entry->tx == tx && entry->ty == ty;
+  if (same && *checked && cell == s_reader)
+    return CopyRun(entry, wx, wy, n, out);
+  int center = cell(tx, ty);
+  int id = center;
+  if (id == kOwTerrainOutOfRange)
+    id = kMatStone;
+  // The overhang is visual only. Neighbour reads work across chunk seams.
+  if (id == kMatAir && (cell(tx - 1, ty) == kMatCap || cell(tx + 1, ty) == kMatCap))
+    id = kMatCap;
+  if (id <= kMatAir || (!OwNaturalMaterial(id) && id < kMatPlank) || id > kMatCap || !OwTerrainRenderReady())
+    return 0;
+  int north = cell(tx, ty - 1), e = cell(tx + 1, ty), s = cell(tx, ty + 1), w = cell(tx - 1, ty);
+  int ne = cell(tx + 1, ty - 1), se = cell(tx + 1, ty + 1), sw = cell(tx - 1, ty + 1), nw = cell(tx - 1, ty - 1);
+  // A rendered cell always has a nonzero centre or a neighbouring cap,
+  // so a zero-initialized entry cannot match, even at (0, 0).
+  *checked = s_cache_enabled && cell == s_reader;
+  uint8_t materials[9] = {center, north, e, s, w, ne, se, sw, nw};
+  if (s_cache_enabled && same && !memcmp(entry->materials, materials, sizeof(materials)))
+    return CopyRun(entry, wx, wy, n, out);
+  uint8_t mask = OwBlobMask(north, e, s, w, ne, se, sw, nw);
+  if (id == kMatCap)
+    mask = OwBlobMask(0, e == kMatCap || s == kMatStalk, 0, w == kMatCap || s == kMatStalk, 0, 0, 0, 0);
+  int frame = OwBlobFrame(mask, tx, ty);
+  int a = Family(id), other = a == kMatDirt ? kMatStone : kMatDirt;
+  int blend = Blends(a) && (Family(north) == other || Family(e) == other || Family(s) == other || Family(w) == other ||
+                            Family(ne) == other || Family(se) == other || Family(sw) == other || Family(nw) == other);
+  if (!s_cache_enabled) {
+    ComposeRun(cell, wx, wy, n, out, id, frame, north, blend);
+    return 1;
+  }
+  entry->tx = tx;
+  entry->ty = ty;
+  memcpy(entry->materials, materials, sizeof(materials));
+  for (int row = 0; row < 16; ++row)
+    ComposeRun(cell, tx * 16, ty * 16 + row, 16, entry->pixels + row * 16, id, frame, north, blend);
+  return CopyRun(entry, wx, wy, n, out);
 }

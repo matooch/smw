@@ -5,6 +5,7 @@
 #include "ow_matdraw.h"
 #include "ow_terrain_pack.h"
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 // Spike 066: the extended terrain layer is a pure function of the cells. Runs from the repo root (assets/ow_terrain.dat).
@@ -74,6 +75,41 @@ static void CheckFurniture(void) {
 	}
 }
 
+// A solid-to-solid edit leaves the blob mask unchanged but moves the seam.
+// Reverting the edit must also restore every pixel, including partial runs.
+static int reads;
+static int Neighbour(int x, int y) {
+	++reads;
+	return x == 1 && y == 0 ? material : kMatStone;
+}
+
+static void CheckSeamEdit(void) {
+	uint16_t original[256], edited[256], restored[256];
+	material = kMatDirt;
+	OwTerrainBeginDraw(Neighbour);
+	for (int y = 0; y < 16; ++y)
+		CHECK(OwTerrainRenderRun(Neighbour, 0, y, 16, original + 16 * y));
+	if (OwTerrainBeginDraw(Neighbour)) {
+		reads = 0;
+		for (int y = 0; y < 16; ++y)
+			CHECK(OwTerrainRenderRun(Neighbour, 0, y, 16, restored + 16 * y));
+		CHECK(reads == 9);  // One neighbourhood validation, no blend field sampling.
+		CHECK(memcmp(original, restored, sizeof(original)) == 0);
+	}
+	material = kMatStone;
+	OwTerrainBeginDraw(Neighbour);
+	for (int y = 0; y < 16; ++y)
+		CHECK(OwTerrainRenderRun(Neighbour, 0, y, 16, edited + 16 * y));
+	CHECK(memcmp(original, edited, sizeof(original)) != 0);
+	material = kMatDirt;
+	OwTerrainBeginDraw(Neighbour);
+	for (int y = 0; y < 16; ++y) {
+		CHECK(OwTerrainRenderRun(Neighbour, 5, y, 11, restored + 16 * y + 5));
+		CHECK(OwTerrainRenderRun(Neighbour, 0, y, 5, restored + 16 * y));
+	}
+	CHECK(memcmp(original, restored, sizeof(original)) == 0);
+}
+
 int main(void) {
 	static uint16_t a[256 * 224], b[256 * 224];
 	uint16_t air[16];
@@ -82,6 +118,7 @@ int main(void) {
 	CHECK(OwTerrainRenderReady());
 	CheckMaterials();
 	CheckFurniture();
+	CheckSeamEdit();
 	CHECK(OwTerrainRenderRun(Cell, 0, 0, 8, air) == 0);  // Sky.
 	g_mode = 1;
 	Frame(a); Frame(b);
