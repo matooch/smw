@@ -20,18 +20,24 @@ typedef enum OwTile {
 	kOwPlank = kMatPlank, kOwRoof, kOwBackWall, kOwDoor, kOwBed, kOwChest, kOwVillageBench, kOwStalk, kOwCap,
 	kOwCoinBlock = kMatCoinBlock, kOwUsedBlock = kMatUsedBlock,
 	kOwTuft = kMatTuft, kOwPlant = kMatPlant, kOwBush,
-	kOwWater = kMatWater, kOwLava, kOwLedge
+	kOwWater = kMatWater, kOwLava, kOwLedge,
+	kOwCoin = kMatCoin
 } OwTile;
 
 static inline int OwPassable(int t) {
 	return t == kOwAir || t == kMatWood || (t >= kMatLamp && t <= kMatRope) || t == kOwTorch || OwFoliage(t) || OwLiquid(t) ||
-	       t == kMatLedge || (t >= kOwBackWall && t <= kOwCap);
+	       OwOneWay(t) || OwHillBody(t) || t == kMatLeaf || t == kMatCoin || (t >= kOwBackWall && t <= kOwCap);
+}
+
+// Scenery a player reaches through, digs past and builds over, like air.
+static inline int OwAirLike(int t) {
+	return t == kOwAir || OwLiquid(t) || OwHillBody(t) || t == kOwCoin;
 }
 
 // Ground or side walls carry a torch. A neighbouring back wall can
 // anchor it in any direction. Other walk-through props never support it.
 static inline int OwTorchSupported(int left, int right, int above, int below) {
-	return !OwPassable(left) || !OwPassable(right) || !OwPassable(below) || below == kMatLedge ||
+	return !OwPassable(left) || !OwPassable(right) || !OwPassable(below) || OwOneWay(below) ||
 	       left == kOwBackWall || right == kOwBackWall || above == kOwBackWall || below == kOwBackWall;
 }
 

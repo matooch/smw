@@ -196,7 +196,7 @@ static void PuzzleRoom(void) {
 
 static bool CanStand(int x, int y) {  // For SMW_OW_FINDBIOME.
   uint8_t t = OwGenTile(g_ow.seed, x, y), up = OwGenTile(g_ow.seed, x, y - 1);
-  return (!OwPassable(t) || t == kOwLedge) && OwPassable(up) && up != kOwLedge && up != kOwLava;
+  return (!OwPassable(t) || OwOneWay(t)) && OwPassable(up) && !OwOneWay(up) && up != kOwLava;
 }
 
 void OwBoot(void) {

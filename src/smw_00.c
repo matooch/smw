@@ -3344,6 +3344,9 @@ void sub_C077(GenTileArgs *gta) {  // 00c077
   uint16 v0 = blocks_ypos & 0x1F0 | ((uint8)blocks_xpos >> 4);
   uint16 v1 = blocks_map16_to_generate;
   uint8 *v2 = gta->ptr_lo_map16_data + v0;
+  // A coin taken in the open world (ticket 164): the other zones and the save hear of it, as of a spent block below.
+  if (g_ow.active && !(uint8)misc_current_layer_being_processed && (v2[0] | v2[0x10000] << 8) == 0x2b)
+    OwZonesNoteEdit(g_ow.window_x0 + (blocks_xpos >> 4), g_ow.window_y0 + (blocks_ypos >> 4), kOwAir);
   if (g_lunar_magic)
     v2[0x10000] = 0;
   else

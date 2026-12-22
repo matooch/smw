@@ -294,12 +294,27 @@ int OwCavern(uint64_t seed, int x, int y)
 // long enough to reach the first cave (>= 15 rows deep, spec). The count,
 // columns and winding all come from hashes of (seed, band), so any chunk
 // call carves the same shafts regardless of call order.
+static int GenShaftColumn(uint64_t seed, int band, int k)
+{
+	return band * kGenBand + (int)(OwHash3(seed + 0x13198A2Eu, band, 1 + k) % (uint32_t)kGenBand);
+}
+
+int OwShaftNear(uint64_t seed, int x, int d)
+{
+	for (int band = GenFloorDiv(x - d, kGenBand); band <= GenFloorDiv(x + d, kGenBand); band++)
+		for (int k = 0; k <= (int)(OwHash3(seed + 0x13198A2Eu, band, 0) % 2u); k++) {
+			int col = GenShaftColumn(seed, band, k);
+			if (x >= col - d && x <= col + d) return 1;
+		}
+	return 0;
+}
+
 static int GenShaftCarve(uint64_t seed, int x, int y, int surf)
 {
 	int band = GenFloorDiv(x, kGenBand);  // Floor: no mirror symmetry at x = 0 (054).
 	int count = 1 + (int)(OwHash3(seed + 0x13198A2Eu, band, 0) % 2u);
 	for (int k = 0; k < count; k++) {
-		int col = band * kGenBand + (int)(OwHash3(seed + 0x13198A2Eu, band, 1 + k) % (uint32_t)kGenBand);
+		int col = GenShaftColumn(seed, band, k);
 		int top = OwSurface2(seed, col);
 		if (y < top || y >= top + kGenShaftLen)
 			continue;

@@ -80,12 +80,22 @@ static bool TorchSupport(int wx, int y) {
                           OwTileAt(wx, y - 1), OwTileAt(wx, y + 1));
 }
 
+// What shows when the tile at (x, y) goes: the hill it stood in front of, else air.
+static uint8_t Behind(int wx, int y) {
+  uint8_t up = OwTileAt(wx, y - 1), left = OwTileAt(wx - 1, y);
+  if (g_ow.window_y0 + y >= OwSurface2(g_ow.seed, wx)) return kOwAir;
+  if (OwHillTop(up)) return up + kMatHill - kMatHillTop;
+  if (OwHillBody(up)) return up;
+  return OwHillBody(left) && OwTileAt(wx + 1, y) == left ? left : kOwAir;
+}
+
 // A blast or a detached torch can cross the edge of the live table.
 static bool ClearTile(int x, int y) {
-  if ((unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH)
-    return OwApplyTile(x, y, kMap16Blank);
   int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
-  OwStoreSet(&g_ow.edits, wx, wy, OwGenTile(g_ow.seed, wx, wy) == kOwAir ? kOwNoEdit : kOwAir);
+  uint8_t tile = Behind(wx, y);
+  if ((unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH)
+    return OwApplyTile(x, y, OwTileToMap16(tile));
+  OwStoreSet(&g_ow.edits, wx, wy, OwGenTile(g_ow.seed, wx, wy) == tile ? kOwNoEdit : tile);
   return true;
 }
 
@@ -141,10 +151,10 @@ static int AimTile(int tx, int ty) {
   return (tx >> 4) * 0x1b0 + ty * 16 + (tx & 15);
 }
 
-// True when the aim tile is solid (anything but the blank tile 0x25 and the liquids, which a placed block replaces).
+// True when the aim tile is solid (anything but the blank tile 0x25 and what a placed block replaces).
 static bool AimSolid(int o) {
   return o >= 0 && (blocks_map16_table_lo[o] != 0x25 || blocks_map16_table_hi[o] != 0) &&
-         !OwLiquid(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8));
+         !OwAirLike(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8));
 }
 
 static bool BlockSupport(int x, int y) {
