@@ -995,10 +995,11 @@ static void OwDeviceScript(unsigned tick) {
   }
 }
 
-// Ticket 160. All start in a village with the trader's favourite in slot 1, a copper sword in slot 2 and 500 coins; use SMW_OW_LOG=1.
+// Ticket 160. All start in a village with the trader's favourite in slot 1, a copper sword, a boomerang and bombs after it and 500 coins; use SMW_OW_LOG=1.
 // SMW_OW_SCRIPT=50: every 400 frames talk to the trader, look at the shop, buy once and give a gift
 //   (SMW_OW_CLOCK_JUMP=520:36000,920:36000,... for a new day each time); prints the points and a price.
-// SMW_OW_SCRIPT=51: click the trader with the sword (nothing may happen), hit once and again with Down held, get chased, pay.
+// SMW_OW_SCRIPT=51: click the trader with the sword (nothing may happen), hit once and again with Down held, get chased, pay,
+//   throw a boomerang at him, set a bomb beside him.
 // SMW_OW_SCRIPT=52: stand by while a raid comes (SMW_OW_RAID=1 SMW_OW_CLOCK=21000 SMW_OW_FRAIL=9), then visit whoever moved in.
 // SMW_OW_SCRIPT=53: online: the host turns the village against itself and stays, the joiner keeps trading.
 static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
@@ -1074,6 +1075,14 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
         *pad = kNext;
         if (!talk->line) go = true;
       }
+    } else if (stage == 6 || stage == 7) {  // At peace again: a boomerang passes through him, a bomb is a first blow.
+      if (wait < 10) *pad = wait == 5 ? (stage - 3) * kPadSlot : 0;
+      else if (wait < 20 && abs(dx) > 14) *pad = dx > 0 ? kRight : kLeft, since = tick - 10;
+      else if (wait == 20 && stage == 6) *pad = kPadBreak;
+      else if (wait == 20) OwPadAim(&g_script_aim, dx > 0 ? -2 : 2, 0, 0, 0), *pad = kPadPlace;  // On him it would be a talk.
+      else if (wait == 260 && stage == 7 && a->hp == a->hp_max) since = tick;  // He walked away from the bomb.
+      else if (wait == 260) printf("ow folk t%u: after a plain %s hp %d/%d warned %d hostile %d\n", tick, stage == 6 ? "boomerang" : "bomb", a->hp, a->hp_max,
+                                   OwWarned(&g_ow.folks, player, town->left, g_ow.clock), OwHostile(&g_ow.folks, player, town->left)), go = true;
     }
     if (go) stage++, since = tick;
     fflush(stdout);

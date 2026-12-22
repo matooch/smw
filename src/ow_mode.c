@@ -311,12 +311,14 @@ void OwBoot(void) {
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
       g_ow.spawn_x = v.houses[1].left + 2;
     }
-    if (script >= 50 && script <= 53) {  // Ticket 160: the trader's favourite in slot 0, a sword in slot 1, money.
+    if (script >= 50 && script <= 53) {  // Ticket 160: the trader's favourite in slot 0, a sword, a boomerang, bombs and money.
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
       OwPersona who = OwPersonaOf(g_ow.seed, v.left, 0, v.count > 5 ? 5 : v.count, 0);
       for (int p = 0; p < 4; p++) {
         for (int i = 0; i < 20; i++) OwInvAdd(&g_ow.inv[p], who.likes);
         g_ow.inv[p].item[1] = kOwItemCopperSword, g_ow.inv[p].count[1] = 1;
+        g_ow.inv[p].item[2] = kOwItemBoomerang, g_ow.inv[p].count[2] = 1;
+        g_ow.inv[p].item[3] = kOwItemBomb, g_ow.inv[p].count[3] = 5;
         g_ow.coins[p] = 500;
       }
     }
