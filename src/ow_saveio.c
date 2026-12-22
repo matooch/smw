@@ -157,6 +157,7 @@ void OwSaveBoot(void) {
   g_ow.story.gate_open = g_loaded.gate_open;
   g_ow.story.bowser_beaten = g_loaded.bowser_beaten;
   g_ow.story.minis = g_loaded.minis;
+  g_ow.story.key_clock = g_loaded.key_clock;
   memcpy(g_ow.story.rewards, g_loaded.rewards, sizeof(g_loaded.rewards));
   g_ow.dialogue = g_loaded.dialogue;
   uint8_t spare = g_ow.folks.spare;  // The host's setting, not the world's.
@@ -223,6 +224,7 @@ void OwSaveWrite(void) {
   d.gate_open = g_ow.story.gate_open;
   d.bowser_beaten = g_ow.story.bowser_beaten;
   d.minis = g_ow.story.minis;
+  d.key_clock = g_ow.story.key_clock;
   memcpy(d.rewards, g_ow.story.rewards, sizeof(d.rewards));
   for (int p = 0; p < 4; p++)
     d.player[p].keys = g_ow.story.keys[p];

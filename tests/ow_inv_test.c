@@ -1,6 +1,7 @@
 #include "test.h"
 #include "ow_craft.h"
 #include "ow_inv.h"
+#include "ow_items.h"
 #include <string.h>
 
 // Feeds `n` frames of the same held bits.
@@ -147,6 +148,19 @@ TEST_MAIN(
 		armor.cursor = 34;
 		OwInvPick(&armor);
 		CHECK(armor.vest == 81 + tier && OwArmor(&armor) == (tier == 4 ? 7 : tier + 2));
+	}
+	// Accessories: two worn, never two of a kind; other things stay in the hand.
+	{
+		OwInv w = {0};
+		CHECK(OwInvWear(&w, kOwItemHeavyBoots) && w.acc[0] == kOwItemHeavyBoots && OwWears(&w, kOwItemHeavyBoots) && !w.item[0]);
+		CHECK(OwInvWear(&w, kOwItemHeavyBoots) && !w.acc[1] && w.item[0] == kOwItemHeavyBoots);  // A second pair goes in the bag.
+		w.cursor = 0; OwInvPick(&w);
+		w.cursor = 36; OwInvPick(&w); CHECK(!w.acc[1] && w.hcount == 1);
+		w.cursor = 34; OwInvPick(&w); CHECK(!w.vest && w.hcount == 1);
+		w.cursor = 35; OwInvPick(&w); CHECK(w.acc[0] == kOwItemHeavyBoots && w.hcount == 1);
+		OwInvReturnHeld(&w); OwInvPick(&w); CHECK(!w.acc[0] && !OwWears(&w, kOwItemHeavyBoots) && w.hitem == kOwItemHeavyBoots);
+		w.cursor = 36; OwInvPick(&w); CHECK(w.acc[1] == kOwItemHeavyBoots && !w.hcount);
+		OwInvCursor(&w, 1, 0); CHECK(w.cursor == 32);
 	}
 	// The recipe cursor wraps over the recipe count, both ways.
 	OwInvRecipeMove(&v, 1); CHECK(v.rcursor == 1);

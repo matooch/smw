@@ -546,6 +546,36 @@ void OwWriteCastleTile(int wx, int wy, bool solid) {
   if (!solid) DetachTorches(-1, x, y);
 }
 
+// Heavy boots: Down in the air drops the player, who breaks the soft blocks under both feet. With a block in hand and no
+// pointer, Down on the way up is how to build under yourself, so it stays that.
+static void Pound(int player) {
+  OwInv *v = &g_ow.inv[player];
+  if (v->pound && !player_in_air_flag) {
+    int tx = player_xpos >> 4, ty = (player_ypos + 32) >> 4;
+    io_sound_ch3 = 9;
+    for (int x = tx; x <= tx + 1; x++) {
+      int o = AimTile(x, ty);
+      if (!AimSolid(o) || !OwEditAllowed(player, x, ty)) continue;
+      uint8_t tile = OwMineAs(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8));
+      if ((OwItem(tile)->dig_groups & OwItem(kOwItemCopperShovel)->tool.fast_groups) && BreakTile(player, x, ty))
+        OwInvAdd(v, tile);
+    }
+    v->pound = 0;
+    if (OwMineLog())
+      printf("ow pound p%d lands at %d,%d\n", player, tx, ty), fflush(stdout);
+    return;
+  }
+  if (!player_in_air_flag || player_swimming_flag || player_climbing_flag || player_cape_flying_phase ||
+      player_riding_yoshi_flag || v->open || !OwWears(v, kOwItemHeavyBoots) || (v->pound && (int8)player_yspeed < 0)) {
+    v->pound = 0;  // Also after a bounce off someone's head.
+    return;
+  }
+  if ((io_controller_press1 & 4) && (g_ow.acts[player].aimed || !OwItemIsBlock(OwInvSelectedItem(v)) || (int8)player_yspeed >= 0))
+    v->pound = 1;
+  if (v->pound)
+    player_xspeed = 0, player_yspeed = 64;
+}
+
 void OwPlayerEdit(int player) {
   OwBossPlayer(player);
   StepThrows(player);
@@ -559,6 +589,7 @@ void OwPlayerEdit(int player) {
     return;
   }
   if (!g_ow.inv[player].open) OwFortPush(player);
+  Pound(player);
   if (player_current_power_up == 2 && timer_active_cape_spin) {
     CutFoliage(player, (OwToolRect){player_xpos - 16, player_ypos + 8, 48, 24});
     OwBossToolHit(player, kOwItemCape, player_xpos - 16, player_ypos + 8, 48, 24);

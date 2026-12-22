@@ -14,7 +14,7 @@ static const char *const kLines[kOwLineEnd] = {
   "My first pick is still\nstuck in the ceiling.",
   "Copper bends. Iron holds.",
   "Stand back from the sparks!",
-  "The nearest minion boss?\nStill charting that trail.",
+  "Feel that chill? The world\nis losing its warmth.",
   "Mark your way back home.",
   "Hold down when you hand it\nover, and it's a gift.",
   "The hills look different\nby moonlight.",
@@ -102,6 +102,7 @@ static const char *const kLines[kOwLineEnd] = {
   [kOwFineLine] = "Pay {n} coins and we'll\ncall it even?",
   [kOwPoorLine] = "That's not enough.\nWe want {n} coins.",
   [kOwPaidLine] = "You paid. Fine.\nWe're watching you.",
+  [kOwFortLine] = "Next is {fort}.\n{n} {way}, {deep}.",
 };
 
 const char *OwTalkText(uint32_t line) {
@@ -113,7 +114,8 @@ void OwTalkFill(char *out, size_t size, const char *text, const OwTalkWords *w) 
   char number[12];
   snprintf(number, sizeof(number), "%u", (unsigned)w->n);
   const struct { const char *token, *value; } words[] = {
-    {"{town}", w->town}, {"{name}", w->name}, {"{n}", number}, {"{gift}", w->gift}, {"{hate}", w->hate}};
+    {"{town}", w->town}, {"{name}", w->name}, {"{n}", number}, {"{gift}", w->gift}, {"{hate}", w->hate},
+    {"{fort}", w->fort}, {"{way}", w->way}, {"{deep}", w->deep}};
   while (*text && n + 1 < size) {
     const char *value = NULL;
     for (size_t i = 0; *text == '{' && i < sizeof(words) / sizeof(*words); i++)
@@ -133,6 +135,7 @@ static int Greeting(const OwNpc *npc, const OwTalkMood *mood, uint32_t n) {
   const uint8_t *trait = mood->who.trait;
   int role = 1 + npc->role * kOwGreetings, first = kOwTraitLine + 2 * trait[0], second = kOwTraitLine + 2 * trait[1];
   if (mood->newcomer) return kOwNewcomerLine;
+  if (mood->news && mood->keys % 3 == 1) return kOwKeyLine + 3 * trait[0] + mood->keys / 3;  // There are lines for keys 1, 4 and 7.
   if (mood->level == kLevelStranger) return n & 1 ? role + n / 2 % kOwGreetings : first + (n >> 1 & 1);
   switch (n % 9) {
     case 0: return mood->keys ? kOwKeyLine + 3 * trait[0] + (mood->keys >= 7 ? 2 : mood->keys >= 4) : first;
@@ -164,13 +167,13 @@ void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint
 }
 
 // A talk goes greeting, second page, then what the villager does for a living.
-void OwTalkAdvance(OwTalk *talk, int role) {
+void OwTalkAdvance(OwTalk *talk, int role, bool fort) {
   int line = talk->line, next = 0;
   if (line == kOwOutLine) next = kOwFineLine;
   else if (line == kOwTradeLine) next = kOwBuy;  // Keep the trader id and the conversation freeze.
   else if (line == kOwUpgradeLine) next = kOwUpgrade;
   else if (talk->cursor && !OwShopOpen(line)) next = kOwGiftLine + talk->cursor - 1;
   else if (line < kOwNightLine || (line >= kOwTraitLine && line < kOwLovedLine) || (line >= kOwLikesLine && line <= kOwLostLine))
-    next = role == kNpcTrader ? kOwTradeLine : role == kNpcSmith ? kOwUpgradeLine : role == kNpcInnkeeper ? kOwLiveLine : 0;
+    next = role == kNpcTrader ? kOwTradeLine : role == kNpcSmith ? kOwUpgradeLine : role == kNpcInnkeeper ? kOwLiveLine : fort ? kOwFortLine : 0;
   *talk = next ? (OwTalk){talk->npc, next, 0} : (OwTalk){0};
 }

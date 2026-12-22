@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include "ow_fort_game.h"
 #include "ow_aim.h"
+#include "ow_boss.h"
 #include "ow_edit.h"
 #include "ow_level.h"
 #include "ow_mode.h"
@@ -64,6 +65,28 @@ static bool BodyIn(int f, int sx, int sy) {
   return false;
 }
 
+// Starts the boss of the room `den`, whose lantern room is the one before it. Nothing happens once he is beaten, or while a
+// fight is on.
+static bool BossGate(int f, const OwFortRoom *den) {
+  const OwFortDef *d = OwFortDefAt(f);
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
+  const OwFortRoom *lobby = den - 1;
+  int in = 0, out = 0, lantern = 0;
+  if (OwStoryBossBeaten(d->number))
+    return false;
+  for (int i = lobby->first; i < den->first + den->count; i++) {
+    if (d->parts[i].kind == kFortGate)
+      *(i < den->first ? &in : &out) = d->parts[i].x;
+    if (d->parts[i].kind == kFortLantern)
+      lantern = d->parts[i].x;
+  }
+  OwArena arena = {
+    s->x + den->x + 1, s->x + den->x + den->w - 2, s->x + in, s->x + out, s->x + lobby->x + 1, s->x + in - 1,
+    s->x + lantern, s->y + den->y + den->h - 1, den->h - 2,
+  };
+  return OwBossStart(d->number, d->number, &arena);  // Boss kinds are numbered like the strongholds.
+}
+
 // Brings the room's tiles to its state. Air comes at once; stone waits until nobody is in the cell.
 static void Sync(OwFortUse *u) {
   int f = u->fort - 1;
@@ -75,7 +98,7 @@ static void Sync(OwFortUse *u) {
       int push;
       const OwFortPart *p = OwFortPartAt(&g_ow.forts, f, x, y, &push);
       if (p && p->kind == kFortGate)
-        continue;  // The boss's (ticket 084).
+        continue;  // The fight's, and OwFortBoot's.
       bool solid = OwFortCell(&g_ow.forts, f, x, y);
       if (solid == (OwTileAt(s->x + x, s->y + y - g_ow.window_y0) == kMatCastleStone))
         continue;
@@ -158,9 +181,17 @@ void OwFortStep(void) {
     for (int f = 0; f < OwFortCount(); f++)
       done[f] = s->save[f].finished;
     unsigned near = OwFortTick(s, Players());
+    for (int p = 0; p < Players(); p++) {
+      const OwFortMan *m = &s->man[p];
+      // Walking in counts as using the gate: it stands open, and the room behind it would be an empty one.
+      if (m->alive && m->fort && m->room && OwFortBossRoom(m->fort - 1, m->room))
+        BossGate(m->fort - 1, &OwFortDefAt(m->fort - 1)->room[m->room - 1]);
+    }
     for (int f = 0; f < OwFortCount(); f++) {
       if (near >> f & 1)
         OwStoryFind(OwFortDefAt(f)->number);
+      if (OwStoryBossBeaten(OwFortDefAt(f)->number))
+        OwFortBossBeaten(s, f);
       if (done[f] != s->save[f].finished && Log())
         printf("ow fort f%u finished rooms %03x\n", g_ow.clock, s->save[f].finished), fflush(stdout);
     }
@@ -194,29 +225,24 @@ static void Go(int player) {
     OwReturnHome(player);
 }
 
-// A player used the gate of the boss room, from the lantern room. Until the boss is in the game both gates stand open.
-static void BossGate(int f, const OwFortPart *gate, const OwFortRoom *lobby) {
-  const OwFortDef *d = OwFortDefAt(f);
-  const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
-  const OwFortRoom *den = lobby + 1;
-  int out = 0, lantern = 0;
-  for (int i = lobby->first; i < den->first + den->count; i++) {
-    if (d->parts[i].kind == kFortGate && i >= den->first)
-      out = d->parts[i].x;
-    if (d->parts[i].kind == kFortLantern)
-      lantern = d->parts[i].x;
-  }
-  struct { int32_t x0, x1, gate_in, gate_out, lobby_x0, lobby_x1, lantern; uint16_t floor, height; } arena = {
-    s->x + den->x + 1, s->x + den->x + den->w - 2, s->x + gate->x, s->x + out, s->x + lobby->x + 1, s->x + gate->x - 1,
-    s->x + lantern, s->y + den->y + den->h - 1, den->h - 2,
-  };
+int OwFortNext(void) {
+  for (int f = 0; f < OwFortCount(); f++)
+    if (!OwStoryBossBeaten(OwFortDefAt(f)->number))
+      return f;
+  return -1;
+}
+
+// The boss's reward, once for each player: worn at once if there is a free place for it.
+static bool TakeReward(int slot, int player, int number) {
+  static const uint8_t kReward[kOwKeyCount + 1] = {[1] = kOwItemHeavyBoots};  // BALANCE 6.
+  uint16_t *taken = &g_ow.story.rewards[player];
+  if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryBit(number) || !OwInvWear(&g_ow.inv[slot], kReward[number]))
+    return false;
+  *taken |= OwStoryBit(number);
+  io_sound_ch1 = 15;
   if (Log())
-    printf("ow fort f%u boss gate: arena %d-%d, gates %d and %d, lobby %d-%d, lantern %d, floor %d, height %d\n", g_ow.clock,
-           arena.x0, arena.x1, arena.gate_in, arena.gate_out, arena.lobby_x0, arena.lobby_x1, arena.lantern, arena.floor, arena.height), fflush(stdout);
-  // TICKET 084, the call site: make `arena` an OwArena and, unless OwStoryBossBeaten(d->number), call
-  //   OwBossStart(kOwBossBramblebrow, d->number, &arena);
-  // The fight writes the gates' tiles itself and Sync leaves them alone. For a shut way out before it, let OwFortBoot keep
-  // castle stone in the second gate while the boss lives. After a win also set save[f].finished for the den.
+    printf("ow fort f%u p%d takes the reward, item %d\n", g_ow.clock, player, kReward[number]), fflush(stdout);
+  return true;
 }
 
 bool OwFortInteract(int slot, uint8_t press) {
@@ -272,11 +298,10 @@ bool OwFortInteract(int slot, uint8_t press) {
       io_sound_ch1 = 15;
       return true;
     }
-    // The reward chest stays shut until ticket 085 fills it.
-    if (p->kind == kFortGate && m->room < OwFortDefAt(f)->rooms && OwFortDefAt(f)->parts[r[1].first].kind == kFortBoss) {
-      BossGate(f, p, r);
+    if (p->kind == kFortChest && p->a == kFortChestReward && TakeReward(slot, player, OwFortDefAt(f)->number))
       return true;
-    }
+    if (p->kind == kFortGate && m->room < OwFortDefAt(f)->rooms && OwFortBossRoom(f, m->room + 1) && BossGate(f, r + 1))
+      return true;
     if ((p->kind == kFortExit || p->kind == kFortPipe) && abs(dx) <= 12) {  // In front of it: the boss's gate is two tiles on.
       WarpToApron(player, f);
       Go(player);
@@ -341,6 +366,8 @@ void OwFortBoot(void) {
     const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
     const OwFortDef *d = OwFortDefAt(f);
     int changed = 0;
+    if (OwStoryBossBeaten(d->number))  // Saved while he was still falling.
+      OwFortBossBeaten(&g_ow.forts, f);
     for (int y = 0; y < d->h; y++)
       for (int x = -kFortApron; x < d->w; x++) {
         if (OwFortRoomAt(f, x, y) < 0)

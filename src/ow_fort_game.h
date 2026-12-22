@@ -12,6 +12,7 @@ void OwFortPush(int slot);     // The loaded player walks against push blocks.
 bool OwFortNoSprint(void);     // The loaded player is inside: running is the top speed, and there is no take-off.
 bool OwFortRespawn(int slot);  // A death inside: marks the lantern or the apron as the way back.
 bool OwFortWarpCell(int player, int *x, int *floor);  // Takes the mark, as a world cell.
+int OwFortNext(void);  // The lowest stronghold whose boss lives, as an index, or -1.
 bool OwFortWall(int x, int y);  // World cell: it belongs to a stronghold or its apron, and is not a torch.
 
 #endif

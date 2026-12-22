@@ -52,7 +52,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   for (int i = 0; i < kFolkMax; i++) nfolk += d->folks.rec[i].used;
   size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
-             4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + 4 + (size_t)d->nregions * 8 + 4;
+             4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -138,6 +138,9 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     memcpy(p + 36, s->debt, 4);
   }
   OwFortPut(&d->forts, p), p += kFortSaveBytes;
+  for (int i = 0; i < 4; i++, p += 2)
+    memcpy(p, d->inv[i].acc, 2);
+  Put(p, d->key_clock, 4), p += 4;
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -221,6 +224,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   }
   size_t forts = regions;
   if (in[5] >= 20) regions += kFortSaveBytes;
+  size_t acc = regions;
+  if (in[5] >= 21) regions += kOwAccBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -261,7 +266,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwTalk *t = &talk->player[i];
       t->line = Get(q + 4, 2);
       t->cursor = Get(q + 6, 2);
-      int last = in[5] >= 19 ? kOwLineEnd - 1 : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
+      int last = in[5] >= 21 ? kOwLineEnd - 1 : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
       if (t->line > last || t->cursor >= kOwSlots || (!OwShopOpen(t->line) && t->cursor >= (in[5] >= 19 ? kPages : 1)))
         return "bad dialogue line";
     }
@@ -379,6 +384,18 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       if (out->rewards[i] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8))
         return "reward for an unbeaten boss";
     }
+  }
+  if (in[5] >= 21) {
+    const uint8_t *q = in + acc;
+    for (int i = 0; i < 4; i++, q += 2) {
+      uint8_t *worn = memcpy(out->inv[i].acc, q, 2);
+      if ((worn[0] && OwItem(worn[0])->kind != kKindAccessory) || (worn[1] && OwItem(worn[1])->kind != kKindAccessory) ||
+          (worn[0] && worn[0] == worn[1]))
+        return "bad accessories";
+    }
+    out->key_clock = Get(q, 4);
+    if (out->key_clock && !out->beaten)
+      return "key without a beaten boss";
   }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;

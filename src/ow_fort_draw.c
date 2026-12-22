@@ -155,7 +155,9 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   case kFortPush: look->art = kArtCrate, look->state = 0; break;
   case kFortChest:
     look->art = kArtChest;
-    look->state = p->a == kFortChestKey ? !OwFortKeyThere(s, f, room) : s->save[f].chests[OwZoneLocalPlayer()] >> p->b & 1;
+    look->state = p->a == kFortChestKey ? !OwFortKeyThere(s, f, room)
+                : p->a == kFortChestReward ? (g_ow.story.rewards[OwZoneLocalPlayer()] & OwStoryBit(OwFortDefAt(f)->number)) != 0
+                : s->save[f].chests[OwZoneLocalPlayer()] >> p->b & 1;
     break;
   case kFortLantern: look->art = kArtLantern, look->state = s->save[f].checkpoint == room; break;
   case kFortExit: look->art = kArtWayOut, look->state = 0; break;

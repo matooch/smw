@@ -122,14 +122,17 @@ void OwSpriteContact(uint8_t k) {
     DamagePlayer_Hurt();
 }
 
-int OwEnemyHit(uint8_t k) {
+int OwStompDamage(void) { return g_ow.active && OwWears(&g_ow.inv[SmwPlayerCtxLoaded()], kOwItemHeavyBoots) ? 2 : 1; }
+
+int OwEnemyHit(uint8_t k, int damage) {
   if (!g_ow.active || spr_current_status[k] != 8 || !OwEnemyBySprite(spr_spriteid[k]))
     return -1;
   uint8_t id = spr_spriteid[k];
   // A collision can occur before the first HP step for a newly spawned slot.
   int hp = g_ow.spr_hp[k] ? g_ow.spr_hp[k] : OwEnemyHpFor(id);
-  g_ow.spr_hp[k] = hp - 1;
+  hp = hp > damage ? hp - damage : 0;
+  g_ow.spr_hp[k] = hp;
   if (EnemyHpLog())
-    printf("ow enemy hit k%d id %02x hp %d\n", k, id, hp - 1), fflush(stdout);
-  return hp - 1;
+    printf("ow enemy hit k%d id %02x hp %d\n", k, id, hp), fflush(stdout);
+  return hp;
 }

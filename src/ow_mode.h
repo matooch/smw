@@ -122,6 +122,7 @@ static inline bool OwStoryGiveKey(int player, int n) {
   for (int p = 0; p < 4; p++)
     g_ow.story.keys[p] |= bit;
   g_ow.story.castle_open = g_ow.story.keys[player] == kOwAllKeys;
+  g_ow.story.last_key = n, g_ow.story.key_clock = g_ow.clock + 1;
   return true;
 }
 bool OwIsResident(int player, int32_t village);

@@ -14,6 +14,7 @@ enum { kOwGreetings = 4, kOwNightLine = 1 + kNpcRoles * kOwGreetings,
        kOwLikesLine, kOwDislikesLine, kOwNewcomerLine,
        kOwGiftLine, kOwCloseLine, kOwBestLine, kOwLostLine,  // Second pages, in OwTalkMood.page order.
        kOwHurtLine, kOwOutLine, kOwFineLine, kOwPoorLine, kOwPaidLine,
+       kOwFortLine,  // Ticket 085: the guide's last word.
        kOwLineEnd, kOwTalkSites = 64 };
 enum { kPageNone, kPageGift, kPageClose, kPageBest, kPageLost, kPages };
 typedef struct {
@@ -42,17 +43,19 @@ static inline bool OwShopOpen(int line) {
 typedef struct {
   OwPersona who;
   uint8_t level, keys, page;
+  bool news;      // A key was won in the last days, and this is the first talk today.
   bool newcomer;  // Moved into a dead villager's house and hasn't met this player.
 } OwTalkMood;
 
 void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint32_t clock, const OwTalkMood *mood);
-void OwTalkAdvance(OwTalk *talk, int role);
+void OwTalkAdvance(OwTalk *talk, int role, bool fort);  // fort: there is a stronghold left for the guide to point at.
 const char *OwTalkText(uint32_t line);  // With its tokens.
 
-// What the tokens stand for: {town} {name} {n} {gift} {hate}. Longest values: 12 letters, 5 digits.
+// What the tokens stand for: {town} {name} {n} {gift} {hate} {fort} {way} {deep}. Longest values: 13 letters, 5 digits.
 typedef struct {
   const char *town, *name, *gift, *hate;
   uint32_t n;
+  const char *fort, *way, *deep;
 } OwTalkWords;
 void OwTalkFill(char *out, size_t size, const char *text, const OwTalkWords *w);
 

@@ -6,7 +6,7 @@
 
 static const char *Fill(int line) {
   static char out[96];
-  OwTalkFill(out, sizeof(out), OwTalkText(line), &(OwTalkWords){"ABCDEFGHIJKL", "SPROUT", "ABCDEFGHIJKL", "ABCDEFGHIJKL", 9500});
+  OwTalkFill(out, sizeof(out), OwTalkText(line), &(OwTalkWords){"ABCDEFGHIJKL", "SPROUT", "ABCDEFGHIJKL", "ABCDEFGHIJKL", 9500, "Haunted manor", "right", "near the top"});
   return out;
 }
 
@@ -19,33 +19,36 @@ static void Run(void) {
   OwTalkStart(&d, 1, -42, &npc, 21599, &mood);
   CHECK(d.player[0].line >= 1 && d.player[0].line <= kOwGreetings);
   CHECK(d.player[1].line == kOwTraitLine + 2 * kTraitGruff + 1);
-  OwTalkAdvance(&d.player[0], npc.role);
+  OwTalkAdvance(&d.player[0], npc.role, true);
   CHECK(!strcmp(OwTalkText(d.player[0].line), "Trade?"));
-  OwTalkAdvance(&d.player[0], npc.role);
+  OwTalkAdvance(&d.player[0], npc.role, true);
   CHECK(d.player[0].line == kOwBuy && d.player[0].npc == 5 && d.player[1].line);
   OwTalkStart(&d, 0, -42, &npc, 21600, &mood);
   CHECK(d.player[0].line == kOwNightLine);
-  OwTalkAdvance(&d.player[0], npc.role);
+  OwTalkAdvance(&d.player[0], npc.role, true);
   CHECK(!d.player[0].line);
   // A second page, then the shop.
   mood.level = kLevelBest, mood.page = kPageBest;
   OwTalkStart(&d, 0, -42, &npc, 0, &mood);
-  OwTalkAdvance(&d.player[0], npc.role);
+  OwTalkAdvance(&d.player[0], npc.role, true);
   CHECK(d.player[0].line == kOwBestLine && !d.player[0].cursor);
-  OwTalkAdvance(&d.player[0], npc.role);
+  OwTalkAdvance(&d.player[0], npc.role, true);
   CHECK(d.player[0].line == kOwTradeLine);
-  static const int after[kNpcRoles] = {kOwTradeLine, kOwUpgradeLine, 0, kOwLiveLine};
+  static const int after[kNpcRoles] = {kOwTradeLine, kOwUpgradeLine, kOwFortLine, kOwLiveLine};
   for (int role = 0; role < kNpcRoles; role++) {
     OwTalk t = {5, kOwTraitLine, 0};
-    OwTalkAdvance(&t, role);
+    OwTalkAdvance(&t, role, true);
     CHECK(t.line == after[role]);
+    t = (OwTalk){5, kOwTraitLine, 0};
+    OwTalkAdvance(&t, role, false);  // Every stronghold is done: the guide has no more to say.
+    CHECK(t.line == (role == kNpcGuide ? 0 : after[role]));
   }
   OwTalk t = {5, kOwOutLine, 0};
-  OwTalkAdvance(&t, kNpcTrader);
+  OwTalkAdvance(&t, kNpcTrader, true);
   CHECK(t.line == kOwFineLine);
   for (int line = kOwThanksLine; line <= kOwKeepLine; line++) {  // A gift ends the talk.
     t = (OwTalk){5, line, 0};
-    OwTalkAdvance(&t, kNpcTrader);
+    OwTalkAdvance(&t, kNpcTrader, true);
     CHECK(!t.line);
   }
   // Two smiths with different first traits: nothing in common but the shop talk.
@@ -63,6 +66,13 @@ static void Run(void) {
     same++, shop += heard[0][i] < kOwNightLine || heard[0][i] == kOwLikesLine || heard[0][i] == kOwDislikesLine;
   }
   CHECK(same == shop && same <= 4 && own == 1);
+  // News of a key comes first, while there is a line for that number of keys.
+  for (int keys = 1; keys <= 7; keys++) {
+    mood = (OwTalkMood){.who = {.trait = {kTraitTimid, kTraitBrave}}, .keys = keys, .news = true};
+    OwTalkStart(&d, 0, -42, &npc, 0, &mood);
+    int line = d.player[0].line, about = line >= kOwKeyLine && line < kOwLovedLine;
+    CHECK(about == (keys % 3 == 1) && (!about || line == kOwKeyLine + 3 * kTraitTimid + keys / 3));
+  }
   // Every line fits the box with the longest words in it, and has only glyphs of the font.
   size_t longest = 0;
   for (int i = 0; i < 1000; i++) {

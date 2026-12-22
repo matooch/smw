@@ -225,6 +225,7 @@ void OwFolkTalk(int slot, const OwNpc *a, bool give) {
     return;
   }
   if (f && OwFolkFirst(f, player, kDidTalk, g_ow.clock)) {
+    mood.news = g_ow.story.key_clock && g_ow.clock + 1 - g_ow.story.key_clock < kOwKeyTalkDays * kOwDayFrames;
     OwFolkWarm(f, player, OwHasTrait(&mood.who, kTraitCheerful) ? 3 : 2);
     mood.page = SmallGift(a, &mood.who, mood.level, &g_ow.inv[slot]) ? kPageGift : mood.level == kLevelBest ? kPageBest : mood.level == kLevelClose ? kPageClose : kPageNone;
   }

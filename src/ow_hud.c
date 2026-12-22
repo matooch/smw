@@ -9,6 +9,7 @@
 #include "ow_aim.h"
 #include "ow_edit.h"
 #include "ow_folk_game.h"
+#include "ow_fort_game.h"
 #include "ow_craft.h"
 #include "ow_clock.h"
 #include "ow_hp.h"
@@ -402,9 +403,15 @@ static void DialogueBox(const Canvas *c, int player, int y) {
   int lost = OwFolkFriend(g_ow.seed, town->left, npc->home, town->count);
   char place[24], text[96];
   OwVillageName(g_ow.seed, town->left, place);
-  OwTalkFill(text, sizeof(text), OwTalkText(g_ow.dialogue.player[player].line), &(OwTalkWords){
+  int line = g_ow.dialogue.player[player].line, fort = IntMax(OwFortNext(), 0);
+  const OwFortSite *site = OwFortSiteAt(g_ow.seed, fort);
+  int way = site->stump - (town->left + npc->x / 16);
+  OwTalkFill(text, sizeof(text), OwTalkText(line), &(OwTalkWords){
     place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], OwItem(who.likes)->name, OwItem(who.dislikes)->name,
-    OwFine(&g_ow.folks, player, town->left, __builtin_popcount(g_ow.story.keys[player]))});
+    line == kOwFortLine ? IntMax((abs(way) + 25) / 50 * 50, 50)
+                        : OwFine(&g_ow.folks, player, town->left, __builtin_popcount(g_ow.story.keys[player])),
+    OwFortName(OwFortDefAt(fort)->number), way < 0 ? "left" : "right",
+    site->y < site->ground ? "in the sky" : site->top < 230 ? "near the top" : site->top < 340 ? "halfway down" : "very deep"});
   char label[] = "P1";
   label[1] += player;
   Text(c, 29, y + 6, label, 0xffffd23f);
@@ -436,9 +443,9 @@ static void Stack(const Canvas *c, int x, int y, int item, int count) {
 // First row on screen of a list whose cursor stays in view.
 static int ListStart(int cursor, int rows) { return cursor >= rows ? cursor - rows + 1 : 0; }
 
-enum { kInvX = (256 - kBarW) / 2, kInvY = 40 };
-static void InvCell(int i, int *x, int *y) {  // Slot i of the inventory screen; from kOwSlots the power, helm and vest cells.
-  *x = kInvX + (i >= kOwSlots ? (i - kOwSlots) * 38 : i % 8 * kCell);
+enum { kInvX = (256 - kBarW) / 2, kInvY = 40, kGearW = 38, kGearX = (256 - kOwGearCells * kGearW) / 2 };
+static void InvCell(int i, int *x, int *y) {  // Slot i of the inventory screen; from kOwSlots the worn things.
+  *x = i >= kOwSlots ? kGearX + (i - kOwSlots) * kGearW : kInvX + i % 8 * kCell;
   *y = kInvY + i / 8 * kCell + (i >= kOwSlots ? 6 : i >= 8 ? 3 : 0);  // A gap under the hotbar row.
 }
 
@@ -659,7 +666,7 @@ int OwHudCell(int x, int y) {
     int cursor, n = CraftList(v, list, &cursor), row = Row(x, y, kCraftX, kCraftW, kCraftY, CraftStart(n, cursor), kCraftRows, n);
     return row < 0 ? 0 : list[row] + 1;
   }
-  for (i = 0; i < kOwSlots + 3; i++) {  // The three gear cells come last.
+  for (i = 0; i < kOwSlots + kOwGearCells; i++) {  // The worn things come last.
     int sx, sy;
     InvCell(i, &sx, &sy);
     if (x >= sx && x < sx + kCell && y >= sy && y < sy + kCell)
@@ -672,6 +679,15 @@ static void Centered(const Canvas *c, int middle, int y, const char *text, uint3
   int x = middle - (int)strlen(text) * 3;
   Text(c, x + 1, y + 1, text, 0xff10141c);
   Text(c, x, y, text, color);
+}
+
+// One or two rows of text on a dark plate at the top, in nobody's way.
+static void Banner(const Canvas *c, int y, const char *text, uint32_t color) {
+  char row[2][40] = {"", ""};
+  sscanf(text, "%39[^\n]\n%39[^\n]", row[0], row[1]);
+  int w = 6 * IntMax((int)strlen(row[0]), (int)strlen(row[1])) + 5;
+  Fill(c, 128 - w / 2, y, w, row[1][0] ? 24 : 13, 0xff10141c);
+  for (int i = 0; i < 2; i++) Centered(c, 128, y + 3 + 11 * i, row[i], color);
 }
 
 // Ticket 084: the countdown at the gate, the name when the fight starts, and the HP bar with a mark at each phase.
@@ -698,6 +714,28 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
   if (fill) Fill(c, kX, kY, fill, 6, b->flash ? 0xffffffff : 0xffe03848);
   if (fill) Fill(c, kX, kY, fill, 1, 0xffff98a0);
   for (int i = 1; i < 3; i++) Fill(c, kX + kW * i / 3, kY, 1, 6, 0xffffffff);
+  if (b->state == kBossBeaten || (!b->attacks && (b->state == kBossIntro ? b->timer >= kBossNameFrames : b->state == kBossWalk)))
+    Banner(c, 30, b->state == kBossBeaten ? kOwBossDefs[b->kind].after : kOwBossDefs[b->kind].before, 0xffffffff);
+}
+
+// Ticket 085. A new key, for everyone wherever they are, once the boss has had his last word; the name of the stronghold
+// this player walked into; and what was in the reward chest. The last two are kept here and are only a picture.
+static void FortHud(const Canvas *c, int player) {
+  static struct { int fort, frames, gift; unsigned rewards; } seen[4] = {{-1}, {-1}, {-1}, {-1}};
+  const OwStory *s = &g_ow.story;
+  const OwFortMan *m = &g_ow.forts.man[player];
+  uint32_t since = g_ow.clock + 1 - s->key_clock;
+  char text[64];
+  if (OwFortName(s->last_key) && since >= 150 && since < 630) {
+    snprintf(text, sizeof(text), "%s has fallen!\n%d keys to go.", OwFortName(s->last_key), kOwKeyCount - __builtin_popcount(s->beaten));
+    Banner(c, 58, since < 390 ? text : OwFortNews(s->last_key), 0xffffd23f);
+  }
+  int fort = m->fort && m->room ? m->fort : 0;
+  if (s->rewards[player] & ~seen[player].rewards && seen[player].fort >= 0) seen[player].gift = 300;
+  seen[player].rewards = s->rewards[player];
+  if (seen[player].gift && seen[player].gift--) Banner(c, 30, "Heavy boots: stomps hit twice\nas hard. Down in the air: BAM!", 0xffffd23f);
+  if (fort != seen[player].fort) seen[player].fort = fort, seen[player].frames = fort ? 180 : 0;
+  if (seen[player].frames && seen[player].frames--) Banner(c, 8, OwFortName(OwFortDefAt(fort - 1)->number), 0xffffffff);
 }
 
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
@@ -750,6 +788,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   for (int i = first; i < first + count && i < 4; i++)
     if (!g_ow_zones || OwZonePlayer(i) == OwZoneLocalPlayer()) {
       BossHud(&c, OwBossShown(OwZonePlayer(i)));
+      FortHud(&c, OwZonePlayer(i));
       break;
     }
   unsigned phase = g_ow.clock % kOwDayFrames;
@@ -1014,8 +1053,7 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
     Text(&c, px, footer + 30, info, 0xffffffff);
     return;
   }
-  int ex = x0, ey = y0 + 4 * kCell + 6;  // Equip cell: one cell below the grid, left-aligned.
-  int key_y = ey + kCell + 4;
+  int key_y = y0 + 5 * kCell + 10;  // Under the worn things.
   int info_y = key_y + kCell + 5;
   Fill(&c, kCraftX - 5, kTabY, kCraftW + 10, info_y + 13 - kTabY, 0xff10141c);
   Tabs(&c, 0);
@@ -1026,10 +1064,11 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
     Fill(&c, sx + 1, sy + 1, kCell - 2, kCell - 2, i == v->selected ? 0xff4a4220 : 0xff1e222c);
     Stack(&c, sx, sy, v->item[i], v->count[i]);
   }
-  const uint8_t gear[] = {v->equip, v->helm, v->vest};
-  const char *labels[] = {"PWR", "HLM", "VST"};
-  for (int i = 0; i < 3; i++) {
-    int x = ex + i * 38;
+  const uint8_t gear[kOwGearCells] = {v->equip, v->helm, v->vest, v->acc[0], v->acc[1]};
+  static const char *const labels[kOwGearCells] = {"PWR", "HLM", "VST", "AC1", "AC2"};
+  for (int i = 0; i < kOwGearCells; i++) {
+    int x, ey;
+    InvCell(kOwSlots + i, &x, &ey);
     Fill(&c, x, ey, kCell, kCell, v->cursor == 32 + i ? 0xffffd23f : 0xff3a4150);
     Fill(&c, x + 1, ey + 1, kCell - 2, kCell - 2, 0xff1e222c);
     Icon(&c, x + 1, ey + 1, gear[i]);

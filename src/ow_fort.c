@@ -7,12 +7,20 @@
 enum { kSheet = 10, kSheetTop = 15, kStart = 16 };  // The sheet's place in its rectangle; the world's start column.
 enum { kFortCount = sizeof(kOwForts) / sizeof(kOwForts[0]) };
 
+bool OwFortBossRoom(int f, int room) {
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  for (int i = r->first; i < r->first + r->count; i++)
+    if (kOwForts[f].parts[i].kind == kFortBoss)
+      return true;
+  return false;
+}
+
 int OwFortCount(void) { return kFortCount; }
 const OwFortDef *OwFortDefAt(int f) { return &kOwForts[f]; }
 
 // ---- Placement. One row per stronghold number: STRONGHOLDS.md section 3.1. Add the row with the room file.
-static const struct { OwBiomeId biome; int min, max, top, side; } kPlace[] = {
-  [1] = {kBiomeIdRootHollow, 150, 350, 165, 1},
+static const struct { OwBiomeId biome; int min, max, top, side; const char *name, *news; } kPlace[] = {
+  [1] = {kBiomeIdRootHollow, 150, 350, 165, 1, "Root fort", "Root key: things grow again."},
 };
 
 // The stump never touches a village. It also avoids kingdom regions, with their giant mushrooms, while `picky`.
@@ -23,6 +31,10 @@ static bool StumpFits(uint64_t seed, int stump, bool picky) {
       return false;
   return true;
 }
+
+static bool Known(int number) { return number > 0 && number < (int)(sizeof(kPlace) / sizeof(kPlace[0])); }
+const char *OwFortName(int number) { return Known(number) ? kPlace[number].name : NULL; }
+const char *OwFortNews(int number) { return Known(number) ? kPlace[number].news : NULL; }
 
 static OwFortSite Place(uint64_t seed, int f) {
   int n = kOwForts[f].number;
@@ -145,6 +157,7 @@ void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
           for (int i = 0; t == kMatAir && i < d->room[d->rooms - 1].first + d->room[d->rooms - 1].count; i++) {
             const OwFortPart *p = &d->parts[i];
             bool two = p->kind == kFortDoor || p->kind == kFortLock;
+            two |= p->kind == kFortGate && OwFortBossRoom(f, OwFortRoomAt(f, p->x, p->y));  // The way out of the boss's room.
             bool solid = two || p->kind == kFortSwitch || p->kind == kFortPush;
             if (solid && p->x == sx && (p->y == sy || (two && p->y == sy + 1)))
               t = kMatCastleStone;
@@ -227,7 +240,8 @@ bool OwFortPartSolid(const OwForts *s, int f, int room, const OwFortPart *p) {
   case kFortBlock: return done ? p->a : on;
   case kFortTimed: return done || on;
   case kFortLock: return !done && !(s->save[f].locks >> p->b & 1);
-  default: return false;  // Fixtures, and the boss gates until ticket 084 closes them.
+  case kFortGate: return !done && OwFortBossRoom(f, room);  // The way out. The fight itself shuts and opens the way in.
+  default: return false;  // Fixtures.
   }
 }
 
@@ -309,11 +323,12 @@ static void Fresh(OwFortUse *u, int f, int room) {
   u->enemies = (1u << enemies) - 1;
 }
 
-static bool BossRoom(int f, int room) {
-  const OwFortRoom *r = &kOwForts[f].room[room - 1];
-  for (int i = r->first; i < r->first + r->count; i++)
-    if (kOwForts[f].parts[i].kind == kFortBoss)
+bool OwFortBossBeaten(OwForts *s, int f) {
+  for (int room = 1; room <= kOwForts[f].rooms; room++)
+    if (OwFortBossRoom(f, room) && !OwFortDone(s, f, room)) {
+      s->save[f].finished |= 1u << (room - 1);
       return true;
+    }
   return false;
 }
 
@@ -330,9 +345,9 @@ unsigned OwFortTick(OwForts *s, int players) {
       continue;
     int f = m->fort - 1;
     near |= 1u << f;
-    // Every room before this one is finished. The boss's room is finished by the boss (ticket 084).
+    // Every room before this one is finished. The boss's room is finished by the boss (OwFortBossBeaten).
     for (int room = 1; room < m->room; room++) {
-      if (OwFortDone(s, f, room) || BossRoom(f, room))
+      if (OwFortDone(s, f, room) || OwFortBossRoom(f, room))
         continue;
       OwFortUse *u = Use(s, f, room);
       if (!u && !(u = Use(s, -1, 0)))

@@ -207,7 +207,7 @@ void OwBossPlayer(int slot) {
       if (x + 5 <= x0 || x - 5 >= x1 || y <= y0 || head >= y1) continue;
       if (player_in_air_flag && (int8)player_yspeed > 0 && y <= y0 + 16) {
         bool open = OwBossFlags(b, j) & kBossOpen;
-        Hit(b, player, j, 2, false);  // BALANCE: 1, doubled for bosses.
+        Hit(b, player, j, 2 * OwStompDamage(), false);  // BALANCE: doubled for bosses.
         b->calm[player] = 12;
         io_sound_ch1 = 2;
         BoostMarioSpeed();
@@ -478,25 +478,33 @@ void OwBossDrawLine(Ppu *ppu, uint32_t *line, int y) {
   }
 }
 
-// ---- SMW_OW_SCRIPT=34: win with stomps only. 35: stand still until the first wipe, then win.
+// ---- SMW_OW_SCRIPT=34: win with stomps only. 35: stand still until the first wipe, then win. The stronghold's scripts
+// use it too, once their fight is on. SMW_OW_LAG=n: it sees the boss n frames late, up to 63, like a person. With a sword in
+// hand it uses that.
 
 bool OwBossScript(int script, uint32_t *pad) {
   static int wipes, seen_state = -1;
   static unsigned tick;
+  static OwArena room;
   enum { kRight = 0x80, kLeft = 0x40, kUse = kPadPlace, kJump = 1 };
   *pad = 0;
   tick++;
-  if (!g_ow.booted || misc_game_mode != 20 || !g_test.height || g_ow.clock < 200) return true;
+  room = g_ow.bosses[0].kind ? g_ow.bosses[0].arena : room.height ? room : g_test;
+  if (!g_ow.booted || misc_game_mode != 20 || !room.height || g_ow.clock < 200) return true;
   int player = OwZoneLocalPlayer(), slot = 0;
   for (int s = 0; s < OwZoneSlots(); s++)
     if (OwZonePlayer(s) == player) slot = s;
-  int px = (int16) * (uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8 + (g_ow.window_x0 - g_test.x0) * 16;
+  int px = (int16) * (uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8 + (g_ow.window_x0 - room.x0) * 16;
   int air = *SmwPlayerCtxByte(slot, &player_in_air_flag), vy = (int8)*SmwPlayerCtxByte(slot, &player_yspeed);
-  const OwBoss *b = &g_ow.bosses[0];
+  static OwBoss seen[64];
+  static int lag = -1;
+  if (lag < 0) lag = getenv("SMW_OW_LAG") ? atoi(getenv("SMW_OW_LAG")) & 63 : 0;
+  seen[tick & 63] = g_ow.bosses[0];
+  const OwBoss *b = &seen[(tick - lag) & 63];
   int state = b->kind ? b->state : -1;
   if (state == kBossWipe && seen_state != kBossWipe) wipes++;
   seen_state = state;
-  int width = (g_test.x1 - g_test.x0 + 1) * 16, to = px;
+  int width = (room.x1 - room.x0 + 1) * 16, to = px;
   bool jump = false;
   if (!b->kind) {
     if (g_ow.story.beaten & 1) return true;  // Won: stay.
@@ -508,7 +516,14 @@ bool OwBossScript(int script, uint32_t *pad) {
     int active = OwBossHalves(b) ? b->step & 1 : 0;
     const OwBossBody *o = &b->body[active];
     int bx = o->x >> 4, half = OwBossHalves(b) ? 16 : 24, dir = px < bx ? -1 : 1;
-    if (OwBossFlags(b, active) & kBossOpen) {
+    bool blade = OwItem(OwInvSelectedItem(&g_ow.inv[slot]))->tool.kind == kToolMelee;
+    if (blade && (b->state == kBossLand || OwBossFlags(b, active) & kBossOpen)) {
+      to = px < bx ? bx - half - 10 : bx + half + 10;
+      if (abs(px - bx) < half + 16) {
+        to = px;
+        *pad |= tick % 24 < 2 ? px < bx ? kRight : kLeft : tick % 24 == 2 ? kPadBreak : 0;
+      }
+    } else if (OwBossFlags(b, active) & kBossOpen) {
       to = bx;
       if (!air && abs(px - bx) < half + 16) to = px < bx ? bx - 90 : bx + 90;  // Room for the jump first.
       else jump = !b->hit_wait[player] && abs(px - bx) < half + 32;
@@ -519,7 +534,7 @@ bool OwBossScript(int script, uint32_t *pad) {
         bx = (o->x + o->vx * left) >> 4;
         dir = bx < width / 3 ? 1 : bx > width * 2 / 3 ? -1 : px < bx ? -1 : 1;
       }
-      to = b->state == kBossCrouch ? px : bx + dir * 100;
+      to = b->state == kBossCrouch ? px : bx + dir * (blade ? 72 : 100);
       if (to < 56) to = 56;
       if (to > width - 56) to = width - 56;
       if (b->state == kBossCharge) to = px - o->dir * 60;
@@ -533,7 +548,7 @@ bool OwBossScript(int script, uint32_t *pad) {
     }
     for (int k = 0; k < 12; k++)
       if (spr_current_status[k] >= 8 && spr_spriteid[k] == kOwSprGoomba &&
-          abs((int16)GetSprXPos(k) + 8 + (g_ow.window_x0 - g_test.x0) * 16 - px) < 34)
+          abs((int16)GetSprXPos(k) + 8 + (g_ow.window_x0 - room.x0) * 16 - px) < 34)
         jump = true;
   }
   if (to < px - 6) *pad |= kLeft;
