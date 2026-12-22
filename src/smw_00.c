@@ -9,6 +9,7 @@
 #include "ow_level.h"
 #include "ow_zones.h"
 #include "ow_family_gfx.h"
+#include "ow_fort_game.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include "assets/smw_assets.h"
@@ -4929,6 +4930,11 @@ uint8 HandlePlayerPhysics_UpdatePMeterEx(uint8 j) {  // 00d96a
   int8 v1 = kHandlePlayerPhysics_DATA_00D5EB[j] + player_pmeter;
   if (v1 < 0)
     v1 = 0;
+  if (g_ow.active && OwFortNoSprint()) {  // Open world, ticket 082: no sprint and no take-off in a stronghold.
+    timer_wait_before_cape_flight_begins = 0;
+    if ((uint8)v1 >= 0x70)
+      v1 = 0x6f;
+  }
   if ((uint8)v1 >= 0x70) {
     j += 1;
     v1 = 112;

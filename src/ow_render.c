@@ -4,6 +4,7 @@
 #include "ow_mode.h"
 #include "ow_pocket_draw.h"
 #include "ow_terrain_render.h"
+#include "ow_fort_draw.h"
 #include "ow_gen2.h"
 #include "ow_world.h"
 #include "snes/ppu.h"
@@ -12,7 +13,7 @@
 #include "variables.h"
 
 // The blend field samples the same few cells many times per pixel. Memoize material reads for this draw only.
-static struct { int x, y, id, biome; } cells[32][64];
+static struct { int x, y, id, biome; bool wood; OwFortLook fort; } cells[32][64];
 
 static int DrawTile(int x, int y) {
   int i = y & 31, j = x & 63;
@@ -20,16 +21,20 @@ static int DrawTile(int x, int y) {
     cells[i][j].x = x;
     cells[i][j].y = y;
     int tile = OwTileAt(x, y - g_ow.window_y0);
-    // Reuse imported packs only in the draw cache. Collision stays castle stone.
-    if (tile == kMatCastleStone) {
-      const OwPart *p = OwPartAt(&g_ow.puzzle, x, y);
-      static const int look[kPuzzleKinds] = {kMatGem, kMatCopper, kMatRoof, kMatGold, kMatVillageBench, kMatIce};
-      if (p) tile = p->kind == kPuzzleSwitch && (g_ow.puzzle.channels >> p->channel & 1) ? kMatGold : look[p->kind];
-    }
     // Render only (ticket 144): the rock, ledges and stalks of an underground biome have its look.
     int depth;
     cells[i][j].biome = OwDeepBiomeAt(g_ow.seed, x, y, &depth);
+    // The stump over a stronghold and its shaft are a hollow root: bark, and wood behind.
+    cells[i][j].wood = (tile == kMatPlank || tile == kMatBackWall || tile == kMatLedge) && OwFortShaft(g_ow.seed, x, y);
+    if (cells[i][j].wood) {
+      cells[i][j].biome = kBiomeIdRootHollow;
+      tile = tile == kMatPlank ? kMatDirt : tile == kMatBackWall ? kMatAir : tile;
+    }
     cells[i][j].id = 1 + OwPocketLook(cells[i][j].biome, tile);
+    if (OwFortLookAt(x, y, &cells[i][j].fort))  // Bricks behind a stronghold's rooms (ticket 082).
+      cells[i][j].biome = kBiomeIdCastleRuins;
+    if (cells[i][j].fort.art && tile != kOwTorch)
+      cells[i][j].id = 1 + kOwAir;  // Castle stone looks like the walls; a part stands out against them.
   }
   return cells[i][j].id - 1;
 }
@@ -88,11 +93,19 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   bool inside = x >= 0 && x < 16 * kOwWindowW && y >= 0 && y < 16 * kOwWindowH;
   int id = Material(wx >> 4, wy >> 4);
   bool torch = DrawTile(wx >> 4, wy >> 4) == kOwTorch;
+  OwFortLook part = cells[(wy >> 4) & 31][(wx >> 4) & 63].fort;
+  if (part.art && !torch) {
+    for (int i = 0; i < n; i++)
+      if (!(colors[i] = OwFortPixel(part, (wx + i) & 15, wy & 15, g_ow.clock)))
+        colors[i] = OwPocketBackdrop(kBiomeIdCastleRuins, wx + i, wy);
+    *in_front = false;
+    return true;
+  }
   int frame = (g_ow.clock / 7 + (unsigned)(wx >> 4)) % 3;
   for (int i = 0; torch && i < n; i++)
     colors[i] = TorchPixel((wx + i) & 15, wy & 15, frame);
   bool drawn = torch || OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors) || OwTerrainRenderRun(Material, wx, wy, n, colors);
-  bool cave = (drawn || !id) && Cave(wx >> 4, wy >> 4);
+  bool cave = (drawn || !id) && (cells[(wy >> 4) & 31][(wx >> 4) & 63].wood || Cave(wx >> 4, wy >> 4));
   if (!drawn && !cave && inside)
     return false;  // Leave native objects to the wide foreground renderer.
   if (!drawn)

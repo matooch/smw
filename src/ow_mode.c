@@ -27,6 +27,7 @@
 #include "ow_saveio.h"
 #include "ow_zones.h"
 #include "ow_enemy.h"
+#include "ow_fort_game.h"
 #include "coop.h"
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
@@ -54,7 +55,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(no_build); X(puzzle); X(raids);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(no_build); X(forts); X(raids);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -76,7 +77,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(no_build); X(puzzle); X(raids);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(no_build); X(forts); X(raids);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -162,35 +163,6 @@ static bool CastleBox(const char *spec) {
     }
   printf("ow castle box %d,%d to %d,%d (window %d,%d)\n", x0, y0, x1, y1, g_ow.window_x0, g_ow.window_y0);
   return true;
-}
-
-static void PuzzleRoom(void) {
-  OwPuzzle *q = &g_ow.puzzle;
-  if (q->count) return;  // Preserve a saved solution.
-  int x = g_ow.spawn_x, y = g_ow.window_y0 + 16;
-  char spec[80];
-  snprintf(spec, sizeof(spec), "%d,%d,%d,%d", x - 2, y - 6, x + 17, y + 3);
-  if (!CastleBox(spec)) return;
-  // A one-cell drop catches the crate. Its top completes the bridge.
-  for (int i = -1; i <= 16; i++)
-    if (i != 9 && i != 10)
-      OwStoreSet(&g_ow.edits, x + i, y + (i == 8), kMatCastleStone);
-  for (int j = 3; j < 6; j++) {
-    OwStoreSet(&g_ow.edits, x + 4, y - j, kMatCastleStone);
-    OwStoreSet(&g_ow.edits, x + 13, y - j, kMatCastleStone);
-  }
-  *q = (OwPuzzle){.count = 6, .parts = {
-    {x + 1, y - 2, 0, kPuzzleSwitch}, {x + 4, y - 1, 0, kPuzzleDoor},
-    {x + 7, y - 1, 0, kPuzzlePush}, {x + 9, y, 0, kPuzzleTimed, 0, 5},
-    {x + 10, y, 0, kPuzzleBlock}, {x + 13, y - 1, 0, kPuzzleLock},
-  }};
-  for (int i = 0; i < q->count; i++) {
-    OwPart *p = &q->parts[i];
-    if (OwPartSolid(q, p))
-      for (int j = 0; j < OwPartHeight(p); j++)
-        OwStoreSet(&g_ow.edits, p->x, p->y - j, kMatCastleStone);
-  }
-  OwInvAdd(&g_ow.inv[0], kOwStrongholdKey);
 }
 
 static bool CanStand(int x, int y) {  // For SMW_OW_FINDBIOME.
@@ -290,6 +262,15 @@ void OwBoot(void) {
         }
       }
   }
+  // SMW_OW_FINDFORT=n (debug, ticket 082) starts on the apron of the nth stronghold in the table, under its shaft.
+  int fort = getenv("SMW_OW_FINDFORT") ? atoi(getenv("SMW_OW_FINDFORT")) : 0;
+  if (fort > 0 && fort <= OwFortCount()) {
+    const OwFortSite *s = OwFortSiteAt(g_ow.seed, fort - 1);
+    g_ow.spawn_x = s->stump;
+    g_ow.window_x0 = (s->stump & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+    biome_row = s->y + OwFortDefAt(fort - 1)->entry + 1;
+    printf("ow fort %d: at %d,%d, stump column %d, ground row %d\n", fort, s->x, s->y, s->stump, s->ground);
+  }
   if (outpost.count) {
     g_ow.spawn_x = outpost.houses[0].left + 2;
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
@@ -323,9 +304,9 @@ void OwBoot(void) {
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
+  OwFortBoot();
   const char *box = getenv("SMW_OW_CASTLESTONE");
   if (box) CastleBox(box);
-  if (getenv("SMW_OW_PUZZLEROOM") && atoi(getenv("SMW_OW_PUZZLEROOM"))) PuzzleRoom();
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);
@@ -517,11 +498,12 @@ void OwPlayerHurt(int damage) {
 // Like a claimed house, a distant bed gets its own window; the player stands on the bed's floor row.
 static void OwReturnBed(int player) {
   int x = g_ow.beds.x[player], floor = g_ow.beds.y[player];
+  bool fort = OwFortWarpCell(player, &x, &floor);  // Or to where a stronghold sends them (ticket 082).
   bool reload = x < g_ow.window_x0 || x >= g_ow.window_x0 + kOwWindowW ||
                 floor < g_ow.window_y0 + 3 || floor >= g_ow.window_y0 + kOwWindowH - 4;
   if (reload) {
     if (!g_ow_zones) OwFlushWindow();  // Zones already journal each edit.
-    g_ow.window_y0 = OwStartY0(g_ow.seed, x);
+    g_ow.window_y0 = fort ? floor - 16 : OwStartY0(g_ow.seed, x);
     OwLoadWindow((x & ~(kOwRebaseCols - 1)) - kOwRebaseCols);
     for (int k = 0; k < 12; k++)
       spr_current_status[k] = g_ow.spr_hp[k] = 0;
@@ -535,13 +517,13 @@ static void OwReturnBed(int player) {
     InitializeLevelLayer1And2Tilemaps();
   }
   if (OwHurtLog())
-    printf("ow respawn p%d bed at %d,%d\n", player, x, floor), fflush(stdout);
+    printf("ow respawn p%d %s at %d,%d\n", player, fort ? "stronghold" : "bed", x, floor), fflush(stdout);
 }
 
 // Keep a nearby death in the current window. A distant home gets its own
 // window between frames, after the zone has separated the returning player.
 void OwReturnHome(int player) {
-  if (!g_ow.claims.house[player]) {  // A queued return without a claim is to this player's bed.
+  if (g_ow.forts.warp[player].fort || !g_ow.claims.house[player]) {  // A queued return without a claim is to this player's bed.
     OwReturnBed(player);
     return;
   }
@@ -594,7 +576,7 @@ void OwRespawn(void) {
     if (OwHurtLog())
       printf("ow respawn p%d: bed at %d,%d is gone\n", player, g_ow.beds.x[player], g_ow.beds.y[player]), fflush(stdout);
   }
-  if (g_ow.claims.house[player] || g_ow.beds.valid[player]) {
+  if (OwFortRespawn(p) || g_ow.claims.house[player] || g_ow.beds.valid[player]) {
     g_ow.dialogue.player[player] = (OwTalk){0};
     OwHpFill(&g_ow.hp[p]);
     player_xspeed = player_yspeed = player_current_state = 0;
@@ -751,7 +733,7 @@ void OwBootStep(void) {
       OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, 0, 0, false, &x, &y);
       OwSetTile(x, y + 1, OwTileToMap16(kOwStone));
     }
-    OwPuzzleStep();
+    OwFortStep();
     OwStepBombs();
     if (g_ow.clock == 390 && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21 && OwFlushWindow())
       OwLoadWindow(g_ow.window_x0);
@@ -979,8 +961,8 @@ void OwPlayerInput(int p) {
     a->held &= ~kOwActBreak, a->press &= ~kOwActBreak;
   }
   // Give nearby parts priority over mining, bombs and held tools.
-  if (g_ow.puzzle.count && !was && !v->quiet && !player_current_state &&
-      (a->press & (kOwActBreak | kOwActPlace)) && OwPuzzleInteract(p, a->press)) {
+  if (!was && !v->quiet && !player_current_state &&
+      (a->press & (kOwActBreak | kOwActPlace)) && OwFortInteract(p, a->press)) {
     OwMineCancel(p);
     a->used |= a->held & (kOwActBreak | kOwActPlace);
     a->held &= ~a->used, a->press &= ~a->used;

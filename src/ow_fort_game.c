@@ -1,0 +1,356 @@
+// Strongholds in the running game (ticket 082). Includes game headers, so the Makefile keeps it out of the unit tests.
+//
+// Everyone's place is noted by their own zone; the shared rules (OwFortTick) run once a round, in the primary zone. Each
+// room in use has one host zone, that of its first player: it has the enemies, moves the push blocks and writes the
+// tiles. The other zones get those from the edit journal.
+#include <stdio.h>
+#include <stdlib.h>
+#include "ow_fort_game.h"
+#include "ow_aim.h"
+#include "ow_edit.h"
+#include "ow_level.h"
+#include "ow_mode.h"
+#include "ow_spawn.h"
+#include "ow_world.h"
+#include "ow_zones.h"
+#include "common_cpu_infra.h"
+#include "common_rtl.h"
+#include "consts.h"
+#include "funcs.h"
+#include "smw_rtl.h"
+#include "variables.h"
+
+static bool Log(void) {
+  static int on = -1;
+  if (on < 0)
+    on = getenv("SMW_OW_LOG") != NULL;
+  return on;
+}
+
+static int Players(void) { return g_simultaneous_coop ? g_simultaneous_players : 1; }
+static int Slots(void) { return g_simultaneous_coop ? OwZoneSlots() : 1; }
+
+// Where the player in this slot is. The dead keep the place they died in.
+static OwFortMan *Note(int slot) {
+  OwFortMan *m = &g_ow.forts.man[OwZonePlayer(slot)];
+  m->alive = SmwCoopPlayerAlive(slot) && *SmwPlayerCtxByte(slot, &player_current_state) != 9;
+  if (!m->alive)
+    return m;
+  int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), y = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos);
+  int sx, sy, f = OwFortAt(g_ow.seed, g_ow.window_x0 + ((x + 8) >> 4), g_ow.window_y0 + ((y + 24) >> 4), &sx, &sy);
+  *m = (OwFortMan){.alive = 1};
+  if (f) {
+    const OwFortSite *s = OwFortSiteAt(g_ow.seed, f - 1);
+    m->fort = f, m->room = OwFortRoomAt(f - 1, sx, sy);
+    m->big = *SmwPlayerCtxByte(slot, &player_current_power_up) != 0;
+    m->x = (g_ow.window_x0 - s->x) * 16 + x, m->y = (g_ow.window_y0 - s->y) * 16 + y;
+  }
+  return m;
+}
+
+// A living player, or an enemy of this zone, is in the sheet cell.
+// shortcut: enemies count only in the room's host zone; that matters if ever two zones show one room with enemies.
+static bool BodyIn(int f, int sx, int sy) {
+  for (int p = 0; p < Players(); p++) {
+    const OwFortMan *m = &g_ow.forts.man[p];
+    if (m->alive && m->fort == f + 1 && OwBodyOverlapsTile(m->x, m->y, m->big, sx, sy))
+      return true;
+  }
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
+  int x = (s->x + sx - g_ow.window_x0) * 16, y = (s->y + sy - g_ow.window_y0) * 16;
+  for (int k = 0; k < 12; k++)
+    if (spr_current_status[k] >= 8 && OwEnemyBySprite(spr_spriteid[k]) && abs(GetSprXPos(k) - x) < 14 && abs(GetSprYPos(k) - y) < 16)
+      return true;
+  return false;
+}
+
+// Brings the room's tiles to its state. Air comes at once; stone waits until nobody is in the cell.
+static void Sync(OwFortUse *u) {
+  int f = u->fort - 1;
+  const OwFortRoom *r = &OwFortDefAt(f)->room[u->room - 1];
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
+  u->dirty = 0;
+  for (int y = r->y; y < r->y + r->h; y++)
+    for (int x = r->x; x < r->x + r->w; x++) {
+      int push;
+      const OwFortPart *p = OwFortPartAt(&g_ow.forts, f, x, y, &push);
+      if (p && p->kind == kFortGate)
+        continue;  // The boss's (ticket 084).
+      bool solid = OwFortCell(&g_ow.forts, f, x, y);
+      if (solid == (OwTileAt(s->x + x, s->y + y - g_ow.window_y0) == kMatCastleStone))
+        continue;
+      if (solid && BodyIn(f, x, y))
+        u->dirty = 1;
+      else
+        OwWriteCastleTile(s->x + x, s->y + y, solid);
+    }
+}
+
+static void ClearEnemies(int f, int room) {
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
+  for (int k = 0; k < 12; k++)
+    if (spr_current_status[k] && OwEnemyBySprite(spr_spriteid[k]) &&
+        OwFortRoomAt(f, g_ow.window_x0 + ((GetSprXPos(k) + 8) >> 4) - s->x, g_ow.window_y0 + ((GetSprYPos(k) + 8) >> 4) - s->y) == room)
+      spr_current_status[k] = g_ow.spr_hp[k] = 0;
+}
+
+static void HostRoom(OwFortUse *u) {
+  int f = u->fort - 1, room = u->room, enemy = 0, push = 0;
+  const OwFortRoom *r = &OwFortDefAt(f)->room[room - 1];
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
+  if (u->fresh) {
+    u->fresh = 0;
+    ClearEnemies(f, room);
+    if (Log())
+      printf("ow fort f%u room %d starts\n", g_ow.clock, room), fflush(stdout);
+  }
+  for (int i = r->first; i < r->first + r->count; i++) {
+    const OwFortPart *p = &OwFortDefAt(f)->parts[i];
+    if (p->kind == kFortEnemy && !u->closing) {
+      int row = s->y + p->y - g_ow.window_y0;
+      if (u->enemies >> enemy & 1 && (unsigned)row < kOwWindowH && OwSpawnEnemy(p->a, (s->x + p->x - g_ow.window_x0) * 16, row * 16))
+        u->enemies &= ~(1u << enemy);
+      enemy++;
+    } else if (p->kind == kFortPush) {
+      const uint8_t *at = u->push[push];
+      if (!(g_ow.clock & 3) && OwFortMove(&g_ow.forts, f, room, push, 0, 1, BodyIn(f, at[0], at[1] + 1)) && Log())
+        printf("ow fort f%u room %d block %d fell to %d,%d\n", g_ow.clock, room, push, at[0], at[1]), fflush(stdout);
+      push++;
+    }
+  }
+  if (u->dirty)
+    Sync(u);
+}
+
+// The zone that runs the room: its lowest player's, or the primary zone when it is empty.
+static bool Host(const OwFortUse *u) {
+  for (int p = 0; p < Players(); p++) {
+    const OwFortMan *m = &g_ow.forts.man[p];
+    if (!m->alive || m->fort != u->fort || m->room != u->room)
+      continue;
+    for (int slot = 0; slot < Slots(); slot++)
+      if (OwZonePlayer(slot) == p)
+        return true;
+    return false;
+  }
+  return OwPrimaryZone();
+}
+
+void OwFortStep(void) {
+  OwForts *s = &g_ow.forts;
+  for (int slot = 0; slot < Slots(); slot++) {
+    const OwFortMan *m = Note(slot);
+    if (!m->alive || !m->fort || !m->room || s->save[m->fort - 1].checkpoint == m->room)
+      continue;
+    const OwFortRoom *r = &OwFortDefAt(m->fort - 1)->room[m->room - 1];
+    for (int i = r->first; i < r->first + r->count; i++) {
+      const OwFortPart *p = &OwFortDefAt(m->fort - 1)->parts[i];
+      if (p->kind == kFortLantern && OwBodyOverlapsTile(m->x, m->y, m->big, p->x, p->y)) {  // Lit for the whole party.
+        s->save[m->fort - 1].checkpoint = m->room;
+        io_sound_ch1 = 5;
+        if (Log())
+          printf("ow fort f%u lantern of room %d lit\n", g_ow.clock, m->room), fflush(stdout);
+      }
+    }
+  }
+  if (OwPrimaryZone()) {
+    uint16_t done[kFortMax];
+    for (int f = 0; f < OwFortCount(); f++)
+      done[f] = s->save[f].finished;
+    unsigned near = OwFortTick(s, Players());
+    for (int f = 0; f < OwFortCount(); f++) {
+      if (near >> f & 1)
+        OwStoryFind(OwFortDefAt(f)->number);
+      if (done[f] != s->save[f].finished && Log())
+        printf("ow fort f%u finished rooms %03x\n", g_ow.clock, s->save[f].finished), fflush(stdout);
+    }
+  }
+  for (int i = 0; i < kFortUses; i++)
+    if (s->use[i].fort && Host(&s->use[i]))
+      HostRoom(&s->use[i]);
+}
+
+// ---- Players and parts. The player is loaded.
+
+static void WarpToApron(int player, int f) {
+  g_ow.forts.warp[player] = (OwFortWarp){f + 1, -4, OwFortDefAt(f)->entry};
+}
+
+static bool WarpToRoom(int player, int f, int room, int kind) {
+  const OwFortRoom *r = &OwFortDefAt(f)->room[room - 1];
+  for (int i = r->first; i < r->first + r->count; i++)
+    if (OwFortDefAt(f)->parts[i].kind == kind) {
+      g_ow.forts.warp[player] = (OwFortWarp){f + 1, OwFortDefAt(f)->parts[i].x, OwFortDefAt(f)->parts[i].y};
+      return true;
+    }
+  return false;
+}
+
+static void Go(int player) {
+  io_sound_ch1 = 4;  // The pipe sound.
+  if (g_ow_zones)
+    OwZoneReturnHome(player);
+  else
+    OwReturnHome(player);
+}
+
+// A player used the gate of the boss room, from the lantern room. Until the boss is in the game both gates stand open.
+static void BossGate(int f, const OwFortPart *gate, const OwFortRoom *lobby) {
+  const OwFortDef *d = OwFortDefAt(f);
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
+  const OwFortRoom *den = lobby + 1;
+  int out = 0, lantern = 0;
+  for (int i = lobby->first; i < den->first + den->count; i++) {
+    if (d->parts[i].kind == kFortGate && i >= den->first)
+      out = d->parts[i].x;
+    if (d->parts[i].kind == kFortLantern)
+      lantern = d->parts[i].x;
+  }
+  struct { int32_t x0, x1, gate_in, gate_out, lobby_x0, lobby_x1, lantern; uint16_t floor, height; } arena = {
+    s->x + den->x + 1, s->x + den->x + den->w - 2, s->x + gate->x, s->x + out, s->x + lobby->x + 1, s->x + gate->x - 1,
+    s->x + lantern, s->y + den->y + den->h - 1, den->h - 2,
+  };
+  if (Log())
+    printf("ow fort f%u boss gate: arena %d-%d, gates %d and %d, lobby %d-%d, lantern %d, floor %d, height %d\n", g_ow.clock,
+           arena.x0, arena.x1, arena.gate_in, arena.gate_out, arena.lobby_x0, arena.lobby_x1, arena.lantern, arena.floor, arena.height), fflush(stdout);
+  // TICKET 084, the call site: make `arena` an OwArena and, unless OwStoryBossBeaten(d->number), call
+  //   OwBossStart(kOwBossBramblebrow, d->number, &arena);
+  // The fight writes the gates' tiles itself and Sync leaves them alone. For a shut way out before it, let OwFortBoot keep
+  // castle stone in the second gate while the boss lives. After a win also set save[f].finished for the den.
+}
+
+bool OwFortInteract(int slot, uint8_t press) {
+  OwForts *s = &g_ow.forts;
+  const OwFortMan *m = Note(slot);
+  const OwActs *a = &g_ow.acts[slot];
+  int player = OwZonePlayer(slot), f = m->fort - 1;
+  if (f < 0)
+    return false;
+  const OwFortSite *site = OwFortSiteAt(g_ow.seed, f);
+  if (!m->room) {  // The door on the apron: the short way to the lantern once it is lit.
+    if (!(press & kOwActPlace) || abs(m->x + 2 * 16) > 20 || !s->save[f].checkpoint ||
+        !WarpToRoom(player, f, s->save[f].checkpoint, kFortExit))
+      return false;
+    Go(player);
+    return true;
+  }
+  const OwFortRoom *r = &OwFortDefAt(f)->room[m->room - 1];
+  for (int i = r->first; i < r->first + r->count; i++) {
+    const OwFortPart *p = &OwFortDefAt(f)->parts[i];
+    int dx = p->x * 16 - m->x, dy = m->y + 32 - p->y * 16;  // dy: the feet under the part's top.
+    // Parts keep their short reach (ticket 083); a pointer also has to be on the part.
+    bool two = p->kind == kFortLock || p->kind == kFortGate;
+    if (abs(dx) > 24 || (a->aimed && (a->wx != site->x + p->x || a->wy > site->y + p->y || a->wy < site->y + p->y - two)))
+      continue;
+    if (p->kind == kFortSwitch && dy >= 0 && dy <= 36) {
+      if (!OwFortToggle(s, f, m->room, p))
+        continue;
+      io_sound_ch1 = 11;
+      if (Log())
+        printf("ow fort f%u room %d switch %d, channels %x\n", g_ow.clock, m->room, i, OwFortUseOf(s, f, m->room)->channels), fflush(stdout);
+      return true;
+    }
+    if (!(press & kOwActPlace) || dy < -12 || dy > 24)
+      continue;
+    if (p->kind == kFortLock && OwFortUnlock(s, f, m->room, p, player)) {
+      io_sound_ch1 = 15;
+      if (Log())
+        printf("ow fort f%u room %d unlocked\n", g_ow.clock, m->room), fflush(stdout);
+      return true;
+    }
+    if (p->kind == kFortChest && p->a == kFortChestKey && OwFortKeyThere(s, f, m->room)) {
+      s->key[player] = f + 1;
+      io_sound_ch1 = 15;
+      if (Log())
+        printf("ow fort f%u p%d has the key\n", g_ow.clock, player), fflush(stdout);
+      return true;
+    }
+    // shortcut: a mushroom for each player, once. The worn mushroom and berries of the design are not in the game yet.
+    if (p->kind == kFortChest && p->a == kFortChestSupply && !(s->save[f].chests[player] >> p->b & 1) &&
+        OwInvAdd(&g_ow.inv[slot], kOwItemMushroom)) {
+      s->save[f].chests[player] |= 1u << p->b;
+      io_sound_ch1 = 15;
+      return true;
+    }
+    // The reward chest stays shut until ticket 085 fills it.
+    if (p->kind == kFortGate && m->room < OwFortDefAt(f)->rooms && OwFortDefAt(f)->parts[r[1].first].kind == kFortBoss) {
+      BossGate(f, p, r);
+      return true;
+    }
+    if (p->kind == kFortExit || p->kind == kFortPipe) {
+      WarpToApron(player, f);
+      Go(player);
+      return true;
+    }
+  }
+  return false;
+}
+
+void OwFortPush(int slot) {
+  const OwFortMan *m = Note(slot);
+  const OwFortUse *u = m->fort && m->room ? OwFortUseOf(&g_ow.forts, m->fort - 1, m->room) : NULL;
+  if (!u)
+    return;
+  const OwFortRoom *r = &OwFortDefAt(m->fort - 1)->room[m->room - 1];
+  for (int i = r->first, n = 0; i < r->first + r->count; i++) {
+    if (OwFortDefAt(m->fort - 1)->parts[i].kind != kFortPush)
+      continue;
+    int x = u->push[n][0], y = u->push[n][1], dx = x * 16 - m->x, dy = m->y + 32 - y * 16, dir = dx > 0 ? 1 : -1;
+    if (abs(dx) <= 16 && dy >= 8 && dy <= 20 && (io_controller_hold1 & (dir > 0 ? 1 : 2)) &&
+        OwFortMove(&g_ow.forts, m->fort - 1, m->room, n, dir, 0, BodyIn(m->fort - 1, x + dir, y)) && Log())
+      printf("ow fort f%u room %d block %d pushed to %d,%d\n", g_ow.clock, m->room, n, x + dir, y), fflush(stdout);
+    n++;
+  }
+}
+
+bool OwFortNoSprint(void) {
+  const OwFortMan *m = &g_ow.forts.man[OwZonePlayer(SmwPlayerCtxLoaded())];
+  return m->fort && m->room;
+}
+
+bool OwFortRespawn(int slot) {
+  int player = OwZonePlayer(slot);
+  const OwFortMan *m = &g_ow.forts.man[player];
+  if (!m->fort)
+    return false;
+  int f = m->fort - 1, lit = g_ow.forts.save[f].checkpoint;
+  if (!lit || !WarpToRoom(player, f, lit, kFortLantern))
+    WarpToApron(player, f);
+  return true;
+}
+
+bool OwFortWarpCell(int player, int *x, int *floor) {
+  OwFortWarp *w = &g_ow.forts.warp[player];
+  if (!w->fort)
+    return false;
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, w->fort - 1);
+  *x = s->x + w->x, *floor = s->y + w->y + 1;
+  *w = (OwFortWarp){0};
+  return true;
+}
+
+bool OwFortWall(int x, int y) {
+  int sx, sy;
+  return OwFortAt(g_ow.seed, x, y, &sx, &sy) && OwTileAt(x, y - g_ow.window_y0) != kOwTorch;
+}
+
+// An old world can have caves and buildings where the stronghold now stands, and a saved one closes its rooms again.
+// The same edits on every machine: this follows the saved world alone.
+void OwFortBoot(void) {
+  for (int f = 0; f < OwFortCount(); f++) {
+    const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
+    const OwFortDef *d = OwFortDefAt(f);
+    int changed = 0;
+    for (int y = 0; y < d->h; y++)
+      for (int x = -kFortApron; x < d->w; x++) {
+        if (OwFortRoomAt(f, x, y) < 0)
+          continue;
+        uint8_t gen = OwGenTile(g_ow.seed, s->x + x, s->y + y), now = OwWorldTile(&g_ow.edits, g_ow.seed, s->x + x, s->y + y);
+        uint8_t want = OwFortCell(&g_ow.forts, f, x, y) ? kMatCastleStone : gen == kMatCastleStone ? kMatAir : gen;
+        if (now != want && !(now == kOwTorch && want == kMatAir))
+          OwStoreSet(&g_ow.edits, s->x + x, s->y + y, want == gen ? kOwNoEdit : want), changed++;
+      }
+    if (changed)
+      printf("Open world: stronghold %d at %d,%d: %d tiles set\n", d->number, s->x, s->y, changed);
+  }
+}

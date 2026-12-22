@@ -138,6 +138,19 @@ static void DrawBombs(const Canvas *c) {
     }
 }
 
+// Ticket 082: the stronghold key floats over whoever carries it. It is not an item, so no slot shows it.
+static void DrawFortKey(const Canvas *c, int p) {
+  static const char art[][13] = {".####.......", "#++++#######", "#+..+++++++#", "#++++#+#+###", ".####.#.#..."};
+  if (!g_ow.forts.key[OwZonePlayer(p)]) return;
+  int x = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) - (int16)mirror_current_layer1_xpos + 2;
+  int y = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) - (int16)mirror_current_layer1_ypos + (g_ow.clock / 16 & 1);
+  if (!*SmwPlayerCtxByte(p, &player_current_power_up)) y += 8;
+  for (int j = 0; j < 5; j++)
+    for (int i = 0; i < 12; i++)
+      if (art[j][i] != '.')
+        Fill(c, x + i, y - 4 + j, 1, 1, art[j][i] == '#' ? 0xff5a3000 : 0xffffd020);
+}
+
 static void DrawThrows(const Canvas *c, int p) {
   const OwThrows *t = &g_ow.throws[p];
   for (int i = 0; i < 2; i++) {
@@ -907,6 +920,7 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
   if (v->open || g_ow.dialogue.player[OwZonePlayer(p)].line || !SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9)
     return;  // The inventory screen is open, or the player is bubbled or dying.
   Canvas world = WorldCanvas(pixels, pitch, width, pixel_scale);
+  DrawFortKey(&world, p);
   DrawThrows(&world, p);
   if (OwToolSwingActive(p)) {
     static const int8_t arc[][2] = {{3, -13}, {7, -11}, {11, -8}, {13, -4}, {13, 1}, {11, 7}};

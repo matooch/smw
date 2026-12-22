@@ -9,9 +9,9 @@ bool OwPlaceSupported(int x, int y, uint8_t item);
 bool OwEditAllowed(int slot, int tx, int ty);
 int OwMineFrames(uint8_t tile, uint8_t tool);
 
-// Puzzle transitions and zone journal replay only, inside the current window.
+// A stronghold's parts and zone journal replay only, inside the current window.
 void OwSyncPuzzleTile(int x, int y, uint8_t tile);
-bool OwPuzzleInteract(int player, uint8_t press);  // press: kOwActBreak, kOwActPlace.
+void OwWriteCastleTile(int wx, int wy, bool solid);  // World cell: castle stone, or air where there was some.
 
 // Ticket 145: the window tile player p's next action hits, under the pointer or in front. False when a pointer's tile is
 // out of reach or behind other blocks. Reads any player's saved context, so the outline uses it too.

@@ -329,7 +329,7 @@ void OwSpawnPlayer(void) {
     return;
   }
   int start = g_ow.spawn_x - g_ow.window_x0;
-  if (getenv("SMW_OW_FINDBIOME") || OwPartAt(&g_ow.puzzle, g_ow.spawn_x + 1, g_ow.window_y0 + 14)) {
+  if (getenv("SMW_OW_FINDBIOME") || getenv("SMW_OW_FINDFORT")) {
     player_xpos = start * 16;
     player_ypos = 16 * 16 - 32;
     return;

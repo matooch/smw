@@ -992,6 +992,95 @@ static void OwDeviceScript(unsigned tick) {
   }
 }
 
+// Scripts 40 and 41 (ticket 082), with SMW_OW_FINDFORT=1: play stronghold 1 from its apron, reading where the player
+// is. 40 does rooms 1-7 alone. 41 is a partner who follows player 1 through rooms 1-3 and touches no switch.
+// Letters: w walk to the column, j jump there, b break, p place, t wait 10n frames, r wait until player 1 is in room n.
+// 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
+static uint32 OwShaftScript(void) {
+  static int stage, t, dir = 1;
+  if (misc_game_mode != 20) return 0;
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, 0);
+  int x = (g_ow.window_x0 - s->stump) * 16 + (int16)*(uint16 *)SmwPlayerCtxByte(0, &player_xpos);
+  int feet = g_ow.window_y0 + (((int16)*(uint16 *)SmwPlayerCtxByte(0, &player_ypos) + 31) >> 4);
+  bool air = *SmwPlayerCtxByte(0, &player_in_air_flag) != 0;
+  int want = stage == 0 ? 0 : stage == 1 ? 9 * 16 : 0, dx = want - x;
+  uint32 pad = dx > 2 ? 0x80 : dx < -2 ? 0x40 : 0;
+  t++;
+  if (stage == 0) {
+    if (!pad || air || t % 40 < 30) pad |= t % 40 < 28;
+    if (!air && feet == s->ground - 1) stage = 1;
+  } else if (stage == 1) {
+    pad |= t % 40 < 20;
+    if (!(pad & 0xc0)) stage = 2;
+  } else if (stage == 2 && x < 32) {
+    stage = 3;
+  } else if (stage == 3) {
+    static bool was;
+    if (was && !air) dir = -dir;
+    was = air;
+    pad = air ? 0 : dir > 0 ? 0x80 : 0x40;
+    if (!air && feet == s->y + OwFortDefAt(0)->entry) stage = 4;
+  } else if (stage == 4) {
+    pad = 0;
+  }
+  static int last = -1;
+  if (stage != last)
+    printf("ow shaft script f%u stage %d at %d, row %d\n", g_ow.clock, last = stage, x >> 4, feet), fflush(stdout);
+  return pad;
+}
+
+static uint32 OwFortScript(int script) {
+  typedef struct Step { char op; signed char n; } Step;
+  static const Step solo[] = {
+    {'t', 3}, {'w', 3}, {'j', 5}, {'w', 6}, {'b', 0}, {'w', 11}, {'w', 23}, {'b', 0}, {'w', 27}, {'j', 29}, {'w', 30},
+    {'j', 33}, {'w', 34}, {'j', 36}, {'w', 45}, {'w', 47}, {'t', 3}, {'w', 57}, {'w', 56}, {'b', 0}, {'j', 54}, {'w', 53}, {'w', 50}, {'w', 49}, {'b', 0},
+    {'j', 47}, {'w', 38}, {'b', 0}, {'j', 35}, {'w', 32}, {'j', 30}, {'w', 29}, {'j', 26}, {'w', 25}, {'j', 23}, {'w', 14}, {'w', 12},
+    {'w', 7}, {'j', 9}, {'b', 0}, {'w', 8}, {'w', 15}, {'p', 0}, {'w', 6}, {'p', 0}, {'w', 2}, {'w', 6}, {'w', 10}, {'p', 0}, {'t', 3}, {'w', 17}, {'p', 0}, {'t', 6},
+    {'w', -3}, {'p', 0}, {'t', 6}, {'w', 18}, {'p', 0}, {'w', 22}, {'t', 60},
+  };
+  static const Step partner[] = {
+    {'w', -7}, {'r', 2}, {'w', 11}, {'w', 24}, {'r', 3}, {'w', 27}, {'j', 29}, {'w', 30}, {'j', 33}, {'w', 34}, {'j', 36}, {'w', 41},
+    {'r', 4}, {'w', 45}, {'w', 57}, {'w', 56}, {'t', 60},
+  };
+  static unsigned at, t;
+  static int stuck;
+  const Step *steps = script == 40 ? solo : partner;
+  unsigned count = script == 40 ? countof(solo) : countof(partner);
+  int player = g_coop ? CoopLocalPlayer(g_coop) : 0, slot = 0;
+  for (int s = 0; s < 4; s++)
+    if (OwZonePlayer(s) == player)
+      slot = s;
+  const OwFortMan *m = &g_ow.forts.man[player < 0 ? 0 : player];
+  if (at == count || !m->fort)
+    return 0;
+  Step s = steps[at];
+  bool air = *SmwPlayerCtxByte(slot, &player_in_air_flag) != 0, done = false;
+  int dx = s.n * 16 - m->x;
+  uint32 pad = dx > 2 ? 0x80 : dx < -2 ? 0x40 : 0;
+  t++;
+  switch (s.op) {
+  case 'w': done = !pad && !air; break;
+  case 'j':
+    pad = t < 3 ? 0 : pad | (t < 30 ? 1 : 0);
+    done = t > 10 && !air;
+    break;
+  case 'b': case 'p':
+    pad = t == 5 ? s.op == 'b' ? kPadBreak : kPadPlace : 0;
+    done = t > 12;
+    break;
+  case 't': pad = 0, done = t >= s.n * 10u; break;
+  case 'r': pad = 0, done = g_ow.forts.man[0].room >= s.n; break;
+  }
+  if (done || (s.op != 'r' && t == 900 && ++stuck)) {
+    printf("ow fort script f%u step %u (%c %d) %s: room %d, %d.%d,%d\n", g_ow.clock, at, s.op, s.n, done ? "done" : "STUCK", m->room, m->x >> 4, m->x & 15, (m->y + 31) >> 4);
+    fflush(stdout);
+    at++, t = 0;
+    if (at == count)
+      printf("ow fort script finished, %d stuck, finished rooms %03x\n", stuck, g_ow.forts.save[0].finished), fflush(stdout);
+  }
+  return pad;
+}
+
 // SMW_OW_SCRIPT=29: hold aims from SMW_OW_AIM; 30: synthetic mouse, wheel and keys; 31, 32: carry and throw with keys or
 //   with controller 1. SMW_OW_MOUSE=1: scripts 18 (shop) and 27 (chest) click their lists.
 static bool OwScriptPad(uint32 *pad) {
@@ -1008,6 +1097,10 @@ static bool OwScriptPad(uint32 *pad) {
     OwCarryScript(tick, script == 32);
   if (script >= 30 && script <= 32)
     return false;
+  if (script >= 40 && script <= 42) {
+    *pad = script == 42 ? OwShaftScript() : OwFortScript(script);
+    return true;
+  }
   if (script == 29) {  // SMW_OW_AIM="x,y,act,frames ...": from step 200, aim at each tile offset in turn; act b(reak), p(lace) or n.
     static const char *at;
     static int left, x, y;
@@ -1022,11 +1115,6 @@ static bool OwScriptPad(uint32 *pad) {
       OwPadAim(&g_script_aim, x, y, 0, 0);
     if (left > 0 && --left)  // The last frame of each step lets go.
       *pad = act == 'b' ? kPadBreak : act == 'p' ? kPadPlace : 0;
-    return true;
-  }
-  if (script == 28) {  // SMW_OW_PUZZLEROOM=1. Break (the switch), walk across the bridge, place (the lock), exit.
-    *pad = tick == 310 ? kPadBreak : tick >= 330 && tick < 510 ? 0x80 :
-           tick == 520 ? kPadPlace : tick >= 540 && tick < 565 ? 0x80 : 0;
     return true;
   }
   if (script == 27) {  // Fresh world: open during the rollback check, empty four possible rows, close and reload.

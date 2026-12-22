@@ -46,10 +46,10 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
 }
 
 size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
-  if (d->puzzle.count > kPuzzleMax || d->no_build.count > kOwMaskWords || d->refill.count > kOwRefillN || d->chests.used > kChestMax)
+  if (d->no_build.count > kOwMaskWords || d->refill.count > kOwRefillN || d->chests.used > kChestMax)
     return 0;
   size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
-             4 + d->chests.used * kChestBytes + 2 + d->puzzle.count * kOwPartBytes + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + 4 + (size_t)d->nregions * 8 + 4;
+             4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kFortSaveBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -87,13 +87,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     memcpy(p + 8, c->item, kChestSlots);
     memcpy(p + 8 + kChestSlots, c->count, kChestSlots);
   }
-  *p++ = d->puzzle.channels;
-  *p++ = d->puzzle.count;
-  for (int i = 0; i < d->puzzle.count; i++, p += kOwPartBytes) {
-    const OwPart *a = &d->puzzle.parts[i];
-    Put(p, (uint32_t)a->x, 4), Put(p + 4, a->y, 2), Put(p + 6, a->remaining, 2);
-    p[8] = a->kind, p[9] = a->channel, p[10] = a->seconds, p[11] = a->unlocked;
-  }
+  *p++ = 0, *p++ = 0;  // Version 16 had puzzle parts here.
   Put(p, d->no_build.count, 4), p += 4;
   for (uint32_t i = 0; i < d->no_build.count; i++, p += kOwMaskBytes) {
     const OwMaskWord *w = &d->no_build.words[i];
@@ -109,6 +103,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p + 4, (uint32_t)d->beds.y[i], 4);
     p[8] = d->beds.valid[i];
   }
+  OwFortPut(&d->forts, p), p += kFortSaveBytes;
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -163,10 +158,9 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       regions += 4 + used * kChestBytes;
     }
   }
-  size_t puzzle = regions;
   if (in[5] >= 16) {
-    if (n < puzzle + 2 || in[puzzle + 1] > kPuzzleMax) return "bad puzzle count";
-    regions += 2 + in[puzzle + 1] * kOwPartBytes;
+    if (n < regions + 2) return "truncated tables";
+    regions += 2 + in[regions + 1] * kOwPartBytes;  // The debug puzzle room of ticket 083 is gone.
   }
   uint32_t words = 0;
   size_t mask = regions;
@@ -178,7 +172,10 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   }
   size_t story = regions;
   if (in[5] >= 14) regions += kOwStoryBytes;
+  size_t beds = regions;
   if (has_beds) regions += kOwBedBytes;
+  size_t forts = regions;
+  if (in[5] >= 18) regions += kFortSaveBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -293,22 +290,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       return "invalid no-build mask";
   }
   out->no_build.count = words;
-  if (in[5] >= 16) {
-    out->puzzle.channels = in[puzzle];
-    for (int i = 0; i < in[puzzle + 1]; i++) {
-      const uint8_t *q = in + puzzle + 2 + i * kOwPartBytes;
-      OwPart *a = &out->puzzle.parts[i];
-      a->x = (int32_t)Get(q, 4), a->y = Get(q + 4, 2), a->remaining = Get(q + 6, 2);
-      a->kind = q[8], a->channel = q[9], a->seconds = q[10], a->unlocked = q[11];
-      if (a->kind >= kPuzzleKinds || a->channel >= 8 || a->unlocked > (a->kind == kPuzzleLock) ||
-          a->remaining > 60 * a->seconds || (a->kind == kPuzzleTimed) != (a->seconds != 0) ||
-          a->y >= kOwWorldRows || a->y + 1 < OwPartHeight(a) || a->x < -1000000 || a->x > 1000031)
-        return "invalid puzzle part";
-      for (int j = 0; j < OwPartHeight(a); j++)
-        if (OwPartAt(&out->puzzle, a->x, a->y - j)) return "overlapping puzzle parts";
-      out->puzzle.count++;
-    }
-  }
+  if (in[5] >= 18 && !OwFortGet(&out->forts, in + forts))
+    return "bad stronghold";
   if (in[5] >= 14) {
     const uint8_t *q = in + story;
     out->found = q[0], out->beaten = q[1], out->castle_open = q[2];
@@ -324,7 +307,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;
   if (has_beds) {  // Ticket 133: the bed respawn points.
-    const uint8_t *q = in + regions - kOwBedBytes;
+    const uint8_t *q = in + beds;
     for (int i = 0; i < 4; i++, q += kOwBedEntryBytes) {
       out->beds.x[i] = (int32_t)(uint32_t)Get(q, 4);
       out->beds.y[i] = (int32_t)(uint32_t)Get(q + 4, 4);

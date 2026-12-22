@@ -64,14 +64,19 @@ int main(void) {
 	CHECK(OwMaskSet(&a.no_build, 12, 1, false));
 	CHECK(!OwMaskSet(&a.no_build, 12, 512, true));
 	CHECK(a.no_build.count == 2);
-	a.puzzle = (OwPuzzle){.count = 1, .channels = 128, .parts = {{-3, 73, 52, kPuzzleTimed, 7, 2, 0}}};
-	size_t mask_bytes = 2 + kOwPartBytes + 4 + 2 * kOwMaskBytes;
+	a.forts.save[0] = (OwFortSave){.finished = 7, .checkpoint = 0, .locks = 1, .chests = {0, 2, 0, 0}};
+	a.forts.man[0] = (OwFortMan){1, 5, 1, 0, 0, 0};
+	OwFortTick(&a.forts, 1);  // Room 5 is in use, with room 4 still to be tidied up.
+	a.forts.man[0] = (OwFortMan){0};
+	a.forts.key[2] = 1;
+	size_t mask_bytes = 2 + 4 + 2 * kOwMaskBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 16);
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 18);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kFortSaveBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
-	CHECK(!memcmp(&a.puzzle, &b.puzzle, sizeof(a.puzzle)));
+	CHECK(!memcmp(a.forts.save, b.forts.save, sizeof(a.forts.save)) && !memcmp(a.forts.key, b.forts.key, 4));
+	CHECK(a.forts.save[0].finished == 15 && OwFortUseOf(&b.forts, 0, 5) && OwFortUseOf(&b.forts, 0, 4)->closing);
 	CHECK(!memcmp(&a.no_build, &b.no_build, sizeof(a.no_build)));
 	CHECK(OwMaskHas(&b.no_build, -1, 0) && OwMaskHas(&b.no_build, 32, 511));
 	CHECK(!OwMaskHas(&b.no_build, -32, 0) && !OwMaskHas(&b.no_build, 12, 1));
@@ -101,7 +106,12 @@ int main(void) {
 	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
 	// Versions 5-10 end with the region list immediately after their fixed records.
 	size_t start = 28 + 4 * 67;
-	size_t tail = 4 + a.nregions * 8 + 4;
+	size_t tail = 4 + a.nregions * 8 + 4, n16 = n - kFortSaveBytes;
+	// Version 16 has no strongholds; its puzzle parts are skipped.
+	static uint8_t v16[sizeof(buf)];
+	memcpy(v16, buf, n16 - tail);
+	memcpy(v16 + n16 - tail, buf + n - tail, tail);
+	v16[5] = 16;
 	for (int version = 5; version <= 10; version++) {
 		size_t stride = version == 5 ? 0 : version == 6 ? 12 : 16;
 		size_t mid = (version >= 8 ? kOwDialogueBytes : 0) + (version >= 9 ? kOwClaimBytes : 0) +
@@ -109,9 +119,9 @@ int main(void) {
 		size_t len = start + 4 * stride + mid + tail;
 		again[5] = version;
 		for (int i = 0; i < 4; i++)
-			memcpy(again + start + stride * i, buf + start + 16 * i, stride);
-		memcpy(again + start + 4 * stride, buf + start + 64, mid);
-		memcpy(again + len - tail, buf + n - tail, tail);
+			memcpy(again + start + stride * i, v16 + start + 16 * i, stride);
+		memcpy(again + start + 4 * stride, v16 + start + 64, mid);
+		memcpy(again + len - tail, v16 + n16 - tail, tail);
 		SetChecksum(again, len);
 		CHECK(OwSaveParse(again, len, 1234, &b) == NULL);
 		CHECK(b.nregions == 2 && !memcmp(b.regions, regs, sizeof(regs)));
@@ -127,26 +137,35 @@ int main(void) {
 		OwSaveFree(&b);
 	}
 	// Reconstruct v14 and v13 without the no-build mask.
-	size_t story = n - tail - kOwBedBytes - kOwStoryBytes;
-	memcpy(again, buf, story - mask_bytes);
-	// v15 has the mask but no puzzle header or parts.
-	size_t skip = 2 + kOwPartBytes;
+	size_t story = n16 - tail - kOwBedBytes - kOwStoryBytes;
+	memcpy(again, v16, story - mask_bytes);
+	again[5] = 16;
+	size_t part = story - mask_bytes;
+	again[part] = 128, again[part + 1] = 1;
+	memset(again + part + 2, 0xff, kOwPartBytes);
+	memcpy(again + part + 2 + kOwPartBytes, v16 + part + 2, n16 - part - 2);
+	SetChecksum(again, n16 + kOwPartBytes);
+	CHECK(!OwSaveParse(again, n16 + kOwPartBytes, 1234, &b));
+	CHECK(b.no_build.count == a.no_build.count && b.found == a.found && !b.forts.save[0].finished);
+	OwSaveFree(&b);
+	// v15 has the mask but no puzzle header.
+	size_t skip = 2;
 	again[5] = 15;
-	memcpy(again + story - mask_bytes, buf + story - mask_bytes + skip, n - story + mask_bytes - skip);
-	SetChecksum(again, n - skip);
-	CHECK(!OwSaveParse(again, n - skip, 1234, &b));
-	CHECK(!b.puzzle.count && !b.puzzle.channels && b.no_build.count == a.no_build.count);
+	memcpy(again + story - mask_bytes, v16 + story - mask_bytes + skip, n16 - story + mask_bytes - skip);
+	SetChecksum(again, n16 - skip);
+	CHECK(!OwSaveParse(again, n16 - skip, 1234, &b));
+	CHECK(b.no_build.count == a.no_build.count);
 	OwSaveFree(&b);
 	again[5] = 14;
-	memcpy(again + story - mask_bytes, buf + story, kOwStoryBytes + kOwBedBytes + tail);
-	SetChecksum(again, n - mask_bytes);
-	CHECK(!OwSaveParse(again, n - mask_bytes, 1234, &b));
+	memcpy(again + story - mask_bytes, v16 + story, kOwStoryBytes + kOwBedBytes + tail);
+	SetChecksum(again, n16 - mask_bytes);
+	CHECK(!OwSaveParse(again, n16 - mask_bytes, 1234, &b));
 	CHECK(!b.no_build.count && b.found == a.found);
 	OwSaveFree(&b);
 	again[5] = 13;
-	memcpy(again + story - mask_bytes, buf + story + kOwStoryBytes, kOwBedBytes + tail);
-	SetChecksum(again, n - mask_bytes - kOwStoryBytes);
-	CHECK(!OwSaveParse(again, n - mask_bytes - kOwStoryBytes, 1234, &b));
+	memcpy(again + story - mask_bytes, v16 + story + kOwStoryBytes, kOwBedBytes + tail);
+	SetChecksum(again, n16 - mask_bytes - kOwStoryBytes);
+	CHECK(!OwSaveParse(again, n16 - mask_bytes - kOwStoryBytes, 1234, &b));
 	CHECK(!b.found && !b.beaten && !b.castle_open);
 	for (int p = 0; p < 4; p++) CHECK(!b.player[p].keys);
 	CHECK(!memcmp(&a.beds, &b.beds, sizeof(a.beds)) && b.nregions == 2);
@@ -157,21 +176,21 @@ int main(void) {
 			size_t tables = start + 4 * 16 + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes;
 			size_t refill = kOwRefillHeadBytes + 3 * kOwRefillEntryBytes;
 			size_t len = tables;
-			memcpy(again, buf, tables);
+			memcpy(again, v16, tables);
 			again[5] = version;
 			if (version == 12 || !chest) {
-				memcpy(again + len, buf + tables, refill);
+				memcpy(again + len, v16 + tables, refill);
 				len += refill;
 			}
 			if (chest) {
-				memcpy(again + len, buf + tables + refill, 4 + kChestBytes);
+				memcpy(again + len, v16 + tables + refill, 4 + kChestBytes);
 				len += 4 + kChestBytes;
 			} else if (version == 12) {
-				memcpy(again + len, buf + n - tail - kOwBedBytes, kOwBedBytes);
+				memcpy(again + len, v16 + n16 - tail - kOwBedBytes, kOwBedBytes);
 				again[len + kOwBedEntryBytes + 4] = 16;  // Ticket 133 saved a window-relative floor.
 				len += kOwBedBytes;
 			}
-			memcpy(again + len, buf + n - tail, tail);
+			memcpy(again + len, v16 + n16 - tail, tail);
 			len += tail;
 			SetChecksum(again, len);
 			CHECK(OwSaveParse(again, len, 1234, &b) == NULL);
