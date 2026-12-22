@@ -340,7 +340,7 @@ void LoadSublevel() {  // 05801e
   }
   blocks_screen_to_place_current_object = 0;
   BeginLoadingLevelData();
-  if (g_ow.active)
+  if (OwWorldOn())
     OwFillLevelTable();  // After the level's own objects, before sprites.
   if (sign8(misc_game_mode - 34))
     LoadSublevel_02A751();
@@ -2512,7 +2512,7 @@ bool LoadLevel() {  // 05d796
 LABEL_47:
   if (counter_sublevels_entered && !flag_active_bonus_game && ow_level_number_lo == 36)
     LoadLevel_HandleChocolateIsland2Gimmick();
-  if (g_ow.active)
+  if (OwWorldOn())
     OwSpawnPlayer();
   return false;
 }

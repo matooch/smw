@@ -203,7 +203,7 @@ uint8 LmFunc18_GetFF200(uint8 a, uint8 k) {
 uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a) {
   // Ticket 046: in the open world the ground pieces look like SMW's ground but collide as the solid cement block,
   // as in the stock level's tileset where 100 is only a ledge and 03F is not solid (S6 note).
-  if (g_ow.active) {
+  if (OwWorldOn()) {
     uint16 t = blocks_currently_processed_map16_tile_lo | a << 8;
     int fam;
     uint16 piece;
@@ -813,7 +813,7 @@ const uint16 *GetMap16RomAddr(uint8 bank, uint16 addr) {
 
 const uint16 *Lm_GetMap16RomAddr(uint16 addr) {
   assert(addr < 0x8000);
-  if (addr >= 0x200 && addr < 0x200 + 0x100 * (kOwFamilyCount - 1) && g_ow.active)
+  if (addr >= 0x200 && addr < 0x200 + 0x100 * (kOwFamilyCount - 1) && OwWorldOn())
     return OwBiomeMap16Words(addr);  // Ticket 057 prototype: a second ground family (ow_level.c).
 
   if (addr < 0x200)

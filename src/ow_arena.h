@@ -1,0 +1,28 @@
+#ifndef OW_ARENA_H
+#define OW_ARENA_H
+
+// Arena zones (ticket 084b): a zone whose level is one of the original game's boss rooms. The fight itself is an OwBoss
+// (its lantern room, gate, HP and players); here is what changes in the zone. ow_zones.c moves the players in and out.
+#include <stdbool.h>
+#include <stdint.h>
+
+// The level the world runs in: level 0x01 - the fixed boot level for ticket 004, named by
+// number only (the asset name decode was unreliable; see the spike note).
+#define kOwBootLevel 0x01
+void OwLoadStockLevel(int level);  // ow_mode.c. The stock load, to be faded in over the next frames.
+
+// Between frames, with a zone loaded that holds only the players concerned.
+void OwArenaEnter(int fight, int zone);
+void OwArenaLeave(void);  // Back to the lantern.
+void OwArenaHome(int32_t *x0, uint16_t *y0, int *x, int *y);  // The window and, in it, the xpos and ypos they go back to.
+bool OwArenaSpawn(uint16_t *x, uint16_t *y);  // While that window loads.
+
+void OwArenaStep(void);        // Start of each frame of an arena zone: catches every way the game ends or leaves a level.
+bool OwArenaFell(int slot);    // The game kills the loaded player. True: a fall, paid with HP.
+int OwArenaTouch(void);        // The boss's touch damage.
+bool OwArenaStomp(uint8_t k);  // The loaded player lands on the koopaling in slot k. False: it cost HP, but no stock hit.
+bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int h);  // Window px.
+bool OwArenaBlink(uint8_t k);  // Drawing only.
+bool OwArenaScript(int script, unsigned tick, uint32_t *pad);
+
+#endif

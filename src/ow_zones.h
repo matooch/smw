@@ -13,6 +13,7 @@ void OwZoneReturnHome(int player);
 int OwZoneLives(int slot);
 void OwZoneChangeLives(int slot, int delta);
 bool OwZonesOn(void);
+bool OwZonesReady(void);  // Every player has been placed after the boot, so the world can be saved in any game mode.
 extern bool g_ow_hidden_draw;  // Render only, including replay.
 int OwZoneLocalPlayer(void);  // Render only.
 int OwZonePlayer(int slot);

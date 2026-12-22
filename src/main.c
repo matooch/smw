@@ -28,6 +28,7 @@
 #include "game_menu.h"
 #include "ow_cam.h"
 #include "ow_mode.h"
+#include "ow_arena.h"
 #include "ow_folk_game.h"
 #include "ow_trade.h"
 #include "ow_items.h"
@@ -512,7 +513,7 @@ static void DrawPpuFrameWithPerf(bool redraw) {
   if (g_got_mismatch_count)
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_got_mismatch_count, render_scale == 4);
 
-  if (g_ow.active && g_ow.booted)  // Ticket 108: the day/night tint, before the HUD overlays below.
+  if (OwWorldOn() && g_ow.booted)  // Ticket 108: the day/night tint, before the HUD overlays below.
     OwTintFrame(pixel_buffer, pitch, g_snes_width, g_snes_height, render_scale);
   if (g_ow.active && g_ow.booted) {  // Draw the live zone in slot order.
     int local = g_coop ? CoopLocalPlayer(g_coop) : -1;
@@ -524,7 +525,7 @@ static void DrawPpuFrameWithPerf(bool redraw) {
     for (int p = first; p < first + count; p++)  // Ticket 042: the aim selector, under the hotbar.
       OwSelectorDraw(pixel_buffer, pitch, g_snes_width, render_scale, p);
     OwNpcTagsDraw(pixel_buffer, pitch, g_snes_width, render_scale, first, count);  // Ticket 137: name tags above the villagers' heads, after the world and before the HUD.
-    OwVillageBannerDraw(pixel_buffer, pitch, g_snes_width, render_scale, first, count);  // Ticket 138: the village-name banner, after the tags and before the HUD.
+    if (!g_ow.arena) OwVillageBannerDraw(pixel_buffer, pitch, g_snes_width, render_scale, first, count);  // Ticket 138: the village-name banner, after the tags and before the HUD.
     OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, first, count);
     for (int p = first; p < first + count; p++)
       OwInvUiDraw(pixel_buffer, pitch, g_snes_width, render_scale, p);
@@ -1255,6 +1256,8 @@ static bool OwScriptPad(uint32 *pad) {
   bool mouse = getenv("SMW_OW_MOUSE") != NULL;  // Scripts 18 and 27: the lists by mouse.
   if (script == 34 || script == 35)  // SMW_OW_BOSS=1: win with stomps only; 35 loses the first fight on purpose.
     return OwBossScript(script, pad);
+  if (script >= 70 && script <= 73)  // SMW_OW_ARENA=lemmy; see OwArenaScript.
+    return OwArenaScript(script, tick, pad);
   if (script == 33) {  // Walk left to an edge, then bridge from it with place held (SMW_OW_GIVE=1).
     int x = ((player_xpos + 2) >> 4) - 1, y = (player_ypos + 24) >> 4;
     bool edge = OwPassable(OwTileAt(g_ow.window_x0 + x, y + 1)) && !player_in_air_flag;

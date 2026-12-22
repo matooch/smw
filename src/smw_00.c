@@ -4,6 +4,7 @@
 #include "ow_cam.h"
 #include "ow_clock.h"
 #include "ow_mode.h"
+#include "ow_arena.h"
 #include "ow_zones.h"
 #include "ow_edit.h"
 #include "ow_level.h"
@@ -2640,7 +2641,7 @@ void GameMode11_LoadSublevel_00A796() {  // 00a796
       v0 = mirror_current_layer2_ypos - v1;
     }
     // A world loaded away from the surface (a save made deep underground) has already scrolled its backdrop.
-    if (g_ow.active) {
+    if (OwWorldOn()) {
       int px = 16 * (g_ow.window_y0 - OwStartY0(g_ow.seed, g_ow.window_x0 + kOwWindowW / 2));
       v0 += flag_layer2_vert_scroll_level_setting == 1 ? px : px / 2;
     }
@@ -3200,6 +3201,8 @@ static OwSpriteStyle OwSpriteStyleFor(uint8 id) {
 void OwSetSpriteBank(uint8 id, int slot) {
   const OamEnt *o = &oam_buf[slot];
   g_ppu->spriteBank[slot].tiles = NULL;
+  if (g_ow.arena)
+    return;  // A boss room has its own sprite graphics loaded.
   int page = 2 * (o->flags & 1) + (o->charnum >> 7);
   if (g_lunar_magic || page == 1 || (page == 0 && (o->charnum < 0x20 || o->charnum == 0x7f)))
     return;
@@ -3346,7 +3349,7 @@ void sub_C077(GenTileArgs *gta) {  // 00c077
   uint16 v1 = blocks_map16_to_generate;
   uint8 *v2 = gta->ptr_lo_map16_data + v0;
   // A coin taken in the open world (ticket 164): the other zones and the save hear of it, as of a spent block below.
-  if (g_ow.active && !(uint8)misc_current_layer_being_processed && (v2[0] | v2[0x10000] << 8) == 0x2b)
+  if (OwWorldOn() && !(uint8)misc_current_layer_being_processed && (v2[0] | v2[0x10000] << 8) == 0x2b)
     OwZonesNoteEdit(g_ow.window_x0 + (blocks_xpos >> 4), g_ow.window_y0 + (blocks_ypos >> 4), kOwAir);
   if (g_lunar_magic)
     v2[0x10000] = 0;
@@ -3369,7 +3372,7 @@ void GenericPage01Tile(GenTileArgs *gta) {  // 00c0c4
   uint8 v3 = kGenericPage01Tile_Map16Page01TileLo[v1];
   // The stock bounce bypasses OwSetTile. Journal the spent block as soon as
   // the invisible solid replaces it, so other zones and mid-bounce saves agree.
-  if (g_ow.active && !(uint8)misc_current_layer_being_processed &&
+  if (OwWorldOn() && !(uint8)misc_current_layer_being_processed &&
       (v3 == 0x52 || v3 == 0x32) && (v2[0] | v2[0x10000] << 8) == 0x124) {
     int wx = g_ow.window_x0 + (blocks_xpos >> 4), wy = g_ow.window_y0 + (blocks_ypos >> 4);
     OwZonesNoteEdit(wx, wy, kOwUsedBlock);
@@ -4933,7 +4936,7 @@ uint8 HandlePlayerPhysics_UpdatePMeterEx(uint8 j) {  // 00d96a
   int8 v1 = kHandlePlayerPhysics_DATA_00D5EB[j] + player_pmeter;
   if (v1 < 0)
     v1 = 0;
-  if (g_ow.active && OwFortNoSprint()) {  // Open world, ticket 082: no sprint and no take-off in a stronghold.
+  if (g_ow.active && (g_ow.arena || OwFortNoSprint())) {  // Open world, ticket 082: no sprint and no take-off in a stronghold.
     timer_wait_before_cape_flight_begins = 0;
     if ((uint8)v1 >= 0x70)
       v1 = 0x6f;
@@ -6355,7 +6358,7 @@ void PlayerState00_CheckPlayerPitFall() {  // 00f595
   uint16 top = lowest < 0 ? mirror_current_layer1_ypos : 0;
   if (!sign16(top - 128 - player_ypos))
     player_ypos = top - 128;
-  if (g_ow.active) {  // Open world (ticket 103): the bottom of the world is bedrock, so the only pit is below the table.
+  if (OwWorldOn()) {  // Open world (ticket 103): the bottom of the world is bedrock, so the only pit is below the table.
     if ((int16)player_ypos < kOwWindowH * 16 + 64)
       return;
     DamagePlayer_PitFall();
@@ -6374,7 +6377,7 @@ void PlayerState00_CheckPlayerPitFall() {  // 00f595
 
 void DamagePlayer_Hurt() {  // 00f5b7
   if (g_ow.active) {
-    OwPlayerHurt(kOwHitDamage);
+    OwPlayerHurt(g_ow.arena ? OwArenaTouch() : kOwHitDamage);
     return;
   }
   if (!player_current_state && !(timer_end_level | (uint8)(timer_star_power | timer_player_hurt))) {
@@ -6489,7 +6492,7 @@ void HandleStandardLevelCameraScroll() {  // 00f6db
       }
     }
   } else {
-    HandleStandardLevelCameraScroll_00F7F4(g_lunar_magic ? LmHook_HandleStandardLevelCameraScrollD() : g_ow.active ? kOwWindowH * 16 - 224 : 0xc0);  // Open world (ticket 103): the whole table; the window follows the players.
+    HandleStandardLevelCameraScroll_00F7F4(g_lunar_magic ? LmHook_HandleStandardLevelCameraScrollD() : OwWorldOn() ? kOwWindowH * 16 - 224 : 0xc0);  // Open world (ticket 103): the whole table; the window follows the players.
     if (flag_layer1_horiz_scroll_level_setting) {
       uint16 r0w = SmwLocalCoopCameraFocus(player_xpos, false) - mirror_current_layer1_xpos;
       uint8 v1 = ((int16)(r0w - player_relative_position_needed_to_scroll_screen) < 0) ? 0 : 2;
@@ -6544,7 +6547,7 @@ void HandleStandardLevelCameraScroll() {  // 00f6db
 void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
   uint16 v7;
   // Open world: always vertical scroll (setting 1); the boot level only scrolls up while flying or climbing.
-  uint8 vscroll = g_ow.active ? 1 : flag_layer1_vert_scroll_level_setting;
+  uint8 vscroll = OwWorldOn() ? 1 : flag_layer1_vert_scroll_level_setting;
 
   if (vscroll) {
     uint16 r4w = a;
@@ -6552,8 +6555,8 @@ void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
     uint16 focus_y = SmwLocalCoopCameraFocus(player_ypos, true);
     uint16 r0w = focus_y - mirror_current_layer1_ypos;
     // Open world: the thresholds and speeds come from g_ow_cam (debug-tunable; defaults are SMW's 100/124, 3/5).
-    uint16 kUp = g_ow.active ? g_ow_cam.up : kHandleStandardLevelCameraScroll_DATA_00F69F[0];
-    uint16 kDown = g_ow.active ? g_ow_cam.down : kHandleStandardLevelCameraScroll_DATA_00F69F[1];
+    uint16 kUp = OwWorldOn() ? g_ow_cam.up : kHandleStandardLevelCameraScroll_DATA_00F69F[0];
+    uint16 kDown = OwWorldOn() ? g_ow_cam.down : kHandleStandardLevelCameraScroll_DATA_00F69F[1];
     if (!sign16(focus_y - mirror_current_layer1_ypos - (kUp + kDown) / 2))
       v1 = 2;
     camera_layer1_scrolling_direction = v1;
@@ -6582,7 +6585,7 @@ void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
           v1 = 4;
         }
       } else if (!flag_scroll_up_to_player) {
-        if (player_in_air_flag && !(g_ow.active && g_ow_cam.follow_air))
+        if (player_in_air_flag && !(OwWorldOn() && g_ow_cam.follow_air))
           return;
         ++*(uint16 *)&flag_scroll_up_to_player;
       }
@@ -6592,7 +6595,7 @@ void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
     int v5 = v1 >> 1;
     uint16 v6 = r2w;
     uint16 lim = kHandleStandardLevelCameraScroll_DATA_00F6A7[v5];
-    if (g_ow.active && v5 < 2)
+    if (OwWorldOn() && v5 < 2)
       lim = v5 ? g_ow_cam.speed_down : (uint16)-g_ow_cam.speed_up;
     uint16 t = (v6 - lim) ^ lim;
     if (!sign16(t))

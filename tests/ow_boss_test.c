@@ -171,4 +171,28 @@ static void Ends(void) {
 	CHECK(!b.kind);
 }
 
-TEST_MAIN(Leap(); Spots(); Hits(); Phases(); Charge(); Ends())
+static void StockRoom(void) {  // Ticket 084b: his own room fights; the framework keeps count.
+	OwBoss b;
+	OwBossBegin(&b, kOwBossLemmy, 4, &kArena);
+	for (int i = 0; i < kBossCountdownFrames; i++) See(&b, 0, -100), See(&b, 1, -100), OwBossStep(&b);
+	CHECK(b.state == kBossIntro && b.players == 3 && !OwBossThirds(&b));
+	for (int i = 0; i < 40; i++) b.away[0] = b.away[1] = 30, OwBossStep(&b);
+	CHECK(!b.timer);  // The room is still loading.
+	for (int i = 0; i < 120; i++) See(&b, 0, 9999), See(&b, 1, 9999), OwBossStep(&b);
+	CHECK(b.state == kBossWalk && b.hp == 128);  // Wherever they are in it, nobody has left.
+	b.hp = 86;
+	CHECK(OwBossThirds(&b) == 0);
+	CHECK(OwBossHit(&b, 0, 0, 1, false) == 1 && OwBossThirds(&b) == 1);
+	b.hp = 1;
+	CHECK(OwBossThirds(&b) == 2);
+	CHECK(OwBossHit(&b, 1, 0, 8, false) == 1 && OwBossThirds(&b) == 3 && b.state == kBossBeaten);
+	for (int i = 0; i < 1000; i++) See(&b, 0, 0), OwBossStep(&b);
+	CHECK(!b.kind);  // Over even if the room never says so.
+	OwBossBegin(&b, kOwBossLemmy, 4, &kArena);
+	for (int i = 0; i < 600; i++) See(&b, 0, -100), OwBossStep(&b);
+	b.dead = 1;
+	for (int i = 0; i < 200; i++) See(&b, 0, -100), OwBossStep(&b);
+	CHECK(!b.kind);  // Lost.
+}
+
+TEST_MAIN(Leap(); Spots(); Hits(); Phases(); Charge(); Ends(); StockRoom())

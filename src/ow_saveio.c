@@ -185,7 +185,7 @@ bool OwSaveSpawn(uint16_t *x, uint16_t *y) {
 }
 
 void OwSaveWrite(void) {
-  if (g_joiner || !g_ow.active || !g_ow.booted || misc_game_mode != 20)
+  if (g_joiner || !g_ow.active || !g_ow.booted || (misc_game_mode != 20 && !(g_ow_zones && OwZonesReady())))
     return;
   static OwSaveData d;
   static OwPend pend[kOwMaxPend];

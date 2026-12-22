@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 enum { kOwBossSlots = 4, kOwBossShots = 8, kOwBossSpots = 8 };
-enum { kOwBossNone, kOwBossBramblebrow, kOwBossKinds };
+enum { kOwBossNone, kOwBossBramblebrow, kOwBossLemmy = 4, kOwBossKinds };
 
 enum {
   kBossCountdown, kBossWipe, kBossIntro, kBossWalk, kBossCrouch, kBossLeap, kBossLand, kBossStun, kBossTremble,
@@ -19,6 +19,7 @@ enum { kBossEvShake = 1, kBossEvThud = 2, kBossEvGrowl = 4, kBossEvScrape = 8 };
 enum {
   kBossCountdownFrames = 300, kBossWipeFrames = 60, kBossFreezeFrames = 60, kBossNameFrames = 90, kBossDropFrames = 40,
   kBossSplitFrames = 90, kBossHopFrames = 24, kBossExitFrame = 75, kBossGoneFrames = 60,
+  kBossRoomEndFrames = 150, kBossQuitFrames = 180,
   kBossHitWait = 20, kBossAwakeWait = 150, kBossBombWait = 90, kBossMaxMinions = 6,
 };
 
@@ -62,8 +63,9 @@ typedef struct OwBoss {
   uint8_t calm[4];         // Frames without contact after a stomp.
   uint8_t spots, minions, minion_count, events;  // minions = alive last frame; minion_count collects this frame's.
   uint8_t flash, pad;
+  uint8_t quit[4];         // Frames each player has held the inventory button to leave.
 } OwBoss;
-_Static_assert(sizeof(OwBoss) == 192, "OwBoss must have no hidden padding");
+_Static_assert(sizeof(OwBoss) == 196, "OwBoss must have no hidden padding");
 
 typedef struct OwBossState {
   const char *name;
@@ -77,6 +79,7 @@ typedef struct OwBossDef {
   const uint8_t (*patterns)[4];  // Per phase: the first state of each attack, 0 = start again.
   const OwBossState *states;
   const char *before, *after;  // What he says, in two rows.
+  uint16_t level;  // A boss room of the original game (ticket 084b); its own code fights, ow_arena.c hands on the hits. 0: an arena in the world.
 } OwBossDef;
 extern const OwBossDef kOwBossDefs[kOwBossKinds];
 
@@ -86,6 +89,7 @@ static inline bool OwBossFighting(const OwBoss *b) { return b->kind && b->state 
 static inline bool OwBossHalves(const OwBoss *b) { return b->body[1].alive; }
 
 int OwBossHp(int base, int players);
+int OwBossThirds(const OwBoss *b);           // Lost thirds of his HP, 0-3: the stock bosses' own hit count.
 int OwBossFlags(const OwBoss *b, int body);  // State flags as they apply to one body.
 int OwBossLeapY(int t, bool half);           // Height in 1/16 px at frame t of a leap.
 void OwBossBox(const OwBoss *b, int body, int *x0, int *y0, int *x1, int *y1);  // Hurt box, px, exclusive end.
@@ -105,11 +109,14 @@ void OwBossPlayer(int slot);          // Loaded player, after moving: position, 
 bool OwBossShield(int slot);          // This player can't be hurt now.
 bool OwBossRespawn(int slot);         // The loaded player died: true = back at the lantern.
 bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h);  // Window px.
+int OwBossRoomHit(OwBoss *b, int player, int damage, bool bomb);  // In a stock room, whose own code found the hit. The HP taken.
+void OwBossRoomOver(OwBoss *b, int player);  // The stock room has ended the level.
 bool OwBossQuiet(void);               // A fight is near this zone: no ordinary spawns.
 bool OwBossDrawn(void);
 void OwBossDrawLine(struct Ppu *ppu, uint32_t *line, int y);
 const OwBoss *OwBossShown(int player);  // The fight this player is in or next to, for the HUD.
-void OwBossTestRoom(const OwArena *arena);  // SMW_OW_BOSS=1.
+void OwBossTestRoom(int kind, const OwArena *arena);  // SMW_OW_BOSS=1, SMW_OW_ARENA.
+const OwArena *OwBossTestArena(void);
 bool OwBossTestSpawn(uint16_t *x, uint16_t *y);
 bool OwBossScript(int script, uint32_t *pad);
 bool OwBossGateTile(int i, int *x, int *y);        // Gate tiles that must be saved open: i = 0.. until false.

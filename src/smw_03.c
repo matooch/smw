@@ -2,6 +2,8 @@
 #include "funcs.h"
 #include "smw_rtl.h"
 #include "variables.h"
+#include "ow_mode.h"
+#include "ow_arena.h"
 #include "assets/smw_assets.h"
 
 static FuncU8 *const kSpr0C5_BigBooBoss_BigBooBossPtrs[7] = {
@@ -4102,7 +4104,8 @@ void Spr029_KoopaKid_WendyLemmy(uint8 k) {  // 03cc09
 }
 
 void Spr029_KoopaKid_WendyLemmy_Sub(uint8 k) {  // 03cc14
-  Spr029_KoopaKid_WendyLemmy_Draw(k);
+  if (!g_ow.arena || !OwArenaBlink(k))
+    Spr029_KoopaKid_WendyLemmy_Draw(k);
   if (spr_current_status[k] == 8 && !flag_sprites_locked)
     kUnk_3cc29[spr_table151c[k]](k);
 }
@@ -4245,18 +4248,23 @@ void Spr029_KoopaKid_WendyLemmy_CheckMarioStomp(uint8 k) {  // 03cea7
       GivePoints(k, 2);
       BoostMarioSpeed();
       io_sound_ch1 = 2;
-      if (!spr_table1570[k]) {
-        io_sound_ch3 = 40;
-        if (spr_table1534[k] == 2)
-          DespawnNonBossSprites();
-      }
-      spr_table151c[k] = 4;
-      uint8 v1 = 80;
-      if (spr_table1570[k])
-        v1 = 31;
-      spr_decrementing_table1540[k] = v1;
+      if (!g_ow.arena || OwArenaStomp(k))
+        Spr029_KoopaKid_WendyLemmy_Struck(k);
     }
   }
+}
+
+void Spr029_KoopaKid_WendyLemmy_Struck(uint8 k) {
+  if (!spr_table1570[k]) {
+    io_sound_ch3 = 40;
+    if (spr_table1534[k] == 2)
+      DespawnNonBossSprites();
+  }
+  spr_table151c[k] = 4;
+  uint8 v1 = 80;
+  if (spr_table1570[k])
+    v1 = 31;
+  spr_decrementing_table1540[k] = v1;
 }
 
 void Spr029_KoopaKid_WendyLemmy_Draw(uint8 k) {  // 03d484

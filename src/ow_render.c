@@ -127,7 +127,7 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
 
 bool OwRenderConfigure(Ppu *ppu) {
   ppu->extTerrainRun = NULL;
-  if (!g_ow.active || !ppu->drawStatusBar)
+  if (!OwWorldOn() || !ppu->drawStatusBar)
     return false;
   const char *setting = getenv("SMW_OW_TERRAIN");
   if ((setting && !strcmp(setting, "0")) || !OwTerrainRenderReady())

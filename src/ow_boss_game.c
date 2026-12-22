@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_boss.h"
+#include "ow_arena.h"
 #include "ow_edit.h"
 #include "ow_enemy.h"
 #include "ow_items.h"
@@ -20,7 +21,8 @@
 #include "variables.h"
 #include "snes/ppu.h"
 
-static OwArena g_test;  // The SMW_OW_BOSS=1 room, the same on every boot of the seed. gate_in == 0 && !height: none.
+static int g_test_kind;
+static OwArena g_test;  // The SMW_OW_BOSS=1 or SMW_OW_ARENA room, the same on every boot of the seed. gate_in == 0 && !height: none.
 
 static bool Log(void) {
   static int enabled = -1;
@@ -46,7 +48,8 @@ bool OwBossStart(int kind, int stronghold, const OwArena *arena) {
     if (!b->kind) slot = b;
     else if (b->arena.x0 == arena->x0 && b->arena.floor == arena->floor) return false;  // Already on.
   }
-  if (!slot || kind <= kOwBossNone || kind >= kOwBossKinds) return false;
+  if (!slot || kind <= kOwBossNone || kind >= kOwBossKinds || !kOwBossDefs[kind].hp || (kOwBossDefs[kind].level && !g_ow_zones))
+    return false;
   OwBossBegin(slot, kind, stronghold, arena);
   if (Log())
     printf("ow boss f%u countdown at %d,%d\n", g_ow.clock, arena->x0, arena->floor), fflush(stdout);
@@ -63,7 +66,7 @@ static void StepFight(OwBoss *b) {
   b->minions = b->minion_count;
   b->minion_count = 0;
   OwBossStep(b);
-  if (state == kBossWipe && !b->kind) Gate(&b->arena, b->arena.gate_in, false);
+  if (state >= kBossWipe && !b->kind) Gate(&b->arena, b->arena.gate_in, false);
   // Not on frame 0: the first player's pad is read a frame late, and the stone would crush them in the gateway.
   if (b->kind && b->state == kBossIntro && b->timer == 4) Gate(&b->arena, b->arena.gate_in, true);
   if (b->state == kBossBeaten && b->timer == kBossExitFrame) {
@@ -130,7 +133,7 @@ void OwBossGameStep(void) {
     if (flag_pause)
       for (int s = 0; s < OwZoneSlots(); s++) b->away[OwZonePlayer(s)] = 0;
     if (!b->kind || !ZoneNear(b)) continue;
-    ZoneMinions(b);
+    if (!kOwBossDefs[b->kind].level) ZoneMinions(b);
     if (b->events & kBossEvShake) timer_shake_layer1 = 24;
     if (b->events & kBossEvThud) io_sound_ch3 = 9;
     if (b->events & kBossEvGrowl) io_sound_ch1 = 37;
@@ -155,11 +158,16 @@ bool OwBossInput(int slot) {
   if (g_test.height && (g_ow.acts[slot].press & kOwActPlace) && !player_current_state) {  // Use at the test room's gate.
     int x = g_ow.window_x0 * 16 + (int16)player_xpos + 8, y = g_ow.window_y0 * 16 + (int16)player_ypos + 32;
     if (abs(x - (g_test.gate_in * 16 + 8)) < 40 && x < g_test.gate_in * 16 + 8 && abs(y - g_test.floor * 16) < 8 &&
-        OwBossStart(kOwBossBramblebrow, 1, &g_test))
+        OwBossStart(g_test_kind, g_test_kind, &g_test))
       return true;
   }
-  const OwBoss *b = FightOf(player);
+  OwBoss *b = FightOf(player);
+  if (b && kOwBossDefs[b->kind].level) {  // shortcut: the button that opens the menu, held, stands for its "go home"; move it there when there is one.
+    b->quit[player] = RtlOwPad(slot)->act & kOwActInv && b->state != kBossBeaten ? b->quit[player] + 1 : 0;
+    if (b->quit[player] >= kBossQuitFrames) b->players &= ~(1 << player);
+  }
   if (!b || b->state != kBossIntro || b->timer >= kBossFreezeFrames) return false;
+  if (kOwBossDefs[b->kind].level) return true;
   int x = (int16)player_xpos + 8 - OriginX(b);
   if (x < 0 || x >= OwBossWidth(b))
     Place(b, b->arena.gate_in < b->arena.x0 ? b->arena.x0 + 4 + player : b->arena.x1 - 4 - player);
@@ -171,15 +179,29 @@ bool OwBossShield(int slot) {
   return b && (b->state == kBossIntro || b->state == kBossBeaten);
 }
 
-static void Hit(OwBoss *b, int player, int body, int damage, bool bomb) {
+static int Hit(OwBoss *b, int player, int body, int damage, bool bomb) {
   int before = b->hp, state = b->state;
-  if (!OwBossHit(b, player, body, damage, bomb)) return;
+  if (!OwBossHit(b, player, body, damage, bomb)) return 0;
   io_sound_ch3 = 40;
   if (!b->hp)  // On this very frame: nothing that happens later can take the key away.
     OwStoryGiveKey(player, b->stronghold);
   if (Log())
     printf("ow boss f%u hit by p%d in %s: hp %d -> %d%s\n", g_ow.clock, player, kOwBossDefs[b->kind].states[state].name,
            before, b->hp, b->hp ? "" : ", key given"), fflush(stdout);
+  return before - b->hp;
+}
+
+int OwBossRoomHit(OwBoss *b, int player, int damage, bool bomb) { return Hit(b, player, 0, damage, bomb); }
+
+void OwBossRoomOver(OwBoss *b, int player) {
+  if (!b->kind) return;
+  if (b->state != kBossBeaten) {  // The game says he is gone.
+    b->hp = 0;
+    OwStoryGiveKey(player, b->stronghold);
+    b->state = kBossBeaten;
+  }
+  int left = kOwBossDefs[b->kind].states[kBossBeaten].frames[0] - kBossRoomEndFrames;
+  if (b->timer < left) b->timer = left;
 }
 
 void OwBossPlayer(int slot) {
@@ -187,7 +209,11 @@ void OwBossPlayer(int slot) {
   for (int i = 0; i < kOwBossSlots; i++) {
     OwBoss *b = &g_ow.bosses[i];
     if (!b->kind) continue;
-    bool in = OwBossAlive(b) >> player & 1;
+    if (g_ow.arena) {  // Seen, and still at the gate for the others.
+      if (g_ow.arena == i + 1) b->away[player] = 0;
+      continue;
+    }
+    bool in = !kOwBossDefs[b->kind].level && OwBossAlive(b) >> player & 1;
     int x = (int16)player_xpos + 8 - OriginX(b), y = (int16)player_ypos + 32 - OriginY(b);
     b->px[player] = x, b->py[player] = y, b->away[player] = 0;
     if (!in || !OwBossFighting(b) || (OwBossFlags(b, 0) & kBossSafe) || player_current_state) continue;
@@ -241,6 +267,7 @@ bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h) {
   int player = OwZonePlayer(slot);
   OwBoss *b = FightOf(player);
   if (!b || (OwBossFlags(b, 0) & kBossSafe)) return false;
+  if (g_ow.arena) return OwArenaToolHit(slot, item, ToolDamage(item), x, y, w, h);
   x -= OriginX(b), y -= OriginY(b);
   bool touched = false;
   for (int j = 0; j < 2 && !(touched && !b->hp); j++) {
@@ -260,6 +287,14 @@ bool OwBossRespawn(int slot) {
   OwBoss *b = FightOf(player);
   if (!b) return false;
   b->dead |= 1 << player;
+  if (g_ow.arena) {  // ow_zones.c takes the player out after this frame.
+    OwHpFill(&g_ow.hp[slot]);
+    player_xspeed = player_yspeed = player_current_state = 0;
+    timer_player_hurt = 127;
+    if (Log())
+      printf("ow boss f%u p%d falls in the arena\n", g_ow.clock, player), fflush(stdout);
+    return true;
+  }
   int col = b->arena.lantern - g_ow.window_x0, row = b->arena.floor - g_ow.window_y0;
   if ((unsigned)col >= kOwWindowW || (unsigned)row >= kOwWindowH) return false;
   Place(b, b->arena.lantern);
@@ -302,7 +337,8 @@ bool OwBossSavedPlace(int player, int *x, int *y) {
 
 // ---- The test room.
 
-void OwBossTestRoom(const OwArena *arena) { g_test = *arena; }
+void OwBossTestRoom(int kind, const OwArena *arena) { g_test_kind = kind, g_test = *arena; }
+const OwArena *OwBossTestArena(void) { return &g_test; }
 
 bool OwBossTestSpawn(uint16_t *x, uint16_t *y) {
   if (!g_test.height) return false;
@@ -447,7 +483,7 @@ static void DrawBody(const Line *l, const OwBoss *b, int i, int ox, int oy) {
 
 bool OwBossDrawn(void) {
   for (int i = 0; i < kOwBossSlots; i++)
-    if (g_ow.bosses[i].kind && g_ow.bosses[i].state != kBossCountdown) return true;
+    if (g_ow.bosses[i].kind && g_ow.bosses[i].state != kBossCountdown && !kOwBossDefs[g_ow.bosses[i].kind].level) return true;
   return false;
 }
 
@@ -457,7 +493,7 @@ void OwBossDrawLine(Ppu *ppu, uint32_t *line, int y) {
   for (int i = 0; i < kOwBossSlots; i++) {
     const OwBoss *b = &g_ow.bosses[i];
     int64_t left = ((int64_t)b->arena.x0 - g_ow.window_x0) * 16 - cam;
-    if (!b->kind || b->state == kBossCountdown || left > 1024 || left + OwBossWidth(b) < -512) continue;
+    if (!b->kind || kOwBossDefs[b->kind].level || b->state == kBossCountdown || left > 1024 || left + OwBossWidth(b) < -512) continue;
     int ox = (int)left, oy = OriginY(b);
     if (l.y > oy || l.y < oy - (b->arena.height + 2) * 16) continue;
     if (b->state == kBossTremble)

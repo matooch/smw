@@ -3,6 +3,7 @@
 //   blocks_map16_table_lo (low bytes) / blocks_map16_table_hi (high bytes). 0x1B0 = 27 rows * 16 columns per screen.
 //   The stock (non-Lunar-Magic) game uses this fixed layout; L1_Screen_Lo/Hi are only filled for LM ROMs.
 #include "ow_level.h"
+#include "ow_arena.h"
 #include "ow_family.h"
 #include "ow_family_gfx.h"
 #include "ow_autotile.h"
@@ -69,6 +70,7 @@ uint16_t OwTileToMap16(uint8_t t) {
 // ground pieces as dirt (a block whose cover is dug away then reads as grass, like Minecraft's grass spread). Any
 // other registry block reads from its map16; anything else, the blank tile included, reads as air.
 uint8_t OwMap16ToTile(uint16_t m) {
+  if (g_ow.arena) return m >= 0x111 && m <= 0x16d ? kMatCastleStone : kOwAir;  // A boss room: walls that nothing breaks.
   if (m == 2) return kOwWater;
   if (m == 4) return kOwLava;
   if (m == 0x6f) return kOwLedge;
@@ -120,7 +122,7 @@ bool OwBiomeGfx(void) {
   static int on = -1;
   if (on < 0)
     on = getenv("SMW_OW_BIOMEGFX") != NULL;
-  return on && g_ow.active;
+  return on && OwWorldOn();
 }
 
 int OwBiomePalRow(void) { return OwFamily(1)->row; }  // The cave family's row (ow_family.c, ticket 058).
@@ -330,7 +332,7 @@ static int SpawnRow(int c) {
 
 void OwSpawnPlayer(void) {
   uint16_t x, y;
-  if (OwSaveSpawn(&x, &y)) {  // A loaded save (inside OwBoot only).
+  if (OwArenaSpawn(&x, &y) || OwSaveSpawn(&x, &y)) {  // Back from a boss room, or a loaded save (inside OwBoot only).
     player_xpos = x, player_ypos = y;
     return;
   }
@@ -363,6 +365,7 @@ void OwSpawnPlayer(void) {
 // Torches and lamps are edits only. Avoid generating chunks just to scan for lights.
 uint8_t OwLightAt(int wx, int y) {
   int x = wx - g_ow.window_x0;
+  if (g_ow.arena) return 0;
   if ((unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH) {
     int o = TableOffset(x, y);
     int m = blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8;

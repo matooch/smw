@@ -20,17 +20,29 @@ static const OwBossState kBrambleStates[kBossStates] = {
   [kBossSplit] = {"split", {kBossSplitFrames + kBossHopFrames, kBossSplitFrames + kBossHopFrames, kBossSplitFrames + kBossHopFrames}, kBossSafe},
   [kBossBeaten] = {"beaten", {150, 150, 150}, kBossSafe},
 };
+// Only the framework's own states: between intro and beaten the original game's code is the fight.
+static const OwBossState kRoomStates[kBossStates] = {
+  [kBossCountdown] = {"countdown", {kBossCountdownFrames}, kBossSafe},
+  [kBossWipe] = {"wipe", {kBossWipeFrames}, kBossSafe},
+  [kBossIntro] = {"intro", {120}, kBossSafe},
+  [kBossWalk] = {"fight", {0}, kBossOpen},
+  [kBossBeaten] = {"beaten", {900}, kBossSafe},  // The room's own ending cuts this short (OwBossRoomOver).
+};
 static const uint8_t kBramblePatterns[3][4] = {
   {kBossCrouch, kBossTremble}, {kBossCrouch, kBossTremble, kBossScrape, kBossTremble}, {kBossCrouch},
 };
 const OwBossDef kOwBossDefs[kOwBossKinds] = {
   [kOwBossBramblebrow] = {"BRAMBLEBROW", 24, 5, 6, kBramblePatterns, kBrambleStates,
     "ME BIG. YOU SMALL.\nME DO THE MATH.", "YOUR HALF LOST IT!\nNO, YOUR HALF!"},
+  [kOwBossLemmy] = {"LEMMY", 80, 8, 10, NULL, kRoomStates,
+    "Pick a Lemmy, any Lemmy!\nTwo of us are lying.", "You guessed!\nAgain! Again! No?", 0x93},
 };
 
 int OwBossHp(int base, int players) {  // BALANCE 4.4.
   return base * (100 + 60 * (players - 1)) / 100;
 }
+
+int OwBossThirds(const OwBoss *b) { return 3 - (3 * b->hp + b->hp_max - 1) / b->hp_max; }
 
 int OwBossLeapY(int t, bool half) {
   return -((half ? 60 : 72) * t - 3 * t * t / 2);
@@ -151,6 +163,10 @@ static void SplitBody(OwBoss *b, int gap) {
 }
 
 static void Finish(OwBoss *b) {
+  if (kOwBossDefs[b->kind].level) {
+    Enter(b, kBossBeaten);
+    return;
+  }
   if (!OwBossHalves(b)) SplitBody(b, 16);  // Beaten in one blow: he still falls apart.
   memset(b->shot, 0, sizeof(b->shot));
   b->spots = 0;
@@ -200,6 +216,19 @@ static void StepBeaten(OwBoss *b) {
   }
 }
 
+static void StepRoom(OwBoss *b) {
+  if (b->state == kBossIntro && !b->timer) {  // Wait for the room to load and fade in.
+    int seen = 255;
+    for (int p = 0; p < 4; p++)
+      if ((OwBossAlive(b) >> p & 1) && b->away[p] < seen) seen = b->away[p];
+    if (seen > 1 && seen < 255) return;
+  }
+  b->timer++;
+  if (b->state == kBossIntro && b->timer >= kRoomStates[kBossIntro].frames[0]) Enter(b, kBossWalk);
+  else if (b->state == kBossWalk && b->timer == 120) b->attacks = 1;  // He has had his say.
+  else if (b->state == kBossBeaten && b->timer >= kRoomStates[kBossBeaten].frames[0]) b->kind = kOwBossNone;
+}
+
 void OwBossStep(OwBoss *b) {
   const OwBossDef *def = &kOwBossDefs[b->kind];
   b->events = 0;
@@ -219,7 +248,7 @@ void OwBossStep(OwBoss *b) {
   if (OwBossFighting(b) && b->state != kBossBeaten) {
     if (b->state != kBossIntro || b->timer >= kBossFreezeFrames)
       for (int p = 0; p < 4; p++)
-        if ((OwBossAlive(b) >> p & 1) && (b->away[p] >= kBossGoneFrames || b->px[p] < -16 || b->px[p] > OwBossWidth(b) + 16))
+        if ((OwBossAlive(b) >> p & 1) && (b->away[p] >= kBossGoneFrames || (!def->level && (b->px[p] < -16 || b->px[p] > OwBossWidth(b) + 16))))
           b->players &= ~(1 << p);  // Left or disconnected.
     if (!OwBossAlive(b)) {
       memset(b->shot, 0, sizeof(b->shot));
@@ -228,6 +257,10 @@ void OwBossStep(OwBoss *b) {
     } else if (!(OwBossAlive(b) >> b->target & 1)) {
       b->target = NextPlayer(OwBossAlive(b), b->target);
     }
+  }
+  if (def->level && b->state >= kBossIntro) {
+    StepRoom(b);
+    return;
   }
   int t = ++b->timer, frames = def->states[b->state].frames[b->phase];
   int active = OwBossHalves(b) ? b->step & 1 : 0;

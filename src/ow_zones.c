@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ow_zones.h"
+#include "ow_arena.h"
 #include "coop.h"
 #include "ow_edit.h"
 #include "ow_level.h"
@@ -312,7 +313,8 @@ static bool Fits(const ZoneMeta *a, const ZoneMeta *b) {
 
 static void NotePositions(int z) {  // Zone z is live, after its frame.
   M.zone[z].x0 = g_ow.window_x0, M.zone[z].y0 = g_ow.window_y0;
-  M.zone[z].coop_ok = CoopRunning(z);
+  M.zone[z].arena = g_ow.arena;
+  M.zone[z].coop_ok = CoopRunning(z) && !g_ow.arena;  // A boss room keeps its players however far apart they are.
   for (int s = M.zone[z].nslots; s < 4; s++) {
     M.zone[z].slot_player[s] = -1;
     M.zone[z].wx[s] = M.zone[z].wy[s] = 0;
@@ -360,6 +362,8 @@ static void Topology(void) {
     }
 }
 
+bool OwZonesReady(void) { return M.restored; }
+
 int OwZoneLives(int slot) { return M.lives[OwZonePlayer(slot)]; }
 
 void OwZoneChangeLives(int slot, int delta) {
@@ -384,9 +388,11 @@ void OwZonesExport(OwSaveData *d) {
     if (!m->used) continue;
     Enter(z);
     for (int s = 0; s < m->nslots; s++) {
-      int p = m->slot_player[s];
-      d->player[p] = (OwPlayerRecord){ m->slot_player[0] + 1, M.lives[p], g_ow.story.keys[p], m->x0, m->y0,
-                                      m->wx[s] - m->x0 * 16, m->wy[s] - m->y0 * 16, g_ow.coins[s] };
+      int p = m->slot_player[s], x = m->wx[s] - m->x0 * 16, y = m->wy[s] - m->y0 * 16;
+      int32_t x0 = m->x0;
+      uint16_t y0 = m->y0;
+      if (g_ow.arena) OwArenaHome(&x0, &y0, &x, &y);  // A fight is never saved: its players are at the lantern.
+      d->player[p] = (OwPlayerRecord){ m->slot_player[0] + 1, M.lives[p], g_ow.story.keys[p], x0, y0, x, y, g_ow.coins[s] };
       d->inv[p] = g_ow.inv[s];
       d->hp[p] = g_ow.hp[s].hp;
     }
@@ -473,23 +479,72 @@ void OwZoneReturnHome(int player) {
   home_mask |= 1u << player;
 }
 
+// Loads the player's zone, after moving anyone who is not in `with` out of it. The zone.
+static int Alone(int player, unsigned with) {
+  int z = ZoneOf(player), s = 0;
+  unsigned others = 0;
+  for (int i = 0; i < M.zone[z].nslots; i++) {
+    others |= 1u << M.zone[z].slot_player[i];
+    if (M.zone[z].slot_player[i] == player) s = i;
+  }
+  Enter(z);
+  if (!(others & ~with)) return z;
+  int nz = 0;  // At most four players, so a shared zone guarantees a free one.
+  while (M.zone[nz].used) nz++;
+  Split(z, s, nz);
+  return nz;
+}
+
 static void ReturnHome(int player) {
-  for (int z = 0; z < kMaxZones; z++) {
-    if (!M.zone[z].used) continue;
-    for (int s = 0; s < M.zone[z].nslots; s++) {
-      if (M.zone[z].slot_player[s] != player) continue;
-      Enter(z);
-      if (M.zone[z].nslots > 1) {
-        int nz = 0;  // At most four players, so a shared zone guarantees a free one.
-        while (M.zone[nz].used) nz++;
-        Split(z, s, nz);
-        z = nz;
-      }
-      OwReturnHome(player);
-      NotePositions(z);
-      SaveLive(z);
-      return;
+  if (ZoneOf(player) < 0) return;
+  int z = Alone(player, 1u << player);
+  OwReturnHome(player);
+  NotePositions(z);
+  SaveLive(z);
+}
+
+// Ticket 084b: whoever is in a fight in a boss room is in that fight's arena zone, and nobody else is. So a death, a win,
+// a wipe, leaving and a disconnect are all the same way out: the fight's player mask. The others in the room play on.
+static void Arenas(void) {
+  for (int i = 0; i < kOwBossSlots; i++) {
+    const OwBoss *b = &g_ow.bosses[i];
+    if (!OwBossFighting(b) || !kOwBossDefs[b->kind].level) continue;
+    unsigned go = 0;
+    for (int p = 0; p < 4; p++) {
+      int z = ZoneOf(p);
+      if ((OwBossAlive(b) >> p & 1) && z >= 0 && !M.zone[z].arena) go |= 1u << p;
     }
+    if (!go) continue;
+    int a = -1;
+    for (int p = 0; p < 4; p++) {
+      if (!(go >> p & 1)) continue;
+      int z = Alone(p, go);
+      if (a >= 0 && z != a) {
+        Merge(z < a ? z : a, z < a ? a : z);  // The primary zone always stays.
+        z = z < a ? z : a;
+      }
+      a = z;
+    }
+    Enter(a);
+    OwArenaEnter(i, a);
+    NotePositions(a);
+    SaveLive(a);
+    if (getenv("SMW_OW_LOG"))
+      printf("ow arena f%u players %x enter, zone %d\n", M.clock, go, a), fflush(stdout);
+  }
+  for (int p = 0; p < 4; p++) {
+    int z = ZoneOf(p);
+    if (z < 0 || !M.zone[z].arena) continue;
+    const OwBoss *b = &g_ow.bosses[M.zone[z].arena - 1];
+    if (OwBossFighting(b) && (OwBossAlive(b) >> p & 1)) continue;
+    Enter(z);
+    if (!CoopRunning(z)) continue;  // Still loading: next time.
+    z = Alone(p, 1u << p);
+    OwArenaLeave();
+    NotePositions(z);
+    SaveLive(z);
+    if (getenv("SMW_OW_LOG"))
+      printf("ow arena f%u p%d back at the lantern, zone %d\n", M.clock, p, z), fflush(stdout);
   }
 }
 
@@ -542,6 +597,7 @@ static void RunRound(const Round *r, bool replay) {
   ForceZones();
   for (int p = 0; p < 4; p++)
     if (home_mask & (1u << p)) ReturnHome(p);
+  Arenas();
   Topology();
   if (g_stats)
     g_t_topo += Now() - t5;
