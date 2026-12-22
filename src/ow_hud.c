@@ -275,6 +275,21 @@ static void DayIcon(const Canvas *c, int x, int y) {
   Fill(c, x + 1, y + 6, 1, 1, col), Fill(c, x + 6, y + 6, 1, 1, col);
 }
 
+// Ticket 136: the day counter beside the sun/moon icon: "D" plus the day number
+// (g_ow.clock / kOwDayFrames + 1, so day 1 at the start), drawn with the coin count's small
+// digits and dark plate, above the icon - the heart row starts 2 px right of the icon and the
+// coin plate sits below it, so above is the only spot that overlaps nothing. Up to 4 digits;
+// 9999 beyond. Read-only, like the rest of this file.
+static void DayCount(const Canvas *c, int x, int y) {
+  uint32_t day = g_ow.clock / kOwDayFrames + 1;
+  if (day > 9999)
+    day = 9999;
+  char text[8];
+  int len = snprintf(text, sizeof(text), "D%u", (unsigned)day);
+  Fill(c, x - 1, y - 1, 2 + 6 * len, 9, 0xff10141c);
+  Text(c, x, y, text, 0xffffffff);
+}
+
 // kOwMaxHp/2 hearts for hp points, left to right, centred inside the kBarW-wide bar at (x, y).
 static void Hearts(const Canvas *c, int x, int y, int hp) {
   if (hp < 0)
@@ -477,7 +492,10 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     Hearts(&c, x, hy, g_ow.hp[first + i].hp);
     // Ticket 049: the sun or moon left of the heart row, which is centred in the bar: its
     // first heart sits at x + 3, so the 8 px icon goes at x - 6, one pixel clear of it.
-    DayIcon(&c, x + (kBarW - (kOwMaxHp / 2 * (kHeartW + kHeartGap) - kHeartGap)) / 2 - kDayIcon - 1, hy - 1);
+    int ix = x + (kBarW - (kOwMaxHp / 2 * (kHeartW + kHeartGap) - kHeartGap)) / 2 - kDayIcon - 1;
+    DayIcon(&c, ix, hy - 1);
+    // Ticket 136: the day number above the icon, aligned with its left edge.
+    DayCount(&c, ix, hy - 10);
     // Ticket 037: the mining progress bar, above the hearts: 24 x 3, fills as the mine goes on.
     int p = first + i;
     if (g_ow.mine_left[p]) {
