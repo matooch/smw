@@ -16,6 +16,7 @@ void OwInputPadButton(int pad, int button, bool pressed);  // kGamepadBtn_*, the
 void OwInputPadAxis(int pad, int axis, int value, int dpad);  // dpad: the left stick as SNES directions.
 void OwInputClear(void);
 bool OwInputOnPad(void);  // Drawing only: name controller buttons, not keys.
+bool OwPromptOnPad(int player);
 bool OwInputZoom(void);  // True once for each press of the zoom button.
 
 // Local player `local` of `players` on this machine, who is player `player` in the game. Only reads, so it can run again

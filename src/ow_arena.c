@@ -64,6 +64,7 @@ static void LoadRoom(int level, int music) {
     g_ow.swing[p] = (OwSwing){0};
     g_ow.mine_left[p] = 0;
   }
+  g_ow.spr_paid = 0;
   memset(g_ow.spr_hp, 0, sizeof(g_ow.spr_hp));
   memset(g_ow.raider, 0, sizeof(g_ow.raider));
   g_ow.town = (OwTown){0};

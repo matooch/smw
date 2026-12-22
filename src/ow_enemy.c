@@ -51,6 +51,7 @@ void OwEnemyHpStep(void) {
     return;
   for (int k = 0; k < kNormalSlots; k++) {
     uint8_t id = spr_spriteid[k];
+    OwRewardStep(&g_ow.spr_paid, k, spr_current_status[k]);
     if (spr_current_status[k] <= 2 || !OwEnemyBySprite(id)) {
       for (int p = 0; p < 4; p++)
         g_ow.throws[p].boomerang.hits &= ~(1u << k);
@@ -63,6 +64,7 @@ void OwEnemyHpStep(void) {
 }
 
 static void RewardKill(int player, uint8_t k) {
+  if (!OwClaimReward(&g_ow.spr_paid, k)) return;
   const OwEnemyDef *def = OwEnemyBySprite(spr_spriteid[k]);
   g_ow.coins[player] += def->coins;
   if (OwItem(def->item)->kind != kKindNone && OwHash3(g_ow.seed, g_ow.spawns, k) % def->odds == 0)

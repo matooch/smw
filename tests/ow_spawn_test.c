@@ -28,6 +28,16 @@ static int Column(OwGenVariant v) {
 }
 
 TEST_MAIN(
+	uint16_t paid = 0;
+	CHECK(OwClaimReward(&paid, 11));
+	CHECK(OwClaimReward(&paid, 0));
+	OwRewardStep(&paid, 11, 9);   // Stunned.
+	OwRewardStep(&paid, 11, 11);  // Carried.
+	OwRewardStep(&paid, 11, 8);
+	CHECK(!OwClaimReward(&paid, 11));  // Woke up and was knocked out again.
+	OwRewardStep(&paid, 11, 1);  // A new spawn, even if the empty slot was never observed.
+	CHECK(OwClaimReward(&paid, 11));
+	CHECK(!OwClaimReward(&paid, 0));
 	OwHp victim = {0};
 	victim.hp = 20;
 	victim.armor = 2;

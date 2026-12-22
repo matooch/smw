@@ -112,12 +112,25 @@ static void DetachTorches(int player, int x, int y) {
   }
 }
 
+static uint8_t LiveTile(int wx, int wy) {
+  return OwTileAt(wx, wy - g_ow.window_y0);
+}
+
+static void FellTile(int player, int wx, int wy, int tile) {
+  int x = wx - g_ow.window_x0, y = wy - g_ow.window_y0;
+  if (!ClearTile(x, y)) return;
+  DetachTorches(player, x, y);
+  if (player >= 0 && OwItem(OwMineAs(tile))->max_stack)
+    OwInvAdd(&g_ow.inv[player], OwMineAs(tile));
+}
+
 static bool BreakTile(int player, int x, int y) {
   int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
-  bool chest = OwTileAt(wx, y) == kOwChest;
+  uint8_t tile = OwTileAt(wx, y);
   if (!ClearTile(x, y)) return false;
   OwUproot(&g_ow.farm, wx, wy);
-  if (chest)
+  OwFellCrown(g_ow.seed, wx, wy, tile, LiveTile, FellTile, player);
+  if (tile == kOwChest)
     OwChestMine(&g_ow.chests, player < 0 ? NULL : &g_ow.inv[player],
                 player < 0 ? NULL : &g_ow.coins[player], g_ow.seed, wx, wy);
   DetachTorches(player, x, y);
