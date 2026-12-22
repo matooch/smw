@@ -1,6 +1,7 @@
 #include "test.h"
 #include "ow_craft.h"
 #include "ow_items.h"
+#include "ow_trade.h"
 #include "ow_gen2.h"
 #include <string.h>
 
@@ -15,12 +16,31 @@ static const OwRecipe *Recipe(uint8_t out) {
 #define BENCH_MASK ((uint8_t)(1 << kStationBench))
 #define FURNACE_MASK ((uint8_t)(1 << kStationFurnace))
 
+static uint8_t StationTile(int x, int y) {
+	if (x == -10 && y == 0) return kMatVillageBench;
+	if (x == 10 && y == 0) return kMatBench;
+	if (x == 10 && y == 6) return kMatFurnace;
+	return kMatAir;
+}
+
 TEST_MAIN(
+	CHECK(OwStationsNear(-4, 0, StationTile) == BENCH_MASK);
+	CHECK(OwStationsNear(10, 0, StationTile) == (BENCH_MASK | FURNACE_MASK));
+	CHECK(OwStationsNear(10, 7, StationTile) == FURNACE_MASK);
+	CHECK(!OwStationsNear(4, 1, StationTile));
+	CHECK(!OwStationsNear(0, 0, StationTile));
 	OwInv v; OwInv saved;
 	// Every recipe's ids exist in the registry.
-	CHECK(kOwRecipeCount > 0);
+	CHECK(kOwRecipeCount == 84);
 	for (int i = 0; i < kOwRecipeCount; i++) {
 		const OwRecipe *r = &kOwRecipes[i];
+		int cost = 0;
+		for (int j = 0; j < 3 && r->in[j]; j++) {
+			int buy = OwPrice(r->in[j], false, false);
+			CHECK(buy > 0);
+			cost += buy * r->in_count[j];
+		}
+		CHECK(100 * r->out_count * OwPrice(r->out, true, false) <= 85 * cost);
 		CHECK(r->out && OwItem(r->out)->kind != kKindNone);
 		for (int j = 0; j < 3 && r->in[j]; j++)
 			CHECK(OwItem(r->in[j])->kind != kKindNone);
@@ -47,33 +67,28 @@ TEST_MAIN(
 
 	for (int id = kOwItemHammer; id <= kOwItemBoomerang; id++) {
 		const OwRecipe *r = Recipe(id);
-		CHECK(r && r->station == kStationBench);
+		CHECK(r && r->station == kStationAnvil);
 		if (!r) continue;
 		memset(&v, 0, sizeof(v));
 		v.item[0] = id == kOwItemHammer ? 33 : 34;  // Iron, silver.
 		v.count[0] = 1;
-		CHECK(!OwCraft(&v, r, BENCH_MASK));
+		CHECK(!OwCraft(&v, r, 1 << kStationAnvil));
 		v.count[0] = 2;
 		CHECK(!OwCraft(&v, r, FURNACE_MASK));
-		CHECK(OwCraft(&v, r, BENCH_MASK));
+		CHECK(OwCraft(&v, r, 1 << kStationAnvil));
 		CHECK(v.item[0] == id && v.count[0] == 1);
 	}
 
-	// Swords need two bars. Shovels and axes also need one stone.
-	for (int id = kOwItemCopperSword; id <= 47; id++) {
-		const OwRecipe *r = Recipe(id);
-		CHECK(r && r->station == kStationBench);
-		if (!r) continue;
-		memset(&v, 0, sizeof(v));
-		v.item[0] = 32 + id % 4;
-		v.count[0] = 2;
-		if (id >= kOwItemCopperShovel) {
-			v.item[1] = kOwStone;
-			v.count[1] = 1;
-		}
-		CHECK(!OwCraft(&v, r, FURNACE_MASK));
-		CHECK(OwCraft(&v, r, BENCH_MASK));
-		CHECK(OwInvCount(&v, id) == 1 && !OwInvCount(&v, kOwStone) && !OwInvCount(&v, 32 + id % 4));
+	// Every recipe consumes its entire batch at the indicated station.
+	for (int i = 0; i < kOwRecipeCount; i++) {
+		const OwRecipe *r = &kOwRecipes[i];
+		v = (OwInv){0};
+		for (int j = 0; j < 3 && r->in[j]; j++)
+			for (int k = 0; k < r->in_count[j]; k++) CHECK(OwInvAdd(&v, r->in[j]));
+		if (r->station) CHECK(!OwCraft(&v, r, 0));
+		CHECK(OwCraft(&v, r, 1 << r->station));
+		CHECK(OwInvCount(&v, r->out) == r->out_count);
+		for (int j = 0; j < 3 && r->in[j]; j++) CHECK(!OwInvCount(&v, r->in[j]));
 	}
 
 	// OwInvCount counts over all 32 slots, hotbar and bag together.
@@ -159,23 +174,31 @@ TEST_MAIN(
 	CHECK(OwCraft(&v, brick, FURNACE_MASK));
 	CHECK(v.item[0] == 0 && v.item[1] == 26 && v.count[1] == 99);
 
+	// One empty slot fits all four torches, with neither input exhausted.
+	for (int i = 0; i < kOwSlots; i++) { v.item[i] = 3; v.count[i] = 99; }
+	v.item[0] = kMatCoal;
+	v.item[1] = kMatStalk;
+	v.item[2] = v.count[2] = 0;
+	CHECK(OwCraft(&v, Recipe(kOwItemTorch), 0));
+	CHECK(v.item[2] == kOwItemTorch && v.count[2] == 4);
+
 	// Next-tier pick: the recipe consumes the previous pick.
 	const OwRecipe *iron_pick = Recipe(49);
 	CHECK(iron_pick);
 	memset(&v, 0, sizeof(v));
 	v.item[0] = 33; v.count[0] = 6;  // 6 iron bars, no copper pick.
-	CHECK(!OwCanCraft(&v, iron_pick, BENCH_MASK));
+	CHECK(!OwCanCraft(&v, iron_pick, 1 << kStationAnvil));
 	v.item[1] = 48; v.count[1] = 1;
-	CHECK(OwCanCraft(&v, iron_pick, BENCH_MASK));
-	CHECK(OwCraft(&v, iron_pick, BENCH_MASK));
+	CHECK(OwCanCraft(&v, iron_pick, 1 << kStationAnvil));
+	CHECK(OwCraft(&v, iron_pick, 1 << kStationAnvil));
 	CHECK(v.item[1] == 0 && v.count[1] == 0);   // The copper pick's slot is empty.
 	CHECK(v.item[0] == 49 && v.count[0] == 1);  // The iron pick took the freed slot.
 
-	// Mushroom: 2 copper bars + 1 mud at the bench (power-ups do not stack).
+	// Mushroom: 4 caps + berries at the bench (power-ups do not stack).
 	const OwRecipe *shroom = Recipe(16);
 	CHECK(shroom);
 	memset(&v, 0, sizeof(v));
-	v.item[0] = 32; v.count[0] = 2; v.item[1] = 7; v.count[1] = 1;
+	v.item[0] = 60; v.count[0] = 4; v.item[1] = 110; v.count[1] = 1;
 	CHECK(!OwCanCraft(&v, shroom, 0));
 	CHECK(OwCraft(&v, shroom, BENCH_MASK));
 	CHECK(v.item[0] == 16 && v.count[0] == 1 && v.item[1] == 0);

@@ -6,6 +6,7 @@
 #include "variables.h"
 #include "ow_mode.h"
 #include "ow_enemy.h"
+#include "ow_spawn.h"
 #include "ow_power.h"
 
 void (*kProcessMinorExtendedSprites_MinorExtendedSpritesPtrs[12])(uint8 k) = {
@@ -2567,7 +2568,10 @@ void CheckPlayerFireballToNormalSpriteCollision(uint8 k) {  // 02a0ac
   if (((counter_global_frames ^ k) & 3) == 0) {
     uint8 v1 = k;
     misc_scratch7e185e = k;
-    for (uint8 i = 9; (i & 0x80) == 0; --i) {
+    // Raids can use slots 10 and 11. Keep stock fireball coverage for other sprites.
+    for (uint8 i = g_ow.active ? 11 : 9; (i & 0x80) == 0; --i) {
+      if (i > 9 && !OwEnemyBySprite(spr_spriteid[i]))
+        continue;
       spr_current_slotid = i;
       if (spr_current_status[i] >= 8 && ext_spr_table1779[v1] == (spr_table1632[i] | spr_table15d0[i] | spr_property_bits167a[i] & 2)) {
         CollInfo ci;
@@ -2576,13 +2580,12 @@ void CheckPlayerFireballToNormalSpriteCollision(uint8 k) {  // 02a0ac
         if (StandardSpriteToSpriteCollisionChecks_CheckContact(&ci)) {
           if (ext_spr_spriteid[v1] != 17)
             ExtSpr05_MarioFireball_02A045(v1);
-          // Open-world enemy HP (ticket 053): a fireball on a Goomba or green Koopa with
-          // HP left takes 1 HP and the fireball is removed; only the last hit kills.
-          if (OwEnemyFireballHit(i))
-            continue;
           if ((spr_property_bits166e[i] & 0x10) == 0) {
+            int hp = OwEnemyHit(i);
+            if (hp > 0)
+              continue;
             if ((spr_property_bits190f[i] & 8) != 0) {
-              if (++spr_table1528[i] >= 5) {
+              if (hp == 0 || ++spr_table1528[i] >= 5) {
                 io_sound_ch1 = 2;
                 spr_current_status[i] = 2;
                 spr_yspeed[i] = -48;
@@ -5080,7 +5083,8 @@ LABEL_5:
       BoostMarioSpeed();
       spr_decrementing_table163e[k] = 0;
       if (spr_table00c2[k] != 3) {
-        if (++spr_table1528[k] >= 3) {
+        int hp = OwEnemyHit(k);
+        if (hp == 0 || (hp < 0 && ++spr_table1528[k] >= 3)) {
           spr_yspeed[k] = 0;
           goto LABEL_5;
         }
@@ -5091,7 +5095,7 @@ LABEL_5:
         player_xspeed = kSpr091_CharginChuck_StompKnockbackXSpeed[CheckPlayerPositionRelativeToSprite_Bank23_X(k)];
       }
     } else if (!player_riding_yoshi_flag) {
-      DamagePlayer_Hurt();
+      OwSpriteContact(k);
     }
   }
 }

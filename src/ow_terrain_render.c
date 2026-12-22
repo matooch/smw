@@ -40,21 +40,26 @@ int OwTerrainRenderReady(void) {
   s_state = -1;
   if (!OwTerrainPackCount())
     return 0;
-  // Temporary pack aliases in material order: plank, roof, wall, frame,
-  // bed, chest, bench, stalk, cap. Never write these aliases into the world.
-  static const int packs[] = {kMatClay, 26, kMatMud, 27, kMatSnow, 25, 24, kMatSand, OW_TERRAIN_THEME};
   static const char *const rocks[] = {"volcanic", "flooded-crystal-maze", "lava-cave", "ghost-cellar", "castle-ruins",
                                       "mushroom-grotto", "forest-root-hollow"};  // In OwBiomeId order.
+  // Render-only stand-ins until these materials have dedicated packs.
+  static const int aliases[kMatCharmTable + 1] = {
+    [kMatCastleStone] = kMatStone, [kMatCoal] = kMatIron, [kMatWood] = kMatClay, [kMatNova] = kMatGem,
+    [kMatPlank] = kMatClay, kMatBrick, kMatMud, kMatGlass, kMatSnow, kMatFurnace, kMatBench, kMatSand, OW_TERRAIN_THEME,
+    [kMatStoneBrick] = kMatBrick, kMatClay, kMatGold, kMatBench, kMatSand, kMatBench, kMatFurnace, kMatGem,
+  };
   for (int k = kMatGrass; k < kLookRockEnd; ++k) {
-    if (k > kMatCap && k < kMatEnd) continue;
-    if (k != kMatCastleStone && !OwNaturalMaterial(k) && k < kMatPlank) continue;
-    // Stand-ins until castle stone and coal has its own terrain pack.
-    int pack = k >= kMatEnd ? OW_TERRAIN_THEME : k == kMatCastleStone ? kMatStone : k == kMatCoal ? kMatIron : k < kMatCount ? k : packs[k - kMatPlank];
-    const OwTerrainPackData *p = OwTerrainPack(k >= kMatEnd ? rocks[k - kMatEnd] : k == kMatCap ? "mushroom-forest" : OwMatPackName(OwMatDrawOf(pack)->pack));
+    int alias = k <= kMatCharmTable ? aliases[k] : 0;
+    if (!alias && !OwNaturalMaterial(k) && !OwCraftedBlock(k) && !BiomeRock(k)) continue;
+    int pack = BiomeRock(k) ? OW_TERRAIN_THEME : alias ? alias : k;
+    const OwTerrainPackData *p = OwTerrainPack(BiomeRock(k) ? rocks[k - kMatEnd] : k == kMatCap ? "mushroom-forest" : OwMatPackName(OwMatDrawOf(pack)->pack));
     if (!p || p->registry_id != pack)
       return 0;
     for (int i = 0; i < 7; ++i)
       s_col[k][i + 1] = 0x8000 | p->palette[i];
+    if (k == kMatNova)
+      for (int i = 1; i <= 7; i++)
+        s_col[k][i] = 0x8000 | (s_col[k][i] & 0x7c00) | ((s_col[k][i] & 0x3e0) >> 6);
     if (k == kMatCoal || k == kMatCastleStone)
       for (int i = 1; i <= 7; i++)
         s_col[k][i] = 0x8000 | ((s_col[k][i] & 0x7bde) >> 1);
@@ -250,7 +255,8 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
   // The overhang is visual only. Neighbour reads work across chunk seams.
   if (id == kMatAir && (cell(tx - 1, ty) == kMatCap || cell(tx + 1, ty) == kMatCap))
     id = kMatCap;
-  if (id <= kMatAir || (id != kMatCastleStone && !OwNaturalMaterial(id) && id < kMatPlank) || (id > kMatCap && !BiomeRock(id)) || !OwTerrainRenderReady())
+  if (id <= kMatAir || (id != kMatCastleStone && !OwNaturalMaterial(id) && !OwCraftedBlock(id) && id < kMatPlank) ||
+      (id > kMatCap && !OwCraftedBlock(id) && !BiomeRock(id)) || !OwTerrainRenderReady())
     return 0;
   int north = cell(tx, ty - 1), e = cell(tx + 1, ty), s = cell(tx, ty + 1), w = cell(tx - 1, ty);
   int ne = cell(tx + 1, ty - 1), se = cell(tx + 1, ty + 1), sw = cell(tx - 1, ty + 1), nw = cell(tx - 1, ty - 1);

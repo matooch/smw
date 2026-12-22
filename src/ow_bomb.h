@@ -20,7 +20,7 @@ static inline bool OwInBlast(int dx, int dy) {
 }
 
 static inline bool OwBlastProtectedTile(uint8_t tile) {
-  return tile == kMatBedrock || tile == kMatCastleStone || (tile >= kMatPlank && tile <= kMatVillageBench);
+  return tile == kMatBedrock || tile == kMatCastleStone || tile == kMatVillageBench;
 }
 
 void OwStepBombs(void);

@@ -15,6 +15,7 @@ void OwInputMouse(const SDL_Event *event, int x, int y);  // x, y: the pointer i
 void OwInputPadButton(int pad, int button, bool pressed);  // kGamepadBtn_*, the triggers included.
 void OwInputPadAxis(int pad, int axis, int value, int dpad);  // dpad: the left stick as SNES directions.
 void OwInputClear(void);
+bool OwInputOnPad(void);  // Drawing only: name controller buttons, not keys.
 bool OwInputZoom(void);  // True once for each press of the zoom button.
 
 // Local player `local` of `players` on this machine, who is player `player` in the game. Only reads, so it can run again

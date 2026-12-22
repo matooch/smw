@@ -49,7 +49,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->puzzle.count > kPuzzleMax || d->no_build.count > kOwMaskWords || d->refill.count > kOwRefillN || d->chests.used > kChestMax)
     return 0;
   size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
-             4 + d->chests.used * kChestBytes + 2 + d->puzzle.count * kOwPartBytes + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + 4 + (size_t)d->nregions * 8 + 4;
+             4 + d->chests.used * kChestBytes + 2 + d->puzzle.count * kOwPartBytes + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -108,6 +108,16 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p, (uint32_t)d->beds.x[i], 4);
     Put(p + 4, (uint32_t)d->beds.y[i], 4);
     p[8] = d->beds.valid[i];
+  }
+  for (int i = 0; i < 4; i++) {
+    *p++ = d->inv[i].helm;
+    *p++ = d->inv[i].vest;
+  }
+  Put(p, talk->day, 4), Put(p + 4, talk->used, 4), p += 8;
+  for (int i = 0; i < kOwTalkSites; i++, p += 16) {
+    const struct OwPurse *a = &talk->purse[i];
+    Put(p, a->npc, 4), Put(p + 4, (uint32_t)a->left, 4);
+    for (int j = 0; j < 4; j++) Put(p + 8 + j * 2, a->spent[j], 2);
   }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
@@ -179,6 +189,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   size_t story = regions;
   if (in[5] >= 14) regions += kOwStoryBytes;
   if (has_beds) regions += kOwBedBytes;
+  size_t market = regions;
+  if (in[5] >= 17) regions += kOwMarketBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -321,10 +333,30 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
         return "bad shared keys";
     }
   }
+  if (in[5] >= 17) {
+    const uint8_t *q = in + market;
+    for (int i = 0; i < 4; i++) {
+      out->inv[i].helm = *q++;
+      out->inv[i].vest = *q++;
+      if ((out->inv[i].helm && OwItem(out->inv[i].helm)->kind != kKindHelm) ||
+          (out->inv[i].vest && OwItem(out->inv[i].vest)->kind != kKindVest)) return "bad armor";
+    }
+    OwDialogue *d = &out->dialogue;
+    d->day = Get(q, 4), d->used = Get(q + 4, 4), q += 8;
+    if (d->used > kOwTalkSites) return "bad purse count";
+    for (unsigned i = 0; i < d->used; i++, q += 16) {
+      struct OwPurse *a = &d->purse[i];
+      a->npc = Get(q, 4), a->left = (int32_t)Get(q + 4, 4);
+      for (int j = 0; j < 4; j++) {
+        a->spent[j] = Get(q + 8 + j * 2, 2);
+        if (a->spent[j] > 380) return "bad purse";
+      }
+    }
+  }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;
   if (has_beds) {  // Ticket 133: the bed respawn points.
-    const uint8_t *q = in + regions - kOwBedBytes;
+    const uint8_t *q = in + market - kOwBedBytes;
     for (int i = 0; i < 4; i++, q += kOwBedEntryBytes) {
       out->beds.x[i] = (int32_t)(uint32_t)Get(q, 4);
       out->beds.y[i] = (int32_t)(uint32_t)Get(q + 4, 4);
@@ -430,7 +462,9 @@ const char *OwRegionParse(const uint8_t *in, size_t n, uint64_t seed, int *rx, i
   const uint8_t *p = in + 26;
   for (uint32_t i = 0; i < c; i++, p += 3) {
     OwEdit e = { *rx * kOwRegionTiles + p[0], *ry * kOwRegionTiles + p[1], p[2], { 0, 0, 0 } };
-    if ((!OwNaturalMaterial(e.tile) && e.tile != kOwTorch && e.tile != kMatCastleStone && e.tile != kOwCoinBlock && e.tile != kOwUsedBlock) || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
+    // Region v1 used 63..65 for foliage. These are tile bytes, never story keys.
+    if (e.tile >= 63 && e.tile <= 65) e.tile = kMatTuft + e.tile - 63;
+    if ((!OwFoliage(e.tile) && !OwNaturalMaterial(e.tile) && !OwCraftedBlock(e.tile) && e.tile != kOwTorch && e.tile != kMatCastleStone && e.tile != kOwCoinBlock && e.tile != kOwUsedBlock) || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
       return "bad edit list";
     out[i] = e;
   }

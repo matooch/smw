@@ -52,8 +52,8 @@ typedef struct OwState {
   OwBombRack bombs[4];
   int32_t mine_x[4];        // World column of the tile being mined (ticket 037).
   uint8_t mine_y[4];        // Row of the tile being mined (ticket 037).
-  uint8_t mine_left[4];     // Frames left to mine it; 0 = not mining.
-  uint8_t mine_total[4];    // Frames the mine started with (ticket 037): the progress bar's denominator.
+  uint16_t mine_left[4];    // Frames left to mine it; 0 = not mining.
+  uint16_t mine_total[4];   // Frames the mine started with (ticket 037): the progress bar's denominator.
   int32_t window_x0;        // First world column in the level table (ticket 020); any int32, a multiple of kOwRebaseCols (107).
   uint16_t window_y0;       // World row of the level table's row 0 (ticket 102): fixed after the boot until the vertical re-base (103).
   uint8_t respawn_who;      // Player + 1 whose respawn needs the window moved to the surface (ticket 103), done at the next frame start; 0 = none.

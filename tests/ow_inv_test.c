@@ -57,7 +57,7 @@ TEST_MAIN(
 	OwInvCursor(&v, 0, -1); CHECK(v.cursor == 24);
 	OwInvCursor(&v, 1, 0); CHECK(v.cursor == 25);
 	OwInvCursor(&v, 0, 1); CHECK(v.cursor == 32);  // Down from row 3 goes to the equip cell.
-	OwInvCursor(&v, -1, 0); OwInvCursor(&v, 1, 0); CHECK(v.cursor == 32);  // Left/right on it do nothing.
+	OwInvCursor(&v, -1, 0); OwInvCursor(&v, 1, 0); CHECK(v.cursor == 32);  // Wrap through the armor slots.
 	OwInvCursor(&v, 0, -1); CHECK(v.cursor == 24);  // Up from it goes to row 3 (column 0).
 	OwInvCursor(&v, 0, 1); CHECK(v.cursor == 32);
 	OwInvCursor(&v, 0, 1); CHECK(v.cursor == 0);    // Down from it wraps to row 0.
@@ -77,7 +77,7 @@ TEST_MAIN(
 	CHECK(OwItemPowerUp(kOwItemMushroom) == 1 && OwItemPowerUp(kOwItemCape) == 2 && OwItemPowerUp(kOwItemFlower) == 3);
 	CHECK(!OwItemPowerUp(0) && !OwItemPowerUp(1) && !OwItemPowerUp(3) && !OwItemPowerUp(4) && !OwItemPowerUp(15) && !OwItemPowerUp(19) && !OwItemPowerUp(255));
 	CHECK(OwItemIsBlock(1) && OwItemIsBlock(2) && OwItemIsBlock(kOwTileCount - 1));
-	CHECK(!OwItemIsBlock(0) && !OwItemIsBlock(kOwTileCount) && !OwItemIsBlock(kOwItemMushroom) && !OwItemIsBlock(255));
+	CHECK(!OwItemIsBlock(0) && OwItemIsBlock(4) && !OwItemIsBlock(kOwItemMushroom) && !OwItemIsBlock(255));
 	memset(&v, 0, sizeof(v));  // Power-ups do not stack: each takes its own slot, count 1.
 	CHECK(OwInvAdd(&v, kOwItemMushroom) && v.item[0] == kOwItemMushroom && v.count[0] == 1);
 	CHECK(OwInvAdd(&v, kOwItemMushroom) && v.item[1] == kOwItemMushroom && v.count[1] == 1);
@@ -132,22 +132,40 @@ TEST_MAIN(
 	CHECK(v.page == 0 && v.hcount == 0 && v.item[0] == 3 && v.count[0] == 8);
 	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1);   // One more flip: back on crafting.
 	CHECK(v.page == 1);
+	for (int tier = 0; tier < 5; tier++) {
+		OwInv armor = {0};
+		CHECK(OwInvAdd(&armor, 76 + tier) && OwInvAdd(&armor, 81 + tier));
+		OwInvPick(&armor);
+		armor.cursor = 34;
+		OwInvPick(&armor);
+		CHECK(!armor.vest && armor.hcount);
+		OwInvCursor(&armor, -1, 0);
+		OwInvPick(&armor);
+		CHECK(armor.helm == 76 + tier && !armor.hcount);
+		armor.cursor = 1;
+		OwInvPick(&armor);
+		armor.cursor = 34;
+		OwInvPick(&armor);
+		CHECK(armor.vest == 81 + tier && OwArmor(&armor) == (tier == 4 ? 7 : tier + 2));
+	}
 	// The recipe cursor wraps over the recipe count, both ways.
 	OwInvRecipeMove(&v, 1); CHECK(v.rcursor == 1);
 	v.rcursor = (uint8_t)kOwRecipeCount - 1;
 	OwInvRecipeMove(&v, 1); CHECK(v.rcursor == 0);
-	OwInvRecipeMove(&v, -1); CHECK(v.rcursor == (uint8_t)kOwRecipeCount - 1);
+	OwInvRecipeMove(&v, -1); CHECK(kOwRecipes[v.rcursor].out == 18);
 	// Y crafts the recipe under the cursor: the bench needs 8 stone + 4 dirt and no station.
-	v.rcursor = 0;
-	OwInvCraftPick(&v);
+	for (v.rcursor = 0; kOwRecipes[v.rcursor].out != kOwBench;) v.rcursor++;
+	OwInvCraftPick(&v, 0);
 	CHECK(OwInvCount(&v, kOwBench) == 1 && OwInvCount(&v, 3) == 0 && OwInvCount(&v, 2) == 0);
-	OwInvCraftPick(&v);  // Nothing left: no craft, no change.
+	OwInvCraftPick(&v, 0);  // Nothing left: no craft, no change.
 	CHECK(OwInvCount(&v, kOwBench) == 1);
-	// A recipe that needs a station crafts too: every station counts as available (0xff).
+	// The furnace needs a nearby bench.
 	for (int i = 0; i < kOwSlots; i++) { v.item[i] = 0; v.count[i] = 0; }
 	v.item[0] = 3; v.count[0] = 20;  // 20 stone: recipe 1 is the furnace, which needs a bench.
-	v.rcursor = 1;
-	OwInvCraftPick(&v);
+	v.rcursor = 0; OwInvStationMove(&v, 1); CHECK(kOwRecipes[v.rcursor].out == 25);
+	OwInvCraftPick(&v, 0);
+	CHECK(!OwInvCount(&v, 25));
+	OwInvCraftPick(&v, 1 << kStationBench);
 	CHECK(OwInvCount(&v, 25) == 1);
 
 )

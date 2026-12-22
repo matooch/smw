@@ -110,7 +110,8 @@ static uint32_t FnvBuf(const uint8_t *b, int n)
 // generator change breaks it on purpose.
 // Ticket 110 adds the fifth surface family and its grassland climate.
 // Ticket 144 shapes the underground biomes and makes desert and snow whole plains regions.
-static const uint32_t kChunkGolden = 0xd8913863u;
+// Ticket 155 extends coal generation through row 250.
+static const uint32_t kChunkGolden = 0xb70d41b7u;
 
 // Generate one 2048-column x 512-row sample window starting at column x0:
 // every tile of every chunk that overlaps the window, then tallied. Columns
@@ -144,11 +145,13 @@ static void FillSample(uint64_t seed, int x0, Sample *s)
 					int depth;
 					if (m != kMatBedrock && OwDeepBiomeAt(seed, x, y, &depth) != kBiomeIdCount) {
 						s->tiles[y][c] = IN_BIOME;
+						s->counts[kMatNova] += m == kMatNova;  // Its rows are mostly the lava layer.
 						continue;
 					}
 					s->tiles[y][c] = (uint8_t)m;
 					s->counts[m]++;
-					if (m == kMatCoal) CHECK(y >= 40 && y <= 150);
+					if (m == kMatCoal) CHECK(y >= 40 && y <= 250);
+					if (m == kMatNova) CHECK(y >= 450 && y <= 507);
 					if (m >= kMatCopper && m <= kMatGem) {
 						int o = m - kMatCopper;
 						if (y >= kOreY0[o] && y <= kOreY1[o])
@@ -555,6 +558,7 @@ static void CheckSample(uint64_t seed, int x0, const Sample *s)
 		(long long)s->counts[kMatDirt], (long long)airUnder,
 		(long long)s->counts[kMatGravel], (long long)s->counts[kMatClay],
 		(long long)s->counts[kMatMud], (long long)s->counts[kMatIce]);
+	CHECK(s->counts[kMatNova] > 0);
 	CHECK(s->counts[kMatCoal] > 0 && s->counts[kMatCoal] < s->counts[kMatStone] / 100);
 	CHECK(s->counts[kMatStone] > 0 && s->counts[kMatDirt] > 0);
 	// Surface families appear across the window (a 2048-column sample may

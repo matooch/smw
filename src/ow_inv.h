@@ -25,9 +25,10 @@ typedef struct OwInv {
   uint8_t prev;        // L/R held last frame (kOwBtn*).
   uint8_t age[2];      // Frames since L / R went down (saturating).
   uint8_t chorded;     // This L/R gesture was a chord: releases move nothing.
-  uint8_t cursor;      // Inventory screen cursor, slot 0-31 (row = cursor / 8; row 0 is the hotbar) or 32 = the equip cell.
+  uint8_t cursor;      // Inventory screen cursor, slot 0-31 (row = cursor / 8; row 0 is the hotbar) or 32..34 = power, helm, vest.
   uint8_t hitem, hcount;  // Stack held by the screen's Y pick-up (hcount 0 = nothing held).
   uint8_t quiet;       // B closed the screen: the game gets no input until B is released (no jump).
+  uint8_t helm, vest;
   uint8_t equip;       // Equip slot (ticket 029): an item id, 0 = none. Its power-up is worn every frame.
   uint8_t page;        // Screen page (ticket 039): 0 inventory, 1 crafting.
   uint8_t rcursor;     // Crafting page (ticket 039): recipe index into kOwRecipes, wrapping.
@@ -35,7 +36,7 @@ typedef struct OwInv {
 
 // The SMW power-up an item gives: 1 mushroom (big), 2 cape, 3 fire flower; 0 (small) for anything else.
 uint8_t OwItemPowerUp(uint8_t item);
-// True for placeable block items (OwTile ids 1..kOwTileCount-1).
+// True for placeable block items with a registry Map16 number.
 bool OwItemIsBlock(uint8_t item);
 
 // One block of `item` into a matching non-full stack (hotbar first), else the first empty slot (hotbar first).
@@ -49,13 +50,11 @@ bool OwInvTakeSelected(OwInv *v);
 // frame the second goes down); a lone L / R moves the selection left / right (wrapping) when released.
 void OwInvInput(OwInv *v, uint8_t lr);
 
-// Inventory screen (ticket 017). Cursor moves with wrap over 8 columns x 4 rows; down from row 3 goes to the equip
-// cell (32), down from it wraps to row 0, up from it goes to row 3; left/right on it do nothing (ticket 030).
+// Down from row 3 reaches the equipment row. Left/right cycle power, helm and vest.
+int OwArmor(const OwInv *v);
 void OwInvCursor(OwInv *v, int dx, int dy);
 // Y: pick up the cursor's stack, or drop the held stack there: into an empty slot, merged into the same item (the
-// remainder stays held), else swapped. On the equip cell (32, ticket 030): nothing held and equip set -> unequip to
-// held; holding a power-up and equip empty -> equip it (held count - 1); holding a power-up of count 1 with equip set
-// -> swap; holding anything else -> nothing.
+// remainder stays held), else swapped. Equipment slots accept only a single item of the matching kind.
 void OwInvPick(OwInv *v);
 // Puts a still-held stack back (first slots that take it; blocks that find no room are lost).
 void OwInvReturnHeld(OwInv *v);
@@ -64,8 +63,9 @@ void OwInvPageFlip(OwInv *v);
 // Clamp after a list shrinks, then wrap one row in either direction.
 int OwListMove(int cursor, int dy, int count);
 // Ticket 039: Up / Down on the crafting page move `rcursor`, wrapping over the recipe count.
+void OwInvStationMove(OwInv *v, int dx);
 void OwInvRecipeMove(OwInv *v, int dy);
 // Ticket 039: Y on the crafting page crafts the recipe at `rcursor` (see OwCraft).
-void OwInvCraftPick(OwInv *v);
+void OwInvCraftPick(OwInv *v, uint8_t stations);
 
 #endif

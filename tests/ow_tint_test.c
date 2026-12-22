@@ -4,6 +4,7 @@
 #include "ow_tint.h"
 
 TEST_MAIN(
+	CHECK(OwLightFalloff(8, 0, kOwLampRadius) > 0 && !OwLightFalloff(10, 0, kOwLampRadius));
 	CHECK(OwLightStrength(0, 0) == 256 && !OwLightStrength(7, 0));
 	CHECK(OwLightStrength(3, -4) == OwLightStrength(-4, 3));
 	CHECK(OwLightStrength(2, 0) > OwLightStrength(5, 0));

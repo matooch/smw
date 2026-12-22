@@ -45,6 +45,7 @@ const OwEnemyDef *OwEnemyTable(int biome, bool underground, int *count);
 // The definition of an SMW sprite id, NULL if it is not an open-world enemy. A sprite in several
 // tables returns the first entry found, checking surface tables before the cave.
 const OwEnemyDef *OwEnemyBySprite(uint8_t sprite);
+int OwContactDamage(uint8_t sprite);
 // One spawn decision per call. Returns a sprite id or 0. Deterministic in all inputs.
 //   frame: simulation frame; x, y: candidate world tile; alive: enemies alive now; night: 0/1
 // No spawn when alive >= cap (4 by day, 6 at night, 6 underground); otherwise a spawn chance of

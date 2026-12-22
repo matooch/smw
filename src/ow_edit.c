@@ -101,7 +101,12 @@ static void DetachTorches(int player, int x, int y) {
 }
 
 static bool BreakTile(int player, int x, int y) {
+  int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
+  bool chest = OwTileAt(wx, y) == kOwChest;
   if (!ClearTile(x, y)) return false;
+  if (chest)
+    OwChestMine(&g_ow.chests, player < 0 ? NULL : &g_ow.inv[player],
+                player < 0 ? NULL : &g_ow.coins[player], g_ow.seed, wx, wy);
   DetachTorches(player, x, y);
   return true;
 }
@@ -185,9 +190,9 @@ uint8_t OwAimSide(int p) {
   return (a->wx - g_ow.window_x0) * 16 + 8 < (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 ? 1 : 2;
 }
 
-// Structures have no inventory item. Use dirt hardness and no drop.
+// Village benches have no inventory row.
 int OwMineFrames(uint8_t tile, uint8_t tool) {
-  return OwDigFrames(tile >= kOwPlank && tile <= kOwVillageBench ? kOwDirt : OwMineAs(tile), tool);
+  return OwDigFrames(tile == kOwVillageBench ? kOwDirt : OwMineAs(tile), tool);
 }
 
 // Ticket 037: break on a solid, diggable block starts the mine. Returns true when it did.
@@ -214,8 +219,8 @@ static bool OwMineStart(int player, int tx, int ty) {
   }
   g_ow.mine_x[player] = g_ow.window_x0 + tx;
   g_ow.mine_y[player] = (uint8)ty;
-  g_ow.mine_left[player] = (uint8_t)frames;
-  g_ow.mine_total[player] = (uint8_t)frames;
+  g_ow.mine_left[player] = (uint16_t)frames;
+  g_ow.mine_total[player] = (uint16_t)frames;
   if (OwMineLog())
     printf("ow mine start p%d x %d tile %d,%d item %d frames %d\n", player, player_xpos, tx, ty, tile, frames), fflush(stdout);
   return true;
@@ -248,16 +253,38 @@ static void OwMineContinue(int player, int tx, int ty) {
     g_ow.dig_cooldown[player] = kOwMineGapFrames;
     if (OwMineLog())
       printf("ow mine break p%d x %d tile %d,%d item %d\n", player, player_xpos, tx, ty, tile), fflush(stdout);
-    if (tile == kOwChest)
-      OwChestMine(&g_ow.chests, &g_ow.inv[player], &g_ow.coins[player], g_ow.seed,
-                  g_ow.window_x0 + tx, g_ow.window_y0 + ty);
     if (OwItem(OwMineAs(tile))->max_stack)
       OwInvAdd(&g_ow.inv[player], OwMineAs(tile));  // Full: the block is lost.
   }
 }
 
-// Place, once per cooldown while held. On a solid tile it does nothing; a place
-// needs air. Ticket 041: and at least one of the four neighbours solid (a neighbour outside the level
+bool OwPlaceTarget(int p, int *tx, int *ty) {
+  if (!OwPlayerTarget(p, tx, ty))
+    return false;
+  uint8_t item = OwInvSelectedItem(&g_ow.inv[p]);
+  const OwActs *a = &g_ow.acts[p];
+  if (!OwItemIsBlock(item))
+    return true;
+  if (!a->aimed) {  // At an edge the tile in front hangs in the air: bridge one lower instead.
+    if (!AimSolid(AimTile(*tx, *ty)) && !OwPlaceSupported(*tx, *ty, item) && !(*SmwPlayerCtxByte(p, &io_controller_hold1) & 12) &&
+        AimTile(*tx, *ty + 1) >= 0 && !AimSolid(AimTile(*tx, *ty + 1)) && OwPlaceSupported(*tx, *ty + 1, item))
+      ++*ty;
+  } else if (AimSolid(AimTile(*tx, *ty)) && (a->press & kOwActPlace)) {  // On a block: against its near side.
+    int px = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8, py = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 24;
+    int dx = *tx * 16 + 8 - px, dy = *ty * 16 + 8 - py, n = IntMax(abs(dx), abs(dy));
+    int x = px >> 4, y = py >> 4;
+    for (int i = 0; i <= n; i++) {
+      int cx = (px + (n ? dx * i / n : 0)) >> 4, cy = (py + (n ? dy * i / n : 0)) >> 4;
+      if (AimSolid(AimTile(cx, cy)))
+        break;
+      x = cx, y = cy;
+    }
+    *tx = x, *ty = y;
+  }
+  return true;
+}
+
+// Place, once per cooldown while held; a place needs air. Ticket 041: and at least one of the four neighbours solid (a neighbour outside the level
 // table, as at the window edges, counts as not solid), so no block floats in mid-air.
 static void OwPlace(int player, int tx, int ty) {
   int o = AimTile(tx, ty);
@@ -283,11 +310,16 @@ static void OwPlace(int player, int tx, int ty) {
   }
   if (getenv("SMW_OW_TRACE"))
     printf("ow place p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
+  bool chest = OwInvSelectedItem(inv) == kOwChest;
+  OwChestTable *table = &g_ow.chests.table;
+  if (chest && !OwChestPlace(table, g_ow.window_x0 + tx, g_ow.window_y0 + ty)) return;
   if (OwSetTile(tx, ty, OwTileToMap16(OwInvSelectedItem(inv)))) {
     if (OwMineLog())
       printf("ow placed at %d,%d\n", g_ow.window_x0 + tx, g_ow.window_y0 + ty);
     OwInvTakeSelected(inv);
     g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
+  } else if (chest) {
+    table->entries[--table->used] = (OwChest){0};
   }
 }
 
@@ -307,14 +339,20 @@ OwToolRect OwToolHitBox(int player) {
   return (OwToolRect){right ? x + 14 : x + 2 - reach, center - 8, reach, 16};
 }
 
-// Instant, no drop. Use the same window and journal path as mining.
-static void CutFoliage(OwToolRect box) {
+// Cut plants yield two fiber. Use the same window and journal path as mining.
+static void CutFoliage(int player, OwToolRect box) {
   for (int y = box.y >> 4; y <= (box.y + box.h - 1) >> 4; y++)
     for (int x = box.x >> 4; x <= (box.x + box.w - 1) >> 4; x++) {
       if ((unsigned)x >= kOwWindowW || (unsigned)y >= kOwWindowH)
         continue;
       int wx = g_ow.window_x0 + x;
-      if (OwFoliage(OwTileAt(wx, y)) && OwSetTile(x, y, kMap16Blank) && OwMineLog())
+      int tile = OwTileAt(wx, y);
+      if (!OwFoliage(tile) || !OwEditAllowed(player, x, y) || !OwSetTile(x, y, kMap16Blank)) continue;
+      if (tile != kOwBush) {
+        OwInvAdd(&g_ow.inv[player], 90);
+        OwInvAdd(&g_ow.inv[player], 90);
+      }
+      if (OwMineLog())
         printf("ow cut f%u at %d,%d\n", g_ow.clock, wx, g_ow.window_y0 + y);
     }
 }
@@ -331,7 +369,7 @@ static bool HammerImpact(int player, OwFlight *f, OwToolRect box) {
       int wx = g_ow.window_x0 + x;
       int tile = OwTileAt(wx, y);
       if (OwFoliage(tile) && AimTile(x, y) >= 0 && OwEditAllowed(player, x, y)) {
-        CutFoliage((OwToolRect){x * 16, y * 16, 16, 16});
+        CutFoliage(player, (OwToolRect){x * 16, y * 16, 16, 16});
         return true;
       }
       if (OwPassable(tile))
@@ -389,6 +427,8 @@ static int BombPlayers(void) {
 
 // The rack follows its owner between zones. Recheck current claims at detonation.
 static bool OwBlastProtected(int slot, int x, int y) {
+  int tile = OwTileAt(x, y - g_ow.window_y0);
+  if (tile >= kOwPlank && tile <= kOwChest && tile == OwGenTile(g_ow.seed, x, y)) return true;
   return !OwEditAllowed(slot, x - g_ow.window_x0, y - g_ow.window_y0) ||
          OwBlastProtectedTile(OwTileAt(x, y - g_ow.window_y0));
 }
@@ -569,7 +609,7 @@ void OwPlayerEdit(int player) {
   }
   if (g_ow.puzzle.count && !g_ow.inv[player].open) PuzzleWalk();
   if (player_current_power_up == 2 && timer_active_cape_spin)
-    CutFoliage((OwToolRect){player_xpos - 16, player_ypos + 8, 48, 24});
+    CutFoliage(player, (OwToolRect){player_xpos - 16, player_ypos + 8, 48, 24});
   int tx, ty;
   if (!OwPlayerTarget(player, &tx, &ty))
     tx = ty = -1;  // Not a tile: nothing below acts on it, and a running mine stops.
@@ -580,7 +620,7 @@ void OwPlayerEdit(int player) {
       swing->left = OwItem(swing->item)->tool.swing_frames;
     OwToolRect box = OwToolHitBox(player);
     OwToolAttack(swing->item, &swing->hits, box);
-    CutFoliage(box);
+    CutFoliage(player, box);
     return;
   }
   const OwActs *a = &g_ow.acts[player];
@@ -592,7 +632,7 @@ void OwPlayerEdit(int player) {
     OwMineContinue(player, tx, ty);
   else if (press || ((a->held & kOwActBreak) && !g_ow.dig_cooldown[player]))  // Held: on to the next block, after a gap.
     OwMineStart(player, tx, ty);
-  if (a->held & kOwActPlace)
+  if ((a->held & kOwActPlace) && OwPlaceTarget(player, &tx, &ty))
     OwPlace(player, tx, ty);
 }
 

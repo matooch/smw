@@ -44,7 +44,11 @@ OwTint OwTintFor(int phase, int depth_rows) {
 }
 
 int OwLightStrength(int dx, int dy) {
-  int r2 = kOwLightRadius * kOwLightRadius;
+  return OwLightFalloff(dx, dy, kOwLightRadius);
+}
+
+int OwLightFalloff(int dx, int dy, int radius) {
+  int r2 = radius * radius;
   int d2 = dx * dx + dy * dy;
   if (d2 >= r2) return 0;
   int weight = (r2 - d2) * 256 / r2;

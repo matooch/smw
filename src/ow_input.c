@@ -17,6 +17,7 @@ enum {
 typedef struct Device {
   uint32_t held, tap;  // tap: pressed since the last frame, so a press shorter than a frame still counts.
   int steps;           // Hotbar steps to the right, or rows down on a screen.
+  int tabs;            // Tabs to the right on the inventory screen.
   uint8_t slot, cell;
   uint8_t dirs;        // Left stick.
   bool run;            // Left stick click.
@@ -27,6 +28,7 @@ static Device g_keys, g_pads[kMaxLocalPlayers];
 static int g_mouse_x, g_mouse_y;
 static bool g_mouse;        // The mouse was used last; false after its player used a controller.
 static bool g_zoom;
+static bool g_on_pad;       // Player 1 used a controller last: prompts name its buttons.
 static bool g_screen[kMaxLocalPlayers];  // Local player has a screen open, as of the last frame.
 static bool g_row_gap;      // A frame without a direction between two wheel rows, so each is a new press.
 static int g_players = 1;
@@ -38,7 +40,7 @@ static const struct { SDL_Keycode key; uint32_t bit; } kKeys[] = {
 };
 
 static const uint32_t kPadBits[kGamepadBtn_Count] = {
-  [kGamepadBtn_A] = kJump, [kGamepadBtn_B] = kSpin, [kGamepadBtn_X] = kPadCraft, [kGamepadBtn_Y] = kPadInv,
+  [kGamepadBtn_A] = kJump, [kGamepadBtn_B] = kSpin, [kGamepadBtn_X] = kPadInv, [kGamepadBtn_Y] = kRun,
   [kGamepadBtn_L3] = kRunToggle, [kGamepadBtn_R3] = kPadPower, [kGamepadBtn_L1] = kPrevSlot, [kGamepadBtn_R1] = kNextSlot,
   [kGamepadBtn_L2] = kPadPlace, [kGamepadBtn_R2] = kPadBreak, [kGamepadBtn_DpadUp] = kZoom, [kGamepadBtn_DpadDown] = kDrop,
 };
@@ -60,6 +62,11 @@ static void Press(Device *d, uint32_t bit, bool pressed) {
 bool OwInputKey(SDL_Keycode key, int mod, bool pressed) {
   if (pressed && (mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
     return false;  // The window and debug keys.
+  g_on_pad = false;
+  if (key == SDLK_TAB && g_screen[0]) {
+    g_keys.tabs += pressed ? mod & KMOD_SHIFT ? -1 : 1 : 0;
+    return true;
+  }
   if (key >= SDLK_1 && key <= SDLK_8) {
     if (pressed)
       g_keys.slot = key - SDLK_1 + 1;
@@ -94,6 +101,7 @@ void OwInputMouse(const SDL_Event *event, int x, int y) {
     return;
   }
   g_mouse = true;
+  g_on_pad = false;
   g_mouse_x = x;
   g_mouse_y = y;
   if (event->type != SDL_MOUSEBUTTONDOWN && event->type != SDL_MOUSEBUTTONUP)
@@ -123,9 +131,13 @@ void OwInputPadButton(int pad, int button, bool pressed) {
         return;
     }
   }
-  Press(d, kPadBits[button], pressed);
   if (p == 0)
-    g_mouse = false;
+    g_mouse = false, g_on_pad = true;
+  uint32_t bit = kPadBits[button];
+  if (pressed && (bit & (kPrevSlot | kNextSlot)) && p < kMaxLocalPlayers && g_screen[p])
+    d->tabs += bit & kNextSlot ? 1 : -1;
+  else
+    Press(d, bit, pressed);
 }
 
 void OwInputPadAxis(int pad, int axis, int value, int dpad) {
@@ -136,7 +148,7 @@ void OwInputPadAxis(int pad, int axis, int value, int dpad) {
     d->ry = value;
   d->dirs = dpad;
   if ((value > 12000 || value < -12000) && PadPlayer(pad) == 0)
-    g_mouse = false;
+    g_mouse = false, g_on_pad = true;
 }
 
 void OwInputClear(void) {  // Everything held; a toggled run stays.
@@ -144,6 +156,8 @@ void OwInputClear(void) {  // Everything held; a toggled run stays.
   for (int i = 0; i < kMaxLocalPlayers; i++)
     g_pads[i] = (Device){ .run = g_pads[i].run };
 }
+
+bool OwInputOnPad(void) { return g_on_pad; }
 
 bool OwInputZoom(void) {
   bool z = g_zoom;
@@ -160,6 +174,7 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
       continue;
     all.held |= d->held | d->tap | d->dirs | (d->run ? kRun : 0);
     all.steps += d->steps;
+    all.tabs += d->tabs;
     if (d->slot) all.slot = d->slot;
     if (d->cell) all.cell = d->cell;
     if (d->rx || d->ry) all.rx = d->rx, all.ry = d->ry;
@@ -172,6 +187,12 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   g_screen[local] = g_ow.inv[s].open || g_ow.dialogue.player[player].line || g_ow.chests.menu[player].index;
   if (g_screen[local]) {
     pad->cell = all.cell;
+    if (g_ow.inv[s].open) {
+      if (all.cell >= kOwCellTab)
+        pad->slot = all.cell - kOwCellTab + 1, pad->cell = 0;
+      else if (all.tabs)
+        pad->slot = ((g_ow.inv[s].page + all.tabs) & 1) + 1;
+    }
     if (all.steps && !(all.held & kDirs) && !g_row_gap)
       all.held |= all.steps > 0 ? kDown : kUp;
     return all.held & 0xfff;
@@ -197,6 +218,7 @@ void OwInputDone(void) {
     int p = i < 0 ? 0 : PadPlayer(i);
     d->tap = 0;
     d->slot = d->cell = 0;
+    d->tabs = 0;
     if (p >= kMaxLocalPlayers || !g_screen[p]) {
       d->steps = 0;
     } else if (d->steps) {

@@ -1,4 +1,5 @@
 #include "ow_spawn.h"
+#include "ow_hp.h"
 #include "ow_gen2.h"
 #include "ow_village.h"
 #include "ow_rng.h"
@@ -92,6 +93,12 @@ const OwEnemyDef *OwEnemyBySprite(uint8_t sprite)
 		for (int i = 0; i < kTables[b].count; i++)
 			if (kTables[b].entries[i].sprite == sprite) return &kTables[b].entries[i];
 	return NULL;
+}
+
+int OwContactDamage(uint8_t sprite)
+{
+	const OwEnemyDef *def = OwEnemyBySprite(sprite);
+	return def ? def->damage : kOwHitDamage;
 }
 
 // Frame into a seed mix: integer golden-ratio multiply (WORKFLOW rule 7, no floats or clock).

@@ -1,27 +1,5 @@
-// Open-world enemy HP (ticket 053): Goombas and green Koopas need several hits.
-//
-// Hooks found (see the ticket):
-// - Stomp decision for normal sprites: CheckPlayerToNormalSpriteColl_01A80F, src/smw_01.c:3369
-//   (entry via CheckPlayerToNormalSpriteCollision, src/smw_01.c:3348). It checks Mario-vs-sprite
-//   contact, then decides a stomp at src/smw_01.c:3398-3401; the stomp effects are
-//   CheckPlayerToNormalSpriteColl_01A8D8 (sound 2 + BoostMarioSpeed + smoke, src/smw_01.c:3523),
-//   CheckPlayerToNormalSpriteColl_01AB46 (stomp sound + points, src/smw_01.c:3626) and
-//   SetStunnedTimer / status-2 kill. The no-contact counter used to separate two landings is
-//   spr_decrementing_table154c[k]: set to 8 on any contact (src/smw_01.c:3393), checked at
-//   src/smw_01.c:3391; the carry path already uses 16 for the same purpose.
-// - Fireball versus normal sprite: CheckPlayerFireballToNormalSpriteCollision, src/smw_02.c:2547.
-//   On contact it removes the fireball with ExtSpr05_MarioFireball_02A045 (src/smw_02.c:2519)
-//   and then runs the kill logic (shell-spin kill at src/smw_02.c:2560-2577, or the fire-flower
-//   conversion); when HP is left, the kill logic is skipped and the fireball removal stays.
-//
-// State: per-slot HP in g_ow.spr_hp[12] (OwSaveLoad + OwHash, so a rollback restores it).
-// The 12 normal sprite slots are the ones ProcessNormalSprites walks; a slot becomes alive with
-// status 8. Status 8 is also the status a fireball-flower conversion sets, so HP is only taken
-// from slots that became alive with an OwEnemyDef sprite: tracked here by remembering the id a
-// slot was given HP for, and re-arming HP when the id changes or the slot is reused.
-//
-// Deterministic (WORKFLOW rule 7): integers only; the HP comes from the ticket-040 table, no
-// clock or random. Hooks are guarded by g_ow.active, so the normal game is unchanged.
+// Registered enemies share the rollback-tracked g_ow.spr_hp across tools,
+// stomps and fireballs. Stock collision code decides which hits are legal.
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_enemy.h"
@@ -56,10 +34,6 @@ static int EnemyHpOverride(void) {
 
 // The 12 normal sprite slots, the range ProcessNormalSprites walks.
 enum { kNormalSlots = 12 };
-
-bool OwEnemyHpHooked(uint8_t id) {
-  return id == kOwSprGoomba || id == kOwSprKoopaGreen;
-}
 
 // The HP a slot gets when it becomes alive with `id`: the ticket-040 table value, or the
 // SMW_OW_ENEMY_HP override. 0 means no HP state is tracked for the slot.
@@ -139,39 +113,21 @@ static void OwEnemyToolHit(uint8_t k, int damage) {
     printf("ow tool f%u k%d id %02x hp %d -> %d%s\n", g_ow.clock, k, id, hp, left, left ? "" : " killed"), fflush(stdout);
 }
 
-bool OwEnemyStompHit(uint8_t k) {
-  if (!g_ow.active)
-    return false;
-  uint8_t id = spr_spriteid[k];
-  if (!OwEnemyHpHooked(id) || spr_current_status[k] != 8)
-    return false;
-  uint8_t left = g_ow.spr_hp[k];
-  if (left <= 1)
-    return false;  // Last hit (or no HP tracked): let SMW's own kill run, unchanged.
-  left -= 1;
-  g_ow.spr_hp[k] = left;
-  // Bounce Mario as a stomp does, play the stomp sound, and give the slot 16 frames of
-  // no-contact so one landing is one hit. The enemy stays alive and walking.
-  CheckPlayerToNormalSpriteColl_01A8D8(k);
-  CheckPlayerToNormalSpriteColl_01AB46(k);
-  spr_decrementing_table154c[k] = 16;
-  if (EnemyHpLog())
-    printf("ow enemy hit k%d id %02x hp %u\n", k, (unsigned)id, (unsigned)left), fflush(stdout);
-  return true;
+void OwSpriteContact(uint8_t k) {
+  if (g_ow.active)
+    OwPlayerHurt(OwContactDamage(spr_spriteid[k]));
+  else
+    DamagePlayer_Hurt();
 }
 
-bool OwEnemyFireballHit(uint8_t k) {
-  if (!g_ow.active)
-    return false;
+int OwEnemyHit(uint8_t k) {
+  if (!g_ow.active || spr_current_status[k] != 8 || !OwEnemyBySprite(spr_spriteid[k]))
+    return -1;
   uint8_t id = spr_spriteid[k];
-  if (!OwEnemyHpHooked(id) || spr_current_status[k] != 8)
-    return false;
-  uint8_t left = g_ow.spr_hp[k];
-  if (left <= 1)
-    return false;  // Last hit: let SMW's own kill run, unchanged.
-  left -= 1;
-  g_ow.spr_hp[k] = left;
+  // A collision can occur before the first HP step for a newly spawned slot.
+  int hp = g_ow.spr_hp[k] ? g_ow.spr_hp[k] : OwEnemyHpFor(id);
+  g_ow.spr_hp[k] = hp - 1;
   if (EnemyHpLog())
-    printf("ow enemy hit k%d id %02x hp %u\n", k, (unsigned)id, (unsigned)left), fflush(stdout);
-  return true;
+    printf("ow enemy hit k%d id %02x hp %d\n", k, id, hp - 1), fflush(stdout);
+  return hp - 1;
 }

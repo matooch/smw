@@ -12,6 +12,7 @@
 #include "ow_clock.h"
 #include "ow_hp.h"
 #include "ow_inv.h"
+#include "ow_input.h"
 #include "ow_trade.h"
 #include "ow_items.h"
 #include "ow_level.h"
@@ -216,6 +217,30 @@ static void ToolArt(const Canvas *c, const OwItemDef *item, int x, int y, int di
     }
 }
 
+// Temporary original inventory marks. Share silhouettes across tiers.
+static bool ItemMark(const Canvas *c, int x, int y, int id, bool dim) {
+  const OwItemDef *d = OwItem(id);
+  if (id < 71 && id != 23 && id != 31 && (id < 52 || id > 57)) return false;
+  uint32_t body = dim ? DimColor(d->body) : d->body;
+  uint32_t edge = dim ? DimColor(d->edge) : d->edge;
+  if (d->kind == kKindHelm) {
+    Fill(c, x + 1, y + 3, 10, 8, edge);
+    Fill(c, x + 2, y + 2, 8, 4, body);
+    Fill(c, x + 2, y + 6, 2, 4, body);
+    Fill(c, x + 8, y + 6, 2, 4, body);
+  } else if (d->kind == kKindVest) {
+    Fill(c, x + 2, y + 2, 8, 9, edge);
+    Fill(c, x + 3, y + 4, 6, 6, body);
+    Fill(c, x, y + 1, 4, 4, body);
+    Fill(c, x + 8, y + 1, 4, 4, body);
+  } else {
+    Fill(c, x, y + 1, 12, 10, edge);
+    Fill(c, x + 1, y + 2, 10, 8, body);
+    Text(c, x + 4, y + 3, (char[]){d->name[0], 0}, edge);
+  }
+  return true;
+}
+
 static void Icon(const Canvas *c, int x, int y, int item) {
   switch (item) {
     case kOwItemMushroom:  // Red cap over a white stalk.
@@ -239,7 +264,7 @@ static void Icon(const Canvas *c, int x, int y, int item) {
     ToolArt(c, def, x + 1, y + 10, 1, 6, -6, false);
     return;
   }
-  if (def->kind == kKindNone)
+  if (def->kind == kKindNone || ItemMark(c, x, y, item, false))
     return;
   Fill(c, x, y, kIcon, kIcon, def->edge);
   Fill(c, x + 1, y + 1, kIcon - 2, kIcon - 2, def->body);
@@ -376,14 +401,37 @@ static void Stack(const Canvas *c, int x, int y, int item, int count) {
 static int ListStart(int cursor, int rows) { return cursor >= rows ? cursor - rows + 1 : 0; }
 
 enum { kInvX = (256 - kBarW) / 2, kInvY = 40 };
-static void InvCell(int i, int *x, int *y) {  // Slot i of the inventory screen; kOwSlots is the equip cell.
-  *x = kInvX + i % 8 * kCell;
+static void InvCell(int i, int *x, int *y) {  // Slot i of the inventory screen; from kOwSlots the power, helm and vest cells.
+  *x = kInvX + (i >= kOwSlots ? (i - kOwSlots) * 38 : i % 8 * kCell);
   *y = kInvY + i / 8 * kCell + (i >= kOwSlots ? 6 : i >= 8 ? 3 : 0);  // A gap under the hotbar row.
 }
 
-enum { kCraftW = 200, kCraftX = (256 - kCraftW) / 2, kCraftY = 26, kCraftRows = 8 };
-static int CraftStart(const OwInv *v) {  // 8 visible rows around the cursor, clamped to the list.
-  return IntMax(0, IntMin(v->rcursor - 3, kOwRecipeCount - kCraftRows));
+enum { kCraftW = 236, kCraftX = (256 - kCraftW) / 2, kCraftY = 28, kCraftRows = 8 };
+static int CraftList(const OwInv *v, uint8_t *list, int *cursor) {  // The recipes shown, and the cursor's place in them.
+  int n = 0;
+  *cursor = 0;
+  for (int i = 0; i < kOwRecipeCount; i++) {
+    if (!OwRecipeVisible(kOwRecipes[i].out)) continue;
+    if (i == v->rcursor) *cursor = n;
+    list[n++] = i;
+  }
+  return n;
+}
+static int CraftStart(int n, int cursor) {  // 8 visible rows around the cursor, clamped to the list.
+  return IntMax(0, IntMin(cursor - 3, n - kCraftRows));
+}
+
+// The two pages are tabs, as on the pause menu.
+enum { kTabY = 8, kTabH = 14, kTabW = 96, kTabX = 128 - kTabW };
+static void Tabs(const Canvas *c, int page) {
+  static const char *const names[] = {"INVENTORY", "CRAFTING"};
+  for (int i = 0; i < 2; i++) {
+    Fill(c, kTabX + i * kTabW + 1, kTabY + 2, kTabW - 2, kTabH - 2, i == page ? 0xffffd23f : 0xff3a4150);
+    Text(c, kTabX + i * kTabW + (kTabW - 6 * (int)strlen(names[i])) / 2, kTabY + 5, names[i], i == page ? 0xff10141c : 0xffffffff);
+  }
+  bool pad = OwInputOnPad();
+  Text(c, kTabX - 20, kTabY + 5, pad ? "LB" : "TAB", 0xffa8d8f0);
+  if (pad) Text(c, kTabX + 2 * kTabW + 8, kTabY + 5, "RB", 0xffa8d8f0);
 }
 
 static void ChestBox(const Canvas *c, int player, int slot, int y, int rows) {
@@ -463,7 +511,10 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
     Text(c, 195, footer, "B CLOSE", 0xffa8d8f0);
     return;
   }
-  OwOffers o = OwTradeOffers(g_ow.seed, talk->npc, v);
+  OwOffers o = OwTradeOffers(g_ow.seed, talk->npc, v, g_ow.story.beaten);
+  OwMarket market = {&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten};
+  int purse = OwPurseLeft(market, talk->npc);
+  Number(c, 167, y + 3, purse, 0xffffd23f);
   Text(c, 34, y + 3, "BUY", 0xffffffff);
   Text(c, 131, y + 3, "SELL", 0xffffffff);
   for (int sell = 0; sell <= 1; sell++) {
@@ -484,7 +535,7 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
         Icon(c, x + 2, sy + 1, item);
       Text(c, x + 17, sy + 4, OwItem(item)->name, 0xffffffff);
       Number(c, x + 108 - 6 * (price >= 100 ? 3 : price >= 10 ? 2 : 1), sy + 4, price,
-             !sell && g_ow.coins[p] < (uint32_t)price ? 0xffff8080 : 0xffffd23f);
+             (sell ? price > purse : g_ow.coins[p] < (uint32_t)price) ? 0xffff8080 : 0xffffd23f);
     }
   }
   Text(c, 14, y + 16 + rows * 16, "A CONFIRM   B CLOSE", 0xffa8d8f0);
@@ -550,7 +601,7 @@ int OwHudCell(int x, int y) {
     }
     OwOffers o = {0};
     if (!m->index)
-      o = OwTradeOffers(g_ow.seed, talk->npc, v);
+      o = OwTradeOffers(g_ow.seed, talk->npc, v, g_ow.story.beaten);
     int left = m->index ? kChestSlots : kOwStockMax;  // Numbers of the right-hand list go on after this.
     for (int side = 0; side < 2; side++) {
       bool here = m->index ? side == m->side : side == (talk->line == kOwSell);
@@ -563,9 +614,14 @@ int OwHudCell(int x, int y) {
   }
   if (!v->open)
     return 0;
-  if (v->page)
-    return Row(x, y, kCraftX, kCraftW, kCraftY, CraftStart(v), kCraftRows, kOwRecipeCount) + 1;
-  for (i = 0; i <= kOwSlots; i++) {
+  if (y >= kTabY && y < kTabY + kTabH && x >= kTabX && x < kTabX + 2 * kTabW)
+    return kOwCellTab + (x - kTabX) / kTabW;
+  if (v->page) {
+    uint8_t list[256];
+    int cursor, n = CraftList(v, list, &cursor), row = Row(x, y, kCraftX, kCraftW, kCraftY, CraftStart(n, cursor), kCraftRows, n);
+    return row < 0 ? 0 : list[row] + 1;
+  }
+  for (i = 0; i < kOwSlots + 3; i++) {  // The three gear cells come last.
     int sx, sy;
     InvCell(i, &sx, &sy);
     if (x >= sx && x < sx + kCell && y >= sy && y < sy + kCell)
@@ -776,7 +832,7 @@ static void IconDim(const Canvas *c, int x, int y, int item) {
     ToolArt(c, def, x + 1, y + 10, 1, 6, -6, true);
     return;
   }
-  if (def->kind == kKindNone)
+  if (def->kind == kKindNone || ItemMark(c, x, y, item, true))
     return;
   Fill(c, x, y, kIcon, kIcon, DimColor(def->edge));
   Fill(c, x + 1, y + 1, kIcon - 2, kIcon - 2, DimColor(def->body));
@@ -798,15 +854,16 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
   int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8) / 16, ty = (*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16) / 16;
   snprintf(info, sizeof(info), "SEED %llu  X %d Y %d", (unsigned long long)g_ow.seed, tx, ty);
   if (v->page) {  // Ticket 039: the crafting page.
+    uint8_t stations = OwStationsNear(tx, ty, OwTileAt);
     int pw = kCraftW, px = kCraftX, py = kCraftY;
-    int n = kOwRecipeCount, rows = n < kCraftRows ? n : kCraftRows, start = CraftStart(v);
-    Fill(&c, px - 5, py - 4, pw + 10, 8 + rows * (kCell + 2), 0xff10141c);
-    // Ticket 051: the title above the panel, its last row 2 px clear of the panel's top edge.
-    Text(&c, px, py - 13, "CRAFTING", 0xffffffff);
+    uint8_t visible[256];
+    int cursor, n = CraftList(v, visible, &cursor), rows = IntMin(n, kCraftRows), start = CraftStart(n, cursor);
+    Fill(&c, px - 5, kTabY, pw + 10, 40 + py - kTabY + 4 + rows * (kCell + 2), 0xff10141c);
+    Tabs(&c, 1);
     for (int row = 0; row < rows; row++) {
-      int i = start + row, y = py + row * (kCell + 2);
+      int i = visible[start + row], y = py + row * (kCell + 2);
       const OwRecipe *r = &kOwRecipes[i];
-      bool can = OwCanCraft(v, r, 0xff);  // shortcut: every station counts as available, as in OwInvCraftPick.
+      bool can = OwCanCraft(v, r, stations);
       Fill(&c, px, y, pw, kCell, i == v->rcursor ? 0xffffd23f : 0xff3a4150);
       Fill(&c, px + 1, y + 1, pw - 2, kCell - 2, can ? 0xff1e222c : 0xff14161c);
       if (can)
@@ -814,23 +871,35 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
       else
         IconDim(&c, px + 2, y + 1, r->out);
       Text(&c, px + 16, y + 4, OwItem(r->out)->name, can ? 0xffffffff : 0xff6a6e78);
+      if (r->out_count > 1) Number(&c, px + 88, y + 4, r->out_count, 0xffffd23f);
+      bool near = !r->station || (stations & (1u << r->station));
+      Text(&c, px + 95, y + 4, OwStationName(r->station), near ? 0xff9edcca : 0xffffb765);
       for (int j = 0; j < 3 && r->in[j]; j++) {  // Inputs, right to left: icon + count.
         int ix = px + pw - 27 * (j + 1) + 2;
-        if (can)
+        bool have = OwInvCount(v, r->in[j]) >= r->in_count[j];
+        if (have)
           Icon(&c, ix, y + 1, r->in[j]);
         else
           IconDim(&c, ix, y + 1, r->in[j]);
-        Number(&c, ix + 13, y + 4, r->in_count[j], can ? 0xffffffff : 0xff6a6e78);
+        Number(&c, ix + 13, y + 4, r->in_count[j], have ? 0xffffffff : 0xff6a6e78);
       }
     }
-    Text(&c, px, py + 8 + rows * (kCell + 2), info, 0xffffffff);
+    int footer = py + 4 + rows * (kCell + 2);
+    const OwRecipe *selected = &kOwRecipes[v->rcursor];
+    for (int j = 0; j < 3 && selected->in[j]; j++) {
+      int id = selected->in[j], have = OwInvCount(v, id);
+      snprintf(info, sizeof(info), "%s %d/%d", OwItem(id)->name, have, selected->in_count[j]);
+      Text(&c, px, footer + j * 10, info, have >= selected->in_count[j] ? 0xff9edcca : 0xff9097a5);
+    }
+    snprintf(info, sizeof(info), "%s CRAFT  LEFT RIGHT STATION  %d/%d", OwInputOnPad() ? "A" : "SPACE", cursor + 1, n);
+    Text(&c, px, footer + 30, info, 0xffffffff);
     return;
   }
-  Text(&c, x0, y0 - 16, "INVENTORY", 0xffffffff);  // Ticket 039: the page title at the top.
   int ex = x0, ey = y0 + 4 * kCell + 6;  // Equip cell: one cell below the grid, left-aligned.
   int key_y = ey + kCell + 4;
   int info_y = key_y + kCell + 5;
-  Fill(&c, x0 - 6, y0 - 6, kBarW + 12, info_y + 13 - (y0 - 6), 0xff10141c);
+  Fill(&c, kCraftX - 5, kTabY, kCraftW + 10, info_y + 13 - kTabY, 0xff10141c);
+  Tabs(&c, 0);
   for (int i = 0; i < kOwSlots; i++) {
     int sx, sy;
     InvCell(i, &sx, &sy);
@@ -838,11 +907,18 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) 
     Fill(&c, sx + 1, sy + 1, kCell - 2, kCell - 2, i == v->selected ? 0xff4a4220 : 0xff1e222c);
     Stack(&c, sx, sy, v->item[i], v->count[i]);
   }
-  Fill(&c, ex, ey, kCell, kCell, v->cursor == 32 ? 0xffffd23f : 0xff3a4150);  // The equip cell, with its label.
-  Fill(&c, ex + 1, ey + 1, kCell - 2, kCell - 2, 0xff1e222c);
-  Icon(&c, ex + 1, ey + 1, v->equip);
-  Text(&c, ex + kCell + 4, ey + 3, "EQUIP", 0xffffffff);
-  Text(&c, ex + 76, ey + 3, "KEYS", 0xffffd23f);
+  const uint8_t gear[] = {v->equip, v->helm, v->vest};
+  const char *labels[] = {"PWR", "HLM", "VST"};
+  for (int i = 0; i < 3; i++) {
+    int x = ex + i * 38;
+    Fill(&c, x, ey, kCell, kCell, v->cursor == 32 + i ? 0xffffd23f : 0xff3a4150);
+    Fill(&c, x + 1, ey + 1, kCell - 2, kCell - 2, 0xff1e222c);
+    Icon(&c, x + 1, ey + 1, gear[i]);
+    Text(&c, x + 16, ey + 3, labels[i], 0xffffffff);
+  }
+  int focus = v->cursor >= 32 ? gear[v->cursor - 32] : v->item[v->cursor];
+  if (focus || v->hcount || v->cursor >= 32)
+    snprintf(info, sizeof(info), "%s DEF %d", OwItem(v->hcount ? v->hitem : focus)->name, OwArmor(v));
   for (int i = 0; i < kOwKeyCount; i++) {
     int x = x0 + 1 + i * 16;
     bool held = OwStoryHasKey(OwZonePlayer(p), i + 1);
@@ -922,7 +998,7 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
   int tx, ty;
   bool aimed = g_ow.acts[p].aimed;  // A pointer always shows its tile, red when nothing can be done there.
   uint32_t color = 0;
-  if (OwPlayerTarget(p, &tx, &ty) && OwEditAllowed(p, tx, ty)) {
+  if (OwPlaceTarget(p, &tx, &ty) && OwEditAllowed(p, tx, ty)) {
     int o = SelTile(tx, ty);
     uint8_t item = OwInvSelectedItem(v);
     if (SelSolid(o)) {

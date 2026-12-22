@@ -9,7 +9,11 @@
 #include "ow_inv.h"
 
 // Crafting stations. kStationNone: the recipe needs no station (crafts anywhere).
-enum { kStationNone = 0, kStationBench = 1, kStationFurnace = 2 };
+enum { kStationNone = 0, kStationBench = 1, kStationFurnace = 2, kStationAnvil, kStationPot, kStationCharm, kStationCount };
+
+// World column and window row, as for OwTileAt.
+uint8_t OwStationsNear(int x, int y, uint8_t (*tile)(int, int));
+const char *OwStationName(uint8_t station);
 
 // One recipe: `out_count` of `out` from up to 3 inputs (in[i] 0 = unused). `station` is a
 // kStation* value; `stations` masks in OwCanCraft / OwCraft carry 1 << station for each
@@ -21,6 +25,7 @@ typedef struct OwRecipe {
 
 extern const OwRecipe kOwRecipes[];
 extern const int kOwRecipeCount;
+bool OwRecipeVisible(uint8_t out);
 
 // Total of `item` over all 32 slots (hotbar and bag).
 int OwInvCount(const OwInv *v, uint8_t item);

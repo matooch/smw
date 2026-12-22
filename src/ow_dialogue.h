@@ -10,6 +10,14 @@ typedef struct {
   uint16_t line, cursor;  // Zero line means closed. NPC ids can themselves be zero.
 } OwTalk;
 typedef struct {
+  // One entry per trader visited today. Cave traders share a sentinel
+  // NPC id, so include the settlement coordinate in their identity.
+  struct OwPurse {
+    uint32_t npc;
+    int32_t left;
+    uint16_t spent[4];
+  } purse[kOwTalkSites];
+  uint32_t day, used;
   OwTalk player[4];  // Global player numbers, independent of zone slot order.
   int32_t left[kOwTalkSites];
   uint32_t count[kOwTalkSites], next;

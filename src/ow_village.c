@@ -228,6 +228,10 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 			else if (decor[row][c] == kDecorPlant)
 				out[row][c] = OwHash3(seed, x, 129) & 1 ? kMatPlant : kMatTuft;
 		}
+		if (OwSurfaceBiome(seed, x) == kSurfaceForest)
+			for (int r = 0; r < kOwChunk; r++)
+				if (decor[r][c] == (kDecorTrunk | kDecorBody) && out[r][c] == kMatAir)  // A cap until trees have crowns.
+					out[r][c] = r && !decor[r - 1][c] ? kMatCap : kMatWood;
 		if (cy != 3 || OwSurfaceBiome(seed, x) != kSurfaceKingdom) continue;
 		OwVillage v = OwVillageAt(seed, x);
 		if (!v.count) {

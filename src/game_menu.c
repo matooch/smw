@@ -310,6 +310,7 @@ bool GameMenuEvent(GameMenu *m, const GameMenuInfo *info, const SDL_Event *event
       case SDL_CONTROLLER_BUTTON_DPAD_LEFT: key = SDLK_LEFT; break;
       case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: key = SDLK_RIGHT; break;
       case SDL_CONTROLLER_BUTTON_A: key = SDLK_RETURN; break;
+      case SDL_CONTROLLER_BUTTON_START:
       case SDL_CONTROLLER_BUTTON_B: key = SDLK_ESCAPE; break;
       case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: SetTab(m, m->tab - 1); break;
       case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: SetTab(m, m->tab + 1); break;

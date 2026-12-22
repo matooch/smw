@@ -3,51 +3,136 @@
 #include "ow_items.h"
 #include "ow_gen2.h"
 
-// Item ids from the registry (src/ow_items.c); named here so the table reads clearly.
-enum { kItemDirt = 2, kItemStone = 3, kItemSand = 4, kItemClay = 6, kItemMud = 7,
-       kItemCopperOre = 10, kItemIronOre = 11, kItemSilverOre = 12, kItemGoldOre = 13,
-       kItemGem = 14, kItemBench = 24, kItemFurnace = 25, kItemBrick = 26, kItemGlass = 27,
-       kItemCopperBar = 32, kItemIronBar = 33, kItemSilverBar = 34, kItemGoldBar = 35 };
-
-// The recipe table. Order: stations, bars and materials, tools, power-ups.
-const OwRecipe kOwRecipes[] = {
-  // Station blocks: the bench needs no station, the furnace a bench.
-  { kItemBench,   1, kStationNone,    { kItemStone, kItemDirt, 0 }, { 8, 4, 0 } },
-  { kItemFurnace, 1, kStationBench,   { kItemStone, 0, 0 },         { 20, 0, 0 } },
-  // Bars: 3 of the ore in the furnace.
-  { kItemCopperBar, 1, kStationFurnace, { kItemCopperOre, 0, 0 }, { 3, 0, 0 } },
-  { kItemIronBar,   1, kStationFurnace, { kItemIronOre,   0, 0 }, { 3, 0, 0 } },
-  { kItemSilverBar, 1, kStationFurnace, { kItemSilverOre, 0, 0 }, { 3, 0, 0 } },
-  { kItemGoldBar,   1, kStationFurnace, { kItemGoldOre,   0, 0 }, { 3, 0, 0 } },
-  // Building materials in the furnace.
-  { kItemBrick, 2, kStationFurnace, { kItemClay, 0, 0 }, { 2, 0, 0 } },
-  { kItemGlass, 1, kStationFurnace, { kItemSand, 0, 0 }, { 2, 0, 0 } },
-  // Picks at the bench; each tier consumes the previous one.
-  { kOwItemCopperPick, 1, kStationBench, { kItemCopperBar, 0, 0 },         { 6, 0, 0 } },
-  { 49,                1, kStationBench, { kItemIronBar, kOwItemCopperPick }, { 6, 1, 0 } },
-  { 50,                1, kStationBench, { kItemSilverBar, 49 },           { 6, 1, 0 } },
-  { kOwItemGoldPick,   1, kStationBench, { kItemGoldBar, 50 },             { 6, 1, 0 } },
-  { kOwItemCopperShovel + 0, 1, kStationBench, { kItemCopperBar, kItemStone }, { 2, 1 } },
-  { kOwItemCopperAxe + 0, 1, kStationBench, { kItemCopperBar, kItemStone }, { 2, 1 } },
-  { kOwItemCopperShovel + 1, 1, kStationBench, { kItemIronBar, kItemStone }, { 2, 1 } },
-  { kOwItemCopperAxe + 1, 1, kStationBench, { kItemIronBar, kItemStone }, { 2, 1 } },
-  { kOwItemCopperShovel + 2, 1, kStationBench, { kItemSilverBar, kItemStone }, { 2, 1 } },
-  { kOwItemCopperAxe + 2, 1, kStationBench, { kItemSilverBar, kItemStone }, { 2, 1 } },
-  { kOwItemCopperShovel + 3, 1, kStationBench, { kItemGoldBar, kItemStone }, { 2, 1 } },
-  { kOwItemCopperAxe + 3, 1, kStationBench, { kItemGoldBar, kItemStone }, { 2, 1 } },
-  { kOwItemBomb, 3, kStationBench, { kMatCoal, kItemIronBar }, { 1, 1 } },
-  { kOwItemHammer, 1, kStationBench, { kItemIronBar }, { 2 } },
-  { kOwItemBoomerang, 1, kStationBench, { kItemSilverBar }, { 2 } },
-  { kOwItemCopperSword + 0, 1, kStationBench, { kItemCopperBar }, { 2 } },
-  { kOwItemCopperSword + 1, 1, kStationBench, { kItemIronBar }, { 2 } },
-  { kOwItemCopperSword + 2, 1, kStationBench, { kItemSilverBar }, { 2 } },
-  { kOwItemCopperSword + 3, 1, kStationBench, { kItemGoldBar }, { 2 } },
-  // Power-ups at the bench.
-  { kOwItemMushroom, 1, kStationBench, { kItemCopperBar, kItemMud }, { 2, 1, 0 } },
-  { kOwItemFlower,   1, kStationBench, { kItemGoldBar, kOwItemGem }, { 3, 1, 0 } },
-  { kOwItemCape,     1, kStationBench, { kItemSilverBar, kOwItemGem }, { 4, 1, 0 } },
-  { kOwItemTorch, 4, kStationNone, { kMatCoal, kMatStalk }, { 1, 1 } },
+static const uint8_t kStationBlocks[] = {
+  [kStationBench] = kMatBench, [kStationFurnace] = kMatFurnace,
+  [kStationAnvil] = kMatAnvil, [kStationPot] = kMatPot, [kStationCharm] = kMatCharmTable,
 };
+
+const char *OwStationName(uint8_t station) {
+  if (!station) return "HAND";
+  return OwItem(kStationBlocks[station])->name;
+}
+
+uint8_t OwStationsNear(int x, int y, uint8_t (*tile)(int, int)) {
+  enum { radius = 6 };
+  uint8_t mask = 0;
+  for (int dy = -radius; dy <= radius; dy++)
+    for (int dx = -radius; dx <= radius; dx++) {
+      if (dx * dx + dy * dy > radius * radius) continue;
+      uint8_t id = tile(x + dx, y + dy);
+      if (id == kMatVillageBench) id = kMatBench;
+      for (unsigned i = 1; i < sizeof(kStationBlocks); i++)
+        if (id == kStationBlocks[i]) mask |= 1u << i;
+    }
+  return mask;
+}
+
+// Keep each station contiguous for left/right navigation.
+const OwRecipe kOwRecipes[] = {
+  // Hand
+  { kOwItemWoodPick, 1, kStationNone, { 52 }, { 3 } },  // WOOD PICK
+  { 24, 1, kStationNone, { 3, 2 }, { 8, 4 } },  // BENCH
+  { 20, 4, kStationNone, { 19, 59 }, { 1, 1 } },  // TORCH
+  { 52, 4, kStationNone, { 23 }, { 1 } },  // PLANK
+  { 52, 2, kStationNone, { 59 }, { 1 } },  // PLANK
+  { 9, 1, kStationNone, { 8 }, { 4 } },  // ICE
+  { 103, 4, kStationNone, { 90 }, { 3 } },  // ROPE
+  { 121, 4, kStationNone, { 7, 90 }, { 2, 2 } },  // COMPOST
+  { 54, 2, kStationNone, { 52 }, { 1 } },  // BACK WALL
+  { 88, 1, kStationNone, { 59, 90 }, { 3, 2 } },  // SLINGSHOT
+  { 119, 1, kStationNone, { 110, 8 }, { 2, 2 } },  // SNOW CONE
+  // Bench
+  { 25, 1, kStationBench, { 3 }, { 20 } },  // FURNACE
+  { 104, 1, kStationBench, { 33, 3 }, { 4, 10 } },  // ANVIL
+  { 105, 1, kStationBench, { 32, 6 }, { 3, 4 } },  // COOK POT
+  { 99, 4, kStationBench, { 3, 5 }, { 4, 2 } },  // STONE BRICK
+  { 53, 4, kStationBench, { 60, 52 }, { 1, 2 } },  // ROOF
+  { 100, 2, kStationBench, { 52, 59 }, { 1, 1 } },  // FENCE
+  { 55, 1, kStationBench, { 52 }, { 6 } },  // DOOR
+  { 56, 1, kStationBench, { 52, 90, 60 }, { 4, 6, 1 } },  // BED
+  { 57, 1, kStationBench, { 52, 32 }, { 8, 1 } },  // CHEST
+  { 101, 1, kStationBench, { 27, 20 }, { 1, 1 } },  // LAMP
+  { 102, 1, kStationBench, { 52, 59 }, { 2, 1 } },  // SIGN
+  { 108, 1, kStationBench, { 52, 32 }, { 6, 1 } },  // TROUGH
+  { 109, 1, kStationBench, { 52, 90 }, { 4, 6 } },  // NEST
+  { 107, 1, kStationBench, { 52, 90, 33 }, { 10, 12, 5 } },  // TOWN BANNER
+  { 48, 1, kStationBench, { 32 }, { 6 } },  // COPPER PICK
+  { 40, 1, kStationBench, { 32, 3 }, { 2, 1 } },  // COP. SHOVEL
+  { 44, 1, kStationBench, { 32, 3 }, { 2, 1 } },  // COPPER AXE
+  { 36, 1, kStationBench, { 32 }, { 2 } },  // COPPER SWORD
+  { 86, 1, kStationBench, { 32, 59 }, { 1, 1 } },  // HOE
+  { 87, 1, kStationBench, { 32 }, { 2 } },  // WATER CAN
+  { 30, 3, kStationBench, { 19, 33 }, { 1, 1 } },  // BOMB
+  { 89, 2, kStationBench, { 30, 9 }, { 1, 3 } },  // FROST BOMB
+  { 76, 1, kStationBench, { 32, 90 }, { 4, 2 } },  // COPPER HELM
+  { 81, 1, kStationBench, { 32, 90 }, { 6, 4 } },  // COPPER VEST
+  { 16, 1, kStationBench, { 60, 110 }, { 4, 1 } },  // MUSHROOM
+  { 130, 1, kStationBench, { 27, 96, 90 }, { 2, 4, 3 } },  // REED MASK
+  // Furnace
+  { 32, 1, kStationFurnace, { 10 }, { 3 } },  // COPPER BAR
+  { 33, 1, kStationFurnace, { 11 }, { 3 } },  // IRON BAR
+  { 34, 1, kStationFurnace, { 12 }, { 3 } },  // SILVER BAR
+  { 35, 1, kStationFurnace, { 13 }, { 3 } },  // GOLD BAR
+  { 71, 1, kStationFurnace, { 31, 19 }, { 3, 1 } },  // NOVA BAR
+  { 26, 2, kStationFurnace, { 6 }, { 2 } },  // BRICK
+  { 27, 1, kStationFurnace, { 4 }, { 2 } },  // GLASS
+  // Anvil
+  { 106, 1, kStationAnvil, { 34, 27, 52 }, { 3, 4, 6 } },  // CHARM TABLE
+  { 49, 1, kStationAnvil, { 33, 48 }, { 6, 1 } },  // IRON PICK
+  { 41, 1, kStationAnvil, { 33, 40, 52 }, { 4, 1, 2 } },  // IRON SHOVEL
+  { 45, 1, kStationAnvil, { 33, 44, 52 }, { 4, 1, 2 } },  // IRON AXE
+  { 37, 1, kStationAnvil, { 33, 36 }, { 4, 1 } },  // IRON SWORD
+  { 50, 1, kStationAnvil, { 34, 49 }, { 6, 1 } },  // SILVER PICK
+  { 42, 1, kStationAnvil, { 34, 41, 52 }, { 4, 1, 2 } },  // SIL. SHOVEL
+  { 46, 1, kStationAnvil, { 34, 45, 52 }, { 4, 1, 2 } },  // SILVER AXE
+  { 38, 1, kStationAnvil, { 34, 37 }, { 4, 1 } },  // SILVER SWORD
+  { 51, 1, kStationAnvil, { 35, 50 }, { 6, 1 } },  // GOLD PICK
+  { 43, 1, kStationAnvil, { 35, 42, 52 }, { 4, 1, 2 } },  // GOLD SHOVEL
+  { 47, 1, kStationAnvil, { 35, 46, 52 }, { 4, 1, 2 } },  // GOLD AXE
+  { 39, 1, kStationAnvil, { 35, 38 }, { 4, 1 } },  // GOLD SWORD
+  { 75, 1, kStationAnvil, { 71, 51 }, { 6, 1 } },  // NOVA PICK
+  { 73, 1, kStationAnvil, { 71, 43, 52 }, { 4, 1, 2 } },  // NOVA SHOVEL
+  { 74, 1, kStationAnvil, { 71, 47, 52 }, { 4, 1, 2 } },  // NOVA AXE
+  { 72, 1, kStationAnvil, { 71, 39 }, { 4, 1 } },  // NOVA SWORD
+  { 28, 1, kStationAnvil, { 33 }, { 2 } },  // HAMMER
+  { 29, 1, kStationAnvil, { 34 }, { 2 } },  // BOOMERANG
+  { 77, 1, kStationAnvil, { 33, 90, 76 }, { 4, 2, 1 } },  // IRON HELM
+  { 82, 1, kStationAnvil, { 33, 90, 81 }, { 6, 4, 1 } },  // IRON VEST
+  { 78, 1, kStationAnvil, { 34, 90, 77 }, { 4, 2, 1 } },  // SILVER HELM
+  { 83, 1, kStationAnvil, { 34, 90, 82 }, { 6, 4, 1 } },  // SILVER VEST
+  { 79, 1, kStationAnvil, { 35, 90, 78 }, { 4, 2, 1 } },  // GOLD HELM
+  { 84, 1, kStationAnvil, { 35, 90, 83 }, { 6, 4, 1 } },  // GOLD VEST
+  { 80, 1, kStationAnvil, { 71, 90, 79 }, { 4, 2, 1 } },  // NOVA HELM
+  { 85, 1, kStationAnvil, { 71, 90, 84 }, { 6, 4, 1 } },  // NOVA VEST
+  { 128, 1, kStationAnvil, { 27, 33, 113 }, { 2, 1, 2 } },  // LANTERN
+  // Cook pot
+  { 114, 2, kStationPot, { 112 }, { 3 } },  // BREAD
+  { 115, 1, kStationPot, { 111, 60 }, { 1, 1 } },  // STEW
+  { 116, 1, kStationPot, { 112, 110 }, { 2, 4 } },  // BERRY PIE
+  { 117, 1, kStationPot, { 111, 113 }, { 2, 1 } },  // MINER SOUP
+  { 118, 1, kStationPot, { 111, 91 }, { 2, 2 } },  // SHELL BROTH
+  { 120, 1, kStationPot, { 110, 112 }, { 2, 1 } },  // HATCH FEED
+  // Charm table
+  { 17, 1, kStationCharm, { 34, 14, 92 }, { 4, 1, 4 } },  // CAPE
+  { 18, 1, kStationCharm, { 35, 14, 95 }, { 3, 1, 2 } },  // FLOWER
+  { 126, 1, kStationCharm, { 34, 14, 9 }, { 3, 1, 8 } },  // ICE FLOWER
+  { 127, 1, kStationCharm, { 34, 92, 98 }, { 2, 2, 4 } },  // SWIFT SHOES
+  { 129, 1, kStationCharm, { 34, 97, 93 }, { 4, 1, 2 } },  // MINER CHARM
+  { 131, 1, kStationCharm, { 34, 9, 94 }, { 3, 12, 3 } },  // FROST CHARM
+};
+
+// Remove an output here when its gameplay is available.
+bool OwRecipeVisible(uint8_t out) {
+  static const uint8_t pending[] = {
+    86, 87, 88, 89,             // farm tools and ranged weapons
+    107, 108, 109,             // town and animal housing
+    114, 115, 116, 117, 118, 119, 120, 121,  // meals, feed, compost
+    126, 127, 128, 129, 130, 131,  // ice flower and accessories
+  };
+  for (unsigned i = 0; i < sizeof(pending); i++)
+    if (out == pending[i]) return false;
+  return true;
+}
 
 const int kOwRecipeCount = (int)(sizeof(kOwRecipes) / sizeof(kOwRecipes[0]));
 
@@ -75,7 +160,7 @@ static bool OwRoomFor(const OwInv *v, uint8_t item, uint8_t n) {
   int room = 0;
   for (int i = 0; i < kOwSlots; i++) {
     if (!v->item[i])
-      room++;
+      room += max;
     else if (v->item[i] == item && v->count[i] < max)
       room += max - v->count[i];
   }

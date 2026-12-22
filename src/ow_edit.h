@@ -15,6 +15,8 @@ bool OwPuzzleInteract(int player, uint8_t press);  // press: kOwActBreak, kOwAct
 
 // Ticket 145: the window tile player p's next action hits, under the pointer or in front. False when a pointer's tile is
 // out of reach or behind other blocks. Reads any player's saved context, so the outline uses it too.
+// Where place puts the held block: OwPlayerTarget, a bridge tile at an edge, or the near side of an aimed solid block.
+bool OwPlaceTarget(int p, int *tx, int *ty);
 bool OwPlayerTarget(int p, int *tx, int *ty);
 uint8_t OwAimSide(int p);  // The pointer's side of the player: 1 left, 2 right, 0 without a pointer.
 

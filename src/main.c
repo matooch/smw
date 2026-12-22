@@ -407,17 +407,19 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
   int x0 = left >> 12, y0 = top >> 12;
   int cols = ((left + width * scale * step) >> 12) - x0 + 2;
   int rows = ((top + height * scale * step) >> 12) - y0 + 2;
-  enum { W = kGameMenuMaxWidth * 2 / 16 + 3, H = 34, R = kOwLightRadius };
+  enum { W = kGameMenuMaxWidth * 2 / 16 + 3, H = 34, R = kOwLampRadius };
   assert(cols <= W && rows <= H);
   OwTint palette[257];
   for (int i = 0; i <= 256; i++) palette[i] = OwLitTint(t, i);
   uint16 light[H][W] = {0};
   for (int y = -R; y < rows + R; y++)
     for (int x = -R; x < cols + R; x++) {
-      if (!OwTorchAt(g_ow.window_x0 + x0 + x, y0 + y)) continue;
+      int source = OwLightAt(g_ow.window_x0 + x0 + x, y0 + y);
+      if (!source) continue;
+      int radius = source == kMatLamp ? kOwLampRadius : kOwLightRadius;
       for (int j = IntMax(0, y - R); j < IntMin(rows, y + R + 1); j++)
         for (int i = IntMax(0, x - R); i < IntMin(cols, x + R + 1); i++)
-          light[j][i] = IntMax(light[j][i], OwLightStrength(i - x, j - y));
+          light[j][i] = IntMax(light[j][i], OwLightFalloff(i - x, j - y, radius));
     }
   for (int y = 0; y < height * scale; y++) {
     uint32 *out = (uint32 *)(pixel_buffer + (size_t)y * pitch);
@@ -883,7 +885,7 @@ static void OwCarryScript(unsigned tick, bool pad) {
   }
   if (tick == 380) {
     if (pad) {
-      HandleGamepadInput(gi, kGamepadBtn_L3, true), HandleGamepadInput(gi, kGamepadBtn_L3, false);
+      HandleGamepadInput(gi, kGamepadBtn_Y, true);
       HandleGamepadAxisInput(gi, SDL_CONTROLLER_AXIS_LEFTX, 30000);
     } else {
       PushKey(SDLK_LSHIFT, true), PushKey(SDLK_d, true);
@@ -894,14 +896,14 @@ static void OwCarryScript(unsigned tick, bool pad) {
   if (carried && tick == carried + 30u) {
     printf("ow carry t%u: status %d, letting go\n", tick, spr_current_status[k]);
     if (pad)
-      HandleGamepadAxisInput(gi, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 30000);
+      HandleGamepadInput(gi, kGamepadBtn_Y, false);
     else
       PushKey(SDLK_LSHIFT, false);
   }
   if (carried && tick == carried + 34u) {
     printf("ow carry t%u: status %d speed %d\n", tick, spr_current_status[k], (int8)spr_xspeed[k]);
     if (pad)
-      HandleGamepadAxisInput(gi, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 0), HandleGamepadAxisInput(gi, SDL_CONTROLLER_AXIS_LEFTX, 0);
+      HandleGamepadAxisInput(gi, SDL_CONTROLLER_AXIS_LEFTX, 0);
     else
       PushKey(SDLK_d, false);
   }
@@ -917,16 +919,16 @@ static void OwCarryScript(unsigned tick, bool pad) {
     if (tick == 230 || tick == 258 || tick == 265)
       printf("ow pad t%u: aimed %d at %d,%d tile %d, slot 1 %dx%d\n", tick, g_ow.acts[0].aimed, g_ow.acts[0].wx - g_ow.window_x0 - ((player_xpos + 8) >> 4),
              g_ow.acts[0].wy - g_ow.window_y0 - ((player_ypos + 24) >> 4), OwTileAt(g_ow.window_x0 + ((player_xpos + 8) >> 4) + 2, ((player_ypos + 24) >> 4) + 1), g_ow.inv[0].item[0], g_ow.inv[0].count[0]);
-    if (tick == 270 || tick == 285)
-      HandleGamepadInput(gi, tick == 270 ? kGamepadBtn_R1 : kGamepadBtn_Y, true);
-    if (tick == 272 || tick == 287)
-      HandleGamepadInput(gi, tick == 272 ? kGamepadBtn_R1 : kGamepadBtn_Y, false);
-    if (tick == 290 || tick == 292)
-      HandleGamepadInput(gi, kGamepadBtn_DpadRight, tick == 290);
-    if (tick == 295 || tick == 297)
-      HandleGamepadInput(gi, kGamepadBtn_B, tick == 295);
-    if (tick == 294 || tick == 305)
-      printf("ow pad t%u: sel %d open %d cur %d\n", tick, g_ow.inv[0].selected, g_ow.inv[0].open, g_ow.inv[0].cursor);
+    static const struct { uint16 tick; uint8 button; } kTaps[] = {  // Next slot; inventory, right, crafting tab, down; close.
+      {270, kGamepadBtn_R1}, {285, kGamepadBtn_X}, {290, kGamepadBtn_DpadRight}, {296, kGamepadBtn_R1}, {300, kGamepadBtn_DpadDown}, {308, kGamepadBtn_B} };
+    for (size_t i = 0; i < sizeof(kTaps) / sizeof(kTaps[0]); i++)
+      if (kTaps[i].tick == tick || kTaps[i].tick + 2 == tick)
+        HandleGamepadInput(gi, kTaps[i].button, kTaps[i].tick == tick);
+    if (tick == 294 || tick == 305 || tick == 315)
+      printf("ow pad t%u: sel %d open %d page %d cur %d row %d\n", tick, g_ow.inv[0].selected, g_ow.inv[0].open, g_ow.inv[0].page, g_ow.inv[0].cursor, g_ow.inv[0].rcursor);
+    if (tick == 320)  // Start opens the pause menu and closes it; left open, the game would stop here.
+      for (int i = 0; i < 2; i++)
+        SDL_PushEvent(&(SDL_Event){ .cbutton = { .type = SDL_CONTROLLERBUTTONDOWN, .button = SDL_CONTROLLER_BUTTON_START, .state = SDL_PRESSED } });
   }
   fflush(stdout);
 }
@@ -993,7 +995,7 @@ static void OwDeviceScript(unsigned tick) {
 }
 
 // SMW_OW_SCRIPT=29: hold aims from SMW_OW_AIM; 30: synthetic mouse, wheel and keys; 31, 32: carry and throw with keys or
-//   with controller 1. SMW_OW_MOUSE=1: scripts 18 (shop) and 27 (chest) click their lists.
+//   with controller 1; 33: bridge a gap. SMW_OW_MOUSE=1: scripts 18 (shop) and 27 (chest) click their lists.
 static bool OwScriptPad(uint32 *pad) {
   static int script = -1;
   if (script < 0)
@@ -1002,6 +1004,12 @@ static bool OwScriptPad(uint32 *pad) {
   unsigned s = tick++ / 60 % 10;
   g_script_aim = (OwPad){0};
   bool mouse = getenv("SMW_OW_MOUSE") != NULL;  // Scripts 18 and 27: the lists by mouse.
+  if (script == 33) {  // Walk left to an edge, then bridge from it with place held (SMW_OW_GIVE=1).
+    int x = ((player_xpos + 2) >> 4) - 1, y = (player_ypos + 24) >> 4;
+    bool edge = OwPassable(OwTileAt(g_ow.window_x0 + x, y + 1)) && !player_in_air_flag;
+    *pad = tick < 200 ? 0 : !edge ? 0x40 : kPadPlace;
+    return true;
+  }
   if (script == 30)
     OwDeviceScript(tick);  // Real events: they take the players' own way in.
   if (script == 31 || script == 32)

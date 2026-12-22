@@ -350,15 +350,21 @@ void OwSpawnPlayer(void) {
   player_ypos = (r < 0 ? kOwSpawnRowFallback : r) * 16 - 32;  // Small Mario's ypos is 32 above his feet.
 }
 
-// Torches are edits only. Avoid generating chunks just to scan for lights.
-bool OwTorchAt(int wx, int y) {
+// Torches and lamps are edits only. Avoid generating chunks just to scan for lights.
+uint8_t OwLightAt(int wx, int y) {
   int x = wx - g_ow.window_x0;
   if ((unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH) {
     int o = TableOffset(x, y);
-    return (blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8) == OwItem(kOwTorch)->map16;
+    int m = blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8;
+    return m == OwItem(kOwTorch)->map16 ? kOwTorch : m == OwItem(kMatLamp)->map16 ? kMatLamp : 0;
   }
   uint8_t tile;
-  return OwStoreFind(&g_ow.edits, wx, g_ow.window_y0 + y, &tile) && tile == kOwTorch;
+  if (!OwStoreFind(&g_ow.edits, wx, g_ow.window_y0 + y, &tile)) return 0;
+  return tile == kOwTorch || tile == kMatLamp ? tile : 0;
+}
+
+bool OwTorchAt(int wx, int y) {
+  return OwLightAt(wx, y) == kOwTorch;
 }
 
 // The tile at world column wx, window row y (world row y + window_y0): from the level table inside the window, else

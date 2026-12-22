@@ -22,6 +22,7 @@
 #include "ow_village.h"
 #include "ow_clock.h"
 #include "ow_level.h"
+#include "ow_craft.h"
 #include "ow_world.h"
 #include "ow_rebase.h"
 #include "ow_saveio.h"
@@ -502,6 +503,7 @@ void OwPlayerHurt(int damage) {
     return;
   int p = SmwPlayerCtxLoaded();
   OwMineCancel(p);
+  g_ow.hp[p].armor = OwArmor(&g_ow.inv[p]);
   bool dead = OwHpDamage(&g_ow.hp[p], damage);
   if (OwHurtLog())
     printf("ow hurt p%d hp=%d\n", p, g_ow.hp[p].hp), fflush(stdout);
@@ -521,7 +523,9 @@ static void OwReturnBed(int player) {
                 floor < g_ow.window_y0 + 3 || floor >= g_ow.window_y0 + kOwWindowH - 4;
   if (reload) {
     if (!g_ow_zones) OwFlushWindow();  // Zones already journal each edit.
-    g_ow.window_y0 = OwStartY0(g_ow.seed, x);
+    // A placed bed can be far below the surface. Center on its saved floor.
+    int y0 = floor - 16;
+    g_ow.window_y0 = y0 < 0 ? 0 : y0 > kOwWorldRows - kOwWindowH ? kOwWorldRows - kOwWindowH : y0;
     OwLoadWindow((x & ~(kOwRebaseCols - 1)) - kOwRebaseCols);
     for (int k = 0; k < 12; k++)
       spr_current_status[k] = g_ow.spr_hp[k] = 0;
@@ -957,7 +961,8 @@ void OwPlayerInput(int p) {
           talk->cursor = in->cell - 1 - (in->cell > kOwStockMax ? kOwStockMax : 0);
         OwTradeInput(talk, g_ow.seed, v, &g_ow.coins[p], (press & 1) - (press >> 1 & 1),
                      (press >> 2 & 1) - (press >> 3 & 1), confirm,
-                     OwIsResident(player, g_ow.town.left));
+                     OwIsResident(player, g_ow.town.left),
+                     (OwMarket){&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten});
       }
     } else if (click || back) {
       if ((talk->line == kOwTradeLine || talk->line == kOwUpgradeLine) && back)
@@ -1001,15 +1006,18 @@ void OwPlayerInput(int p) {
     for (int q = 0; q < 4; q++)
       if (q != p && g_ow.inv[q].open)
         v->open = 0;
+  if (v->open && was && in->slot && in->slot <= 2 && in->slot - 1 != v->page)  // On this screen the slot is a tab.
+    OwInvPageFlip(v);
   if (was && v->open) {  // D-pad right 1, left 2, down 4, up 8.
     if (v->page) {  // Crafting page (ticket 039).
-      if (in->cell && in->cell <= kOwRecipeCount)
+      if (in->cell && in->cell <= kOwRecipeCount && OwRecipeVisible(kOwRecipes[in->cell - 1].out))
         v->rcursor = in->cell - 1;
+      OwInvStationMove(v, (press & 1) - (press >> 1 & 1));
       OwInvRecipeMove(v, (press >> 2 & 1) - (press >> 3 & 1));
       if (confirm)
-        OwInvCraftPick(v);
+        OwInvCraftPick(v, OwStationsNear(g_ow.window_x0 + (player_xpos + 8) / 16, (player_ypos + 16) / 16, OwTileAt));
     } else {
-      if (in->cell && in->cell <= kOwSlots + 1)  // The equip cell comes after the slots.
+      if (in->cell && in->cell <= kOwSlots + 3)  // The gear cells come after the slots.
         v->cursor = in->cell - 1;
       OwInvCursor(v, (press & 1) - (press >> 1 & 1), (press >> 2 & 1) - (press >> 3 & 1));
       if (confirm)
