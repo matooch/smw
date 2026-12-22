@@ -1,6 +1,6 @@
 # 119 — Coin blocks placed by generation (villages and caves)
 
-Phase: villages · Depends on: 109b, 110 · Branch: ow/119-coin-blocks-gen (from ow/int-1221b) · Status: todo · Owner: Codex (Qwen failed twice)
+Phase: villages · Depends on: 109b, 110 · Branch: ow/119-coin-blocks-gen (from ow/int-1221b) · Status: done · Owner: Codex
 
 ## Goal
 Hittable coin ?-blocks appear in the world as real world tiles, so they are saved. A hit block becomes a used
@@ -33,3 +33,10 @@ for debugging only. It has no material id, so it can't be saved.
 ## Follow-ups
 - **2026-12-22: Qwen failed twice.** Each attempt hit the 90-minute time limit with no commits. Moved to the Codex
   overnight queue, on `ow/int-1221b`.
+
+## Done and review (Codex via the overnight queue, Claude review, 2026-12-22)
+The queue committed e8b3840, marked UNREVIEWED, gate pass. **Accept.**
+- **Rarity:** 71 villages checked across 3 seeds. Cave blocks come about 1 per 194 eligible columns.
+- **Hit and reload:** a hit takes the HUD from 0 to 1, and the brown used block survives a reload.
+- **Checks:** self-check: 0 mismatches. World check: 0 differing tiles.
+- **My frame (walk-hit):** a used block between two village houses, with the coin count at 1.

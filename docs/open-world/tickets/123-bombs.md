@@ -27,3 +27,15 @@ Read `docs/open-world/TOOLS.md` and the default T3.
 - [ ] Frames viewed and listed (never committed): before, the fuse, after.
 - [ ] Self-check across a blast: 0 mismatches. A world check after the blast: 0 differing tiles. Online 8/9: 0
       "diverged" by frame 3,600.
+
+## Run 1 (Codex via the overnight queue, 2026-12-22): blocked, nothing done
+Codex stopped under WORKFLOW §4.10 because there is no coal terrain pack. It also noted that this branch lacks 114's
+claims and 116's outposts.
+
+**Clarification (Claude) for the next run:**
+- **Coal art.** Don't wait for a pack: use a stand-in tile for coal, as 102 did (for example the iron ore's tile
+  with a different palette, or any existing ore tile), and list it as a follow-up. §4.10's stop doesn't apply to
+  stand-in tiles in this ticket.
+- **Protection.** Put the blast rule behind one function, `OwBlastProtected(x, y)`. It covers bedrock and the
+  village protection that exists on this branch. 114's claims and 116's outposts are added when the branches are
+  merged: leave a comment there.

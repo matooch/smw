@@ -1,6 +1,6 @@
 # 121 — Sword: melee attack
 
-Phase: 5b · Depends on: 120 · Branch: ow/121-sword (from ow/120-tool-framework) · Status: todo · Owner: Codex
+Phase: 5b · Depends on: 120 · Branch: ow/121-sword (from ow/120-tool-framework) · Status: done · Owner: Codex
 
 Read `docs/open-world/TOOLS.md` and the default T1: no PvP.
 
@@ -24,3 +24,10 @@ Read `docs/open-world/TOOLS.md` and the default T1: no PvP.
 - [ ] The log shows enemy HP dropping and a kill. Frames of the swing and the hit are viewed and listed (never
       committed).
 - [ ] Self-check during the fight: 0 mismatches. Online 8/9: 0 "diverged" by frame 3,600.
+
+## Done and review (Codex via the overnight queue, Claude review, 2026-12-22)
+The queue committed 22aa4c1, marked UNREVIEWED, gate pass. **Accept.**
+- **Fight:** in the scripted fight the log shows a spawn, then "sword ... hp 2 -> 1" and a kill.
+- **My frame (324):** Mario swings a brown sword arc at a Koopa.
+- **Merge clash:** this uses `SMW_OW_SCRIPT=19`, which 114 (settling) also uses. Renumber one of them when
+  `ow/114-settling` and this branch are merged.

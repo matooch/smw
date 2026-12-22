@@ -1,6 +1,6 @@
 # 120 — Tool framework: the tool table, Y swing, shovel and axe
 
-Phase: 5b · Depends on: 037, 053 · Branch: ow/120-tool-framework (from ow/113-trading) · Status: todo · Owner: Codex
+Phase: 5b · Depends on: 037, 053 · Branch: ow/120-tool-framework (from ow/113-trading) · Status: done · Owner: Codex
 
 Read `docs/open-world/TOOLS.md` first. It's the design. This ticket is its base layer.
 
@@ -37,3 +37,9 @@ Read `docs/open-world/TOOLS.md` first. It's the design. This ticket is its base 
 - [ ] Frames viewed and listed (never committed): a swing with each tool, and dirt dug faster with a shovel than with
       a pick (log the frame counts).
 - [ ] Self-check dig script (16) with a shovel: 0 mismatches. Online 8/9: 0 "diverged" by frame 3,600.
+
+## Done and review (Codex via the overnight queue, Claude review, 2026-12-22)
+The queue committed c247c7d, marked UNREVIEWED, gate pass. **Accept.**
+- **Dig speed:** a shovel digs dirt in 2 frames, a pick in 4.
+- **Checks:** self-check with script 16 and a shovel: 0 mismatches. Online 8/9 with `SMW_OW_GIVE=3`: 0 divergences.
+- **Frames:** Codex viewed swing frames for the shovel, axe and pick.

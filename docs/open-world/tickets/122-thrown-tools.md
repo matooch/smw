@@ -1,6 +1,6 @@
 # 122 — Thrown tools: hammer and boomerang
 
-Phase: 5b · Depends on: 120, 121 · Branch: ow/122-thrown-tools (from ow/121-sword) · Status: todo · Owner: Codex
+Phase: 5b · Depends on: 120, 121 · Branch: ow/122-thrown-tools (from ow/121-sword) · Status: done · Owner: Codex
 
 Read `docs/open-world/TOOLS.md` and the default T2: a cooldown, not ammo.
 
@@ -25,3 +25,10 @@ Read `docs/open-world/TOOLS.md` and the default T2: a cooldown, not ammo.
       the boomerang return).
 - [ ] Frames viewed and listed (never committed): a hammer in flight, a broken block, a boomerang returning.
 - [ ] Self-check during throws: 0 mismatches. Online 8/9: 0 "diverged" by frame 3,600.
+
+## Done and review (Codex via the overnight queue, Claude review, 2026-12-22)
+The queue committed 4b86553, marked UNREVIEWED, gate pass. **Accept.**
+- **Script 20 log:** a hammer kills a Koopa ("hp 2 -> 0 killed") and breaks a dirt tile, and the boomerang is caught
+  back.
+- **Checks:** self-check: 0 mismatches. Online: 0 divergences.
+- **My frame (440):** a hammer in flight in an arc above a Koopa.
