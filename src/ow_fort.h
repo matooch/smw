@@ -69,7 +69,7 @@ typedef struct OwForts {
 
 int OwFortCount(void);
 const OwFortDef *OwFortDefAt(int f);
-const char *OwFortName(int number);
+const char *OwFortName(int number);  // NULL for a stronghold without a room file.
 const char *OwFortNews(int number);  // What its key brings back.
 
 // Placement and generation: pure functions of the seed.

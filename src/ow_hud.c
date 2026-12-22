@@ -726,7 +726,7 @@ static void FortHud(const Canvas *c, int player) {
   const OwFortMan *m = &g_ow.forts.man[player];
   uint32_t since = g_ow.clock + 1 - s->key_clock;
   char text[64];
-  if (s->last_key && since >= 150 && since < 630) {
+  if (OwFortName(s->last_key) && since >= 150 && since < 630) {
     snprintf(text, sizeof(text), "%s has fallen!\n%d keys to go.", OwFortName(s->last_key), kOwKeyCount - __builtin_popcount(s->beaten));
     Banner(c, 58, since < 390 ? text : OwFortNews(s->last_key), 0xffffd23f);
   }

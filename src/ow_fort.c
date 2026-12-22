@@ -32,8 +32,9 @@ static bool StumpFits(uint64_t seed, int stump, bool picky) {
   return true;
 }
 
-const char *OwFortName(int number) { return kPlace[number].name; }
-const char *OwFortNews(int number) { return kPlace[number].news; }
+static bool Known(int number) { return number > 0 && number < (int)(sizeof(kPlace) / sizeof(kPlace[0])); }
+const char *OwFortName(int number) { return Known(number) ? kPlace[number].name : NULL; }
+const char *OwFortNews(int number) { return Known(number) ? kPlace[number].news : NULL; }
 
 static OwFortSite Place(uint64_t seed, int f) {
   int n = kOwForts[f].number;
