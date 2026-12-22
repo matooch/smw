@@ -1,7 +1,9 @@
 #include "test.h"
 #include "ow_terrain_render.h"
 #include "ow_blob.h"
-#include "ow_gen2.h"
+#include "ow_world.h"
+#include "ow_items.h"
+#include "assets/art/blocks.inc"
 #include "ow_matdraw.h"
 #include "ow_terrain_pack.h"
 #include <stdlib.h>
@@ -22,7 +24,7 @@ static int Cell(int tx, int ty) {
 static void Frame(uint16_t *out /* 256 * 224 */) {
 	int x, y;
 	for (y = 0; y < 224; ++y)
-		for (x = 0; x < 256; x += 8) OwTerrainRenderRun(Cell, 160 + x, 160 + y, 8, out + y * 256 + x);
+		for (x = 0; x < 256; x += 8) OwTerrainRenderRun(Cell, 160 + x, 160 + y, 8, 0, out + y * 256 + x);
 }
 
 // A mixed neighbourhood at a world coordinate outside the first window. Compare against
@@ -35,16 +37,16 @@ static int Sample(int x, int y) {
 
 static void CheckMaterials(void) {
 	int frame = OwBlobFrame(OwBlobMask(0, 1, 1, 0, 0, 1, 0, 0), 700, 344);
-	for (material = kMatGrass; material <= kMatGlass; material++) {
-		if (!OwNaturalMaterial(material) && !OwCraftedBlock(material)) continue;
-		int source = material == kMatCoal ? kMatIron : material == kMatWood ? kMatClay : material;
+	for (material = kMatGrass; material <= kMatWood; material++) {
+		if (!OwNaturalMaterial(material) || material == kMatCoal) continue;
+		int source = material == kMatWood ? kMatClay : material;
 		const OwTerrainPackData *pack = OwTerrainPack(OwMatPackName(OwMatDrawOf(source)->pack));
 		CHECK(pack && pack->registry_id == source);
 		if (!pack) continue;
 		int visible = 0;
 		for (int y = 0; y < 16; y++) {
 			uint16_t row[16] = {0};
-			CHECK(OwTerrainRenderRun(Sample, 700 * 16, 344 * 16 + y, 16, row));
+			CHECK(OwTerrainRenderRun(Sample, 700 * 16, 344 * 16 + y, 16, 0, row));
 			for (int x = 0; x < 16; x++) {
 				uint16_t word = pack->frames[4 * frame + 2 * (x / 8) + y / 8];
 				const uint8_t *tile = pack->tiles + 24 * (word & 0x3fff);
@@ -52,12 +54,41 @@ static void CheckMaterials(void) {
 				int bit = 1 << ((x & 7) ^ (word & 0x4000 ? 0 : 7));
 				int c = !!(tile[2*r] & bit) + 2 * !!(tile[2*r+1] & bit) + 4 * !!(tile[16+r] & bit);
 				uint16_t color = c ? pack->palette[c - 1] : 0;
-				if (material == kMatCoal) color = (color & 0x7bde) >> 1;
 				CHECK(row[x] == (c ? 0x8000 | color : 0));
 				visible += row[x] != 0;
 			}
 		}
 		CHECK(visible > 0);
+	}
+}
+
+static void CheckBlockArt(void) {
+	uint16_t row[16], later[16];
+	int count = 0;
+	for (material = kMatCoal; material <= kOwItemIdMax; ++material) {
+		if (OwItem(material)->kind != kKindBlock &&
+		    material != kMatCastleStone && material != kMatVillageBench) continue;
+		int visible = 0, changed = 0;
+		for (int y = 0; y < 16; ++y) {
+			CHECK(OwTerrainRenderRun(Sample, 700 * 16, 344 * 16 + y, 16, 0, row));
+			CHECK(OwTerrainRenderRun(Sample, 700 * 16, 344 * 16 + y, 16, 49, later));
+			changed |= memcmp(row, later, sizeof(row)) != 0;
+			for (int x = 0; x < 16; ++x) visible += row[x] != 0;
+		}
+		CHECK(visible > 0);
+		if (material == kMatGlass || material == kMatBed || material == kMatBench) CHECK(visible < 256);
+		CHECK(changed == (material == kOwTorch || material == kMatFurnace || material == kMatPot));
+		++count;
+	}
+	CHECK(count == 22);
+	// Drawings without world ids yet must also survive the map build.
+	const int extra[] = {kBlockLadder, kBlockTable, kBlockChair, kBlockBanner};
+	for (int i = 0; i < 4; ++i) {
+		int visible = 0;
+		for (int y = 0; y < 16; ++y)
+			for (int x = 0; x < 16; ++x)
+				visible += kBlockColors[kBlockPixels[extra[i]][y][x]] != 0;
+		CHECK(visible > 0 && visible < 256);
 	}
 }
 
@@ -69,7 +100,7 @@ static void CheckFurniture(void) {
 	for (material = kMatBed; material <= kMatVillageBench; material++) {
 		for (int y = 0; y < 16; y++) {
 			uint16_t row[16] = {0};
-			CHECK(OwTerrainRenderRun(Interior, 0, y, 16, row));
+			CHECK(OwTerrainRenderRun(Interior, 0, y, 16, 0, row));
 			for (int x = 0; x < 16; x++) CHECK(row[x] != 0);
 		}
 	}
@@ -88,24 +119,24 @@ static void CheckSeamEdit(void) {
 	material = kMatDirt;
 	OwTerrainBeginDraw(Neighbour);
 	for (int y = 0; y < 16; ++y)
-		CHECK(OwTerrainRenderRun(Neighbour, 0, y, 16, original + 16 * y));
+		CHECK(OwTerrainRenderRun(Neighbour, 0, y, 16, 0, original + 16 * y));
 	if (OwTerrainBeginDraw(Neighbour)) {
 		reads = 0;
 		for (int y = 0; y < 16; ++y)
-			CHECK(OwTerrainRenderRun(Neighbour, 0, y, 16, restored + 16 * y));
+			CHECK(OwTerrainRenderRun(Neighbour, 0, y, 16, 0, restored + 16 * y));
 		CHECK(reads == 9);  // One neighbourhood validation, no blend field sampling.
 		CHECK(memcmp(original, restored, sizeof(original)) == 0);
 	}
 	material = kMatStone;
 	OwTerrainBeginDraw(Neighbour);
 	for (int y = 0; y < 16; ++y)
-		CHECK(OwTerrainRenderRun(Neighbour, 0, y, 16, edited + 16 * y));
+		CHECK(OwTerrainRenderRun(Neighbour, 0, y, 16, 0, edited + 16 * y));
 	CHECK(memcmp(original, edited, sizeof(original)) != 0);
 	material = kMatDirt;
 	OwTerrainBeginDraw(Neighbour);
 	for (int y = 0; y < 16; ++y) {
-		CHECK(OwTerrainRenderRun(Neighbour, 5, y, 11, restored + 16 * y + 5));
-		CHECK(OwTerrainRenderRun(Neighbour, 0, y, 5, restored + 16 * y));
+		CHECK(OwTerrainRenderRun(Neighbour, 5, y, 11, 0, restored + 16 * y + 5));
+		CHECK(OwTerrainRenderRun(Neighbour, 0, y, 5, 0, restored + 16 * y));
 	}
 	CHECK(memcmp(original, restored, sizeof(original)) == 0);
 }
@@ -117,9 +148,10 @@ int main(void) {
 
 	CHECK(OwTerrainRenderReady());
 	CheckMaterials();
+	CheckBlockArt();
 	CheckFurniture();
 	CheckSeamEdit();
-	CHECK(OwTerrainRenderRun(Cell, 0, 0, 8, air) == 0);  // Sky.
+	CHECK(OwTerrainRenderRun(Cell, 0, 0, 8, 0, air) == 0);  // Sky.
 	g_mode = 1;
 	Frame(a); Frame(b);
 	for (i = 0; i < 256 * 224; ++i) { CHECK(a[i] == b[i]); solid += (a[i] >> 15) & 1; }
