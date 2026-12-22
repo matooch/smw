@@ -1,6 +1,6 @@
 # 145 — PC controls: new input, mouse aim, triggers
 
-Phase: PC · Branch: ow/145-pc-input (from ow/int-1222) · Status: todo · Owner: Opus
+Phase: PC · Branch: ow/145-pc-input (from ow/int-1222) · Status: done · Owner: Opus
 
 ## Goal
 CONTROLS.md §1, steps I1-I4, in the open world. The original campaign keeps its own controls.
@@ -31,3 +31,10 @@ object exists (report it).
 - [ ] Scripts 16-28 still work with 0 self-check mismatches.
 - [ ] Online 8/9 to 3,600 with both sides aiming, mining and placing: 0 diverged. The campaign's co-op still runs online.
 - [ ] Frames viewed: the outline on a tile away from the player, in reach and out of reach, at 100% and 50% zoom.
+
+## Review (Claude, 2026-12-22)
+**Accept.** Merged as b92686a, protocol 19. `make test` passes, self-check 0 mismatches, online 0 diverged. All by script: nobody
+has tried a real mouse or controller yet.
+- **Fixed in the merge:** swings, thrown tools, bombs and name tags now follow the zoom.
+- **Left:** drop and map buttons do nothing yet; prompts still say A/B and open-world keys can't be rebound (158, 159); mud
+  probably acts as a throw block (check in 154).

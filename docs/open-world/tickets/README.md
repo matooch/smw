@@ -177,7 +177,7 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 142 | [Torches: craft, place, light](142-torches.md) | 141 | done, merged |
 | 143 | [Crash-safe world saves](143-crash-safe-saves.md) | 142 | done, merged |
 | 144 | [Underground biomes and liquids](144-living-biomes.md) | 140 | done, merged |
-| 145 | [PC controls: input, mouse aim, triggers](145-pc-input.md) | 140 | Opus |
+| 145 | [PC controls: input, mouse aim, triggers](145-pc-input.md) | 140 | done, merged |
 | 146 | [Villager art](146-villager-art.md), first of the art list in [ART.md](../ART.md) | 111 | done, merged |
 | 153 | [Every enemy's graphics available at once](153-enemy-graphics.md) | 141 | done, merged |
 | 154 | [Working stations, placeable blocks, enemy damage](154-working-stations.md) | 141 | Codex queue |
