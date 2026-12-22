@@ -1,6 +1,6 @@
 # 162 — Eating, tilling, planting and harvest (F1, F2, F4, F5)
 
-Phase: 6 · Depends on: 155 · Branch: ow/162-farming-and-food (from ow/int-1222 once 155 is merged) · Status: todo · Owner: Codex
+Phase: 6 · Depends on: 155 · Branch: ow/162-farming-and-food (from ow/int-1222 once 155 is merged) · Status: Codex running · Owner: Codex
 
 Design: [FARMING.md](../FARMING.md). Numbers: [BALANCE.md](../BALANCE.md) sections 3, 4.1 and 5.4.
 

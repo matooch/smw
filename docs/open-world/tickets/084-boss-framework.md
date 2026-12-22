@@ -1,6 +1,6 @@
 # 084 — Boss framework and Bramblebrow (084a and the fight from 085)
 
-Phase: 7 · Depends on: 080, 083, 079 · Branch: ow/084-boss-framework (from ow/int-1222) · Status: todo · Owner: Opus
+Phase: 7 · Depends on: 080, 083, 079 · Branch: ow/084-boss-framework (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [BOSSES.md](../BOSSES.md) sections 1 and 2; numbers in [BALANCE.md](../BALANCE.md) section 4.4. Arena zones for stock
 bosses (section 1.9) are ticket 084b, not this one.

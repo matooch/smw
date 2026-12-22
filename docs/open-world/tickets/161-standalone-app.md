@@ -1,6 +1,6 @@
 # 161 — Super Mario Biome as its own app (A1)
 
-Phase: standalone · Depends on: 143, 145 · Branch: ow/161-standalone-app (from ow/int-1222) · Status: todo · Owner: Codex
+Phase: standalone · Depends on: 143, 145 · Branch: ow/161-standalone-app (from ow/int-1222) · Status: accepted, merged · Owner: Codex
 
 Read [CONTROLS.md](../CONTROLS.md) section 2. Same repo, second build target, shared engine.
 

@@ -1,6 +1,6 @@
 # 157 — UI pass 1: audit, one visual style, mock-ups of every screen
 
-Phase: UI · Depends on: 146 · Branch: ow/157-ui-design-pass (from ow/int-1222) · Status: todo · Owner: Codex (Astra)
+Phase: UI · Depends on: 146 · Branch: ow/157-ui-design-pass (from ow/int-1222) · Status: done; owner picks a direction · Owner: Codex (Astra)
 
 Design only: no game code changes. The owner looks at the mock-ups before pass 2 (158) starts.
 

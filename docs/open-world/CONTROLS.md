@@ -9,13 +9,13 @@ standalone build is fine if it helps. Defaults marked ⓓ are proposals the owne
 |---|---|---|
 | Move, climb, crouch | **WASD** | Left stick |
 | Jump | **Space** | A |
-| Run | **Shift** (hold) | Left stick click (toggle) |
+| Run | **Shift** (hold) | **Y (hold)**, or left stick click to stay running |
 | Break or hit | **Left click** | **Right trigger** |
 | Place or use the held item, talk, open | **Right click** | **Left trigger** |
 | Aim | Mouse pointer | Right stick ⓓ |
 | Hotbar | Wheel, 1-8 ⓓ | LB / RB |
-| Inventory | E ⓓ | Y |
-| Crafting | C ⓓ | X |
+| Inventory | E ⓓ | **X** |
+| Crafting | C, or Tab from the inventory | LB / RB from the inventory |
 | Drop item | Q ⓓ | D-pad down |
 | Spin jump | R ⓓ | B ⓓ |
 | Use the worn power-up (fire, cape) | F ⓓ | Right stick click ⓓ |
@@ -27,7 +27,7 @@ standalone build is fine if it helps. Defaults marked ⓓ are proposals the owne
 Minecraft uses B to sneak, this game crouches with the stick, so B is the spin jump.
 
 Sources: [Minecraft Wiki, Controls](https://minecraft.wiki/w/Controls), read through a summary, so check it against the
-game before finalizing; crafting on X is from [minecraft.net](https://www.minecraft.net/zh-hant/article/minecraft-controls).
+game before finalizing. Y to run and X for the inventory are the owner's changes of 2026-12-22.
 
 ### Rules
 - **Mouse.** Clicking acts on the exact block under the pointer, if it is within reach. Reach is 5 tiles from the

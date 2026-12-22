@@ -159,7 +159,7 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 081 | [Protected castle stone (unmineable; no placing in arenas and on puzzle cells)](081-castle-stone.md) | 037, 041 | gameplay — Codex queue |
 | 082 | [Stronghold room files, checker and placement](082-stronghold-rooms.md) | 081, 083, 144 | generation — Opus |
 | 083 | [Puzzle parts: switches, doors, locked doors, push blocks, timed platforms](083-puzzle-parts.md) | 080 | gameplay — Codex queue |
-| 084 | [Boss framework and Bramblebrow, the giant Goomba](084-boss-framework.md) | 079, 080, 083 | game — Opus |
+| 084 | [Boss framework and Bramblebrow, the giant Goomba](084-boss-framework.md) | 079, 080, 083 | accepted, merged |
 | 085 | [Stronghold 1, playable from start to key](085-stronghold-1.md) | 082, 084 | content — Opus |
 | 086 | Strongholds 2-4 (spore keep, sunken fort, cloud tower) | 085 | content — to write |
 | 087 | Strongholds 5-7 (haunted manor, ruined fortress, magma citadel) | 086 | content — to write |
@@ -184,12 +184,12 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 155 | [The full item list and recipe table](155-items-and-recipes.md) | 154 | accepted, merged |
 | 156 | [Each biome's own enemies](156-biome-enemy-tables.md) | 144, 153, 155 | Codex queue |
 | 147 | [Item icons](147-item-icons.md) | 146, 155 | Codex queue |
-| 151 | [Armor mock-up for the owner](151-armor-mockup.md) | 146 | Codex queue |
-| 157 | [UI pass 1: audit, style, mock-ups of every screen](157-ui-design-pass.md) | 146 | Codex (Astra) queue |
+| 151 | [Armor mock-up for the owner](151-armor-mockup.md) | 146 | done; owner picks a look |
+| 157 | [UI pass 1: audit, style, mock-ups of every screen](157-ui-design-pass.md) | 146 | done; owner picks a direction |
 | 158 | [UI pass 2: rebuild today's UI](158-ui-rebuild.md) | 157 approved, 145, 155 | waiting |
 | 159 | [UI pass 3: start screen, pause, settings, rebinding](159-ui-new-screens.md) | 158 | waiting |
-| 160 | [Villagers: personality, relationships, permanent death (R1-R3)](160-villager-lives.md) | 145, 146 | Opus |
-| 161 | [Super Mario Biome as its own app (A1)](161-standalone-app.md) | 143, 145 | Codex queue |
-| 162 | [Eating, planting and harvest (F1, F2, F4, F5)](162-farming-and-food.md) | 155 | Codex, after 155 |
-| 163 | [Spike: Yoshis in the open world (F7)](163-spike-yoshi.md) | 145 | Codex queue |
+| 160 | [Villagers: personality, relationships, permanent death (R1-R3)](160-villager-lives.md) | 145, 146 | accepted, merged |
+| 161 | [Super Mario Biome as its own app (A1)](161-standalone-app.md) | 143, 145 | accepted, merged |
+| 162 | [Eating, planting and harvest (F1, F2, F4, F5)](162-farming-and-food.md) | 155 | Codex running |
+| 163 | [Spike: Yoshis in the open world (F7)](163-spike-yoshi.md) | 145 | accepted; spike, code not merged |
 | 164 | [A livelier overworld: stacked hills, platforms, scenery](164-lively-overworld.md) | 144, 155 | Opus |

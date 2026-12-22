@@ -1,6 +1,6 @@
 # 147 — Item icons
 
-Phase: art · Depends on: 146, 155 · Branch: ow/147-item-icons · Status: todo · Owner: Codex
+Phase: art · Depends on: 146, 155 · Branch: ow/147-item-icons · Status: Codex queue · Owner: Codex
 
 Read [ART.md](../ART.md) and `assets/art/STYLE.md` first; their rules on reference and copying apply. Items: BALANCE.md
 section 8.1.

@@ -1,6 +1,6 @@
 # 160 — Villagers with personalities, relationships and permanent death (R1-R3)
 
-Phase: 6 · Depends on: 137, 145, 146 · Branch: ow/160-villager-lives (from ow/int-1222) · Status: todo · Owner: Opus
+Phase: 6 · Depends on: 137, 145, 146 · Branch: ow/160-villager-lives (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [RELATIONSHIPS.md](../RELATIONSHIPS.md) sections 1-3. Lines: [SCRIPT.md](../SCRIPT.md) sections 0, 6 ("By personality", "By
 closeness") and 11. Numbers: [BALANCE.md](../BALANCE.md) sections 5.2 (discount, fines) and 5.3.

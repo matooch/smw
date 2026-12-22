@@ -1,6 +1,6 @@
 # 163 — Spike: Yoshis in the open world (F7)
 
-Phase: spike · Depends on: 145 · Branch: ow/163-spike-yoshi (from ow/int-1222) · Status: todo · Owner: Codex
+Phase: spike · Depends on: 145 · Branch: ow/163-spike-yoshi (from ow/int-1222) · Status: accepted; spike, code not merged · Owner: Codex
 
 A test, not a feature. Read [FARMING.md](../FARMING.md) section 4. The owner wants to raise several Yoshis, keep them at home, and
 lose them for good if they die. The original game expects one Yoshi.

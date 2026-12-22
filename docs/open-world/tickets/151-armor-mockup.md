@@ -1,6 +1,6 @@
 # 151 — Armor mock-up for the owner (private pictures, no game code)
 
-Phase: art · Depends on: 146 · Branch: ow/151-armor-mockup (from ow/int-1222) · Status: todo · Owner: Codex
+Phase: art · Depends on: 146 · Branch: ow/151-armor-mockup (from ow/int-1222) · Status: done; owner picks a look · Owner: Codex
 
 The owner wants to see armor on the character before deciding. Read [ART.md](../ART.md) and `assets/art/STYLE.md`.
 

@@ -175,6 +175,7 @@ Boss gear is never crafted.
 
 | Output (id) | Count | Station | Inputs | Status |
 |---|---|---|---|---|
+| WOOD PICK (142) | 1 | hand | 3 PLANK | new, 2026-12-22 |
 | COPPER PICK (48) | 1 | bench | 6 COPPER BAR | existing |
 | COP. SHOVEL (40) | 1 | bench | 2 COPPER BAR + 1 STONE | existing |
 | COPPER AXE (44) | 1 | bench | 2 COPPER BAR + 1 STONE | existing |
@@ -439,6 +440,9 @@ growing flowers is wearing them.
 
 ### 5.5 Mining speed
 Model: dig straight to the nearest vein through a 2-high tunnel, 4 ore per vein, 10 frames of aiming per block.
+
+**Since 2026-12-22 (owner):** rock and ore take 24 times longer by hand (stone 8 s, copper 12 s). The WOOD PICK is the first tool
+and mines stone in 20 frames, so read "by hand" below as "with the wood pick".
 
 | Ore, with the pick you have then | Tunnel to next vein | Frames per vein | Ore per minute | Planned (half) |
 |---|---|---|---|---|
