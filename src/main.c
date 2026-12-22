@@ -1106,7 +1106,7 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
 // Letters: w walk to the column, j jump there, b break, p place, t wait 10n frames, r wait until player 1 is in room n,
 // R until everyone is, f fight until the boss is beaten.
 // 60 (ticket 086a), with SMW_OW_FINDFORT=2: rooms 1-7 of stronghold 2 alone, up to the shut gate. 61 is a partner who follows
-// player 1 through all of them and touches no switch.
+// player 1 through all of them and touches no switch. 62 pushes the cork of room 5 off its cap, leaves, comes back and does it again.
 // c: jump until a cap throws the player up, d: walk onto one; C: come down at the column. c and C hold the jump.
 // 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
 static uint32 OwShaftScript(void) {
@@ -1167,6 +1167,9 @@ static uint32 OwFortScript(int script) {
     {'w', 16}, {'b', 0}, {'c', 17}, {'C', 14}, {'c', 13}, {'C', 15}, {'w', 16}, {'p', 0}, {'w', 14}, {'w', 11}, {'p', 0}, {'w', 9},
     {'w', 5}, {'p', 0}, {'t', 6}, {'w', 3}, {'w', 2}, {'p', 0}, {'t', 60}, {'R', 7}, {'w', 7}, {'p', 0}, {'t', 6},
   };
+  static const Step again[] = {
+    {'w', 33}, {'w', 38}, {'w', 42}, {'t', 12}, {'w', 38}, {'j', 35}, {'w', 30}, {'d', 28}, {'w', 33}, {'t', 60},
+  };
   static const Step spore_partner[] = {
     {'w', -3}, {'r', 2}, {'w', 3}, {'c', 5}, {'C', 3}, {'c', 10}, {'C', 15}, {'w', 20}, {'w', 23}, {'c', 24}, {'c', 28}, {'c', 32}, {'C', 36}, {'w', 40},
     {'w', 43}, {'w', 48}, {'r', 4}, {'j', 51}, {'w', 52}, {'j', 54}, {'c', 55}, {'C', 58}, {'w', 58},
@@ -1181,11 +1184,15 @@ static uint32 OwFortScript(int script) {
   static int stuck;
   static bool was_fast;
   bool fast;
-  const Step *steps = script == 60 ? spore : script == 61 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
-  unsigned count = script == 60 ? countof(spore) : script == 61 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
+  const Step *steps = script == 60 || script == 62 ? spore : script == 61 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
+  unsigned count = script == 60 || script == 62 ? countof(spore) : script == 61 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
   unsigned first = script == 45 ? 0 : script == 43 ? count - 4 : count;  // 40 ends by looking into the boss's room.
   if (script >= 43 && script <= 45)
     count = first + countof(ending);
+  if (script == 62) {
+    for (first = 0; spore[first++].op != 'd'; ) {}
+    count = first + countof(again);
+  }
   int player = g_coop ? CoopLocalPlayer(g_coop) : 0, slot = 0;
   for (int s = 3; s >= 0; s--)  // The lowest: a slot the zone does not use can name the player too.
     if (OwZonePlayer(s) == player)
@@ -1193,7 +1200,7 @@ static uint32 OwFortScript(int script) {
   const OwFortMan *m = &g_ow.forts.man[player < 0 ? 0 : player];
   if (at == count || !m->fort)
     return 0;
-  Step s = at < first ? steps[at] : ending[at - first];
+  Step s = at < first ? steps[at] : script == 62 ? again[at - first] : ending[at - first];
   bool air = *SmwPlayerCtxByte(slot, &player_in_air_flag) != 0, done = false;
   int dx = s.n * 16 - m->x;
   uint32 pad = dx > 2 ? 0x80 : dx < -2 ? 0x40 : 0;
@@ -1268,7 +1275,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = tick < 200 ? 0 : tick % 120 < 20 ? 1 : tick % 120 == 26 ? 0x20 : 0;
     return true;
   }
-  if ((script >= 40 && script <= 45) || script == 60 || script == 61) {
+  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 62)) {
     *pad = script == 42 ? OwShaftScript() : OwFortScript(script);
     return true;
   }

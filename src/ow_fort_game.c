@@ -410,6 +410,8 @@ void OwFortBoot(void) {
       g_ow.forts.place[f] = OwFortChoose(g_ow.seed, f, EditsIn);
     if (OwFortSetPlaces(g_ow.forts.place))
       OwWorldForget();
+    if (Log())
+      printf("ow fort %d stands at %d,%d (candidate %d)\n", f + 1, OwFortSiteAt(g_ow.seed, f)->x, OwFortSiteAt(g_ow.seed, f)->y, g_ow.forts.place[f]);
   }
   for (int f = 0; f < OwFortCount(); f++) {
     const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
