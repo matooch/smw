@@ -1006,6 +1006,7 @@ static void OwDeviceScript(unsigned tick) {
 // Ticket 160. All start in a village with the trader's favourite in slot 1, a copper sword, a boomerang and bombs after it and 500 coins; use SMW_OW_LOG=1.
 // SMW_OW_SCRIPT=50: every 400 frames talk to the trader, look at the shop, buy once and give a gift
 //   (SMW_OW_CLOCK_JUMP=520:36000,920:36000,... for a new day each time); prints the points and a price.
+//   SMW_OW_WHO=2 visits villager 2, the guide, instead.
 // SMW_OW_SCRIPT=51: click the trader with the sword (nothing may happen), hit once and again with Down held, get chased, pay,
 //   throw a boomerang at him, set a bomb beside him.
 // SMW_OW_SCRIPT=52: stand by while a raid comes (SMW_OW_RAID=1 SMW_OW_CLOCK=21000 SMW_OW_FRAIL=9), then visit whoever moved in.
@@ -1017,7 +1018,8 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
   while (slot < 3 && OwZonePlayer(slot) != player) slot++;
   const OwTown *town = &g_ow.town;
   if (tick < 120 || !town->count || misc_game_mode != 20) return;
-  int target = 0, x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos);
+  int target = script == 50 && getenv("SMW_OW_WHO") ? atoi(getenv("SMW_OW_WHO")) % town->count : 0;
+  int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos);
   for (int i = 0; script == 52 && i < town->count; i++)
     if (town->actors[i].graves) target = i;
   if (script == 52 && town->actors[target].state == kNpcGone && !OwIsNight(g_ow.clock))  // The house stands empty: visit who misses them.
@@ -1100,6 +1102,7 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
 // Scripts 40 and 41 (ticket 082), with SMW_OW_FINDFORT=1: play stronghold 1 from its apron, reading where the player
 // is. 40 does rooms 1-7 alone. 41 is a partner who follows player 1 through rooms 1-3 and touches no switch. 43 (ticket
 // 085) goes on from 40: the boss, the vault and out by the pipe. 44 is its partner, all the way.
+// 45 is 43 from the lantern room on, for a world loaded there.
 // Letters: w walk to the column, j jump there, b break, p place, t wait 10n frames, r wait until player 1 is in room n,
 // R until everyone is, f fight until the boss is beaten.
 // 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
@@ -1161,7 +1164,7 @@ static uint32 OwFortScript(int script) {
   static int stuck;
   const Step *steps = script == 41 ? partner : script == 44 ? follower : solo;
   unsigned count = script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
-  unsigned first = script == 43 ? count - 4 : count;  // 40 ends by looking into the boss's room.
+  unsigned first = script == 45 ? 0 : script == 43 ? count - 4 : count;  // 40 ends by looking into the boss's room.
   if (script >= 43)
     count = first + countof(ending);
   int player = g_coop ? CoopLocalPlayer(g_coop) : 0, slot = 0;
@@ -1235,7 +1238,11 @@ static bool OwScriptPad(uint32 *pad) {
     OwFolkScript(script, tick, pad);
     return true;
   }
-  if (script >= 40 && script <= 44) {
+  if (script == 46) {  // SMW_OW_EQUIP=132: jump and pound the ground every 2 seconds.
+    *pad = tick < 200 ? 0 : tick % 120 < 20 ? 1 : tick % 120 == 26 ? 0x20 : 0;
+    return true;
+  }
+  if (script >= 40 && script <= 45) {
     *pad = script == 42 ? OwShaftScript() : OwFortScript(script);
     return true;
   }

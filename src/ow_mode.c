@@ -191,6 +191,7 @@ void OwBoot(void) {
   // SMW_OW_X0=n starts in the window at world column n (rounded down to a multiple of kOwRebaseCols; any int32, ticket 107).
   // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0, 30 stone in slot 1 (ticket 039: enough for a bench)
   // and one of each power-up item in bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
+  // SMW_OW_GIVE=4: a copper sword, helm and vest, as a new player has for the first stronghold.
   // SMW_OW_EQUIP=N: every player starts wearing item N, a power-up or an accessory (debug, ticket 029).
   // Script 18 starts a fresh world at a trader with enough money for any offer.
   bool trade_script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 18;
@@ -223,6 +224,11 @@ void OwBoot(void) {
         const char *slot = getenv("SMW_OW_TOOL_SLOT");  // Script 16 comparison runs.
         if (slot && (unsigned)atoi(slot) < kOwHotbar)
           inv->selected = atoi(slot);
+        continue;
+      }
+      if (atoi(getenv("SMW_OW_GIVE")) == 4) {
+        g_ow.inv[p].item[0] = kOwItemCopperSword, g_ow.inv[p].count[0] = 1;
+        g_ow.inv[p].helm = 76, g_ow.inv[p].vest = 81;
         continue;
       }
       g_ow.inv[p].item[0] = kOwDirt, g_ow.inv[p].count[0] = kOwMaxStack;

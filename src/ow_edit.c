@@ -537,7 +537,7 @@ void OwWriteCastleTile(int wx, int wy, bool solid) {
 }
 
 // Heavy boots: Down in the air drops the player, who breaks the soft blocks under both feet. With a block in hand and no
-// pointer, Down in the air is how to build under yourself, so it stays that.
+// pointer, Down on the way up is how to build under yourself, so it stays that.
 static void Pound(int player) {
   OwInv *v = &g_ow.inv[player];
   if (v->pound && !player_in_air_flag) {
@@ -560,7 +560,7 @@ static void Pound(int player) {
     v->pound = 0;  // Also after a bounce off someone's head.
     return;
   }
-  if ((io_controller_press1 & 4) && (g_ow.acts[player].aimed || !OwItemIsBlock(OwInvSelectedItem(v))))
+  if ((io_controller_press1 & 4) && (g_ow.acts[player].aimed || !OwItemIsBlock(OwInvSelectedItem(v)) || (int8)player_yspeed >= 0))
     v->pound = 1;
   if (v->pound)
     player_xspeed = 0, player_yspeed = 64;

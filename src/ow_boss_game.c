@@ -479,7 +479,8 @@ void OwBossDrawLine(Ppu *ppu, uint32_t *line, int y) {
 }
 
 // ---- SMW_OW_SCRIPT=34: win with stomps only. 35: stand still until the first wipe, then win. The stronghold's scripts
-// use it too, once their fight is on.
+// use it too, once their fight is on. SMW_OW_LAG=n: it sees the boss n frames late, up to 63, like a person. With a sword in
+// hand it uses that.
 
 bool OwBossScript(int script, uint32_t *pad) {
   static int wipes, seen_state = -1;
@@ -495,7 +496,11 @@ bool OwBossScript(int script, uint32_t *pad) {
     if (OwZonePlayer(s) == player) slot = s;
   int px = (int16) * (uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8 + (g_ow.window_x0 - room.x0) * 16;
   int air = *SmwPlayerCtxByte(slot, &player_in_air_flag), vy = (int8)*SmwPlayerCtxByte(slot, &player_yspeed);
-  const OwBoss *b = &g_ow.bosses[0];
+  static OwBoss seen[64];
+  static int lag = -1;
+  if (lag < 0) lag = getenv("SMW_OW_LAG") ? atoi(getenv("SMW_OW_LAG")) & 63 : 0;
+  seen[tick & 63] = g_ow.bosses[0];
+  const OwBoss *b = &seen[(tick - lag) & 63];
   int state = b->kind ? b->state : -1;
   if (state == kBossWipe && seen_state != kBossWipe) wipes++;
   seen_state = state;
@@ -511,7 +516,14 @@ bool OwBossScript(int script, uint32_t *pad) {
     int active = OwBossHalves(b) ? b->step & 1 : 0;
     const OwBossBody *o = &b->body[active];
     int bx = o->x >> 4, half = OwBossHalves(b) ? 16 : 24, dir = px < bx ? -1 : 1;
-    if (OwBossFlags(b, active) & kBossOpen) {
+    bool blade = OwItem(OwInvSelectedItem(&g_ow.inv[slot]))->tool.kind == kToolMelee;
+    if (blade && (b->state == kBossLand || OwBossFlags(b, active) & kBossOpen)) {
+      to = px < bx ? bx - half - 10 : bx + half + 10;
+      if (abs(px - bx) < half + 16) {
+        to = px;
+        *pad |= tick % 24 < 2 ? px < bx ? kRight : kLeft : tick % 24 == 2 ? kPadBreak : 0;
+      }
+    } else if (OwBossFlags(b, active) & kBossOpen) {
       to = bx;
       if (!air && abs(px - bx) < half + 16) to = px < bx ? bx - 90 : bx + 90;  // Room for the jump first.
       else jump = !b->hit_wait[player] && abs(px - bx) < half + 32;
@@ -522,7 +534,7 @@ bool OwBossScript(int script, uint32_t *pad) {
         bx = (o->x + o->vx * left) >> 4;
         dir = bx < width / 3 ? 1 : bx > width * 2 / 3 ? -1 : px < bx ? -1 : 1;
       }
-      to = b->state == kBossCrouch ? px : bx + dir * 100;
+      to = b->state == kBossCrouch ? px : bx + dir * (blade ? 72 : 100);
       if (to < 56) to = 56;
       if (to > width - 56) to = width - 56;
       if (b->state == kBossCharge) to = px - o->dir * 60;
