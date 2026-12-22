@@ -1,6 +1,6 @@
 # 141 — Enemies by biome, and enemies inside caves
 
-Phase: 4 · Depends on: 040, 050, 055 · Branch: ow/141-biome-spawns (from ow/int-1222) · Status: todo · Owner: Codex
+Phase: 4 · Depends on: 040, 050, 055 · Branch: ow/141-biome-spawns (from ow/int-1222) · Status: done · Owner: Codex
 
 ## Today
 - `OwSpawnGameStep` (`src/ow_spawn_game.c`) always calls `OwSpawnPick` with `kOwBiomePlains, false`. Only Goombas,
@@ -24,3 +24,13 @@ Phase: 4 · Depends on: 040, 050, 055 · Branch: ow/141-biome-spawns (from ow/in
 - [ ] With `SMW_OW_LOG=1`: a run in each of plains, forest, desert, snow and a cave spawns from the right table. Frames
       viewed for each sprite.
 - [ ] Self-check: 0 mismatches on the surface and in a cave. Online 8/9 to 3,600: 0 diverged.
+
+## Done and review (Codex, Claude review, 2026-12-22)
+43f295f, plus a follow-up from Claude. **Accept with a gap.** Merged into `ow/int-1222`.
+- **Works:** each surface biome uses its own table, and enemies spawn on cave floors.
+- **Gap:** Rex, Monty Mole, Buzzy Beetle, Dry Bones and Swooper have wrong graphics in the open world, because their
+  tiles are in sprite banks that aren't loaded. Codex left them out. Ticket 153 brings them back.
+- **Follow-up:** that left Chargin' Chuck, the toughest enemy, as the only one in caves. Caves now mix Spinies, red Koopas
+  and Bob-ombs, with Chuck rare.
+- **My checks on the merged build:** `make test` passes; surface and cave self-checks 0 mismatches; online to 3,600,
+  0 diverged.

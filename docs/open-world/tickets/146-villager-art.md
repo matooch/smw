@@ -1,6 +1,6 @@
 # 146 — Villager art: varied people, shaded like the original
 
-Phase: art · Depends on: 111, 137 · Branch: ow/146-villager-art (from ow/int-1222) · Status: todo · Owner: Codex
+Phase: art · Depends on: 111, 137 · Branch: ow/146-villager-art (from ow/int-1222) · Status: done · Owner: Codex
 
 Read [ART.md](../ART.md) first. Its rules on reference and copying apply to everything here, and for this ticket they
 allow you to look at the private atlas.
@@ -38,3 +38,10 @@ color changes, by role. RELATIONSHIPS.md gives each villager a personality, so t
 - [ ] Frames viewed in the game at 100% and 50% zoom, day and night, in a village and at a cavern outpost.
 - [ ] A GIF or frame strip of each walk in `/private/tmp/ow146-villager-art/`.
 - [ ] Self-check 0 mismatches. `git status` shows no images or ROM-derived files.
+
+## Done and review (Codex, Claude review, 2026-12-22)
+**Accept.** Merged into `ow/int-1222`. 24 designs (6 people for each of 4 roles), 16 poses each, 5 skin tones, 8 clothing
+ramps. The shading, outlines and proportions sit well beside Mario, and the roles read without the tags.
+- **Copy check, run by me:** 3,072 cells against 7,536 original tiles, 0 matches.
+- **Follow-up:** hair and hat are fixed pairs, so there are 6 faces per role. More heads, and children, would add variety
+  when towns grow.
