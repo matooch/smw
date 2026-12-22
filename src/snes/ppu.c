@@ -76,6 +76,7 @@ void PpuSetViewport(Ppu *ppu, int origin, int extra, bool status_bar_at_edges) {
 }
 
 void PpuResetWideSpritePositions(Ppu *ppu) {
+  memset(ppu->spriteBank, 0, sizeof(ppu->spriteBank));
   for (int i = 0; i < countof(ppu->wideSpriteX); i++)
     ppu->wideSpriteX[i] = ppu->wideSpriteY[i] = INT16_MAX;
 }
@@ -865,9 +866,15 @@ static void PpuDrawOverworldBackdrop(const Ppu *ppu, uint32 *dst, int left, int 
   }
 }
 
-#define PPU_COLOR(ppu, sub, i) \
-  ((ppu)->extTerrainRun && ((ppu)->bgBuffers[sub].data[i] & 0xfff) == 0x0ff ? (ppu)->extColor[sub][i] \
-                                                                           : (ppu)->cgram[(ppu)->bgBuffers[sub].data[i] & 0xff])
+static inline uint16 PpuColor(Ppu *ppu, int sub, int i) {
+  unsigned color = ppu->bgBuffers[sub].data[i] & 0xfff;
+  if (ppu->extTerrainRun && color == 0x0ff)
+    return ppu->extColor[sub][i];
+  // OBJ layer 4, transparent index 0 of row 8 cannot be a visible pixel.
+  if (color == 0x480)
+    return ppu->spriteColor[i];
+  return ppu->cgram[color & 0xff];
+}
 
 static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest) {
   uint32 *dst = (uint32 *)dest + ppu->renderOrigin - ppu->extraLeftRight;
@@ -916,7 +923,7 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest) {
       // Math is disabled (or has no effect), so can avoid the per-pixel maths check
       uint32 i = left;
       do {
-        uint32 color = PPU_COLOR(ppu, 0, i);
+        uint32 color = PpuColor(ppu, 0, i);
         dst[0] = ppu->brightnessMult[color & clip_color_mask] << 16 |
           ppu->brightnessMult[(color >> 5) & clip_color_mask] << 8 |
           ppu->brightnessMult[(color >> 10) & clip_color_mask];
@@ -928,7 +935,7 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest) {
       // Need to check for each pixel whether to use math or not based on the main screen layer.
       uint32 i = left;
       do {
-        uint32 color = PPU_COLOR(ppu, 0, i), color2;
+        uint32 color = PpuColor(ppu, 0, i), color2;
         uint8 main_layer = (ppu->bgBuffers[0].data[i] >> 8) & 0xf;
         uint32 r = color & clip_color_mask;
         uint32 g = (color >> 5) & clip_color_mask;
@@ -937,7 +944,7 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest) {
         if (math_enabled_cur & (1 << main_layer)) {
           if (math_enabled_cur & 0x100) {  // addSubscreen ?
             if ((ppu->bgBuffers[1].data[i] & 0xff) != 0)
-              color2 = PPU_COLOR(ppu, 1, i), color_map = half_color_map;
+              color2 = PpuColor(ppu, 1, i), color_map = half_color_map;
             else  // Don't halve if PPU_addSubscreen(ppu) && backdrop
               color2 = fixed_color;
           } else {
@@ -1039,6 +1046,9 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line, bool wide, int candle_offset
         if(PPU_objInterlace(ppu)) row = row * 2 + (ppu->evenFrame ? 0 : 1);
         // get some data for the sprite and y-flip row if needed
         int oam1 = ppu->oam[index + 1];
+        int slot = index >> 1;
+        const uint16 *bank = ppu->spriteBank[slot].attributes == oam1 ? ppu->spriteBank[slot].tiles : NULL;
+        const uint16 *colors = bank ? ppu->spriteBank[slot].palette : NULL;
         int tile = oam1 & 0xff;
         int objAdr = (oam1 & 0x100) ? PPU_objTileAdr2(ppu) : PPU_objTileAdr1(ppu);
         int palette = (oam1 & 0xe00) >> 9;
@@ -1062,7 +1072,8 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line, bool wide, int candle_offset
             // figure out which tile this uses, looping within 16x16 pages, and get it's data
             int usedCol = oam1 & 0x4000 ? spriteSize - 1 - col : col;
             int usedTile = ((((oam1 & 0xff) >> 4) + (row >> 3)) << 4) | (((oam1 & 0xf) + (usedCol >> 3)) & 0xf);
-            uint16 *addr = &ppu->vram[(objAdr + usedTile * 16 + (row & 0x7)) & 0x7fff];
+            const uint16 *addr = bank ? bank + (usedTile & 127) * 16 + (row & 7)
+                                      : &ppu->vram[(objAdr + usedTile * 16 + (row & 7)) & 0x7fff];
             uint32 plane = addr[0] | addr[8] << 16;
             // go over each pixel
             int px_left = IntMax(left - tile_x, 0);
@@ -1093,8 +1104,14 @@ static bool ppu_evaluateSprites(Ppu* ppu, int line, bool wide, int candle_offset
               uint32 bits = plane >> shift;
               int pixel = (bits >> 0) & 1 | (bits >> 7) & 2 | (bits >> 14) & 4 | (bits >> 21) & 8;
               // draw it in the buffer if there is a pixel here, and the buffer there is still empty
-              if (pixel != 0 && (dst[0] & 0xff) == 0)
-                dst[0] = z + pixel;
+              if (pixel != 0 && (dst[0] & 0xff) == 0) {
+                if (colors && pixel >= 2 && pixel <= 7) {
+                  ppu->spriteColor[tile_x + px + kPpuExtraLeftRight] = colors[pixel - 2];
+                  dst[0] = (prio << 8) | 0x80;
+                } else {
+                  dst[0] = z + pixel;
+                }
+              }
             }
 
           }

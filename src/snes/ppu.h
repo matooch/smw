@@ -145,6 +145,12 @@ struct Ppu {
   // ([kPpuHudLines][kPpuXPixels], 0 = transparent) instead of into the frame.
   uint32_t *hudCapture;
   int hudSpriteIndex;
+  // Optional 128-tile OBJ bank per OAM entry, outside saved PPU memory.
+  struct {
+    const uint16_t *tiles, *palette;
+    uint16_t attributes;
+  } spriteBank[128];
+  uint16_t spriteColor[kPpuBufferWidth];
   int16_t wideSpriteX[128], wideSpriteY[128];
   uint8_t lastMosaicModulo;
   uint8_t lastBrightnessMult;

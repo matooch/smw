@@ -1371,6 +1371,8 @@ void MExtSpr06_RipVanFishZ(uint8 k) {  // 028ddb
     if (mextspr_spriteid[k] < 8)
       v5 = kMExtSpr06_RipVanFishZ_Tiles[(mextspr_timer[k] >> 5) & 3];
     oam->charnum = v5;
+    if (g_ow.active && mextspr_spriteid[k] == 6)
+      OwSetSpriteBank(0x3d, v2 >> 2);
     sprites_oamtile_size_buffer[v2 >> 2] = 0;
   }
 }
@@ -2716,6 +2718,8 @@ LABEL_12:
       v8 = -126;
     v7->charnum = v8;
     v7->flags = v7->flags & 0xF1 | 2;
+    if (g_ow.active)
+      OwSetSpriteBank(0x30, v6 >> 2);
   }
 }
 

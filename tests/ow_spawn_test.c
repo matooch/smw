@@ -114,6 +114,11 @@ TEST_MAIN(
 		CHECK(TallyPicks(11, kOwBiomeForest, false, false, 100000, tally) > 0);
 	}
 
+	CHECK(InTable(kOwBiomePlains, false, kOwSprRex));
+	CHECK(InTable(kOwBiomeForest, false, kOwSprMontyMole));
+	CHECK(InTable(kOwBiomeDesert, false, kOwSprBuzzyBeetle));
+	CHECK(InTable(kOwBiomeSnow, false, kOwSprBuzzyBeetle));
+	CHECK(InTable(0, true, kOwSprSwooper) && InTable(0, true, kOwSprDryBones));
 	// Every table entry is found by OwEnemyBySprite, with sane HP/damage/weight ranges.
 	for (biome = 0; biome < kOwBiomeCount; ++biome) {
 		t = OwEnemyTable(biome, false, &count);
@@ -125,7 +130,7 @@ TEST_MAIN(
 		}
 	}
 	t = OwEnemyTable(0, true, &count);
-	CHECK(t != NULL && count == 4 && t[count - 1].sprite == kOwSprCharginChuck && t[count - 1].weight == 1);
+	CHECK(t != NULL && count == 5 && t[count - 1].sprite == kOwSprCharginChuck && t[count - 1].weight == 1);
 	for (i = 0; i < count; ++i) {
 		const OwEnemyDef *d = OwEnemyBySprite(t[i].sprite);
 		CHECK(d != NULL);

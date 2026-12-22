@@ -2099,6 +2099,8 @@ static void SmwDrawCoopHud(void) {
 }
 
 void SmwDrawPpuFrame(void) {
+  if (!g_ow.active)
+    memset(g_ppu->spriteBank, 0, sizeof(g_ppu->spriteBank));
   SmwConfigureWideLayers(g_ppu);
   if (OwRenderConfigure(g_ppu))
     g_ppu->wideForegroundTile = SmwWideForegroundTile;

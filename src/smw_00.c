@@ -1,5 +1,6 @@
 #include "consts.h"
 #include "funcs.h"
+#include "snes/ppu.h"
 #include "ow_cam.h"
 #include "ow_clock.h"
 #include "ow_mode.h"
@@ -3158,6 +3159,77 @@ int DecompressTo(const uint8 *src, uint8 *pdst) {  // 00b8de
     }
   }
   return v0;
+}
+
+// Build a render-only index from the same stock headers and three-byte
+// sprite lists as LoadLevel. Prefer the standard set for shared sprites.
+// IDs only created by other sprites default to that set as well.
+typedef struct {
+  uint8 set, palette;
+} OwSpriteStyle;
+
+static OwSpriteStyle OwSpriteStyleFor(uint8 id) {
+  static OwSpriteStyle styles[256];
+  static bool indexed;
+  if (!indexed) {
+    bool seen[256] = {0};
+    for (int level = 0; level < 512; level++) {
+      const uint8 *hdr = kLevelData_Layer1(level).ptr;
+      uint32 addr = kLoadLevel_SpriteDataPtrs[level] | kLmSpritePtrBankByte[level] << 16;
+      const uint8 *list = kLvlSprBlob(addr);
+      if (!hdr || !list)
+        continue;
+      OwSpriteStyle style = {hdr[2] & 15, (hdr[3] >> 3) & 7};
+      const uint8 *p = list + 1;  // skip sprite memory/buoyancy byte
+      for (int n = 0; n < 128 && p[0] != 0xff; n++, p += 3) {
+        uint8 sprite = p[2];
+        if (!seen[sprite] || style.set < styles[sprite].set)
+          styles[sprite] = style;
+        seen[sprite] = true;
+      }
+    }
+    indexed = true;
+  }
+  return styles[id];
+}
+
+// Resolve each piece separately. Even SP1 can be missing fixed tiles
+// (Lakitu's cloud and the Hammer Bro platform). Keep dynamic character
+// uploads and the common SP2 bank with its special 4bpp conversion in VRAM.
+void OwSetSpriteBank(uint8 id, int slot) {
+  const OamEnt *o = &oam_buf[slot];
+  g_ppu->spriteBank[slot].tiles = NULL;
+  int page = 2 * (o->flags & 1) + (o->charnum >> 7);
+  if (g_lunar_magic || page == 1 || (page == 0 && (o->charnum < 0x20 || o->charnum == 0x7f)))
+    return;
+  OwSpriteStyle style = OwSpriteStyleFor(id);
+  uint8 file = kUploadGraphicsFiles_SpriteGFXList[4 * style.set + page];
+  // Decode each referenced 3bpp file once, without GraphicsDecompress's RAM scratch.
+  static uint16 banks[0x25][128 * 16];
+  static bool ready[countof(banks)];
+  if (file >= countof(banks))
+    return;
+  if (!ready[file]) {
+    uint8 raw[4096];
+    int size = DecompressTo(kGraphicsPtrs(file).ptr, raw);
+    if (size != 128 * 24)
+      return;
+    for (int i = 0; i < 128; i++) {
+      const uint8 *p = raw + i * 24;
+      for (int y = 0; y < 8; y++) {
+        banks[file][16 * i + y] = p[2 * y] | p[2 * y + 1] << 8;
+        banks[file][16 * i + y + 8] = p[16 + y];
+      }
+    }
+    ready[file] = true;
+  }
+  g_ppu->spriteBank[slot].tiles = banks[file];
+  g_ppu->spriteBank[slot].attributes = o->charnum | o->flags << 8;
+  // Only E2-E7 and F2-F7 vary between level sprite palettes. Select
+  // the source level's six colors without changing shared CGRAM.
+  int row = (o->flags >> 1) & 7;
+  g_ppu->spriteBank[slot].palette = row >= 6 ?
+      kGlobalPalettes_Sprites + 12 * style.palette + 6 * (row - 6) : NULL;
 }
 
 uint8 *GraphicsDecompress(uint8 j) {  // 00ba28

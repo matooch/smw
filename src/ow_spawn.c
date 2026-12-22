@@ -38,25 +38,29 @@ int OwCaveSpawnRow(const uint8_t *column, int height, int playerRow, bool ceilin
 static const OwEnemyDef kOwTablePlains[] = {
 	{ kOwSprGoomba, 1, 2, 6 },
 	{ kOwSprKoopaGreen, 2, 3, 3 },
+	{ kOwSprRex, 4, 6, 1 },
 };
 static const OwEnemyDef kOwTableForest[] = {
 	{ kOwSprGoomba, 1, 2, 5 },
 	{ kOwSprKoopaRed, 3, 4, 3 },
+	{ kOwSprMontyMole, 3, 5, 2 },
 };
 static const OwEnemyDef kOwTableDesert[] = {
 	{ kOwSprSpiny, 3, 5, 4 },
 	{ kOwSprBobOmb, 1, 7, 3 },
+	{ kOwSprBuzzyBeetle, 3, 3, 3 },
 };
 static const OwEnemyDef kOwTableSnow[] = {
+	{ kOwSprBuzzyBeetle, 3, 3, 4 },
 	{ kOwSprKoopaRed, 3, 4, 3 },
 	{ kOwSprSpiny, 3, 5, 3 },
 };
-// Only enemies whose graphics are in the open-world sprite banks; Swooper, Dry Bones and Buzzy Beetle wait for 153.
-// Shared sprites keep the HP and damage of their surface entry (OwEnemyBySprite).
+// Cave: Buzzy Beetle, Swooper, Dry Bones, Monty Mole; Chargin' Chuck rare (weight 1 of 14).
 static const OwEnemyDef kOwTableUnderground[] = {
-	{ kOwSprSpiny, 3, 5, 5 },
-	{ kOwSprKoopaRed, 3, 4, 4 },
-	{ kOwSprBobOmb, 1, 7, 2 },
+	{ kOwSprBuzzyBeetle, 4, 4, 5 },
+	{ kOwSprSwooper, 3, 5, 3 },
+	{ kOwSprDryBones, 5, 6, 3 },
+	{ kOwSprMontyMole, 4, 5, 2 },
 	{ kOwSprCharginChuck, 6, 8, 1 },
 };
 #define OW_TABLE(a) { a, (int)(sizeof(a) / sizeof((a)[0])) }
