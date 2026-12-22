@@ -2,14 +2,19 @@
 #define OW_SPAWN_H
 
 // Open-world enemy spawn rules and HP table (ticket 040). Pure: no game headers, unit-tested in
-// tests/ow_spawn_test.c. Every result is a pure function of (seed, frame, x, y, biome, underground,
+// tests/ow_spawn_test.c. Every result is a pure function of (seed, frame, x, y, biome,
 // alive, night): integer math only, no stream state, no clock or libc random (WORKFLOW rule 7).
 
 #include <stdint.h>
 #include <stdbool.h>
 
-// kOwBiomeCount counts surface tables. The cave result selects underground=true.
-enum { kOwBiomePlains = 0, kOwBiomeForest, kOwBiomeDesert, kOwBiomeSnow, kOwBiomeCount, kOwBiomeCave = kOwBiomeCount };
+#include "ow_biome.h"
+
+// Use world biome ids, plus the two plains variants.
+enum { kOwBiomeDesert = kBiomeIdCount, kOwBiomeSnow, kOwBiomeCount };
+static inline bool OwUndergroundTable(int id) {
+  return id >= kBiomeIdUpperCaverns && id < kBiomeIdCount;
+}
 
 // World coordinates, independent of the current terrain window and edits.
 int OwSpawnBiome(uint64_t seed, int x, int y);
@@ -35,16 +40,20 @@ enum {
   kOwSprKoopaGreen = 0x04, kOwSprKoopaRed = 0x05, kOwSprBobOmb = 0x0D, kOwSprGoomba = 0x0F,
   kOwSprBuzzyBeetle = 0x11, kOwSprSpiny = 0x13, kOwSprDryBones = 0x30, kOwSprMontyMole = 0x4D,
   kOwSprParaGoomba = 0x10, kOwSprSumoBro = 0x9A,
-  kOwSprCharginChuck = 0x91, kOwSprRex = 0xAB, kOwSprSwooper = 0xBE,
+  kOwSprCharginChuck = 0x91, kOwSprRex = 0xAB, kOwSprSpikeTop = 0x2E, kOwSprSwooper = 0xBE,
+  kOwSprLakitu = 0x1E, kOwSprBigBoo = 0x28,
 };
 
-typedef struct OwEnemyDef { uint8_t sprite, hp, damage, weight; } OwEnemyDef;  // weight: relative spawn chance
+static inline bool OwGhost(uint8_t id) {
+  return id == 0x37 || id == 0x38 || id == 0xae || id == kOwSprBigBoo;
+}
 
-// The table for `biome`, or the cave table when `underground` (then `biome` is ignored). NULL and
-// *count = 0 for a biome outside 0..kOwBiomeCount-1.
-const OwEnemyDef *OwEnemyTable(int biome, bool underground, int *count);
-// The definition of an SMW sprite id, NULL if it is not an open-world enemy. A sprite in several
-// tables returns the first entry found, checking surface tables before the cave.
+typedef struct OwEnemyDef {
+  uint8_t sprite, hp, damage, coins, item, quantity, odds;  // Drop chance 1 in odds.
+} OwEnemyDef;
+typedef struct OwSpawnEntry { uint8_t sprite, weight; } OwSpawnEntry;
+
+const OwSpawnEntry *OwEnemyTable(int biome, int *count);
 const OwEnemyDef *OwEnemyBySprite(uint8_t sprite);
 int OwContactDamage(uint8_t sprite);
 // One spawn decision per call. Returns a sprite id or 0. Deterministic in all inputs.
@@ -52,6 +61,6 @@ int OwContactDamage(uint8_t sprite);
 // No spawn when alive >= cap (4 by day, 6 at night, 6 underground); otherwise a spawn chance of
 // about 1 in 120 per call by day, 1 in 60 at night or underground, then a weighted pick from the
 // table, all from OwHash3(seed ^ frame-mix, x, y).
-uint8_t OwSpawnPick(uint64_t seed, uint32_t frame, int x, int y, int biome, bool underground, int alive, bool night);
+uint8_t OwSpawnPick(uint64_t seed, uint32_t frame, int x, int y, int biome, int alive, bool night);
 
 #endif

@@ -60,7 +60,7 @@ static int OwAliveEnemies(void) {
 
 // Read the live zone's edited tiles. Keep protected air distinct from a
 // solid so it cannot become a floor or ceiling during the search.
-static int SpawnRow(int wx, int playerRow, bool cave, bool ceiling) {
+static int SpawnRow(int wx, int playerRow, bool cave, bool ceiling, bool water) {
   uint8_t column[kOwWindowH];
   OwVillage outpost = {0};
   if (g_ow.window_y0 + kOwWindowH > 200)
@@ -68,12 +68,23 @@ static int SpawnRow(int wx, int playerRow, bool cave, bool ceiling) {
   for (int y = 0; y < kOwWindowH; y++) {
     int wy = g_ow.window_y0 + y;
     int tile = OwTileAt(wx, y);
-    bool blocked = tile == kMatCastleStone || OwLiquid(tile) || OwIsNoBuild(wx, wy) ||
+    bool protected = tile == kMatCastleStone || OwIsNoBuild(wx, wy) ||
         (outpost.count && wy >= outpost.floor - 7 && wy <= outpost.floor + 2);
-    column[y] = blocked ? kSpawnBlocked : OwPassable(tile) && !OwOneWay(tile) ? kSpawnFree : kSpawnSolid;
+    if (water) {
+      column[y] = tile == kMatWater && !protected ? kSpawnFree : kSpawnBlocked;
+      continue;
+    }
+    column[y] = protected || OwLiquid(tile) ? kSpawnBlocked : OwPassable(tile) && !OwOneWay(tile) ? kSpawnFree : kSpawnSolid;
     // Outside, half the columns put an enemy on the hill and half on the ground in front of it.
     if (!cave && (!OwPassable(tile) || (OwOneWay(tile) && OwHash3(g_ow.seed + 164, wx, 0) & 1)))
       return y && column[y] == kSpawnSolid && column[y - 1] == kSpawnFree ? y - 1 : -1;
+  }
+  if (water) {
+    for (int i = 0; i <= 20; i++) {
+      int row = playerRow + (i % 2 ? -(i + 1) / 2 : i / 2);
+      if ((unsigned)row < kOwWindowH && column[row] == kSpawnFree) return row;
+    }
+    return -1;
   }
   return cave ? OwCaveSpawnRow(column, kOwWindowH, playerRow, ceiling) : -1;
 }
@@ -132,11 +143,43 @@ static bool DebugSpawn(uint32_t frame) {
   return true;
 }
 
+static bool NearVillage(int wx) {
+  int left;
+  for (int dx = -60; dx <= 60; dx++)
+    if (OwVillageSite(g_ow.seed, wx + dx, &left)) return true;
+  return false;
+}
+
+// These sprites can follow the player across habitat boundaries. Retire
+// them without a kill when they leave, including after a window shift.
+static void CheckHabitat(void) {
+  for (int k = 0; k < kNormalSlots; k++) {
+    if (spr_current_status[k] != 8) continue;
+    uint8_t id = spr_spriteid[k];
+    bool fish = id == 0x15 || id == 0xc2 || id == 0xc3;
+    if (!fish && !OwGhost(id) && id != kOwSprLakitu) continue;
+    int wx = g_ow.window_x0 + (((int16)GetSprXPos(k) + 8) >> 4);
+    int row = ((int16)GetSprYPos(k) + 8) >> 4;
+    if (id == kOwSprLakitu) {
+      if (!NearVillage(wx)) continue;
+      int cloud = sprites_lakitu_cloud_slot_index;
+      if (cloud < kNormalSlots && spr_spriteid[cloud] == 0x87) spr_current_status[cloud] = 0;
+    } else {
+      int depth;
+      int biome = OwDeepBiomeAt(g_ow.seed, wx, g_ow.window_y0 + row, &depth);
+      if (fish ? biome == kBiomeIdFloodedMaze && (unsigned)row < kOwWindowH && OwTileAt(wx, row) == kMatWater
+               : biome == kBiomeIdGhostCellar) continue;
+    }
+    spr_current_status[k] = 0;
+  }
+}
+
 // One spawn decision per 8 simulated frames (ticket 050). Called from OwBootStep while
 // misc_game_mode == 20, after the window rebase. The frame counter is in the rollback snapshot
 // and advances the same on every machine, so the same frames decide the same spawns everywhere.
 void OwSpawnGameStep(void) {
   uint32_t frame = g_ow.clock;  // Review 050: in the snapshot; snes_frame_counter is native and not rolled back.
+  CheckHabitat();
   if (frame % 8 || DebugSpawn(frame) || !SpawnEnabled() || OwBossQuiet())
     return;
   // Scripts 22 and 20 use the normal spawn path with one fixed sparring partner.
@@ -163,20 +206,25 @@ void OwSpawnGameStep(void) {
   // The last occupied tile at the player's feet, in this zone's window.
   int px = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
   int playerRow = ((int16)player_ypos + 31) >> 4;
-  bool cave = !sparring && OwSpawnBiome(g_ow.seed, px, g_ow.window_y0 + playerRow) == kOwBiomeCave;
+  bool cave = !sparring && OwUndergroundTable(OwSpawnBiome(g_ow.seed, px, g_ow.window_y0 + playerRow));
   // Underground, roll at player depth first so the sprite determines
   // which attachment to search for. Both candidate columns are offscreen.
-  int airrow = cave ? playerRow : SpawnRow(wx, playerRow, false, false);
+  int airrow = cave ? playerRow : SpawnRow(wx, playerRow, false, false, false);
   if (!cave && airrow < 0) return;
-  int biome = cave ? kOwBiomeCave : OwSpawnBiome(g_ow.seed, wx, g_ow.window_y0 + airrow);
-  if (!cave && biome == kOwBiomeCave) return;
+  int biome = OwSpawnBiome(g_ow.seed, wx, g_ow.window_y0 + airrow);
+  if (cave != OwUndergroundTable(biome)) return;
   uint8_t id = sparring ? kOwSprKoopaGreen :
-      OwSpawnPick(g_ow.seed, frame, wx, g_ow.window_y0 + airrow, biome, cave,
+      OwSpawnPick(g_ow.seed, frame, wx, g_ow.window_y0 + airrow, biome,
                   OwAliveEnemies(), OwIsNight(g_ow.clock));
   if (!id) return;
+  if (id == kOwSprLakitu || id == kOwSprBigBoo) {
+    for (int k = 0; k < kNormalSlots; k++)
+      if (spr_current_status[k] && spr_spriteid[k] == id) return;
+    if (id == kOwSprLakitu && NearVillage(wx)) return;
+  }
   if (cave) {
-    airrow = SpawnRow(wx, playerRow, true, id == kOwSprSwooper);
-    if (airrow < 0 || OwSpawnBiome(g_ow.seed, wx, g_ow.window_y0 + airrow) != kOwBiomeCave)
+    airrow = SpawnRow(wx, playerRow, true, id == kOwSprSwooper || id == kOwSprSpikeTop, biome == kBiomeIdFloodedMaze);
+    if (airrow < 0 || OwSpawnBiome(g_ow.seed, wx, g_ow.window_y0 + airrow) != biome)
       return;
   }
   if (OwSpawnNearTorch(wx, airrow, OwTorchAt)) return;
@@ -235,11 +283,10 @@ static void RaidDamage(int k, OwRaider *a, const OwVillage *v) {
   a->ticks = 0;
 }
 
-// Kingdom is the only village family. Like 050 it uses the plains table.
-// Use the two walking entries supported by the 053 multi-hit hooks.
+// Keep the green Koopa leader and the two Kingdom walkers.
 static void SendRaiders(OwRaid *r, OwVillage v, unsigned missing) {
   int count;
-  const OwEnemyDef *defs = OwEnemyTable(kOwBiomePlains, false, &count);
+  const OwSpawnEntry *defs = OwEnemyTable(kBiomeIdKingdom, &count);
   for (int i = 0; i < 9; i++) {
     if (!(missing & (1u << i))) continue;
     int k = 11;
@@ -250,7 +297,7 @@ static void SendRaiders(OwRaid *r, OwVillage v, unsigned missing) {
     if ((unsigned)col >= kOwWindowW || (unsigned)row >= kOwWindowH) continue;
     while (row >= 0 && !OwPassable(OwTileAt(wx, row))) row--;
     if (row < 0 || OwSpawnNearTorch(wx, row, OwTorchAt)) continue;
-    const OwEnemyDef *def = &defs[i ? OwHash3(g_ow.seed + i, v.left, r->night) % 2 : 1];
+    const OwEnemyDef *def = OwEnemyBySprite(defs[i ? OwHash3(g_ow.seed + i, v.left, r->night) % count : 1].sprite);
     SetSprXYPos(k, col * 16, row * 16);
     spr_current_status[k] = 1;
     spr_spriteid[k] = def->sprite;

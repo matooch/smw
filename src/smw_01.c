@@ -979,6 +979,7 @@ void SprXXX_WallFollowers_Init_SpikeTopEntry(uint8 k) {  // 0183f2
   SprXXX_WallFollowers_Init_01841D(k, 16 * (v1 ^ 1));
   spr_table164a[k] = 0;
   SprXXX_WallFollowers_Init_SparkyEntry2(k);
+  if (g_ow.active) spr_table00c2[k] += 2;  // Spike Tops start on the ceiling.
 }
 
 void SprXXX_WallFollowers_Init_WallFollowUrchinEntry(uint8 k) {  // 018404
@@ -3444,7 +3445,7 @@ LABEL_27:
     }
     goto LABEL_27;
   }
-  if (OwEnemyHit(k, OwStompDamage()) > 0) {
+  if (OwEnemyHit(k, OwStompDamage(), SmwPlayerCtxLoaded()) > 0) {
     CheckPlayerToNormalSpriteColl_01A8D8(k);
     CheckPlayerToNormalSpriteColl_01AB46(k);
     spr_decrementing_table154c[k] = 16;
@@ -7655,7 +7656,7 @@ LABEL_2:
       return;
     }
     spr_current_status[k] = 0;
-    timer_respawn_sprite = -1;
+    if (!g_ow.active) timer_respawn_sprite = -1;  // OW selects Lakitu by habitat.
     sprites_sprite_to_respawn = 30;
   } else {
     for (uint8 i = 9; (i & 0x80) == 0; --i) {

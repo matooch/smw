@@ -2581,7 +2581,7 @@ void CheckPlayerFireballToNormalSpriteCollision(uint8 k) {  // 02a0ac
           if (ext_spr_spriteid[v1] != 17)
             ExtSpr05_MarioFireball_02A045(v1);
           if ((spr_property_bits166e[i] & 0x10) == 0) {
-            int hp = OwEnemyHit(i, 1);
+            int hp = OwEnemyHit(i, 1, SmwCoopFireballOwner(v1));
             if (hp > 0)
               continue;
             if ((spr_property_bits190f[i] & 8) != 0) {
@@ -5083,7 +5083,7 @@ LABEL_5:
       BoostMarioSpeed();
       spr_decrementing_table163e[k] = 0;
       if (spr_table00c2[k] != 3) {
-        int hp = OwEnemyHit(k, OwStompDamage());
+        int hp = OwEnemyHit(k, OwStompDamage(), SmwPlayerCtxLoaded());
         if (hp == 0 || (hp < 0 && ++spr_table1528[k] >= 3)) {
           spr_yspeed[k] = 0;
           goto LABEL_5;

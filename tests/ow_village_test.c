@@ -121,8 +121,8 @@ static void Run(void)
 		CHECK(trees > 0);
 		CHECK(home.count);
 		for (int f = 0; f < 4096; f++) {
-			CHECK(!OwSpawnPick(seed, f, x, 15, kOwBiomePlains, false, 0, false));
-			night += !!OwSpawnPick(seed, f, x, 15, kOwBiomePlains, false, 0, true);
+			CHECK(!OwSpawnPick(seed, f, x, 15, kBiomeIdKingdom, 0, false));
+			night += !!OwSpawnPick(seed, f, x, 15, kBiomeIdKingdom, 0, true);
 		}
 		CHECK(night > 0);
 	}
