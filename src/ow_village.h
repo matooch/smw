@@ -31,6 +31,10 @@ OwVillage OwVillageAt(uint64_t seed, int x);
 OwVillage OwOutpostAt(uint64_t seed, int x);
 OwVillage OwNearestOutpost(uint64_t seed, int x);
 int OwNearestVillageStart(uint64_t seed, int x);
+// Ticket 138: the name of the village or outpost that starts at column left.
+// Two syllables of at most 6 letters each, so 12 letters + NUL fits kOwVillageNameSize.
+enum { kOwVillageNameSize = 13 };
+void OwVillageName(uint64_t seed, int left, char out[kOwVillageNameSize]);
 void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);
 
 #endif

@@ -470,6 +470,7 @@ static void DrawPpuFrameWithPerf(bool redraw) {
     for (int p = first; p < first + count; p++)  // Ticket 042: the aim selector, under the hotbar.
       OwSelectorDraw(pixel_buffer, pitch, g_snes_width, render_scale, p);
     OwNpcTagsDraw(pixel_buffer, pitch, g_snes_width, render_scale, first, count);  // Ticket 137: name tags above the villagers' heads, after the world and before the HUD.
+    OwVillageBannerDraw(pixel_buffer, pitch, g_snes_width, render_scale, first, count);  // Ticket 138: the village-name banner, after the tags and before the HUD.
     OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, first, count);
     for (int p = first; p < first + count; p++)
       OwInvUiDraw(pixel_buffer, pitch, g_snes_width, render_scale, p);

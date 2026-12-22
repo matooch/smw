@@ -597,6 +597,58 @@ void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int f
   }
 }
 
+// Ticket 138: the village-name banner. When a local player's column enters a
+// village (or a cavern outpost in the deep band), "MOSSDALE" - or "OUTPOST:
+// DEEPHOLLOW" - shows at the top of the screen for 180 frames: a dark box with
+// light text, centred near the top, like the name tags above. Render only: the
+// last-village value and the timer are file statics, so nothing enters g_ow,
+// the snapshot or the hash (WORKFLOW rule 7). Each machine draws only its own
+// player's banner: the loop skips the other players' slots as OwNpcTagsDraw does.
+static struct { int32_t last_left; int frames; } kVillageBanner[4] = {
+  { INT32_MIN, 0 }, { INT32_MIN, 0 }, { INT32_MIN, 0 }, { INT32_MIN, 0 },
+};
+
+void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  for (int i = first; i < first + count && i < 4; i++) {
+    int player = OwZonePlayer(i);
+    if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
+    // The player's world tile column and row, as OwInvUiDraw reads them.
+    int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(player, &player_xpos) + 8) / 16;
+    int ty = g_ow.window_y0 + (*(uint16 *)SmwPlayerCtxByte(player, &player_ypos) + 16) / 16;
+    OwVillage v = OwVillageAt(g_ow.seed, tx);
+    OwVillage o = OwOutpostAt(g_ow.seed, tx);
+    // Outposts sit in the deep band (row 192 and below, where the world chunks
+    // place them) and villages at the surface (row 152 and above), so depth
+    // tells the two apart where one column carries both.
+    int32_t left = INT32_MIN;
+    bool outpost = false;
+    if (ty >= 192 && o.count) {
+      left = o.left;
+      outpost = true;
+    } else if (v.count)
+      left = v.left;
+    if (left != kVillageBanner[player].last_left) {
+      kVillageBanner[player].last_left = left;
+      if (left != INT32_MIN)
+        kVillageBanner[player].frames = 180;
+    }
+    if (!kVillageBanner[player].frames || kVillageBanner[player].last_left == INT32_MIN)
+      continue;  // The timer ran out, or the player left the village: the banner ends with them.
+    kVillageBanner[player].frames--;
+    char text[24];
+    if (outpost)
+      strcpy(text, "OUTPOST: ");
+    else
+      text[0] = 0;
+    OwVillageName(g_ow.seed, kVillageBanner[player].last_left, text + strlen(text));
+    int tw = 6 * (int)strlen(text) - 1;  // The tags' measure: 6 px per letter.
+    int bx = (256 - tw - 2) / 2, by = 8;  // Centred near the top, clear of the raid banner at row 26.
+    Fill(&c, bx, by, tw + 2, 9, 0xff10141c);
+    Text(&c, bx + 1, by + 1, text, 0xffffffff);
+  }
+}
+
 // Ticket 039: the same colors at 40 % brightness, and Icon drawn with them, for crafting
 // rows that cannot be made yet (the row is dimmed).
 static uint32_t DimColor(uint32_t col) {
