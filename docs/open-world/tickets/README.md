@@ -154,11 +154,11 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 
 | # | Ticket | Depends on | Kind |
 |---|---|---|---|
-| 079 | Spike: which stock bosses run in the open world; arena rooms for the rest | 053 | spike (Claude/Sonnet) — to write |
-| 080 | Story state: keys, beaten bosses, castle open (in `g_ow`, saved, hashed) | 036 | pure — to write |
-| 081 | Protected castle stone (unmineable; no placing in arenas and on puzzle cells) | 037, 041 | gameplay — to write |
+| 079 | [Spike: which stock bosses run in the open world; arena rooms for the rest](079-spike-bosses.md) | 053 | spike (Claude/Sonnet) — Codex queue |
+| 080 | [Story state: keys, beaten bosses, castle open (in `g_ow`, saved, hashed)](080-story-state.md) | 036 | pure — Codex queue |
+| 081 | [Protected castle stone (unmineable; no placing in arenas and on puzzle cells)](081-castle-stone.md) | 037, 041 | gameplay — Codex queue |
 | 082 | Stronghold prefabs and placement from the seed (nearest valid per number) | 055, 056, 072 | generation — to write |
-| 083 | Puzzle parts: switches, doors, locked doors, push blocks, timed platforms | 080 | gameplay — to write |
+| 083 | [Puzzle parts: switches, doors, locked doors, push blocks, timed platforms](083-puzzle-parts.md) | 080 | gameplay — Codex queue |
 | 084 | Hybrid boss framework: HP phases, attack scripts, summons, key drop | 053, 079, 080 | game — to write |
 | 085 | Stronghold 1: root fort + giant Goomba (the template for the rest) | 081-084 | content — to write |
 | 086 | Strongholds 2-4 (spore keep, sunken fort, cloud tower) | 085 | content — to write |
