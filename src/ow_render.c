@@ -113,7 +113,7 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
     OwBiomeId biome = cells[(wy >> 4) & 31][(wx >> 4) & 63].biome;
     for (int i = 0; i < n; ++i)
       if (!colors[i])
-        colors[i] = part.number ? OwFortBackdrop(part.number, wx + i, wy, g_ow.clock) : OwPocketBackdrop(biome, wx + i, wy);
+        colors[i] = part.number ? OwFortBackdrop(part, wx + i, wy, g_ow.clock) : OwPocketBackdrop(biome, wx + i, wy);
   }
   *in_front = false;
   if (inside && !OwPassable(id) && id < kMatWater) {

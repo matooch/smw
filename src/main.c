@@ -1109,6 +1109,9 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
 // 60 (ticket 086a), with SMW_OW_FINDFORT=2: rooms 1-7 of stronghold 2 alone, up to the shut gate. 61 is a partner who follows
 // player 1 through all of them and touches no switch. 62 pushes the cork of room 5 off its cap, leaves, comes back and does it again.
 // c: jump until a cap throws the player up, d: walk onto one; C: come down at the column. c and C hold the jump.
+// 63 (ticket 086b), with SMW_OW_FINDFORT=3: rooms 1-7 of stronghold 3 alone, up to the shut gate. 64 is a partner who is in the
+// water or on the raft while player 1 turns the valves, and then follows.
+// y: the row of the next swim, s: swim to the column in that row, u: climb out of the water there.
 // 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
 static uint32 OwShaftScript(void) {
   static int stage, t, dir = 1;
@@ -1168,6 +1171,20 @@ static uint32 OwFortScript(int script) {
     {'w', 16}, {'b', 0}, {'c', 17}, {'C', 14}, {'c', 13}, {'C', 15}, {'w', 16}, {'p', 0}, {'w', 14}, {'w', 11}, {'p', 0}, {'w', 9},
     {'w', 5}, {'p', 0}, {'t', 6}, {'w', 3}, {'w', 2}, {'p', 0}, {'t', 60}, {'R', 7}, {'w', 7}, {'p', 0}, {'t', 6},
   };
+  static const Step sunken[] = {
+    {'w', 1}, {'R', 1}, {'t', 40}, {'w', 2}, {'b', 0}, {'t', 14}, {'j', 5}, {'u', 18}, {'w', 20}, {'R', 2},
+    {'w', 23}, {'t', 40}, {'u', 29}, {'j', 32}, {'b', 0}, {'w', 30}, {'t', 14}, {'w', 34}, {'w', 36}, {'j', 38}, {'j', 36}, {'j', 38}, {'w', 40}, {'R', 3},
+    {'t', 20}, {'w', 44}, {'b', 0}, {'t', 14}, {'y', 9}, {'s', 45}, {'u', 51}, {'b', 0}, {'y', 12}, {'s', 44}, {'b', 0}, {'t', 16}, {'w', 58},
+    {'w', 56}, {'j', 52}, {'y', 27}, {'s', 50}, {'b', 0}, {'y', 24}, {'s', 46}, {'u', 43}, {'w', 39},
+    {'w', 36}, {'w', 38}, {'t', 5}, {'w', 36}, {'w', 35}, {'t', 6}, {'w', 34}, {'b', 0}, {'t', 12}, {'j', 36}, {'w', 31}, {'t', 4}, {'w', 19},
+    {'y', 22}, {'s', 17}, {'s', 16}, {'b', 0}, {'y', 23}, {'s', 17}, {'y', 25}, {'s', 16}, {'y', 28}, {'s', 14}, {'p', 0}, {'y', 27}, {'s', 14}, {'b', 0}, {'t', 13},
+    {'w', 11}, {'j', 9}, {'j', 11}, {'j', 9}, {'p', 0}, {'w', 6}, {'w', 2}, {'p', 0}, {'t', 60}, {'R', 7}, {'t', 6},
+  };
+  static const Step sunken_partner[] = {
+    {'w', 2}, {'j', 5}, {'y', 13}, {'s', 8}, {'r', 2}, {'u', 18}, {'w', 23}, {'u', 29}, {'r', 3},
+    {'w', 34}, {'w', 36}, {'j', 38}, {'j', 36}, {'j', 38}, {'w', 40}, {'w', 43}, {'w', 48}, {'r', 4}, {'w', 58}, {'r', 5},
+    {'w', 56}, {'j', 52}, {'u', 43}, {'w', 38}, {'r', 6}, {'w', 19}, {'r', 7}, {'w', 17}, {'w', 16}, {'w', 11}, {'j', 9}, {'j', 11}, {'j', 9}, {'w', 6}, {'t', 60},
+  };
   static const Step again[] = {
     {'w', 33}, {'w', 38}, {'w', 42}, {'t', 12}, {'w', 38}, {'j', 35}, {'w', 30}, {'d', 28}, {'w', 33}, {'t', 60},
   };
@@ -1185,8 +1202,9 @@ static uint32 OwFortScript(int script) {
   static int stuck;
   static bool was_fast;
   bool fast;
-  const Step *steps = script == 60 || script == 62 ? spore : script == 61 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
-  unsigned count = script == 60 || script == 62 ? countof(spore) : script == 61 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
+  static int row, wet, longest;
+  const Step *steps = script == 63 ? sunken : script == 64 ? sunken_partner : script == 60 || script == 62 ? spore : script == 61 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
+  unsigned count = script == 63 ? countof(sunken) : script == 64 ? countof(sunken_partner) : script == 60 || script == 62 ? countof(spore) : script == 61 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
   unsigned first = script == 45 ? 0 : script == 43 ? count - 4 : count;  // 40 ends by looking into the boss's room.
   if (script >= 43 && script <= 45)
     count = first + countof(ending);
@@ -1205,8 +1223,19 @@ static uint32 OwFortScript(int script) {
   bool air = *SmwPlayerCtxByte(slot, &player_in_air_flag) != 0, done = false;
   int dx = s.n * 16 - m->x;
   uint32 pad = dx > 2 ? 0x80 : dx < -2 ? 0x40 : 0;
+  bool water = *SmwPlayerCtxByte(slot, &player_swimming_flag) != 0;
+  wet = water ? wet + 1 : 0, longest = IntMax(longest, wet);
   t++;
   switch (s.op) {
+  case 'y': pad = 0, row = s.n, done = true; break;
+  case 's':
+    done = !pad && abs(m->y + 31 - (row * 16 + 8)) < 14;
+    pad |= m->y + 31 > row * 16 + 15 && t % 12 < 4;
+    break;
+  case 'u':
+    done = !pad && !air && !water;
+    pad |= 0x10 | (pad && t % 24 < 20);
+    break;
   case 'w': done = !pad && !air; break;
   case 'j':
     pad = t < 3 ? 0 : pad | (t < 30 ? 1 : 0);
@@ -1239,7 +1268,7 @@ static uint32 OwFortScript(int script) {
     fflush(stdout);
     at++, t = 0;
     if (at == count)
-      printf("ow fort script finished, %d stuck, finished rooms %03x\n", stuck, g_ow.forts.save[m->fort - 1].finished), fflush(stdout);
+      printf("ow fort script finished, %d stuck, finished rooms %03x, longest swim %d frames\n", stuck, g_ow.forts.save[m->fort - 1].finished, longest), fflush(stdout);
   }
   return pad;
 }
@@ -1278,7 +1307,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = tick < 200 ? 0 : tick % 120 < 20 ? 1 : tick % 120 == 26 ? 0x20 : 0;
     return true;
   }
-  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 62)) {
+  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 64)) {
     *pad = script == 42 ? OwShaftScript() : OwFortScript(script);
     return true;
   }

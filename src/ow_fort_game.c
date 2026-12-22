@@ -51,12 +51,12 @@ static OwFortMan *Note(int slot) {
   return m;
 }
 
-// A living player, or an enemy of this zone, is in the sheet cell.
+// A living player, or an enemy of this zone, is in the sheet cell. A push block that a raft lifts comes two pixels into the feet on it.
 // shortcut: enemies count only in the room's host zone; that matters if ever two zones show one room with enemies.
 static bool BodyIn(int f, int sx, int sy) {
   for (int p = 0; p < Players(); p++) {
     const OwFortMan *m = &g_ow.forts.man[p];
-    if (m->alive && m->fort == f + 1 && OwBodyOverlapsTile(m->x, m->y, m->big, sx, sy))
+    if (m->alive && m->fort == f + 1 && OwBodyOverlapsTile(m->x, m->y - 2, m->big, sx, sy))
       return true;
   }
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);

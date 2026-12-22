@@ -178,7 +178,7 @@ def wet(fort, room, where):
     for p in room.parts:
         if p.kind != 'raft':
             continue
-        top = min(off, on, p.y) - 2  # The head of a player on it.
+        top = min(off, on, p.y) - 2 - any(q.kind == 'push' for q in room.parts)  # The head of a player on it, or on a push block.
         for y in range(top, p.y + 1):
             over = any((p.x + i, y) in solid for i in range(RAFT))
             # Someone who stands half off the raft must not meet a ledge from below.
@@ -319,7 +319,7 @@ class Search:
             return None
         level += 1 if goal > level else -1
         new, push = dyn[:6] + (level,), list(dyn[3])
-        rides = self.raft(x, y + 1, dyn)
+        rides = self.raft(x, y + 1, dyn) or ((x, y + 1) in push and self.raft(x, y + 2, dyn))
         for p in room.parts:
             if p.kind != 'raft':
                 continue
@@ -327,7 +327,7 @@ class Search:
             for i, (px, py) in enumerate(push):
                 if step and 0 <= px - p.x < RAFT and py == min(p.y, dyn[6]) - 1:
                     push[i] = px, py + step
-                    if self.solid(px, py + step, dyn) or (px == x and y - self.tall < py + step <= y):
+                    if self.solid(px, py + step, dyn) or (px == x and not rides and y - self.tall < py + step <= y):
                         return None
             if rides and 0 <= x - p.x < RAFT:
                 y += step

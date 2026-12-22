@@ -5,13 +5,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef struct OwFortLook { uint8_t art, row, state, number; } OwFortLook;  // art 0: nothing. row 1: the upper cell of a two-high part.
+// art 0: nothing. row 1: the upper cell of a two-high part. water, raft: their tops in pixels below the top of the cell.
+typedef struct OwFortLook { uint8_t art, row, state, number, crate, raft_x; int16_t water, raft; } OwFortLook;
 
 // True inside a stronghold or its apron, with the part at world cell (x, y) if there is one.
 bool OwFortLookAt(int x, int y, OwFortLook *look);
 // World pixel (x, y) of the cell: 0x8000 | BGR555. Outside its shape a part shows the wall behind it.
 uint16_t OwFortPixel(OwFortLook look, int x, int y, uint32_t clock);
-// The wall behind the rooms of stronghold `number`.
-uint16_t OwFortBackdrop(int number, int x, int y, uint32_t clock);
+// The wall behind the rooms, with the water in front of it.
+uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock);
 
 #endif

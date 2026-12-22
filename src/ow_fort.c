@@ -357,11 +357,18 @@ int OwFortRaftTop(const OwForts *s, int f, int room, const OwFortPart *raft) {
 
 int OwFortRaftUnder(const OwForts *s, int f, int room, int x, int feet) {
   const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  const OwFortUse *u = OwFortUseOf(s, f, room);
   for (int i = r->first; i < r->first + r->count; i++) {
     const OwFortPart *p = &kOwForts[f].parts[i];
     if (p->kind != kFortRaft)
       continue;
     int top = OwFortRaftTop(s, f, room, p);
+    for (int k = 0; u && k < kFortPushes; k++) {  // A push block on it lifts whoever stands on the block.
+      int col = u->push[k][0];
+      if ((unsigned)(col - p->x) < kFortRaftWide && u->push[k][1] == OwFortLevelRow(top) - 1 && x + 11 >= col * 16 && x + 4 < (col + 1) * 16 &&
+          feet >= top - 18 && feet < top - 8)
+        return top - 16;
+    }
     if (x + 11 >= p->x * 16 && x + 4 < (p->x + kFortRaftWide) * 16 && feet >= top - 2 && feet < top + 8)
       return top;
   }
