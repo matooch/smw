@@ -1,6 +1,6 @@
 # 126 — Sleeping in a bed skips the night
 
-Phase: villages · Depends on: 110, 114 · Branch: ow/126-sleep-bed (from ow/int-1222) · Status: todo · Owner: Qwen
+Phase: villages · Depends on: 110, 114 · Branch: ow/126-sleep-bed (from ow/int-1222) · Status: done · Owner: Qwen
 
 `VILLAGES.md` §2 and §7: sleeping in a bed skips to dawn and sets your respawn. Default V5: online, every player in
 the zone must be in bed.
@@ -29,3 +29,11 @@ the zone must be in bed.
 - [ ] The script-24 log shows the clock jumping from night to dawn.
 - [ ] A frame after waking shows daylight (no night tint). Viewed, never committed.
 - [ ] Self-check during the script: 0 mismatches.
+
+## Done and review (Qwen via the runner, Claude review, 2026-12-22)
+88c28da: `g_ow.sleeping[4]` (snapshot and hash, not saved: a sleep never outlasts a session), `OwAtBed`, and script
+24. **Accept.**
+- **Script 24:** "clock 25031 (night 1) -> 36000 (dawn)". Self-checks at frames 360 and 720: 0 mismatches.
+- **My frame (400):** daylight in the village house, with Mario next to the bed.
+- Merged into `ow/int-1222` (4f51f85), together with 124 (d6f70d6, its script renumbered to 23). `make test`
+  passes, scripts 17 and 23 both work, and the build is installed (d6f70d6).

@@ -31,7 +31,7 @@ The owner wants the fire flower and the cape to change the world, not only hit e
 - 364363f: `OwFireballWorld` (`src/ow_power.c`), with a single hook line in `smw_02.c` (CRLF kept).
 - 50b2405: fireball script 17.
 
-## Review (Claude, 2026-12-22)
+## Review (Claude, 2026-12-22; merged into int-1222 as d6f70d6, script 17 → 23)
 **Accept, fireball half.**
 - **My run:** `SMW_OW_X0=0 SMW_OW_SCRIPT=17 SMW_OW_GIVE=1 SMW_OW_EQUIP=18 SMW_OW_LOG=1 SMW_OW_SELFCHECK=1`, seed 1:
   - 49 "ow melt" lines and 0 mismatches. The melts go through `OwSetTile`, so they're saved and rolled back.
