@@ -12,6 +12,8 @@ with open(os.path.join(ROOT, 'assets', 'forts', '2-spore-keep.txt')) as f:
     CAPS = f.read()
 with open(os.path.join(ROOT, 'assets', 'forts', '3-sunken-fort.txt')) as f:
     WATER = f.read()
+with open(os.path.join(ROOT, 'assets', 'forts', '4-cloud-tower.txt')) as f:
+    CLOUDS = f.read()
 
 # (what is wrong, text to replace, its replacement, the reason the checker must give)
 BROKEN = [
@@ -41,6 +43,18 @@ BROKEN_WATER = [
     ('no way back to low water', '  v valve 0                # at the bottom, reached at both levels\n', '  v switch 2\n', 'cannot get into room 4'),
 ]
 
+BROKEN_CLOUDS = [
+    ('a beat out of step with the clock', '  A beat 180 100 0\n', '  A beat 190 100 0\n', 'the period must divide'),
+    ('a beat too far away', '.......o....BBB...CCC........#', '.......o....BBB.......CCC....#', 'cannot get into room 2'),
+    ('a beat nobody needs', '#....................BBB...###', '#...................#BBB...###', 'an expert gets past without the beat'),
+    ('a lift too short', '#...............LLL#####.....#', '#................LL#####.....#', 'lift must be 3 cells wide'),
+    ('a lift askew', '  L lift 2,4\n', '  L lift 2,5\n', 'straight across or straight up'),
+    ('a lift under a ledge', '##.oo........................#', '##.oo...#....................#', 'would crush its rider'),
+    ('a lift nobody calls', '  L lift 13,3 0\n', '  L lift 13,3 1\n', 'cannot get into room 5'),
+    ('a lift nobody needs', '#................####........#', '#..........##....####........#', 'an expert gets past without the'),
+    ('two paces on one channel', '  M lift 11,5\n', '  M lift 12,5\n', 'must go equally far'),
+]
+
 
 def check(text):
     with tempfile.TemporaryDirectory() as tmp:
@@ -52,8 +66,9 @@ def check(text):
 
 
 assert subprocess.run([sys.executable, BUILD, '--check']).returncode == 0
-for good, what, old, new, reason in [(GOOD,) + b for b in BROKEN] + [(CAPS,) + b for b in BROKEN_CAPS] + [(WATER,) + b for b in BROKEN_WATER]:
+for good, what, old, new, reason in [(GOOD,) + b for b in BROKEN] + [(CAPS,) + b for b in BROKEN_CAPS] + [(WATER,) + b for b in BROKEN_WATER] + \
+        [(CLOUDS,) + b for b in BROKEN_CLOUDS]:
     assert good.count(old) >= 1, what
     code, said = check(good.replace(old, new, 1))
     assert code and reason in said, '%s: %s' % (what, said)
-print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER))
+print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS))

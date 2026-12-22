@@ -75,7 +75,7 @@ static bool BossGate(int f, const OwFortRoom *den) {
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
   const OwFortRoom *lobby = away ? den : den - 1;
   int in = 0, out = 0, lantern = 0;
-  if (OwStoryBossBeaten(d->number))
+  if (OwStoryBossBeaten(d->number) || !OwFortHoused(f))
     return false;
   for (int i = lobby->first; i < den->first + den->count; i++) {
     if (d->parts[i].kind == kFortGate)
@@ -155,12 +155,18 @@ static void HostRoom(OwFortUse *u) {
 
 // A raft carries whoever comes down on it, as the game's own platforms do. Swimmers pass through it from below.
 static void Ride(int slot, OwFortMan *m) {
-  int top = OwFortRaftUnder(&g_ow.forts, m->fort - 1, m->room, m->x, m->y + 32);
+  int dx = 0, top = OwFortRaftUnder(&g_ow.forts, m->fort - 1, m->room, m->x, m->y + 32, &dx);
   uint8 *yspeed = SmwPlayerCtxByte(slot, &player_yspeed);
   if (top < 0 || (int8)*yspeed < 0)
     return;
   *(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) += top - 31 - m->y;
   m->y = top - 31;
+  // A lift slips along under someone who meets a wall.
+  for (int y = m->y + (m->big ? 6 : 20); dx && y < m->y + 32; y += 8)
+    if (OwFortCell(&g_ow.forts, m->fort - 1, (m->x + dx + (dx > 0 ? 13 : 2)) >> 4, y >> 4))
+      dx = 0;
+  *(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) += dx;
+  m->x += dx;
   *yspeed = 16;
   *SmwPlayerCtxByte(slot, &misc_player_on_solid_sprite) = 1;
 }
@@ -249,7 +255,7 @@ static void Go(int player) {
 
 int OwFortNext(void) {
   for (int f = 0; f < OwFortCount(); f++)
-    if (OwBossBuilt(OwFortDefAt(f)->number) && !OwStoryBossBeaten(OwFortDefAt(f)->number))
+    if (OwBossBuilt(OwFortDefAt(f)->number) && OwFortHoused(f) && !OwStoryBossBeaten(OwFortDefAt(f)->number))
       return f;
   return -1;
 }

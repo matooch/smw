@@ -19,6 +19,7 @@
 #include "ow_rng.h"
 #include "ow_level.h"
 #include "ow_edit.h"
+#include "ow_fort.h"
 #include "ow_world.h"
 #include "common_rtl.h"
 #include "consts.h"
@@ -75,6 +76,8 @@ static int SpawnRow(int wx, int playerRow, bool cave, bool ceiling, bool water) 
       continue;
     }
     column[y] = protected || OwLiquid(tile) ? kSpawnBlocked : OwPassable(tile) && !OwOneWay(tile) ? kSpawnFree : kSpawnSolid;
+    int sx, sy;  // Under the cloud tower lies open ground.
+    if (!cave && protected && OwFortAt(g_ow.seed, wx, wy, &sx, &sy)) continue;
     // Outside, half the columns put an enemy on the hill and half on the ground in front of it.
     if (!cave && (!OwPassable(tile) || (OwOneWay(tile) && OwHash3(g_ow.seed + 164, wx, 0) & 1)))
       return y && column[y] == kSpawnSolid && column[y - 1] == kSpawnFree ? y - 1 : -1;
@@ -207,6 +210,8 @@ void OwSpawnGameStep(void) {
   int px = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
   int playerRow = ((int16)player_ypos + 31) >> 4;
   bool cave = !sparring && OwUndergroundTable(OwSpawnBiome(g_ow.seed, px, g_ow.window_y0 + playerRow));
+  int sx, sy;
+  if (!cave && OwFortAt(g_ow.seed, px, g_ow.window_y0 + playerRow, &sx, &sy)) return;  // Up in the tower.
   // Underground, roll at player depth first so the sprite determines
   // which attachment to search for. Both candidate columns are offscreen.
   int airrow = cave ? playerRow : SpawnRow(wx, playerRow, false, false, false);
