@@ -139,6 +139,7 @@ static void FillSample(uint64_t seed, int x0, Sample *s)
 					int c = x - x0;
 					s->tiles[y][c] = (uint8_t)m;
 					s->counts[m]++;
+					if (m == kMatCoal) CHECK(y >= 40 && y <= 150);
 					if (m >= kMatCopper && m <= kMatGem) {
 						int o = m - kMatCopper;
 						if (y >= kOreY0[o] && y <= kOreY1[o])
@@ -547,6 +548,7 @@ static void CheckSample(uint64_t seed, int x0, const Sample *s)
 		(long long)s->counts[kMatDirt], (long long)airUnder,
 		(long long)s->counts[kMatGravel], (long long)s->counts[kMatClay],
 		(long long)s->counts[kMatMud], (long long)s->counts[kMatIce]);
+	CHECK(s->counts[kMatCoal] > 0 && s->counts[kMatCoal] < s->counts[kMatStone] / 100);
 	CHECK(s->counts[kMatStone] > 0 && s->counts[kMatDirt] > 0);
 	// Surface families appear across the window (a 2048-column sample may
 	// not contain every family -- regions are 300-900 columns; check at

@@ -15,7 +15,7 @@
               MAT(kMatBed) | MAT(kMatChest) | MAT(kMatVillageBench))
 // Preserve the pick bonus on all previously mineable blocks, including the crafted blocks.
 #define PICK (SOFT | MAT(kMatStone) | MAT(kMatIce) | MAT(kMatCopper) | MAT(kMatIron) | \
-              MAT(kMatSilver) | MAT(kMatGold) | MAT(kMatGem) | MAT(24) | MAT(25) | MAT(26) | MAT(27))
+              MAT(kMatSilver) | MAT(kMatGold) | MAT(kMatGem) | MAT(kMatCoal) | MAT(24) | MAT(25) | MAT(26) | MAT(27))
 #define DIG(type, mask) { kToolDig, type, 16, 12, 0, 0, mask }
 
 // The row for ids with no item: empty name, nothing stackable, no colors, nothing drawable.
@@ -41,7 +41,7 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [16] = { "MUSHROOM", kKindPowerUp, 1, 0, 1, 0, 0, 0xffd82800u, 0xff801000u },
   [17] = { "CAPE", kKindPowerUp, 1, 0, 2, 0, 0, 0xffffd800u, 0xffb09000u },
   [18] = { "FLOWER", kKindPowerUp, 1, 0, 3, 0, 0, 0xffff8c00u, 0xff5fb83cu },
-  [19] = kNone,
+  [kMatCoal] = { "COAL", kKindMaterial, 99, 25, 0, 0, 0x169, 0xff484859u, 0xff181822u },
   [20] = kNone,
   [21] = kNone,
   [22] = kNone,
@@ -52,7 +52,7 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [kOwItemGlass] = { "GLASS", kKindBlock, 99, 15, 0, 0, 0x136, 0xffc8e8f0u, 0xff88b0c0u },
   [kOwItemHammer] = { "HAMMER", kKindTool, 1, 0, 0, 0, 0, 0xffb0b8c0u, 0xff404858u, { kToolThrow, kDigNone, 0, 0, 2 } },
   [kOwItemBoomerang] = { "BOOMERANG", kKindTool, 1, 0, 0, 0, 0, 0xffcdf6ffu, 0xff264472u, { kToolThrow, kDigNone, 96, 0, 1 } },
-  [30] = kNone,
+  [kOwItemBomb] = { "BOMB", kKindTool, 20, 0, 0, 0, 0, 0xff42425cu, 0xff131326u, { kToolBomb, kDigNone, 32, 0, 3 } },
   [31] = kNone,
   [32] = { "COPPER BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffd08040u, 0xff905020u },
   [33] = { "IRON BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffb0b8c0u, 0xff707880u },
@@ -88,7 +88,7 @@ int OwDigFrames(uint8_t block, uint8_t selected_item) {
   const OwItemDef *b = OwItem(block), *item = OwItem(selected_item);
   const OwToolDef *tool = &item->tool;
   int pick = tool->dig_kind == kDigPick ? item->tool_tier : 0;
-  if (tool->kind == kToolMelee || tool->kind == kToolThrow || !b->hardness || b->tool_tier > pick)
+  if (tool->kind == kToolMelee || tool->kind == kToolThrow || tool->kind == kToolBomb || !b->hardness || b->tool_tier > pick)
     return -1;
   if (block >= 64 || !(tool->fast_on & MAT(block)))
     return b->hardness;

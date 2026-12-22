@@ -24,11 +24,16 @@ enum {
 
 typedef enum OwMat {
 	kMatAir, kMatGrass, kMatDirt, kMatStone, kMatSand, kMatGravel, kMatClay, kMatMud, kMatSnow,
-	kMatIce, kMatCopper, kMatIron, kMatSilver, kMatGold, kMatGem, kMatBedrock, kMatCount,
-	// Generated structures, outside the item registry. kMatCount counts natural materials.
+	kMatIce, kMatCopper, kMatIron, kMatSilver, kMatGold, kMatGem, kMatBedrock,
+	kMatCoal = 19, kMatCount,  // 16-18 are inventory power-ups.
+	// Generated structures, outside the natural material range.
 	kMatPlank = 52, kMatRoof, kMatBackWall, kMatDoor, kMatBed, kMatChest, kMatVillageBench,
 	kMatStalk, kMatCap, kMatEnd
 } OwMat;
+
+static inline int OwNaturalMaterial(int id) {
+	return (unsigned)id <= kMatBedrock || id == kMatCoal;
+}
 
 // Surface family of column x (ticket 055 biome map; the old OwBiome band
 // enum of 034 is gone -- desert and snow are now material variants picked

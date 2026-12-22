@@ -46,7 +46,7 @@ bool g_ow_zones, g_ow_zone_blob;
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp);
   if (g_ow_zone_blob) return;
   X(dialogue);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
@@ -68,7 +68,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp);
   if (g_ow_zone_blob) return h;
   X(dialogue);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
@@ -145,6 +145,8 @@ void OwBoot(void) {
     OwInvAdd(&g_ow.inv[0], kOwItemHammer);
     OwInvAdd(&g_ow.inv[0], kOwItemBoomerang);
   }
+  if (getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21)
+    OwInvAdd(&g_ow.inv[0], kOwItemBomb);
   if (trade_script)
     g_ow.coins[0] = 150;
   if (getenv("SMW_OW_GIVE"))
@@ -353,17 +355,15 @@ static bool OwHurtLog(void) {
   return enabled;
 }
 
-// Open-world hits (ticket 026): DamagePlayer_Hurt calls this with the hit player loaded,
-// past its guard (no hit while flashing or invulnerable). Takes kOwHitDamage HP (armor
-// first, at least 1) and keeps player_current_power_up. A hit that empties HP runs the
-// stock kill; 027 will replace the death with a respawn. Otherwise the stock hurt sound
-// and the after-hit invulnerability/flash timer. No DamagePlayer_SetHurtAnimationTimer:
-// it sets flag_sprites_locked, which would freeze the world for every player. A hit also
-// cancels the mining (ticket 037).
-void OwPlayerHurt(void) {
+// Shared by DamagePlayer_Hurt and blasts, with the hit player loaded. Keep the
+// stock invulnerability guard and apply armor before taking HP. Skip the stock
+// hurt animation because its sprite lock would freeze every player.
+void OwPlayerHurt(int damage) {
+  if (player_current_state || timer_end_level || timer_star_power || timer_player_hurt)
+    return;
   int p = SmwPlayerCtxLoaded();
   OwMineCancel(p);
-  bool dead = OwHpDamage(&g_ow.hp[p], kOwHitDamage);
+  bool dead = OwHpDamage(&g_ow.hp[p], damage);
   if (OwHurtLog())
     printf("ow hurt p%d hp=%d\n", p, g_ow.hp[p].hp), fflush(stdout);
   if (dead)
@@ -471,6 +471,14 @@ void OwBootStep(void) {
   }
   if (misc_game_mode == 20) {
     OwRebaseStep();
+    if (g_ow.clock == 120 && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21) {
+      int x, y;
+      OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, 0, 0, false, &x, &y);
+      OwSetTile(x, y + 1, OwTileToMap16(kOwStone));
+    }
+    OwStepBombs();
+    if (g_ow.clock == 390 && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21 && OwFlushWindow())
+      OwLoadWindow(g_ow.window_x0);
     OwNpcStep(&g_ow.town, g_ow.seed, g_ow.window_x0, g_ow.window_y0, g_ow.clock);
     OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
     OwEnemyHpStep();    // Enemy HP per slot (ticket 053): set when a slot becomes alive, cleared when it goes to 0.
@@ -481,6 +489,9 @@ bool OwXPressed(void) { return (io_controller_press2 & 0x40) != 0; }
 bool OwXHeld(void) { return (io_controller_hold2 & 0x40) != 0; }
 
 void OwPlayerInput(int p) {
+  g_ow.bombs[p].pending = 0;
+  if (OwBlastHitsPlayer())
+    OwPlayerHurt(2);
   if (p == 0)
     OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
   OwInv *v = &g_ow.inv[p];
@@ -556,6 +567,11 @@ void OwPlayerInput(int p) {
   // Consume the tool press before SMW can also fire or spin. Latch it
   // until OwPlayerEdit runs with the updated position and facing.
   uint8_t selected = OwInvSelectedItem(v);
+  if (!was && !v->open && !v->quiet && !player_current_state && misc_game_mode == 20 && selected == kOwItemBomb) {
+    g_ow.mine_left[p] = 0;
+    g_ow.bombs[p].pending = (press & 0x40) || OwXPressed();
+    io_controller_press1 &= ~0x40;
+  }
   if (!was && !v->open && !v->quiet && !player_current_state && misc_game_mode == 20 &&
       (OwItem(selected)->tool.kind == kToolMelee || OwItem(selected)->tool.kind == kToolThrow)) {
     g_ow.mine_left[p] = 0;

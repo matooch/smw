@@ -197,7 +197,7 @@ static void SwapOwSlot(int a, int b) {
   g_ow.f[a] = g_ow.f[b]; \
   memcpy(&g_ow.f[b], tmp, sizeof(tmp)); \
 } while (0)
-  SW(inv); SW(hp); SW(coins); SW(dig_cooldown); SW(edit_mode); SW(mine_x); SW(mine_y); SW(mine_left); SW(mine_total); SW(mine_held); SW(swing); SW(throws);
+  SW(inv); SW(hp); SW(coins); SW(dig_cooldown); SW(edit_mode); SW(mine_x); SW(mine_y); SW(mine_left); SW(mine_total); SW(mine_held); SW(swing); SW(throws); SW(bombs);
 #undef SW
 }
 
@@ -268,6 +268,7 @@ static void Merge(int a, int b) {
     int cooldown = g_ow.dig_cooldown[i], mode = g_ow.edit_mode[i], mx = g_ow.mine_x[i];
     int my = g_ow.mine_y[i] + src->y0 - dst->y0;
     OwSwing swing = g_ow.swing[i];
+    OwBombRack bombs = g_ow.bombs[i];
     OwThrows throws = g_ow.throws[i];
     throws.boomerang.hits = 0;  // Sprite slots belong to the destination zone.
     int left = g_ow.mine_left[i], total = g_ow.mine_total[i], held = g_ow.mine_held[i];
@@ -285,6 +286,7 @@ static void Merge(int a, int b) {
     g_ow.mine_left[s] = (unsigned)my < kOwWindowH ? left : 0;
     g_ow.swing[s] = swing;
     g_ow.throws[s] = throws;
+    g_ow.bombs[s] = bombs;
     g_ow.mine_total[s] = total, g_ow.mine_held[s] = held;
     SaveLive(a);
   }

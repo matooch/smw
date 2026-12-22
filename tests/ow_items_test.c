@@ -1,11 +1,25 @@
 #include "test.h"
 #include "ow_items.h"
 #include "ow_throw.h"
+#include "ow_bomb.h"
 #include "ow_inv.h"
 #include "ow_world.h"
 #include <string.h>
 
 static void TestTools(void) {
+	OwInv bombs = {0};
+	for (int i = 0; i < 21; i++)
+		CHECK(OwInvAdd(&bombs, kOwItemBomb));
+	CHECK(bombs.count[0] == 20 && bombs.count[1] == 1);
+	CHECK(OwDigFrames(kMatStone, kOwItemBomb) == -1);
+	int cells = 0;
+	for (int y = -3; y <= 3; y++)
+		for (int x = -3; x <= 3; x++)
+			cells += OwInBlast(16 * x, 16 * y);
+	CHECK(cells == 13 && OwInBlast(32, 0) && !OwInBlast(32, 1) && OwInBlast(-16, -16));
+	CHECK(OwBlastProtectedTile(kMatBedrock) && !OwBlastProtectedTile(kMatStone));
+	for (int t = kMatPlank; t <= kMatVillageBench; t++)
+		CHECK(OwBlastProtectedTile(t));
 	for (int id = 40; id <= 51; id++) {
 		const OwItemDef *item = OwItem(id);
 		int tier = id % 4 + 1;
@@ -113,8 +127,8 @@ TEST_MAIN(
 		CHECK(m && owners == 1);
 	}
 	// Unknown ids (the gaps, above the table, 0) are kKindNone rows, never NULL.
-	CHECK(OwItem(0)->kind == kKindNone && OwItem(19)->kind == kKindNone && OwItem(23)->kind == kKindNone);
-	CHECK(OwItem(31)->kind == kKindNone && OwItem(30)->kind == kKindNone);
+	CHECK(OwItem(0)->kind == kKindNone && OwItem(kMatCoal)->kind == kKindMaterial && OwItem(23)->kind == kKindNone);
+	CHECK(OwItem(31)->kind == kKindNone && OwItem(kOwItemBomb)->max_stack == 20);
 	CHECK(OwItem(52)->kind == kKindNone && OwItem(255)->kind == kKindNone);
 	CHECK(OwItem(255) != NULL);
 	// OwDigFrames (ticket 037): -1 when undiggable, otherwise hardness / (1 + pick tier), at least 2.

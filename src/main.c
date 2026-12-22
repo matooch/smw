@@ -779,6 +779,11 @@ static bool OwScriptPad(uint32 *pad) {
     script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
   static unsigned tick;
   unsigned s = tick++ / 60 % 10;
+  if (script == 21) {  // Tap X, then retreat. The blast falls inside the rollback check.
+    unsigned f = g_ow.clock;
+    *pad = f == 150 ? 0x200 : f >= 165 && f < 190 ? 0x40 : 0;
+    return true;
+  }
   if (script == 20) {  // Hammer at enemy, hammer at dirt, R then boomerang.
     unsigned f = g_ow.clock;
     *pad = f == 295 || f == 425 || f == 665 ? 2 : f == 465 ? 0x800 : 0;

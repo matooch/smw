@@ -65,6 +65,7 @@ static const TColor kMatColors[kMatCount] = {
 	{ "gold", 248, 204, 44 },
 	{ "gem", 198, 66, 216 },
 	{ "bedrock", 24, 24, 26 },
+	[kMatCoal] = { "coal", 72, 72, 89 },
 };
 
 // Surface family colours (biome band, full mode and biome view).
@@ -216,7 +217,7 @@ static void PrintCounts(const char *what, uint64_t seed, const int64_t counts[kM
 	printf("  %s: %lld\n", kSkyColor.name, (long long)airSky);
 	printf("  %s: %lld\n", kCaveColor.name, (long long)airUnder);
 	for (int m = 0; m < kMatCount; m++) {
-		if (m == kMatAir)
+		if (m == kMatAir || !OwNaturalMaterial(m))
 			continue;
 		printf("  %s: %lld\n", kMatColors[m].name, (long long)counts[m]);
 	}

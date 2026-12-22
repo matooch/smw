@@ -289,6 +289,81 @@ static void StepThrows(int player) {
   }
 }
 
+static int BombPlayers(void) {
+  return g_simultaneous_coop ? OwZoneSlots() : 1;
+}
+
+// World coordinates. Add outpost protection (116) and the owner's house
+// exception / other players' claims (114, T3) here when those branches land.
+static bool OwBlastProtected(int x, int y) {
+  return OwBlastProtectedTile(OwTileAt(x, y - g_ow.window_y0));
+}
+
+static void Detonate(const OwBomb *b) {
+  int x = b->x - g_ow.window_x0, y = b->y - g_ow.window_y0;
+  uint16_t hits = 0;
+  OwToolAttack(kOwItemBomb, &hits, (OwToolRect){x * 16 - 24, y * 16 - 24, 65, 65});
+  for (int dy = -2; dy <= 2; dy++) {
+    for (int dx = -2; dx <= 2; dx++) {
+      int wx = b->x + dx, wy = b->y + dy;
+      if (!OwInBlast(dx * 16, dy * 16) || (unsigned)wy >= kOwWorldRows || OwBlastProtected(wx, wy))
+        continue;
+      uint8_t tile = OwTileAt(wx, y + dy);
+      if (!OwItem(tile)->hardness)
+        continue;
+      // No drops. A rebase during the fuse can put cells outside the level table.
+      if ((unsigned)(x + dx) < kOwWindowW && (unsigned)(y + dy) < kOwWindowH)
+        OwSetTile(x + dx, y + dy, kMap16Blank);
+      else
+        OwStoreSet(&g_ow.edits, wx, wy, OwGenTile(g_ow.seed, wx, wy) == kOwAir ? kOwNoEdit : kOwAir);
+      if (OwMineLog() || getenv("SMW_OW_SCRIPT"))
+        printf("ow bomb f%u broke tile %d at %d,%d\n", g_ow.clock, tile, wx, wy);
+    }
+  }
+}
+
+void OwStepBombs(void) {
+  for (int p = 0; p < BombPlayers(); p++)
+    for (int i = 0; i < kBombSlots; i++) {
+      OwBomb *b = &g_ow.bombs[p].lit[i];
+      if (!b->fuse)
+        continue;
+      if (--b->fuse == 1)
+        Detonate(b);
+      else if (!b->fuse)
+        *b = (OwBomb){0};
+    }
+}
+
+// Fuse 1 marks this frame's blast until every player context has run.
+bool OwBlastHitsPlayer(void) {
+  for (int p = 0; p < BombPlayers(); p++)
+    for (int i = 0; i < kBombSlots; i++) {
+      const OwBomb *b = &g_ow.bombs[p].lit[i];
+      if (b->fuse == 1 && OwInBlast(player_xpos - (b->x - g_ow.window_x0) * 16,
+                                     player_ypos + (player_current_power_up ? 8 : 16) - (b->y - g_ow.window_y0) * 16))
+        return true;
+    }
+  return false;
+}
+
+static void PlaceBomb(int p, int x, int y) {
+  int o = AimTile(x, y);
+  if (!g_ow.bombs[p].pending || g_ow.dig_cooldown[p] || o < 0 || AimSolid(o))
+    return;
+  for (int i = 0; i < kBombSlots; i++) {
+    OwBomb *b = &g_ow.bombs[p].lit[i];
+    if (!b->fuse) {
+      *b = (OwBomb){g_ow.window_x0 + x, g_ow.window_y0 + y, kBombFuse + 1};
+      OwInvTakeSelected(&g_ow.inv[p]);
+      g_ow.dig_cooldown[p] = kOwDigCooldownFrames;
+      if (OwMineLog())
+        printf("ow bomb f%u lit p%d at %d,%d\n", g_ow.clock, p, b->x, b->y);
+      return;
+    }
+  }
+}
+
 void OwPlayerEdit(int player) {
   StepThrows(player);
   OwSwing *swing = &g_ow.swing[player];
@@ -304,6 +379,11 @@ void OwPlayerEdit(int player) {
   int tx, ty;
   OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, (io_controller_hold1 & 8) != 0,
               (io_controller_hold1 & 4) != 0, player_current_power_up != 0, &tx, &ty);
+  if (OwInvSelectedItem(&g_ow.inv[player]) == kOwItemBomb) {
+    PlaceBomb(player, tx, ty);
+    g_ow.edit_mode[player] = kOwEditIdle;
+    return;
+  }
   if (OwItem(swing->item)->tool.kind == kToolMelee) {
     if (!swing->left)
       swing->left = OwItem(swing->item)->tool.swing_frames;

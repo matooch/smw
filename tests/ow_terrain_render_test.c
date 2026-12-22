@@ -35,8 +35,10 @@ static int Sample(int x, int y) {
 static void CheckMaterials(void) {
 	int frame = OwBlobFrame(OwBlobMask(0, 1, 1, 0, 0, 1, 0, 0), 700, 344);
 	for (material = kMatGrass; material < kMatCount; material++) {
-		const OwTerrainPackData *pack = OwTerrainPack(OwMatPackName(OwMatDrawOf(material)->pack));
-		CHECK(pack && pack->registry_id == material);
+		if (!OwNaturalMaterial(material)) continue;
+		int source = material == kMatCoal ? kMatIron : material;
+		const OwTerrainPackData *pack = OwTerrainPack(OwMatPackName(OwMatDrawOf(source)->pack));
+		CHECK(pack && pack->registry_id == source);
 		if (!pack) continue;
 		int visible = 0;
 		for (int y = 0; y < 16; y++) {
@@ -48,7 +50,9 @@ static void CheckMaterials(void) {
 				int r = (y & 7) ^ (word & 0x8000 ? 7 : 0);
 				int bit = 1 << ((x & 7) ^ (word & 0x4000 ? 0 : 7));
 				int c = !!(tile[2*r] & bit) + 2 * !!(tile[2*r+1] & bit) + 4 * !!(tile[16+r] & bit);
-				CHECK(row[x] == (c ? 0x8000 | pack->palette[c - 1] : 0));
+				uint16_t color = c ? pack->palette[c - 1] : 0;
+				if (material == kMatCoal) color = (color & 0x7bde) >> 1;
+				CHECK(row[x] == (c ? 0x8000 | color : 0));
 				visible += row[x] != 0;
 			}
 		}

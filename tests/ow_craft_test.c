@@ -1,6 +1,7 @@
 #include "test.h"
 #include "ow_craft.h"
 #include "ow_items.h"
+#include "ow_gen2.h"
 #include <string.h>
 
 // The recipe producing `out`, or 0 when the table has none.
@@ -24,6 +25,12 @@ TEST_MAIN(
 		for (int j = 0; j < 3 && r->in[j]; j++)
 			CHECK(OwItem(r->in[j])->kind != kKindNone);
 	}
+
+	memset(&v, 0, sizeof(v));
+	OwInvAdd(&v, kMatCoal);
+	OwInvAdd(&v, 33);
+	CHECK(Recipe(kOwItemBomb) && OwCraft(&v, Recipe(kOwItemBomb), BENCH_MASK));
+	CHECK(v.item[0] == kOwItemBomb && v.count[0] == 3 && !v.count[1]);
 
 	for (int id = kOwItemHammer; id <= kOwItemBoomerang; id++) {
 		const OwRecipe *r = Recipe(id);

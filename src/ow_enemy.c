@@ -102,6 +102,8 @@ bool OwToolAttack(uint8_t item, uint16_t *hits, OwToolRect box) {
     int x = (int16)(ci.r4 | ci.r10 << 8), y = (int16)(ci.r5 | ci.r11 << 8);
     if (x >= box.x + box.w || x + ci.r6 <= box.x || y >= box.y + box.h || y + ci.r7 <= box.y)
       continue;
+    if (item == kOwItemBomb && !OwInBlast(x + ci.r6 / 2 - (box.x + 32), y + ci.r7 / 2 - (box.y + 32)))
+      continue;
     int damage = OwSwingDamage(tool, hits, k);
     if (!damage)
       continue;

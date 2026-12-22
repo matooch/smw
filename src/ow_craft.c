@@ -1,6 +1,7 @@
 // Open-world recipes and pure crafting (ticket 038). Pure; see ow_craft.h.
 #include "ow_craft.h"
 #include "ow_items.h"
+#include "ow_gen2.h"
 
 // Item ids from the registry (src/ow_items.c); named here so the table reads clearly.
 enum { kItemDirt = 2, kItemStone = 3, kItemSand = 4, kItemClay = 6, kItemMud = 7,
@@ -34,6 +35,7 @@ const OwRecipe kOwRecipes[] = {
   { kOwItemCopperAxe + 2, 1, kStationBench, { kItemSilverBar, kItemStone }, { 2, 1 } },
   { kOwItemCopperShovel + 3, 1, kStationBench, { kItemGoldBar, kItemStone }, { 2, 1 } },
   { kOwItemCopperAxe + 3, 1, kStationBench, { kItemGoldBar, kItemStone }, { 2, 1 } },
+  { kOwItemBomb, 3, kStationBench, { kMatCoal, kItemIronBar }, { 1, 1 } },
   { kOwItemHammer, 1, kStationBench, { kItemIronBar }, { 2 } },
   { kOwItemBoomerang, 1, kStationBench, { kItemSilverBar }, { 2 } },
   { kOwItemCopperSword + 0, 1, kStationBench, { kItemCopperBar }, { 2 } },

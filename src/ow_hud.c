@@ -89,6 +89,35 @@ static void Hammer(const Canvas *c, int x, int y, int phase) {
     }
 }
 
+// Original 12x12 bomb icon. The fuse and highlights blink faster near detonation.
+static void BombArt(const Canvas *c, int x, int y, bool flash, bool dim) {
+  static const char art[][13] = {
+    "........ss.s", "......ff.ss.", ".....f..s.s.", "...#####....",
+    "..#+++++#...", ".#+**++++#..", "#+*+++++++#.", "#+++++++++#.",
+    "#+++++++++#.", ".#+++++++#..", "..#+++++#...", "...#####....",
+  };
+  for (int j = 0; j < 12; j++)
+    for (int i = 0; i < 12; i++) {
+      char v = art[j][i];
+      if (v == '.') continue;
+      uint32_t color = v == '#' ? OwItem(kOwItemBomb)->edge : v == '*' ? 0xffffffff :
+          v == 's' ? 0xffffce30 : v == 'f' ? 0xffb26424 : flash ? 0xffff4832 : OwItem(kOwItemBomb)->body;
+      Fill(c, x + i, y + j, 1, 1, dim ? DimColor(color) : color);
+    }
+}
+
+static void DrawBombs(const Canvas *c) {
+  for (int p = 0; p < (g_simultaneous_coop ? OwZoneSlots() : 1); p++)
+    for (int i = 0; i < kBombSlots; i++) {
+      const OwBomb *b = &g_ow.bombs[p].lit[i];
+      if (b->fuse <= 1) continue;
+      int x = (b->x - g_ow.window_x0) * 16 + 2 - (int16)mirror_current_layer1_xpos;
+      int y = (b->y - g_ow.window_y0) * 16 + 2 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+      if (x >= -c->offset && x <= 244 + c->offset && y >= 0 && y <= 212)
+        BombArt(c, x, y, (b->fuse / (b->fuse > 60 ? 12 : 4)) & 1, false);
+    }
+}
+
 static void DrawThrows(const Canvas *c, int p) {
   const OwThrows *t = &g_ow.throws[p];
   for (int i = 0; i < 2; i++) {
@@ -119,6 +148,10 @@ static void ToolArt(const Canvas *c, const OwItemDef *item, int x, int y, int di
   if (dim)
     for (int i = 0; i < 5; i++)
       colors[i] = DimColor(colors[i]);
+  if (item == OwItem(kOwItemBomb)) {
+    BombArt(c, x - 1, y - 10, false, dim);
+    return;
+  }
   if (item == OwItem(kOwItemBoomerang)) {
     Boomerang(c, x - 1, y - 10, 0, dim);
     return;
@@ -344,6 +377,7 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
 
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  DrawBombs(&c);
   if (count > 4)
     count = 4;
   for (int i = 0; i < count && first + i < 4; i++) {
@@ -589,7 +623,10 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
               &tx, &ty);
   int o = SelTile(tx, ty);
   uint32_t color;
-  if (SelSolid(o)) {
+  if (OwInvSelectedItem(v) == kOwItemBomb) {
+    if (o < 0 || SelSolid(o)) return;
+    color = 0xffa8d8f0;
+  } else if (SelSolid(o)) {
     if (g_ow.mine_left[p])
       color = 0xffffd23f;  // The mine's own gold, as the progress bar.
     else if (OwDigFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8),
