@@ -6,7 +6,7 @@
 
 enum { kMaxZones = 4 };
 typedef struct ZoneMeta {
-  uint8_t used, nslots, coop_ok, pad;
+  uint8_t used, nslots, coop_ok, arena;  // arena: as g_ow.arena.
   int8_t slot_player[4];
   int32_t wx[4], wy[4], x0, y0;
   uint32_t cursor;

@@ -80,10 +80,17 @@ typedef struct OwState {
   OwTown town;              // Residents of the village intersecting this zone.
   uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.
   uint8_t spr_hp[12];       // Enemy HP per normal sprite slot (ticket 053): set from OwEnemyBySprite when a slot becomes alive.
+  uint8_t arena;            // This zone is a boss room of the original game: its fight's slot in bosses + 1. 0 = the world (ticket 084b).
+  uint16_t arena_floor;     // Where its players came from and go back to: the lantern's column and floor row in the world,
+  int32_t arena_x;
+  uint16_t arena_px, arena_py;  // and the room's entrance, where a fall puts them back.
   uint32_t snap_head;       // Journal position, only so a snapshot carries it (ticket 107): see OwSaveLoad.
   OwWorldEdits edits;       // Stored edits, sparse (107). NOT in snapshots: they hold snap_head and a load seeks the journal to it. The window's own edits are in g_ram until OwFlushWindow.
 } OwState;
 extern OwState g_ow;
+
+// The level on the screen is the world. False in a boss room, where tiles, camera, sprites and picture are the original's.
+static inline bool OwWorldOn(void) { return g_ow.active && !g_ow.arena; }
 
 // World coordinates. Setting fails for invalid rows or a full mask.
 static inline bool OwStructSetNoBuild(int x, int y, bool on) {
@@ -92,7 +99,7 @@ static inline bool OwStructSetNoBuild(int x, int y, bool on) {
 
 static inline bool OwIsNoBuild(int x, int y) {
   int sx, sy;
-  return OwMaskHas(&g_ow.no_build, x, y) || OwFortAt(g_ow.seed, x, y, &sx, &sy);
+  return g_ow.arena || OwMaskHas(&g_ow.no_build, x, y) || OwFortAt(g_ow.seed, x, y, &sx, &sy);
 }
 
 // Public story API. Players are global 0..3, strongholds and keys are 1..7.

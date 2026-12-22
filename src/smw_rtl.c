@@ -294,7 +294,7 @@ int SmwOwZoomPct(void) {
 }
 
 static bool SmwOwZoomRoom(void) {
-  return g_ow.active && SmwOwZoomPct() < 100 && misc_game_mode == 0x14 && SmwCoopCanZoom();
+  return OwWorldOn() && SmwOwZoomPct() < 100 && misc_game_mode == 0x14 && SmwCoopCanZoom();
 }
 
 static bool CoopTimeUp(void) {
@@ -799,7 +799,9 @@ static void SmwActivateExtraPlayers(void) {
   memset(g_coop, 0, sizeof(g_coop));
   memset(g_spr_owner, 0, sizeof(g_spr_owner));
   memset(g_fire_owner, 0, sizeof(g_fire_owner));
-  for (int p = 1; p < g_simultaneous_players; ++p) {
+  int players = OwZoneSlots();  // Zones: only those who came along.
+  g_coop[0].zoned = players < g_simultaneous_players;
+  for (int p = 1; p < players; ++p) {
     uint8 power = CTX8(p, player_current_power_up), carry = CTX8(p, yoshi_carry_over_levels_flag);
     uint8 color = CTX8(p, yoshi_current_yoshi_color);
     SmwPlayerCtxClear(p);
@@ -928,7 +930,7 @@ static void SmwEndExtraPlayer(int p) {
       PlayerState00_LevelFinished(0xB, 1);
     return;
   }
-  if (p > 0 && timer_end_level && !g_level_ending) {
+  if (p > 0 && timer_end_level && !g_level_ending && !g_ow.arena) {
     g_level_ending = true;
     if (player_current_state != 9)
       CoopMoveFirstTo(p);
@@ -1871,7 +1873,7 @@ static bool SmwWideForegroundTile(int screen_x, int scroll, int y, uint16 *tile)
   } else {
     y &= 511;
   }
-  if (g_ow.active) {  // Ticket 104: outside the 27-row window the world shows, drawn from generation plus edits.
+  if (OwWorldOn()) {  // Ticket 104: outside the 27-row window the world shows, drawn from generation plus edits.
     // y is a level-table pixel row (the camera's top is table row 0, whatever world row that is); the table holds
     // rows 0..26 (432 px). Past them, read the world: world row y/16 + window_y0. Above world row 0 OwBeyondTile
     // answers air, so the backdrop shows; below the world no view reaches (the re-base clamps y0).
@@ -2120,7 +2122,7 @@ static void SmwDrawCoopHud(void) {
 }
 
 void SmwDrawPpuFrame(void) {
-  if (!g_ow.active)
+  if (!OwWorldOn())
     memset(g_ppu->spriteBank, 0, sizeof(g_ppu->spriteBank));
   SmwConfigureWideLayers(g_ppu);
   if (OwRenderConfigure(g_ppu))

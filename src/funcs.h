@@ -1242,6 +1242,7 @@ void Spr029_KoopaKid_WendyLemmy_03CCE2(uint8 k);
 void Spr029_KoopaKid_WendyLemmy_03CCE8(uint8 k, uint8 j);
 void Spr029_KoopaKid_WendyLemmy_03CDCF(uint8 k);
 void Spr029_KoopaKid_WendyLemmy_CheckMarioStomp(uint8 k);
+void Spr029_KoopaKid_WendyLemmy_Struck(uint8 k);
 void Spr029_KoopaKid_WendyLemmy_Draw(uint8 k);
 void Spr029_KoopaKid_WendyLemmy_State00_InPipe(uint8 k);
 void Spr029_KoopaKid_WendyLemmy_State01_Rising(uint8 k);

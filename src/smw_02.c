@@ -3083,7 +3083,7 @@ static void LoadWideLevelSprites(void) {
 }
 
 void ParseLevelSpriteList() {  // 02a7fc
-  if (g_ow.active)
+  if (OwWorldOn())
     return;
   if (counter_global_frames & 1)
     return;
@@ -3417,7 +3417,7 @@ void InitializeAllSpritesOnLevelLoad() {  // 02abf2
 }
 
 void LoadSpritesOnLevelLoad() {  // 02ac5c
-  if (g_ow.active)
+  if (OwWorldOn())
     return;  // Open world: no level sprites.
   if (misc_level_layout_flags & 1) {
     uint8 v5 = camera_layer1_scrolling_direction;

@@ -1896,7 +1896,7 @@ void HandleNormalSpriteLevelColl_019211(uint8 k) {  // 019211
   uint8 v3;
   PointU16 pt;
 
-  if (sprites_sprite_buoyancy_settings || g_ow.active) {  // Ticket 144: open-world water and lava act on sprites.
+  if (sprites_sprite_buoyancy_settings || OwWorldOn()) {  // Ticket 144: open-world water and lava act on sprites.
     uint8 v1 = flag_underwater_level;
     if (flag_underwater_level) {
 LABEL_13:

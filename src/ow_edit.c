@@ -177,7 +177,7 @@ static bool OwTorchSpot(int slot, int x, int y) {
 
 bool OwEditAllowed(int slot, int tx, int ty) {
   int x = g_ow.window_x0 + tx;
-  if (OwTileAt(x, ty) == kMatCastleStone) return false;
+  if (g_ow.arena || OwTileAt(x, ty) == kMatCastleStone) return false;
   if (OwFortWall(x, g_ow.window_y0 + ty)) return OwTorchSpot(slot, x, ty);
   OwVillage v = g_ow.window_y0 + ty > 200 ? OwOutpostAt(g_ow.seed, x) : OwVillageAt(g_ow.seed, x);
   return OwCanBuild(&g_ow.claims, OwZonePlayer(slot), &v, x, g_ow.window_y0 + ty);
