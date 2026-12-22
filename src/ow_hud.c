@@ -1,7 +1,9 @@
 // Open-world hotbar HUD (ticket 016). Not part of the ROM-free unit tests: it uses the menu's font and g_ow.
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "ow_hud.h"
+#include "ow_edit.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
 #include "ow_craft.h"
@@ -50,6 +52,35 @@ static void Number(const Canvas *c, int x, int y, int n, uint32_t color) {
 // Original icons (ticket 029; ticket 036): blocks and other flat items are a square in the
 // registry's body/edge colors (air draws nothing); power-up items are simple pictures from
 // Fill - no ROM art.
+static uint32_t DimColor(uint32_t col);
+
+// Original pixel art shared by the hotbar, crafting page and held tools.
+// The head moves from above the hand to below it, mirrored for left-facing players.
+static void ToolArt(const Canvas *c, const OwItemDef *item, int x, int y, int dir, int dx, int dy, bool dim) {
+  static const char heads[][8][9] = {
+    [kDigPick]   = {"####....", ".#++#...", "..#*+#..", "...#++#.", "....#+#.", ".....#+#", "......##", ".......#"},
+    [kDigShovel] = {"....####", "..##**+#", ".#++*++#", ".#+++++#", "..#+++#.", "...#++#.", "....##..", "........"},
+    [kDigAxe]    = {"...##...", "..#++#..", ".#++#.#.", "..#+++#.", "...#+++#", "...#++*#", "..#++*#.", "..####.."},
+  };
+  uint32_t colors[] = {0xff482718, 0xffdc9144, item->edge, item->body, 0xfffffadc};
+  if (dim)
+    for (int i = 0; i < 5; i++)
+      colors[i] = DimColor(colors[i]);
+  int steps = IntMax(dx, abs(dy));
+  for (int i = 0; i <= steps; i++) {
+    int sx = x + dir * (i * dx / steps), sy = y + i * dy / steps;
+    Fill(c, sx - 1, sy - 1, 3, 3, colors[0]);
+    Fill(c, sx, sy, 2, 1, colors[1]);
+  }
+  for (int r = 0; r < 8; r++)
+    for (int col = 0; col < 8; col++) {
+      char ch = heads[item->tool.dig_kind][r][col];
+      if (ch != '.')
+        Fill(c, x + dir * (dx + col - 3), y + dy + r - 4, 1, 1,
+             colors[ch == '#' ? 2 : ch == '+' ? 3 : 4]);
+    }
+}
+
 static void Icon(const Canvas *c, int x, int y, int item) {
   switch (item) {
     case kOwItemMushroom:  // Red cap over a white stalk.
@@ -69,6 +100,10 @@ static void Icon(const Canvas *c, int x, int y, int item) {
       break;
   }
   const OwItemDef *def = OwItem(item);
+  if (def->tool.dig_kind) {
+    ToolArt(c, def, x + 1, y + 10, 1, 6, -6, false);
+    return;
+  }
   if (def->kind == kKindNone)
     return;
   Fill(c, x, y, kIcon, kIcon, def->edge);
@@ -321,6 +356,10 @@ static void IconDim(const Canvas *c, int x, int y, int item) {
       break;
   }
   const OwItemDef *def = OwItem(item);
+  if (def->tool.dig_kind) {
+    ToolArt(c, def, x + 1, y + 10, 1, 6, -6, true);
+    return;
+  }
   if (def->kind == kKindNone)
     return;
   Fill(c, x, y, kIcon, kIcon, DimColor(def->edge));
@@ -444,6 +483,20 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
   const OwInv *v = &g_ow.inv[p];
   if (v->open || g_ow.dialogue.player[OwZonePlayer(p)].line || !SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9)
     return;  // The inventory screen is open, or the player is bubbled or dying.
+  if (OwToolSwingActive(p)) {
+    static const int8_t arc[][2] = {{3, -13}, {7, -11}, {11, -8}, {13, -4}, {13, 1}, {11, 7}};
+    const OwSwing *swing = &g_ow.swing[p];
+    const OwItemDef *item = OwItem(swing->item);
+    int phase = 6 * (item->tool.swing_frames - swing->left) / item->tool.swing_frames;
+    OwToolRect box = OwToolHitBox(p);
+    int dir = (*SmwPlayerCtxByte(p, &player_facing_direction) & 1) ? 1 : -1;
+    int x = box.x + (dir < 0 ? box.w : 0) - (int16)mirror_current_layer1_xpos;
+    int y = box.y + box.h / 2 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    Canvas canvas = {pixels, pitch, pixel_scale, (width - 256) / 2};
+    // Fill is unclipped. Keep the entire sweep inside the viewport.
+    if (x >= 18 - canvas.offset && x < 256 + canvas.offset - 18 && y >= 17 && y < 212)
+      ToolArt(&canvas, item, x, y, dir, arc[phase][0], arc[phase][1], false);
+  }
   int tx, ty;
   OwAimTarget(*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), *(uint16 *)SmwPlayerCtxByte(p, &player_ypos),
               (*SmwPlayerCtxByte(p, &player_facing_direction) & 1), (*SmwPlayerCtxByte(p, &io_controller_hold1) & 8) != 0,

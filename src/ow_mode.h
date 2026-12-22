@@ -11,6 +11,10 @@
 #include "ow_hp.h"
 #include "ow_store.h"
 
+typedef struct OwSwing {
+  uint8_t item, left;  // Latch the starting tool through hotbar changes.
+} OwSwing;
+
 // All open-world state outside g_ram. Saved with rollback states and co-op checkpoints
 // (OwSaveLoad) and folded into the gameplay hash (OwHash), only while active. Later
 // tickets add fields here. Fixed-size fields only; zero-initialised.
@@ -23,6 +27,7 @@ typedef struct OwState {
   OwHp hp[4];               // Per-player HP and armor (ticket 025). Filled by OwBoot; nothing calls it yet (026).
   uint16_t dig_cooldown[4];
   uint8_t edit_mode[4];     // Latched X action per player (kOwEdit*), cleared on release.
+  OwSwing swing[4];
   int32_t mine_x[4];        // World column of the tile being mined (ticket 037).
   uint8_t mine_y[4];        // Row of the tile being mined (ticket 037).
   uint8_t mine_left[4];     // Frames left to mine it; 0 = not mining.

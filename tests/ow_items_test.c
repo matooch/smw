@@ -4,7 +4,35 @@
 #include "ow_world.h"
 #include <string.h>
 
+static void TestTools(void) {
+	for (int id = 40; id <= 51; id++) {
+		const OwItemDef *item = OwItem(id);
+		int tier = id % 4 + 1;
+		CHECK(item->kind == kKindTool && item->max_stack == 1 && item->tool_tier == tier);
+		CHECK(item->tool.kind == kToolDig && item->tool.reach && item->tool.swing_frames);
+		for (int m = 0; m <= kOwItemIdMax; m++) {
+			int hard = OwItem(m)->hardness;
+			int gate = m >= 11 && m <= 14 ? m - 10 : 0;
+			int soft = m == 1 || m == 2 || (m >= 4 && m <= 8);
+			int wood = m == kMatStalk || m == kMatCap || m == kOwBench;
+			int expected = hard;
+			if (!hard || gate > (id >= 48 ? tier : 0))
+				expected = -1;
+			else if (id >= 48 && m <= 27) {
+				expected /= 1 + tier;
+				if (expected < 2) expected = 2;
+			} else if (id < 48 && (id < 44 ? soft : wood)) {
+				expected /= 1 + 2 * tier;
+				if (!expected) expected = 1;
+			}
+			CHECK(OwDigFrames(m, id) == expected);
+		}
+	}
+	CHECK(OwDigFrames(kMatStalk, 44) == 4 && OwDigFrames(kMatCap, 44) == 2);
+}
+
 TEST_MAIN(
+	TestTools();
 	// Blocks 1-3: the original tile ids keep today's map16 numbers and icon colors.
 	CHECK(OwItem(1)->kind == kKindBlock && OwItem(1)->map16 == 0x14A);
 	CHECK(OwItem(2)->kind == kKindBlock && OwItem(2)->map16 == 0x14E);
@@ -49,7 +77,7 @@ TEST_MAIN(
 	// Unknown ids (the gaps, above the table, 0) are kKindNone rows, never NULL.
 	CHECK(OwItem(0)->kind == kKindNone && OwItem(19)->kind == kKindNone && OwItem(23)->kind == kKindNone);
 	CHECK(OwItem(28)->kind == kKindNone && OwItem(31)->kind == kKindNone && OwItem(36)->kind == kKindNone);
-	CHECK(OwItem(47)->kind == kKindNone && OwItem(52)->kind == kKindNone && OwItem(255)->kind == kKindNone);
+	CHECK(OwItem(39)->kind == kKindNone && OwItem(52)->kind == kKindNone && OwItem(255)->kind == kKindNone);
 	CHECK(OwItem(255) != NULL);
 	// OwDigFrames (ticket 037): -1 when undiggable, otherwise hardness / (1 + pick tier), at least 2.
 	CHECK(OwDigFrames(kOwDirt, 0) == 8);          // Dirt, bare hands.

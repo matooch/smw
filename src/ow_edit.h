@@ -11,6 +11,11 @@ bool OwSetTile(int x, int y, uint16_t map16);
 // Per frame, with that player's context loaded: Y mines a solid aimed tile (ticket 037), X places a block on an
 // air one (latched on the first held frame, repeating every 12 frames).
 void OwPlayerEdit(int player);
+
+// Window pixels, half-open bounds. Empty outside the swing.
+typedef struct OwToolRect { int x, y, w, h; } OwToolRect;
+bool OwToolSwingActive(int player);
+OwToolRect OwToolHitBox(int player);
 // Ticket 037: cancel player's mine (a hit or a death does it; the player code calls this with the player loaded).
 void OwMineCancel(int player);
 

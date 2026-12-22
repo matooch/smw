@@ -10,7 +10,10 @@ int OwPrice(uint8_t item, bool sell) {
     [16] = 12, 32, 24,                // power-ups
     [24] = 16, 24, 6, 6,              // crafted blocks
     [32] = 12, 20, 32, 48,            // bars
-    [48] = 30, 50, 80, 120,           // picks
+    [kOwItemCopperShovel] = 30, 50, 80, 120,
+    [kOwItemCopperAxe] = 30, 50, 80, 120,
+    [kOwItemCopperPick] = 30, 50, 80, 120,
+    [kMatStalk] = 4, [kMatCap] = 2,
   };
   int buy = item <= kOwItemIdMax ? prices[item] : 0;
   return sell ? buy / 2 : buy;

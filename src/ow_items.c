@@ -6,6 +6,17 @@
 // path B packs replace them (070b). The game makes every registry map16 collide as solid cement (LmHook_Modify...). Icon colors are original rectangle art
 // (ticket 029): body over a darker edge; the HUD's grass icon adds its dirt band.
 #include "ow_items.h"
+#include "ow_gen2.h"
+
+#define MAT(id) (UINT64_C(1) << (id))
+#define SOFT (MAT(kMatGrass) | MAT(kMatDirt) | MAT(kMatSand) | MAT(kMatGravel) | \
+              MAT(kMatClay) | MAT(kMatMud) | MAT(kMatSnow))
+#define WOOD (MAT(kMatStalk) | MAT(kMatCap) | MAT(24) | MAT(kMatPlank) | MAT(kMatDoor) | \
+              MAT(kMatBed) | MAT(kMatChest) | MAT(kMatVillageBench))
+// Preserve the pick bonus on all previously mineable blocks, including the crafted blocks.
+#define PICK (SOFT | MAT(kMatStone) | MAT(kMatIce) | MAT(kMatCopper) | MAT(kMatIron) | \
+              MAT(kMatSilver) | MAT(kMatGold) | MAT(kMatGem) | MAT(24) | MAT(25) | MAT(26) | MAT(27))
+#define DIG(type, mask) { kToolDig, type, 16, 12, 0, 0, mask }
 
 // The row for ids with no item: empty name, nothing stackable, no colors, nothing drawable.
 static const OwItemDef kNone = { "", kKindNone, 0, 0, 0, 0, 0, 0, 0 };
@@ -51,32 +62,38 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [37] = kNone,
   [38] = kNone,
   [39] = kNone,
-  [40] = kNone,
-  [41] = kNone,
-  [42] = kNone,
-  [43] = kNone,
-  [44] = kNone,
-  [45] = kNone,
-  [46] = kNone,
-  [47] = kNone,
-  [48] = { "COPPER PICK", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u },
-  [49] = { "IRON PICK", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u },
-  [50] = { "SILVER PICK", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u },
-  [51] = { "GOLD PICK", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u },
+  [40] = { "COP. SHOVEL", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u, DIG(kDigShovel, SOFT) },
+  [41] = { "IRON SHOVEL", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u, DIG(kDigShovel, SOFT) },
+  [42] = { "SIL. SHOVEL", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u, DIG(kDigShovel, SOFT) },
+  [43] = { "GOLD SHOVEL", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u, DIG(kDigShovel, SOFT) },
+  [44] = { "COPPER AXE", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u, DIG(kDigAxe, WOOD) },
+  [45] = { "IRON AXE", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u, DIG(kDigAxe, WOOD) },
+  [46] = { "SILVER AXE", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u, DIG(kDigAxe, WOOD) },
+  [47] = { "GOLD AXE", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u, DIG(kDigAxe, WOOD) },
+  [48] = { "COPPER PICK", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u, DIG(kDigPick, PICK) },
+  [49] = { "IRON PICK", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u, DIG(kDigPick, PICK) },
+  [50] = { "SILVER PICK", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u, DIG(kDigPick, PICK) },
+  [51] = { "GOLD PICK", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u, DIG(kDigPick, PICK) },
+  [52] = kNone, [53] = kNone, [54] = kNone, [55] = kNone,
+  [56] = kNone, [57] = kNone, [58] = kNone,  // Protected village structures.
+  [kMatStalk] = { "STALK", kKindMaterial, 99, 12, 0, 0, 0, 0xfff0d998u, 0xffaa7946u },
+  [kMatCap] = { "CAP", kKindMaterial, 99, 8, 0, 0, 0, 0xffed5748u, 0xff913635u },
 };
 
 const OwItemDef *OwItem(uint8_t id) {
   return id <= kOwItemIdMax ? &kTable[id] : &kNone;
 }
 
-// Ticket 037: bare hands are tool tier 0; only kKindTool items carry a tier.
 int OwDigFrames(uint8_t block, uint8_t selected_item) {
-  const OwItemDef *b = OwItem(block);
-  if (!b->hardness)
+  const OwItemDef *b = OwItem(block), *item = OwItem(selected_item);
+  const OwToolDef *tool = &item->tool;
+  int pick = tool->dig_kind == kDigPick ? item->tool_tier : 0;
+  if (!b->hardness || b->tool_tier > pick)
     return -1;
-  uint8_t tier = OwItem(selected_item)->kind == kKindTool ? OwItem(selected_item)->tool_tier : 0;
-  if (b->tool_tier > tier)
-    return -1;
-  int frames = b->hardness / (1 + tier);
-  return frames < 2 ? 2 : frames;
+  if (block >= 64 || !(tool->fast_on & MAT(block)))
+    return b->hardness;
+  // Specialists beat same-tier picks even on soft blocks where picks hit their two-frame floor.
+  int frames = b->hardness / (1 + (pick ? pick : 2 * item->tool_tier));
+  int minimum = pick ? 2 : 1;
+  return frames < minimum ? minimum : frames;
 }

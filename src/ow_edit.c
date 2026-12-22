@@ -193,11 +193,29 @@ static void OwPlace(int player, int tx, int ty) {
   }
 }
 
+bool OwToolSwingActive(int player) {
+  return g_ow.swing[player].left != 0;
+}
+
+OwToolRect OwToolHitBox(int player) {
+  if (!OwToolSwingActive(player))
+    return (OwToolRect){0};
+  int x = *(uint16 *)SmwPlayerCtxByte(player, &player_xpos);
+  int y = *(uint16 *)SmwPlayerCtxByte(player, &player_ypos);
+  int right = *SmwPlayerCtxByte(player, &player_facing_direction) & 1;
+  int reach = OwItem(g_ow.swing[player].item)->tool.reach;
+  int center = y + (*SmwPlayerCtxByte(player, &player_current_power_up) ? 16 : 24);
+  return (OwToolRect){right ? x + 14 : x + 2 - reach, center - 8, reach, 16};
+}
+
 void OwPlayerEdit(int player) {
+  OwSwing *swing = &g_ow.swing[player];
+  if (swing->left && !--swing->left)
+    swing->item = 0;
   if (g_ow.dig_cooldown[player])
     g_ow.dig_cooldown[player]--;
   if (player_current_state) {  // Hurt or dying: the mine is cancelled (the hurt path also clears it).
-    g_ow.mine_left[player] = 0;
+    OwMineCancel(player);
     g_ow.edit_mode[player] = kOwEditIdle;
     return;
   }
@@ -206,6 +224,9 @@ void OwPlayerEdit(int player) {
               (io_controller_hold1 & 4) != 0, player_current_power_up != 0, &tx, &ty);
   // A fresh Y press starts the mine; a running mine only continues (no restart on a re-run frame).
   if (io_controller_press1 & 0x40) {
+    uint8_t item = OwInvSelectedItem(&g_ow.inv[player]);
+    if (!g_ow.inv[player].open && OwItem(item)->kind == kKindTool)
+      *swing = (OwSwing){item, OwItem(item)->tool.swing_frames};
     if (OwMineStart(player, tx, ty))
       return;
     OwMineContinue(player, tx, ty);  // A press that cannot mine (air, undiggable) keeps the game's press.
@@ -225,5 +246,6 @@ void OwPlayerEdit(int player) {
 
 // Ticket 037: a hit cancels the mining of the hit player (loaded context, as in OwPlayerHurt).
 void OwMineCancel(int player) {
+  g_ow.swing[player] = (OwSwing){0};
   g_ow.mine_left[player] = 0;
 }

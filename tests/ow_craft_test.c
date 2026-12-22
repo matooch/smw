@@ -25,6 +25,21 @@ TEST_MAIN(
 			CHECK(OwItem(r->in[j])->kind != kKindNone);
 	}
 
+	// Each specialist tool takes two matching bars and one stone at a bench.
+	for (int id = 40; id <= 47; id++) {
+		const OwRecipe *r = Recipe(id);
+		CHECK(r && r->station == kStationBench);
+		if (!r) continue;
+		memset(&v, 0, sizeof(v));
+		v.item[0] = 32 + id % 4;
+		v.count[0] = 2;
+		v.item[1] = kOwStone;
+		v.count[1] = 1;
+		CHECK(!OwCraft(&v, r, FURNACE_MASK));
+		CHECK(OwCraft(&v, r, BENCH_MASK));
+		CHECK(OwInvCount(&v, id) == 1 && !OwInvCount(&v, kOwStone) && !OwInvCount(&v, 32 + id % 4));
+	}
+
 	// OwInvCount counts over all 32 slots, hotbar and bag together.
 	memset(&v, 0, sizeof(v));
 	v.item[0] = 3; v.count[0] = 5;
