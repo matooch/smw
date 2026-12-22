@@ -167,7 +167,8 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 084f | [Ludwig and Roy in their halls](084f-ludwig-and-roy.md) | 084e | Opus running |
 | 086a | [Stronghold 2, Spore keep: rooms 1-7](086a-spore-keep.md) | 085 | accepted, merged |
 | 086b | [Stronghold 3, Sunken fort: rooms 1-7](086b-sunken-fort.md) | 086a, 144 | accepted, merged |
-| 086c | [Stronghold 4, Cloud tower: floors 1-7](086c-cloud-tower.md) | 086b | Opus running |
+| 086c | [Stronghold 4, Cloud tower: floors 1-7](086c-cloud-tower.md) | 086b | accepted, merged |
+| 086d | [Lemmy moves into the Cloud tower](086d-cloud-tower-end.md) | 086c, 084b | Opus running |
 | 086 | Strongholds 2-4 (spore keep, sunken fort, cloud tower) | 085 | content — to write |
 | 087 | Strongholds 5-7 (haunted manor, ruined fortress, magma citadel) | 086 | content — to write |
 | 088 | Ghost houses and side strongholds (optional, puzzle-first, rewards) | 083, 084 | content — to write |
@@ -205,3 +206,4 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 165 | [Small known faults: tree crowns, prompts, double coins](165-small-faults.md) | 156, 162, 164 | accepted, merged |
 | 166 | [Raids that grow with the keys, and their captain](166-raids-by-keys.md) | 156, 160 | Codex queue |
 | 167 | [Dropping items, and the satchel after death](167-dropped-items.md) | 145, 160 | Codex queue |
+| 168 | [Star wells](168-star-wells.md) | 144, 086c | Codex queue |

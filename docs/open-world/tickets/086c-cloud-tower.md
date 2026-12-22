@@ -1,6 +1,6 @@
 # 086c — Stronghold 4, Cloud tower: floors 1-7
 
-Phase: 7 · Depends on: 086b · Branch: ow/086c-cloud-tower (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 086b · Branch: ow/086c-cloud-tower (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [STRONGHOLDS.md](../STRONGHOLDS.md) sections 2-4, 6 and 7 (Stronghold 4), [BIOME_SHEETS.md](../BIOME_SHEETS.md) (sky),
 [BALANCE.md](../BALANCE.md) for enemies.
