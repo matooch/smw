@@ -1,6 +1,6 @@
 # 156 — Each biome's own enemies
 
-Phase: 5 · Depends on: 144, 153, 154, 155 · Branch: ow/156-biome-enemy-tables · Status: Codex queue · Owner: Codex
+Phase: 5 · Depends on: 144, 153, 154, 155 · Branch: ow/156-biome-enemy-tables · Status: accepted, merged · Owner: Codex
 
 Tables: [BIOME_SHEETS.md](../BIOME_SHEETS.md) section 1. Rows (HP, damage, coins, drops): [BALANCE.md](../BALANCE.md) section 2.
 

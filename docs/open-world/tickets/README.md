@@ -186,14 +186,17 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 153 | [Every enemy's graphics available at once](153-enemy-graphics.md) | 141 | done, merged |
 | 154 | [Working stations, placeable blocks, enemy damage](154-working-stations.md) | 141 | accepted, merged |
 | 155 | [The full item list and recipe table](155-items-and-recipes.md) | 154 | accepted, merged |
-| 156 | [Each biome's own enemies](156-biome-enemy-tables.md) | 144, 153, 155 | Codex queue |
-| 147 | [Item icons](147-item-icons.md) | 146, 155 | Codex queue |
+| 156 | [Each biome's own enemies](156-biome-enemy-tables.md) | 144, 153, 155 | accepted, merged |
+| 147 | [Item icons](147-item-icons.md) | 146, 155 | accepted, merged |
 | 151 | [Armor mock-up for the owner](151-armor-mockup.md) | 146 | done; owner picks a look |
+| 148 | [Art for stations, furniture and doors](148-station-art.md) | 146, 147, 154 | Codex queue |
+| 149 | [Art for crops and tilled soil](149-crop-art.md) | 147, 162 | Codex queue |
 | 157 | [UI pass 1: audit, style, mock-ups of every screen](157-ui-design-pass.md) | 146 | done; owner picks a direction |
 | 158 | [UI pass 2: rebuild today's UI](158-ui-rebuild.md) | 157 approved, 145, 155 | waiting |
 | 159 | [UI pass 3: start screen, pause, settings, rebinding](159-ui-new-screens.md) | 158 | waiting |
 | 160 | [Villagers: personality, relationships, permanent death (R1-R3)](160-villager-lives.md) | 145, 146 | accepted, merged |
 | 161 | [Super Mario Biome as its own app (A1)](161-standalone-app.md) | 143, 145 | accepted, merged |
-| 162 | [Eating, planting and harvest (F1, F2, F4, F5)](162-farming-and-food.md) | 155 | Codex running |
+| 162 | [Eating, planting and harvest (F1, F2, F4, F5)](162-farming-and-food.md) | 155 | accepted, merged |
 | 163 | [Spike: Yoshis in the open world (F7)](163-spike-yoshi.md) | 145 | accepted; spike, code not merged |
 | 164 | [A livelier overworld: stacked hills, platforms, scenery](164-lively-overworld.md) | 144, 155 | accepted, merged |
+| 165 | [Small known faults: tree crowns, prompts, double coins](165-small-faults.md) | 156, 162, 164 | Codex queue |
