@@ -9,10 +9,11 @@ void OwFortBoot(void);  // After the saved world is in: the strongholds' tiles f
 void OwFortStep(void);  // Every in-level frame of every zone, after the window moved.
 bool OwFortInteract(int slot, uint8_t press);  // press: kOwActBreak, kOwActPlace. True if a part or fixture took it.
 void OwFortPush(int slot);     // The loaded player walks against push blocks.
+void OwFortBounce(int slot);   // The loaded player stands on a mushroom cap.
 bool OwFortNoSprint(void);     // The loaded player is inside: running is the top speed, and there is no take-off.
 bool OwFortRespawn(int slot);  // A death inside: marks the lantern or the apron as the way back.
 bool OwFortWarpCell(int player, int *x, int *floor);  // Takes the mark, as a world cell.
-int OwFortNext(void);  // The lowest stronghold whose boss lives, as an index, or -1.
+int OwFortNext(void);  // The lowest stronghold whose boss lives, as an index, or -1. One without a boss yet does not count.
 bool OwFortWall(int x, int y);  // World cell: it belongs to a stronghold or its apron, and is not a torch.
 
 #endif

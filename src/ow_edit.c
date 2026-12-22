@@ -588,7 +588,7 @@ void OwPlayerEdit(int player) {
     OwMineCancel(player);
     return;
   }
-  if (!g_ow.inv[player].open) OwFortPush(player);
+  if (!g_ow.inv[player].open) OwFortPush(player), OwFortBounce(player);
   Pound(player);
   if (player_current_power_up == 2 && timer_active_cape_spin) {
     CutFoliage(player, (OwToolRect){player_xpos - 16, player_ypos + 8, 48, 24});

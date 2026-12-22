@@ -64,6 +64,11 @@ static const OwEnemyDef kOwTableUnderground[] = {
 	{ kOwSprMontyMole, 4, 5, 2 },
 	{ kOwSprCharginChuck, 6, 8, 1 },
 };
+// Placed by hand in the strongholds, never spawned by chance (BALANCE).
+static const OwEnemyDef kOwPlaced[] = {
+	{ kOwSprParaGoomba, 2, 2, 0 },
+	{ kOwSprSumoBro, 10, 6, 0 },
+};
 #define OW_TABLE(a) { a, (int)(sizeof(a) / sizeof((a)[0])) }
 static const struct {
 	const OwEnemyDef *entries;
@@ -92,6 +97,8 @@ const OwEnemyDef *OwEnemyBySprite(uint8_t sprite)
 	for (int b = 0; b <= kOwBiomeCave; b++)
 		for (int i = 0; i < kTables[b].count; i++)
 			if (kTables[b].entries[i].sprite == sprite) return &kTables[b].entries[i];
+	for (int i = 0; i < (int)(sizeof(kOwPlaced) / sizeof(kOwPlaced[0])); i++)
+		if (kOwPlaced[i].sprite == sprite) return &kOwPlaced[i];
 	return NULL;
 }
 

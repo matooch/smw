@@ -19,8 +19,9 @@ int OwFortCount(void) { return kFortCount; }
 const OwFortDef *OwFortDefAt(int f) { return &kOwForts[f]; }
 
 // ---- Placement. One row per stronghold number: STRONGHOLDS.md section 3.1. Add the row with the room file.
-static const struct { OwBiomeId biome; int min, max, top, side; const char *name, *news; } kPlace[] = {
-  [1] = {kBiomeIdRootHollow, 150, 350, 165, 1, "Root fort", "Root key: things grow again."},
+static const struct { OwBiomeId biome; int min, max, top, side; bool stump; const char *name, *news; } kPlace[] = {
+  [1] = {kBiomeIdRootHollow, 150, 350, 165, 1, true, "Root fort", "Root key: things grow again."},
+  [2] = {kBiomeIdMushroomGrotto, 300, 600, 215, -1, false, "Spore keep", "Spore key: comfort returns."},
 };
 
 // The stump never touches a village. It also avoids kingdom regions, with their giant mushrooms, while `picky`.
@@ -36,36 +37,78 @@ static bool Known(int number) { return number > 0 && number < (int)(sizeof(kPlac
 const char *OwFortName(int number) { return Known(number) ? kPlace[number].name : NULL; }
 const char *OwFortNews(int number) { return Known(number) ? kPlace[number].news : NULL; }
 
-static OwFortSite Place(uint64_t seed, int f) {
+// Memoize only pure results, as in ow_village.c.
+static struct { OwFortSite site[kFortCount]; uint16_t place[kFortMax]; uint64_t seed; bool valid; } g_sites;
+
+// Candidate i: this side, the other side, then this side in a kingdom region: at most 80 of 600 columns are a village there.
+static OwFortSite Candidate(uint64_t seed, int f, int i) {
   int n = kOwForts[f].number;
   int side = (OwHash3(seed + 82, 0, 0) & 1 ? 1 : -1) * kPlace[n].side;
-  OwFortSite s = {0};
-  // This side, the other side, then this side in a kingdom region: at most 80 of 600 columns are a village there.
-  for (int i = 0; i < 600; i++) {
-    int d = kPlace[n].min + (int)(OwHash3(seed + 82, n, i) % (uint32_t)(kPlace[n].max - kPlace[n].min + 1));
-    s.left = kStart + (i / 200 == 1 ? -side : side) * d - kOwBiomePocketW / 2;
-    s.top = kPlace[n].top;
-    s.x = s.left + kSheet, s.y = s.top + kSheetTop;
-    s.stump = s.x - 5;
-    if (StumpFits(seed, s.stump, i < 400))
-      break;
-  }
-  s.biome = kPlace[n].biome;
-  s.ground = OwSurface2(seed, s.stump);
+  int d = kPlace[n].min + (int)(OwHash3(seed + 82, n, i) % (uint32_t)(kPlace[n].max - kPlace[n].min + 1));
+  OwFortSite s = {.left = kStart + (i / 200 == 1 ? -side : side) * d - kOwBiomePocketW / 2, .top = kPlace[n].top, .biome = kPlace[n].biome};
+  s.x = s.left + kSheet, s.y = s.top + kSheetTop;
+  s.stump = s.x - 5;
   return s;
 }
 
-// Memoize only pure results, as in ow_village.c.
-const OwFortSite *OwFortSiteAt(uint64_t seed, int f) {
-  static OwFortSite sites[kFortCount];
-  static uint64_t have;
-  static bool valid;
-  if (!valid || have != seed) {
-    for (int i = 0; i < kFortCount; i++)
-      sites[i] = Place(seed, i);
-    have = seed, valid = true;
+// The strongholds before it stand already: their rectangles must not meet.
+static bool Fits(uint64_t seed, int f, int i, const OwFortSite *s) {
+  for (int k = 0; k < f; k++) {
+    const OwFortSite *o = &g_sites.site[k];
+    if (s->left < o->left + kOwBiomePocketW && o->left < s->left + kOwBiomePocketW &&
+        s->top < o->top + kOwBiomePocketH && o->top < s->top + kOwBiomePocketH)
+      return false;
   }
-  return &sites[f];
+  return !kPlace[kOwForts[f].number].stump || StumpFits(seed, s->stump, i < 400);
+}
+
+const OwFortSite *OwFortSiteAt(uint64_t seed, int f) {
+  if (!g_sites.valid || g_sites.seed != seed) {
+    g_sites.seed = seed, g_sites.valid = true;
+    for (int k = 0; k < kFortCount; k++) {
+      OwFortSite *s = &g_sites.site[k];
+      int i = g_sites.place[k] - 1;
+      if (i >= 0)
+        *s = Candidate(seed, k, i);
+      for (i = i < 0 ? 0 : kFortPlaces; i < kFortPlaces; i++)
+        if (*s = Candidate(seed, k, i), Fits(seed, k, i, s))
+          break;
+      s->ground = OwSurface2(seed, s->stump);
+    }
+  }
+  return &g_sites.site[f];
+}
+
+bool OwFortSetPlaces(const uint16_t place[kFortMax]) {
+  if (!memcmp(g_sites.place, place, sizeof(g_sites.place)))
+    return false;
+  memcpy(g_sites.place, place, sizeof(g_sites.place));
+  g_sites.valid = false;
+  return true;
+}
+
+static int Floor(int v, int step) { return v / step * step - (v % step < 0 ? step : 0); }
+
+int OwFortChoose(uint64_t seed, int f, int (*edits)(int x0, int y0, int x1, int y1)) {
+  int best = 0, least = 0;
+  OwFortSiteAt(seed, 0);  // The ones before it are in g_sites.
+  for (int i = 0; i < kFortPlaces; i++) {
+    OwFortSite s = Candidate(seed, f, i);
+    if (!Fits(seed, f, i, &s))
+      continue;
+    // Its rectangle also takes the biome from every pocket cell it touches (OwPocketOrigin).
+    int x0 = Floor(s.left, kOwBiomePocketW), y0 = Floor(s.top, kOwBiomePocketH), n = 0;
+    if (edits)
+      n = edits(x0, y0, Floor(s.left + kOwBiomePocketW - 1, kOwBiomePocketW) + kOwBiomePocketW - 1,
+                Floor(s.top + kOwBiomePocketH - 1, kOwBiomePocketH) + kOwBiomePocketH - 1);
+    if (edits && kPlace[kOwForts[f].number].stump)
+      n += edits(s.stump - 6, OwSurface2(seed, s.stump) - 12, s.stump + 6, y0 - 1);
+    if (!best || n < least)
+      best = i + 1, least = n;
+    if (!least)
+      break;
+  }
+  return best ? best : 1;
 }
 
 const OwFortSite *OwFortRect(uint64_t seed, int x, int y) {
@@ -99,6 +142,8 @@ static int ShaftBottom(const OwFortSite *s, const OwFortDef *d) { return s->y + 
 
 bool OwFortShaft(uint64_t seed, int x, int y) {
   for (int f = 0; f < kFortCount; f++) {
+    if (!kPlace[kOwForts[f].number].stump)
+      continue;
     const OwFortSite *s = OwFortSiteAt(seed, f);
     int dx = x < s->stump ? s->stump - x : x - s->stump;
     if (y < s->ground ? dx <= kStumpWall && y >= s->ground - kStumpHigh - 1 : dx <= 3 && y <= ShaftBottom(s, &kOwForts[f]))
@@ -142,27 +187,33 @@ static int StumpTile(uint64_t seed, const OwFortSite *s, const OwFortDef *d, int
   return up <= 3 ? kMatBackWall : kMatPlank;  // Doorways on both sides.
 }
 
+// A gate that keeps players out by itself: the way out of the boss's room, and the last gate while his fight is missing.
+static bool ShutGate(int f, int room) { return room == kOwForts[f].rooms || OwFortBossRoom(f, room); }
+
 void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]) {
   int x0 = cx * kOwChunk, y0 = cy * kOwChunk;
   for (int f = 0; f < kFortCount; f++) {
     const OwFortSite *s = OwFortSiteAt(seed, f);
     const OwFortDef *d = &kOwForts[f];
-    if (x0 > s->x + d->w || x0 + kOwChunk <= s->x - kFortApron - 4 || y0 > s->y + d->h || y0 + kOwChunk <= s->ground - 12)
+    bool stump = kPlace[d->number].stump;
+    if (x0 > s->x + d->w || x0 + kOwChunk <= s->x - kFortApron - 4 || y0 > s->y + d->h ||
+        y0 + kOwChunk <= (stump ? s->ground - 12 : s->y))
       continue;
     for (int r = 0; r < kOwChunk; r++)
       for (int c = 0; c < kOwChunk; c++) {
         int x = x0 + c, y = y0 + r, sx = x - s->x, sy = y - s->y, t = -1;
         if ((unsigned)sx < d->w && (unsigned)sy < d->h) {
-          t = d->map[sy][sx] == '#' ? kMatCastleStone : kMatAir;
+          char c = d->map[sy][sx];
+          t = c == '#' ? kMatCastleStone : c == 'o' ? kMatCoin : c == '?' ? kMatCoinBlock : kMatAir;
           for (int i = 0; t == kMatAir && i < d->room[d->rooms - 1].first + d->room[d->rooms - 1].count; i++) {
             const OwFortPart *p = &d->parts[i];
             bool two = p->kind == kFortDoor || p->kind == kFortLock;
-            two |= p->kind == kFortGate && OwFortBossRoom(f, OwFortRoomAt(f, p->x, p->y));  // The way out of the boss's room.
-            bool solid = two || p->kind == kFortSwitch || p->kind == kFortPush;
+            two |= p->kind == kFortGate && ShutGate(f, OwFortRoomAt(f, p->x, p->y));
+            bool solid = two || p->kind == kFortSwitch || p->kind == kFortPush || p->kind == kFortCap;
             if (solid && p->x == sx && (p->y == sy || (two && p->y == sy + 1)))
               t = kMatCastleStone;
           }
-        } else if (y < s->y + d->entry + 1) {
+        } else if (stump && y < s->y + d->entry + 1) {
           t = StumpTile(seed, s, d, x, y);
         }
         if (t < 0 && OnApron(d, sx, sy))
@@ -235,12 +286,12 @@ bool OwFortOn(const OwForts *s, int f, int room, int channel) {
 bool OwFortPartSolid(const OwForts *s, int f, int room, const OwFortPart *p) {
   bool done = OwFortDone(s, f, room), on = OwFortOn(s, f, room, p->channel);
   switch (p->kind) {
-  case kFortSwitch: case kFortPush: return true;
+  case kFortSwitch: case kFortPush: case kFortCap: return true;
   case kFortDoor: return !done && !on;
   case kFortBlock: return done ? p->a : on;
   case kFortTimed: return done || on;
   case kFortLock: return !done && !(s->save[f].locks >> p->b & 1);
-  case kFortGate: return !done && OwFortBossRoom(f, room);  // The way out. The fight itself shuts and opens the way in.
+  case kFortGate: return !done && ShutGate(f, room);  // The fight itself shuts and opens the way in.
   default: return false;  // Fixtures.
   }
 }
@@ -248,12 +299,41 @@ bool OwFortPartSolid(const OwForts *s, int f, int room, const OwFortPart *p) {
 bool OwFortCell(const OwForts *s, int f, int sx, int sy) {
   const OwFortDef *d = &kOwForts[f];
   if (OnApron(d, sx, sy))
-    return sy == d->entry + 1 || (sy == d->entry - 5 && (sx < -7 || sx > -3));
+    return sy == d->entry + 1 || (sy == d->entry - 5 && (!kPlace[d->number].stump || sx < -7 || sx > -3));  // Open under a shaft.
   if (d->map[sy][sx] == '#')
     return true;
   int push;
   const OwFortPart *p = OwFortPartAt(s, f, sx, sy, &push);
   return p && OwFortPartSolid(s, f, OwFortRoomAt(f, sx, sy), p);
+}
+
+bool OwFortCapAwake(const OwForts *s, int f, int room, const OwFortPart *cap) {
+  int push;
+  for (int x = cap->x - cap->a, i = 0; i < 2; i++) {
+    const OwFortPart *on = OwFortPartAt(s, f, x + i, cap->y - 1, &push);
+    if (on && on->kind == kFortPush)
+      return false;
+  }
+  return !cap->b || OwFortDone(s, f, room) || OwFortOn(s, f, room, cap->channel);
+}
+
+bool OwFortBounces(const OwForts *s, int f, int sx, int sy) {
+  int push;
+  const OwFortPart *p = OwFortPartAt(s, f, sx, sy, &push);
+  return p && p->kind == kFortCap && OwFortCapAwake(s, f, OwFortRoomAt(f, sx, sy), p);
+}
+
+int OwFortStalk(int f, int sx, int sy) {
+  const OwFortDef *d = &kOwForts[f];
+  int room = OwFortRoomAt(f, sx, sy);
+  if (room < 1)
+    return 0;
+  const OwFortRoom *r = &d->room[room - 1];
+  for (int y = sy; y > r->y && d->map[y][sx] != '#'; y--)
+    for (int i = r->first; i < r->first + r->count; i++)
+      if (d->parts[i].kind == kFortCap && d->parts[i].x == sx && d->parts[i].y == y - 1)
+        return 1 + d->parts[i].a;
+  return 0;
 }
 
 bool OwFortToggle(OwForts *s, int f, int room, const OwFortPart *p) {
@@ -302,7 +382,7 @@ bool OwFortMove(OwForts *s, int f, int room, int i, int dx, int dy, bool blocked
     return false;
   int x = u->push[i][0] + dx, y = u->push[i][1] + dy, push;
   // A block stays in its room and never rests in another part's cell, solid or not.
-  if (OwFortRoomAt(f, x, y) != room || OwFortCell(s, f, x, y) || OwFortPartAt(s, f, x, y, &push))
+  if (OwFortRoomAt(f, x, y) != room || kOwForts[f].map[y][x] == '?' || OwFortCell(s, f, x, y) || OwFortPartAt(s, f, x, y, &push))
     return false;
   u->push[i][0] = x, u->push[i][1] = y;
   u->dirty = 1;

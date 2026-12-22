@@ -52,7 +52,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   for (int i = 0; i < kFolkMax; i++) nfolk += d->folks.rec[i].used;
   size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
-             4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + 4 + (size_t)d->nregions * 8 + 4;
+             4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -141,6 +141,8 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   for (int i = 0; i < 4; i++, p += 2)
     memcpy(p, d->inv[i].acc, 2);
   Put(p, d->key_clock, 4), p += 4;
+  for (int i = 0; i < kFortMax; i++, p += 2)
+    Put(p, d->forts.place[i], 2);
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -226,6 +228,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 20) regions += kFortSaveBytes;
   size_t acc = regions;
   if (in[5] >= 21) regions += kOwAccBytes;
+  size_t places = regions;
+  if (in[5] >= 22) regions += kFortPlaceBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -342,6 +346,11 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   out->no_build.count = words;
   if (in[5] >= 20 && !OwFortGet(&out->forts, in + forts))
     return "bad stronghold";
+  if (in[5] == 20 || in[5] == 21)
+    out->forts.place[0] = OwFortChoose(seed, 0, NULL);
+  for (int i = 0; in[5] >= 22 && i < kFortMax; i++)
+    if ((out->forts.place[i] = Get(in + places + 2 * i, 2)) > (i < OwFortCount() ? kFortPlaces : 0))
+      return "bad stronghold place";
   if (in[5] >= 14) {
     const uint8_t *q = in + story;
     out->found = q[0], out->beaten = q[1], out->castle_open = q[2];

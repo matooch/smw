@@ -61,9 +61,10 @@ static OwVillage OutpostSite(uint64_t seed, int band)
 }
 
 // Memoize only pure generation results, as in ow_world.c.
+static struct { uint64_t seed; int band, valid; OwVillage site; } cache[4];
+void OwOutpostForget(void) { memset(cache, 0, sizeof(cache)); }
 static OwVillage BandSite(uint64_t seed, int band)
 {
-	static struct { uint64_t seed; int band, valid; OwVillage site; } cache[4];
 	int i = band & 3;
 	if (!cache[i].valid || cache[i].seed != seed || cache[i].band != band) {
 		cache[i].site = OutpostSite(seed, band);
