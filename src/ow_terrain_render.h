@@ -10,6 +10,10 @@ enum { kOwTerrainOutOfRange = 0xFF };  // A cell reader returns this outside the
 typedef int (*OwTerrainCellFn)(int tx, int ty);
 
 int OwTerrainRenderReady(void);  // Loads the generator v2 material packs once; 0 if assets/ow_terrain.dat is missing.
+// Optional fast path for a reader that stays stable until the next draw.
+// Call before each draw, including replays. Returns whether caching is enabled.
+int OwTerrainBeginDraw(OwTerrainCellFn cell);
+
 // n (1..16) pixels of world row wy starting at world pixel wx, all inside one 16x16 cell. out[i] is 0 (transparent) or
 // 0x8000 | BGR555. Returns 0 (out untouched) for air or unavailable art, else 1.
 int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *out);

@@ -1,4 +1,4 @@
-// Open-world BG1 extension. All scratch data is discarded between draws, including rollback replays.
+// Open-world BG1 extension. Clear per-draw lookup tables and revalidate composed cells even on rollback replays.
 #include "ow_render.h"
 #include "ow_level.h"
 #include "ow_mode.h"
@@ -31,10 +31,21 @@ static uint16_t CaveBackdrop(int x, int y) {
   return (uint16_t)((14 + d) | (12 + d) << 5 | (18 + d) << 10);  // 5-bit RGB, the order PpuDrawWholeLine reads.
 }
 
+// Air runs have no pack pixels. Cache their surface boundary per column for this draw.
+static struct { int x, row; } surface[64];
+static bool cache_enabled;
+
 // True when the cell's air is a cave: more than 2 rows below the surface of that column (ticket 118). Rows outside
 // the window are included, as in 104: Material reads the table inside and the world outside it.
 static bool CaveAir(OwTerrainCellFn cell, int tx, int ty) {
-  return !cell(tx, ty) && ty - OwSurface2(g_ow.seed, tx) > 2;
+  if (cell(tx, ty))
+    return false;
+  int i = tx & 63;
+  if (!cache_enabled || !surface[i].row || surface[i].x != tx) {
+    surface[i].x = tx;
+    surface[i].row = OwSurface2(g_ow.seed, tx);
+  }
+  return ty - surface[i].row > 2;
 }
 
 static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors, bool *in_front) {
@@ -72,6 +83,8 @@ bool OwRenderConfigure(Ppu *ppu) {
   const char *setting = getenv("SMW_OW_TERRAIN");
   if ((setting && !strcmp(setting, "0")) || !OwTerrainRenderReady())
     return false;
+  cache_enabled = OwTerrainBeginDraw(Material);
+  memset(surface, 0, sizeof(surface));
   memset(cells, 0, sizeof(cells));
   ppu->extTerrainRun = TerrainRun;
   ppu->fullWorldForeground = true;

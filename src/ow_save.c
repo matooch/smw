@@ -46,9 +46,10 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
 }
 
 size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
-  if (d->refill.count > kOwRefillN)
+  if (d->refill.count > kOwRefillN || d->chests.used > kChestMax)
     return 0;
-  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes + 4 + (size_t)d->nregions * 8 + 4;
+  size_t n = kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+             4 + d->chests.used * kChestBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
     return 0;
   uint8_t *p = out;
@@ -79,11 +80,24 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     const OwRefillEntry *e = &d->refill.e[i];
     Put(p, (uint32_t)e->x, 4), Put(p + 4, (uint32_t)e->y, 4), Put(p + 8, e->day, 4);
   }
+  Put(p, d->chests.used, 4), p += 4;
+  for (uint32_t i = 0; i < d->chests.used; i++, p += kChestBytes) {
+    const OwChest *c = &d->chests.entries[i];
+    Put(p, (uint32_t)c->x, 4), Put(p + 4, c->y, 4);
+    memcpy(p + 8, c->item, kChestSlots);
+    memcpy(p + 8 + kChestSlots, c->count, kChestSlots);
+  }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
   Put(p, Fnv(out, n - 4), 4);
   return n;
+}
+
+static bool RegionListFits(const uint8_t *in, size_t n, size_t pos) {
+  if (n < pos + 8) return false;
+  uint32_t count = Get(in + pos, 4);
+  return count <= 1u << 24 && n == pos + 8 + (size_t)count * 8;
 }
 
 const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out) {
@@ -98,16 +112,29 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     return "unknown save version";
   if (n < kHead + records + 4 * kInvBytes + 4 + 4)
     return "not an open-world save (or truncated)";
-  size_t refill_bytes = 0;
-  uint32_t refill_n = 0;
-  if (in[5] >= 11) {  // Ticket 132: the refill table sits between the raids and the region list.
-    refill_n = (uint32_t)Get(in + kHead + records + 4 * kInvBytes + 4, 4);
-    if (refill_n > kOwRefillN)
-      return "wrong size (truncated or damaged)";
-    refill_bytes = kOwRefillHeadBytes + (size_t)refill_n * kOwRefillEntryBytes;
+  size_t offset = kHead + records + 4 * kInvBytes;
+  uint32_t refill_n = 0, used = 0;
+  bool has_refill = in[5] >= 11;
+  // Both branches wrote v11. Prefer the integration branch's refill layout
+  // if its region list fits exactly, otherwise try the chest-only layout.
+  if (has_refill) {
+    refill_n = Get(in + offset + 4, 4);
+    if (in[5] == 11) {
+      size_t pos = offset + kOwRefillHeadBytes + (size_t)refill_n * kOwRefillEntryBytes;
+      has_refill = refill_n <= kOwRefillN && RegionListFits(in, n, pos);
+      if (!has_refill) refill_n = 0;
+    }
+    if (refill_n > kOwRefillN) return "too many refills";
+    if (has_refill) offset += kOwRefillHeadBytes + (size_t)refill_n * kOwRefillEntryBytes;
   }
-  uint32_t count = (uint32_t)Get(in + kHead + records + refill_bytes + 4 * kInvBytes, 4);
-  if (count > 1u << 24 || n != kHead + records + refill_bytes + 4 * kInvBytes + 4 + (size_t)count * 8 + 4)
+  size_t regions = offset;
+  if (in[5] >= 12 || (in[5] == 11 && !has_refill)) {
+    if (n < offset + 4) return "truncated tables";
+    used = Get(in + offset, 4);
+    if (used > kChestMax) return "too many chests";
+    regions += 4 + used * kChestBytes;
+  }
+  if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
     return "checksum mismatch";
@@ -147,7 +174,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwTalk *t = &talk->player[i];
       t->line = Get(q + 4, 2);
       t->cursor = Get(q + 6, 2);
-      if (t->line > (in[5] >= 9 ? kOwLiveLine : kOwSell) || t->cursor >= kOwSlots || ((t->line <= kOwTradeLine || t->line == kOwLiveLine) && t->cursor))
+      int last = in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
+      if (t->line > last || t->cursor >= kOwSlots || (!OwShopOpen(t->line) && t->cursor))
         return "bad dialogue line";
     }
     for (int i = 0; i < kOwTalkSites; i++, q += 8) {
@@ -183,7 +211,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     }
     out->raids.forced = Get(q, 4);
   }
-  if (in[5] >= 11) {
+  if (has_refill) {
     const uint8_t *q = in + kHead + records + 4 * kInvBytes;
     out->refill.day = (uint32_t)Get(q, 4), q += 8;
     for (uint32_t i = 0; i < refill_n; i++, q += 12) {
@@ -193,7 +221,26 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     }
     out->refill.count = refill_n;
   }
-  const uint8_t *p = in + kHead + records + refill_bytes + 4 * kInvBytes + 4;
+  out->chests.used = used;
+  for (uint32_t i = 0; i < used; i++) {
+    const uint8_t *q = in + offset + 4 + i * kChestBytes;
+    OwChest *c = &out->chests.entries[i];
+    c->x = (int32_t)Get(q, 4);
+    c->y = (int32_t)Get(q + 4, 4);
+    if ((uint32_t)c->y >= kOwWorldRows) return "bad chest row";
+    for (uint32_t j = 0; j < i; j++)
+      if (out->chests.entries[j].x == c->x && out->chests.entries[j].y == c->y)
+        return "duplicate chest";
+    memcpy(c->item, q + 8, kChestSlots);
+    memcpy(c->count, q + 8 + kChestSlots, kChestSlots);
+    for (int j = 0; j < kChestSlots; j++) {
+      int id = c->item[j], amount = c->count[j];
+      if ((!id != !amount) || amount > (id == kChestCoins ? kOwMaxStack : OwItem(id)->max_stack))
+        return "bad chest stack";
+    }
+  }
+  uint32_t count = Get(in + regions, 4);
+  const uint8_t *p = in + regions + 4;
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))
     return "out of memory";
   out->nregions = count;

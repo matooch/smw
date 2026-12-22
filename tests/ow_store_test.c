@@ -21,16 +21,36 @@ static uint32_t g_rng = 12345;
 static uint32_t Rand(void) { return g_rng = g_rng * 1664525u + 1013904223u; }
 
 static void Run(void) {
+  // Regenerate in reverse after cache eviction, crossing zero and chunk seams.
+  {
+    uint8_t surface[10000];
+    int count = 0, kinds[kMatEnd] = {0};
+    for (int i = 0; i < 10000; i++) {
+      int x = i - 5000;
+      int t = surface[i] = OwGenTile(1, x, OwSurface2(1, x) - 1);
+      if (OwFoliage(t)) {
+        CHECK(OwPassable(t));
+        kinds[t]++;
+        count++;
+      }
+    }
+    CHECK(kinds[kMatBush] && kinds[kMatPlant] && kinds[kMatTuft]);
+    CHECK(count <= 10000 / 3);
+    for (int i = 9999; i >= 0; i--) {
+      int x = i - 5000;
+      CHECK(surface[i] == OwGenTile(1, x, OwSurface2(1, x) - 1));
+    }
+  }
   // Script 19's surface. Cutting foliage leaves air and is reversible.
   {
     OwWorldEdits s = {0};
     int cuts = 0;
     for (int x = 0; x < 64; x++) {
       int y = OwSurface2(1, x) - 1;
-      if (!OwHasFoliage(&s, 1, x, y)) continue;
+      if (!OwFoliage(OwWorldTile(&s, 1, x, y))) continue;
       OwStoreSet(&s, x, y, kOwAir);
-      CHECK(!OwHasFoliage(&s, 1, x, y) && OwWorldTile(&s, 1, x, y) == kOwAir);
-      CHECK(OwStoreSeek(&s, 0) && OwHasFoliage(&s, 1, x, y));
+      CHECK(!OwFoliage(OwWorldTile(&s, 1, x, y)) && OwWorldTile(&s, 1, x, y) == kOwAir);
+      CHECK(OwStoreSeek(&s, 0) && OwFoliage(OwWorldTile(&s, 1, x, y)));
       cuts++;
     }
     CHECK(cuts > 0);

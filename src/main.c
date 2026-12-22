@@ -784,6 +784,23 @@ static bool OwScriptPad(uint32 *pad) {
     script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
   static unsigned tick;
   unsigned s = tick++ / 60 % 10;
+  if (script == 27) {  // Fresh world: open during the rollback check, empty four possible rows, close and reload.
+    *pad = 0;
+    if (tick == 310) *pad = 0x10;
+    if (tick >= 390 && tick <= 450 && tick % 10 == 0) *pad = tick % 20 ? 0x100 : 0x20;
+    if (tick == 470) *pad = 1;
+    if (tick == 350 || tick == 490) {
+      printf("ow chest t%u open %u records %u first stack %u\n", tick, g_ow.chests.menu[0].index,
+             g_ow.chests.table.used, g_ow.chests.table.entries[0].count[0]);
+      fflush(stdout);
+    }
+    if (tick == 490) {
+      OwSaveWrite();
+      printf("ow chest reload empty: %s\n", !g_ow.chests.menu[0].index && OwCheckChestSave() ? "ok" : "FAILED");
+      fflush(stdout);
+    }
+    return true;
+  }
   if (script == 19) {  // Fresh village, SMW_OW_KILL=700. Talk, claim, mine, walk left and try the neighbour.
     *pad = 0;
     if (tick < 100 || g_ow.town.count < 4) return true;
@@ -875,13 +892,23 @@ static bool OwScriptPad(uint32 *pad) {
     }
     return true;
   }
-  if (script == 17 || script == 18) {  // FINDVILLAGE: approach the trader, talk, hold right, then A and B.
+  if (script == 17 || script == 18 || script == 26) {  // FINDVILLAGE: approach the trader, talk, hold right, then A and B.
     const OwTalk *talk = &g_ow.dialogue.player[0];
     int x = (int16)*(uint16 *)(g_ram + 0x94), y = (int16)*(uint16 *)(g_ram + 0x96);
     *pad = 0;
-    if (tick >= 100 && tick < 400 && g_ow.town.count) {
-      int dx = (g_ow.town.left - g_ow.window_x0) * 16 + g_ow.town.actors[0].x - x;
+    // Script 26 starts by the smith with a copper pick, three iron bars and 40 coins.
+    int target = script == 26 ? 1 : 0;
+    if (tick >= 100 && tick < 400 && g_ow.town.count > target) {
+      int dx = (g_ow.town.left - g_ow.window_x0) * 16 + g_ow.town.actors[target].x - x;
       *pad = talk->line ? 0x80 : dx > 12 ? 0x80 : dx < -12 ? 0x40 : tick % 4 == 0 ? 0x10 : 0;
+    }
+    if (script == 26) {
+      if (tick == 410 || tick == 450 || tick == 680 || tick == 780) *pad = 0x100;
+      if (tick == 860) *pad = 1;
+      if (tick % 60 == 0)
+        printf("ow smith t%u: line %u coins %u tool %u bars %u\n", tick, talk->line, g_ow.coins[0],
+               g_ow.inv[0].item[0], g_ow.inv[0].count[1]), fflush(stdout);
+      return true;
     }
     if (script == 18) {  // Fresh world: confirm, buy, move to Sell, sell one, close.
       if (tick == 410 || tick == 450 || tick == 550 || tick == 680)
@@ -980,6 +1007,10 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = t >= 100 && t < 103 ? 0x200 : t >= 120 && t < 150 ? 1 : t >= 150 && t < 153 ? 0x200 : 0;
     if (t == 101 || t == 151)
       printf("ow adj t%u: mario x %d y %d\n", t, *(uint16 *)(g_ram + 0x94), *(uint16 *)(g_ram + 0x96));
+    return true;
+  }
+  if (script == 25) {  // Walk through a surface plant after a swing (equip 17 for cape instead).
+    *pad = tick < 140 ? 0 : tick % 20 < 2 ? 0x82 : 0x80;
     return true;
   }
   if (script == 23) {  // Fireball check (ticket 124, use SMW_OW_EQUIP=18): walk right, tap Y every 20 frames.

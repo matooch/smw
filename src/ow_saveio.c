@@ -290,6 +290,7 @@ void OwSaveBoot(void) {
     for (uint32_t i = 0; i < g_loaded.nregions; i++)
       SetHaveFile(g_loaded.regions[i][0], g_loaded.regions[i][1], true);
   }
+  g_ow.chests.table = g_loaded.chests;
   g_ow.claims = g_loaded.claims;
   g_ow.raids = g_loaded.raids;
   g_ow.refill = g_loaded.refill;  // Ticket 132: the coin block refill table comes back with the world (empty from a v10 save).
@@ -327,6 +328,7 @@ void OwSaveWrite(void) {
   d.xpos = *(uint16 *)SmwPlayerCtxByte(0, &player_xpos);
   d.ypos = *(uint16 *)SmwPlayerCtxByte(0, &player_ypos);
   d.clock = g_ow.clock;  // Ticket 049: the day/night clock saves with the world.
+  d.chests = g_ow.chests.table;
   d.claims = g_ow.claims;
   d.raids = g_ow.raids;
   d.refill = g_ow.refill;  // Ticket 132: the coin block refill table saves with the world.
@@ -375,6 +377,22 @@ void OwSaveWrite(void) {
   fprintf(stderr, "Open world: saved %llu stored edits + %u in the window (%u regions written, %u have files) to %s/, window %d,%d, pos %d,%d, p0 slots %dx%d %dx%d\n", (unsigned long long)g_ow.edits.count, (unsigned)np, (unsigned)written, (unsigned)g_nfiles, dir,
           d.window_x0, d.window_y0, d.xpos, d.ypos,
           d.inv[0].item[0], d.inv[0].count[0], d.inv[0].item[1], d.inv[0].count[1]);
+}
+
+bool OwCheckChestSave(void) {
+  char path[96];
+  WorldPath(path, sizeof(path));
+  size_t n;
+  uint8_t *bytes = ReadFile(path, &n);
+  OwSaveData d;
+  bool ok = bytes && !OwSaveParse(bytes, n, g_ow.seed, &d);
+  free(bytes);
+  if (!ok) return false;
+  ok = d.chests.used == 1 && !memcmp(&d.chests, &g_ow.chests.table, sizeof(d.chests));
+  for (int i = 0; i < kChestSlots; i++)
+    if (d.chests.entries[0].count[i]) ok = false;
+  OwSaveFree(&d);
+  return ok;
 }
 
 void OwSaveTick(void) {

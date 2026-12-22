@@ -16,6 +16,7 @@ void OwSaveBoot(void);                             // In OwBoot, before the leve
 void OwSaveBootDone(void);                         // In OwBoot, after the level loaded.
 bool OwSaveSpawn(uint16_t *x, uint16_t *y);        // In OwSpawnPlayer: the saved position, during OwBoot only.
 void OwSaveWrite(void);                            // Writes the file now (no-op unless in a level and not a joiner).
+bool OwCheckChestSave(void);  // Script 27: reload world.dat and check the emptied chest.
 void OwSaveTick(void);                             // Once per main loop pass: OwSaveWrite every 5 minutes.
 
 #endif

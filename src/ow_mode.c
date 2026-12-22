@@ -53,7 +53,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(sleeping); X(raids);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(raids);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -75,7 +75,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(sleeping); X(raids);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(raids);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -144,7 +144,8 @@ void OwBoot(void) {
   // SMW_OW_EQUIP=N: every player's equip slot starts as item N (debug, ticket 029).
   // Script 18 starts a fresh world at a trader with enough money for any offer.
   bool trade_script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 18;
-  if (getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 22)
+  int script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
+  if (script == 22 || (script == 25 && !getenv("SMW_OW_EQUIP")))
     OwInvAdd(&g_ow.inv[0], kOwItemCopperSword);
   if (getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 20) {
     OwInvAdd(&g_ow.inv[0], kOwItemHammer);
@@ -152,6 +153,12 @@ void OwBoot(void) {
   }
   if (getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21)
     OwInvAdd(&g_ow.inv[0], kOwItemBomb);
+  if (script == 26) {
+    OwInvAdd(&g_ow.inv[0], kOwItemCopperPick);
+    for (int i = 0; i < kOwUpgradeBars; i++)
+      OwInvAdd(&g_ow.inv[0], kOwIronBar);
+    g_ow.coins[0] = 40;
+  }
   if (trade_script)
     g_ow.coins[0] = 150;
   if (getenv("SMW_OW_GIVE"))
@@ -198,8 +205,22 @@ void OwBoot(void) {
     g_ow.spawn_x = outpost.houses[0].left + 2;
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     printf("ow outpost: spawn column %d floor %d huts %d\n", g_ow.spawn_x, outpost.floor, outpost.count);
-  } else if (settle || trade_script || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
+  } else if (settle || trade_script || script == 27 || script == 26 || (getenv("SMW_OW_FINDVILLAGE") && atoi(getenv("SMW_OW_FINDVILLAGE")))) {
     g_ow.spawn_x = OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
+    if (script == 27) {
+      OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
+      for (int i = 0; i < v.count; i++) {
+        int x = v.houses[i].right - 3;
+        if (OwGenTile(g_ow.seed, x, v.floor - 1) == kOwChest) {
+          g_ow.spawn_x = x - 1;
+          break;
+        }
+      }
+    }
+    if (script == 26) {
+      OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
+      g_ow.spawn_x = v.houses[1].left + 2;
+    }
     if (settle) {
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
       for (int x = v.left + 600; v.count < 4; x += 600)
@@ -605,6 +626,45 @@ static bool OwAtBed(void) {
   return false;
 }
 
+static bool ChestInput(int player, int slot, bool open, uint8_t press) {
+  OwChests *s = &g_ow.chests;
+  OwChestMenu *m = &s->menu[player];
+  if (player_current_state || misc_game_mode != 20) {
+    *m = (OwChestMenu){0};
+    return false;
+  }
+  if (!m->index && !open) return false;
+  int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
+  int row = ((int16)player_ypos + 32) >> 4;
+  if (!m->index) {
+    for (int dy = -1; dy <= 0; dy++)
+      for (int dx = -1; dx <= 1; dx++) {
+        int x = col + dx, y = g_ow.window_y0 + row + dy;
+        if (OwTileAt(x, row + dy) != kOwChest || !OwChestAccess(&g_ow.claims, player, g_ow.seed, x, y))
+          continue;
+        OwChest *c = OwChestOpen(&s->table, g_ow.seed, x, y);
+        if (c) m->index = c - s->table.entries + 1;
+        return true;
+      }
+    return false;
+  }
+  OwChest *c = &s->table.entries[m->index - 1];
+  OwInv *v = &g_ow.inv[slot];
+  int y = c->y - g_ow.window_y0;
+  bool confirm = io_controller_press2 & 0x80;
+  if (((press & 0x80) && !confirm) || abs(c->x - col) > 1 || y < row - 1 || y > row ||
+      OwTileAt(c->x, y) != kOwChest || !OwChestAccess(&g_ow.claims, player, g_ow.seed, c->x, c->y)) {
+    *m = (OwChestMenu){0};
+    v->quiet = 1;
+  } else {
+    if (press & 3) m->side = press & 1;
+    int n = m->side ? kOwSlots : kChestSlots;
+    m->row = (m->row + n + (press >> 2 & 1) - (press >> 3 & 1)) % n;
+    if (confirm) OwChestMove(c, v, &g_ow.coins[slot], m->side, m->row);
+  }
+  return true;
+}
+
 void OwPlayerInput(int p) {
   g_ow.bombs[p].pending = 0;
   if (OwBlastHitsPlayer())
@@ -622,6 +682,12 @@ void OwPlayerInput(int p) {
   const char *kill_frame = getenv("SMW_OW_KILL");
   if (kill_frame && player == 0 && misc_game_mode == 20 && snes_frame_counter == strtoul(kill_frame, NULL, 10))
     DamagePlayer_Kill();
+  if (ChestInput(player, p, !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && (press & 8), press)) {
+    g_ow.mine_held[p] = 0;
+    player_xspeed = player_yspeed = 0;
+    io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+    return;
+  }
   // Ticket 126 (VILLAGES.md §2/§7): at night, a player on or next to a bed who presses Up sleeps; while
   // sleeping the input is ignored and any button press wakes them. When every player in the zone sleeps, the
   // clock jumps to dawn - the next multiple of kOwDayFrames, where the phase is 0 and OwIsNight is false -
@@ -674,7 +740,7 @@ void OwPlayerInput(int p) {
         *talk = (OwTalk){0};
         v->quiet = 1;
       }
-    } else if (talk->line == kOwBuy || talk->line == kOwSell) {
+    } else if (OwShopOpen(talk->line)) {
       if ((press & 0x80) && !(io_controller_press2 & 0x80)) {
         *talk = (OwTalk){0};
         v->quiet = 1;
@@ -685,7 +751,7 @@ void OwPlayerInput(int p) {
                      OwIsResident(player, g_ow.town.left));
       }
     } else if ((press | io_controller_press2) & 0x80) {
-      if (talk->line == kOwTradeLine && !(io_controller_press2 & 0x80))
+      if ((talk->line == kOwTradeLine || talk->line == kOwUpgradeLine) && !(io_controller_press2 & 0x80))
         *talk = (OwTalk){0};
       else
         OwTalkAdvance(talk);

@@ -592,23 +592,29 @@ void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, bool replay, int 
   RunRound(&r, replay);
 }
 
+static size_t SharedBytes(void) {
+  return sizeof(g_ow.chests) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) + sizeof(g_ow.refill);
+}
+
 void OwZonesSave(ByteArray *out) {
   Initialize();
   uint8_t *images[4];
   for (int z = 0; z < kMaxZones; z++) images[z] = g_blob[z].data;
-  ByteArray_Resize(out, OwZoneBytes(&M, g_blob[0].size) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) + sizeof(g_ow.refill));
+  ByteArray_Resize(out, OwZoneBytes(&M, g_blob[0].size) + SharedBytes());
   OwZoneTransfer(&M, images, g_blob[0].size, out->data, false);
-  memcpy(out->data + OwZoneBytes(&M, g_blob[0].size), &g_ow.raids, sizeof(g_ow.raids));
-  memcpy(out->data + out->size - sizeof(g_ow.claims), &g_ow.claims, sizeof(g_ow.claims));
-  memcpy(out->data + out->size - sizeof(g_ow.claims) - sizeof(g_ow.dialogue), &g_ow.dialogue, sizeof(g_ow.dialogue));
-  memcpy(out->data + out->size - sizeof(g_ow.refill), &g_ow.refill, sizeof(g_ow.refill));
+  uint8_t *p = out->data + OwZoneBytes(&M, g_blob[0].size);
+  memcpy(p, &g_ow.chests, sizeof(g_ow.chests)); p += sizeof(g_ow.chests);
+  memcpy(p, &g_ow.raids, sizeof(g_ow.raids)); p += sizeof(g_ow.raids);
+  memcpy(p, &g_ow.dialogue, sizeof(g_ow.dialogue)); p += sizeof(g_ow.dialogue);
+  memcpy(p, &g_ow.claims, sizeof(g_ow.claims)); p += sizeof(g_ow.claims);
+  memcpy(p, &g_ow.refill, sizeof(g_ow.refill));
 }
 
 void OwZonesLoad(const ByteArray *in) {
   uint8_t *images[4];
   if (in->size < sizeof(M)) exit(1);
   memcpy(&M, in->data, sizeof(M));
-  if (in->size != OwZoneBytes(&M, g_blob[0].size) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) + sizeof(g_ow.refill) || !OwStoreSeek(&g_ow.edits, M.head)) {
+  if (in->size != OwZoneBytes(&M, g_blob[0].size) + SharedBytes() || !OwStoreSeek(&g_ow.edits, M.head)) {
     fprintf(stderr, "Open world: invalid zone snapshot or expired journal position\n");
     exit(1);
   }
@@ -617,10 +623,12 @@ void OwZonesLoad(const ByteArray *in) {
     images[z] = g_blob[z].data;
   }
   OwZoneTransfer(&M, images, g_blob[0].size, in->data, true);
-  memcpy(&g_ow.raids, in->data + OwZoneBytes(&M, g_blob[0].size), sizeof(g_ow.raids));
-  memcpy(&g_ow.claims, in->data + in->size - sizeof(g_ow.claims), sizeof(g_ow.claims));
-  memcpy(&g_ow.dialogue, in->data + in->size - sizeof(g_ow.claims) - sizeof(g_ow.dialogue), sizeof(g_ow.dialogue));
-  memcpy(&g_ow.refill, in->data + in->size - sizeof(g_ow.refill), sizeof(g_ow.refill));
+  uint8_t *p = in->data + OwZoneBytes(&M, g_blob[0].size);
+  memcpy(&g_ow.chests, p, sizeof(g_ow.chests)); p += sizeof(g_ow.chests);
+  memcpy(&g_ow.raids, p, sizeof(g_ow.raids)); p += sizeof(g_ow.raids);
+  memcpy(&g_ow.dialogue, p, sizeof(g_ow.dialogue)); p += sizeof(g_ow.dialogue);
+  memcpy(&g_ow.claims, p, sizeof(g_ow.claims)); p += sizeof(g_ow.claims);
+  memcpy(&g_ow.refill, p, sizeof(g_ow.refill));
   g_live = -1;
   Enter(ShownZone());
 }
@@ -654,6 +662,7 @@ uint32_t OwZonesHash(void) {
     }
   h = Fnv(h, &M, sizeof(M));
   h = Fnv(h, &g_ow.raids, sizeof(g_ow.raids));
+  h = Fnv(h, &g_ow.chests, sizeof(g_ow.chests));
   h = Fnv(h, &g_ow.claims, sizeof(g_ow.claims));
   h = Fnv(h, &g_ow.dialogue, sizeof(g_ow.dialogue));
   h = Fnv(h, &g_ow.refill, sizeof(g_ow.refill));

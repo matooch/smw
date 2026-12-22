@@ -136,7 +136,7 @@ int OwNearestVillageStart(uint64_t seed, int x)
 	return x;
 }
 
-static int HouseTile(OwHouse h, int x, int y, int floor)
+static int HouseTile(OwHouse h, int x, int y, int floor, bool chest)
 {
 	if (y == floor) return kMatPlank;
 	if (y == h.top) return kMatRoof;
@@ -145,7 +145,7 @@ static int HouseTile(OwHouse h, int x, int y, int floor)
 	if (y == floor - 1) {
 		if (x == h.left + 1) return kMatBed;
 		if (x == h.right - 1) return kMatVillageBench;
-		if (x == h.right - 3) return kMatChest;
+		if (chest && x == h.right - 3) return kMatChest;
 	}
 	return kMatBackWall;
 }
@@ -175,21 +175,30 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 				for (int i = 0; i < v.count; i++) {
 					OwHouse h = v.houses[i];
 					if (x >= h.left && x <= h.right && y >= h.top && y <= v.floor)
-						tile = HouseTile(h, x, y, v.floor);
+						tile = HouseTile(h, x, y, v.floor, i == 0);
 				}
 				out[r][c] = tile;
 			}
 		}
 		return;
 	}
-	if (cy != 3 || (OwSurfaceBiome(seed, x0) != kSurfaceKingdom &&
-	    OwSurfaceBiome(seed, x0 + kOwChunk - 1) != kSurfaceKingdom))
+	// Only chunks intersecting the surface band can have ground anchors.
+	if (cy < 2 || cy > 4)
 		return;
 	uint8_t decor[kOwChunk][kOwChunk];
 	OwDecorate(seed, cx, cy, out, decor);
 	for (int c = 0; c < kOwChunk; c++) {
 		int x = x0 + c;
-		if (OwSurfaceBiome(seed, x) != kSurfaceKingdom) continue;
+		// Split plant anchors into two sizes without increasing density.
+		// Structures below retain priority over the surface decorations.
+		int row = OwSurface2(seed, x) - 1 - y0;
+		if ((unsigned)row < kOwChunk && out[row][c] == kMatAir) {
+			if (decor[row][c] == kDecorBush)
+				out[row][c] = kMatBush;
+			else if (decor[row][c] == kDecorPlant)
+				out[row][c] = OwHash3(seed, x, 129) & 1 ? kMatPlant : kMatTuft;
+		}
+		if (cy != 3 || OwSurfaceBiome(seed, x) != kSurfaceKingdom) continue;
 		OwVillage v = OwVillageAt(seed, x);
 		if (!v.count) {
 			for (int r = 0; r < kOwChunk; r++)
@@ -212,8 +221,10 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 		for (int i = 0; i < v.count; i++) {
 			OwHouse h = v.houses[i];
 			if (x < h.left || x > h.right) continue;
+			// A seeded offset guarantees at least one chest even in a three-house village.
+			bool chest = i % 3 == OwHash3(seed + 131, v.left, 0) % 3;
 			for (int y = h.top; y <= v.floor; y++)
-				out[y - y0][c] = HouseTile(h, x, y, v.floor);
+				out[y - y0][c] = HouseTile(h, x, y, v.floor, chest);
 		}
 	}
 }

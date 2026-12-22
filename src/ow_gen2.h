@@ -28,8 +28,13 @@ typedef enum OwMat {
 	kMatCoal = 19, kMatCount,  // 16-18 are inventory power-ups.
 	// Generated structures, outside the natural material range.
 	kMatPlank = 52, kMatRoof, kMatBackWall, kMatDoor, kMatBed, kMatChest, kMatVillageBench,
-	kMatStalk, kMatCap, kMatCoinBlock, kMatUsedBlock, kMatEnd
+	kMatStalk, kMatCap, kMatCoinBlock, kMatUsedBlock,
+	kMatTuft, kMatPlant, kMatBush, kMatEnd
 } OwMat;
+
+static inline int OwFoliage(int id) {
+	return id >= kMatTuft && id <= kMatBush;
+}
 
 static inline int OwNaturalMaterial(int id) {
 	return (unsigned)id <= kMatBedrock || id == kMatCoal;
