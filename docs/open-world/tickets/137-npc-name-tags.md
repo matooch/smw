@@ -1,6 +1,6 @@
 # 137 — NPC name tags
 
-Phase: villages · Depends on: 111 · Branch: ow/137-npc-name-tags (from ow/int-1222) · Status: todo · Owner: Qwen
+Phase: villages · Depends on: 111 · Branch: ow/137-npc-name-tags (from ow/int-1222) · Status: done · Owner: Qwen
 
 ## Goal
 When a player is within 3 tiles of a townsfolk NPC, show a small name tag above the NPC's head with their name and
@@ -26,3 +26,8 @@ role, e.g. "PIP · TRADER". That way players know who to talk to.
 - [ ] A frame at a village (`SMW_OW_FINDVILLAGE=1`, seed 1234) shows a tag above the NPC next to Mario. Viewed,
       never committed.
 - [ ] Self-check walk at a village: 0 mismatches.
+
+## Done and review (Qwen via the runner, Claude review, 2026-12-22)
+`ow_hud.c` and `ow_hud.h`, render only. **Accept.**
+- **My frame** (seed 1234 at a village): "MAPLE - SMITH" above the smith next to Mario.
+- Merged into `ow/int-1222`. Walk self-check: 0 mismatches. Installed.
