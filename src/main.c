@@ -774,6 +774,8 @@ static void ApplyGameMenuAction(GameMenuAction action) {
 // SMW_OW_SCRIPT=3: inventory check (dig down, dig, place, dig, place); then R, L+R (open), X while open (ignored), L then R 3 frames later (close); prints player 0's selection and first two slots at steps 500 and 700.
 // SMW_OW_SCRIPT=15: track the first armed Goomba or Koopa ahead and jump onto it; with SMW_OW_ENEMY_HP
 // and SMW_OW_LOG this checks enemy HP (ticket 053).
+// SMW_OW_SCRIPT=24: sleep check (ticket 126; use SMW_OW_FINDVILLAGE=1 SMW_OW_CLOCK=24000): walk left from the
+//   village spawn to the bed in house 0, tap Up at night; prints the clock before and after the jump to dawn.
 static bool OwScriptPad(uint32 *pad) {
   static int script = -1;
   if (script < 0)
@@ -823,6 +825,51 @@ static bool OwScriptPad(uint32 *pad) {
       else if (!g_ow.swing[0].left)
         *pad = 2;
       break;
+    }
+    return true;
+  }
+  if (script == 24) {  // Sleep check (ticket 126; use SMW_OW_FINDVILLAGE=1 SMW_OW_CLOCK=24000): walk left from
+    //   the village spawn (2 columns right of house 0's bed) to the bed, tap Up at night, and print the clock
+    //   before and after the jump to dawn.
+    *pad = 0;
+    if (!g_ow.booted || misc_game_mode != 20)  // The boot takes ~100 frames; no bed check before it ends.
+      return true;
+    static int up = -1, printed;
+    static unsigned utick;
+    int x = (int16)*(uint16 *)(g_ram + 0x94);
+    int row = ((int16)*(uint16 *)(g_ram + 0x96) + 32) >> 4;
+    int col = g_ow.window_x0 + ((x + 8) >> 4);
+    int bed = 0;
+    for (int d = -1; d <= 1 && !bed; d++)
+      for (int dy = -1; dy <= 0 && !bed; dy++)
+        bed = OwTileAt(col + d, row + dy) == kOwBed;
+    if (up < 0) {
+      if (bed) {
+        up = g_ow.clock;
+        utick = tick;
+        *pad = 0x10;  // Up: sleep, and with everyone in bed the night is skipped.
+      } else {
+        *pad = 0x40;  // Walk left toward the bed.
+        if (tick > 600) {
+          printf("ow sleep t%u: FAIL never reached a bed (col %d, feet row %d)\n", tick, col, row);
+          fflush(stdout);
+          exit(1);
+        }
+      }
+    } else if (!OwIsNight(g_ow.clock)) {
+      if (!printed) {
+        printf("ow sleep t%u: clock %u (night %d) -> %u (dawn, phase %d, night %d)\n", tick, up,
+               OwIsNight(up), g_ow.clock, OwDayPhase(g_ow.clock), OwIsNight(g_ow.clock));
+        fflush(stdout);
+        printed = 1;
+      } else if (tick - utick > 700) {
+        exit(0);  // Stayed on for the self-check (frame 300 plus its 60 replay frames); done.
+      }
+    } else if (tick - utick > 600) {
+      printf("ow sleep t%u: FAIL Up at the bed did not skip the night (clock %u, sleeping %d)\n", tick,
+             g_ow.clock, g_ow.sleeping[0]);
+      fflush(stdout);
+      exit(1);
     }
     return true;
   }

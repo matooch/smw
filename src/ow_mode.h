@@ -49,6 +49,7 @@ typedef struct OwState {
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   OwDialogue dialogue;
   OwClaims claims;
+  uint8_t sleeping[4];       // In a village bed at night (ticket 126), indexed like claims; wakes on any button.
   OwRaids raids;
   OwRaider raider[12];
   int32_t raid_left;
