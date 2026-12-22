@@ -46,7 +46,7 @@ uint16_t OwTileToMap16(uint8_t t) {
   // 5, the lava that kills. The ledge becomes the page-1 ledge 0x100 in the collision hook (lm.c).
   if (t == kOwWater) return 2;
   if (t == kOwLava) return 4;
-  if (t == kOwLedge) return 0x6a;
+  if (t == kOwLedge) return 0x6b;  // 0x6a is the torch (ticket 142).
   if (t == kOwPlank || t == kOwRoof) return 0x134 + t - kOwPlank;
   if (t >= kOwBackWall && t <= kOwCap) return 0x60 + t - kOwBackWall;
   switch (t) {
@@ -68,7 +68,7 @@ uint16_t OwTileToMap16(uint8_t t) {
 uint8_t OwMap16ToTile(uint16_t m) {
   if (m == 2) return kOwWater;
   if (m == 4) return kOwLava;
-  if (m == 0x6a) return kOwLedge;
+  if (m == 0x6b) return kOwLedge;
   if (m >= 0x67 && m <= 0x69) return kOwTuft + m - 0x67;
   if (m == 0x134 || m == 0x135) return kOwPlank + m - 0x134;
   if (m >= 0x60 && m <= 0x66) return kOwBackWall + m - 0x60;
