@@ -64,6 +64,8 @@ static void Enter(OwBoss *b, int state) {
   b->state = state;
   b->timer = 0;
   memset(b->open_hits, 0, sizeof(b->open_hits));
+  if (kOwBossDefs[b->kind].states[state].flags & kBossOpen)  // The long wait of an awake hit must not cost an opening.
+    for (int p = 0; p < 4; p++) b->hit_wait[p] = Clamp(b->hit_wait[p], 0, kBossHitWait);
 }
 
 // The next attack comes from the phase's pattern. Phases change only here, between attacks.
@@ -176,7 +178,8 @@ static void StartFight(OwBoss *b) {
   b->hp = b->hp_max = OwBossHp(kOwBossDefs[b->kind].hp, n);
   b->target = NextPlayer(b->players, 3);
   bool from_left = b->arena.gate_in < b->arena.x0;
-  b->body[0] = (OwBossBody){OwBossWidth(b) * (from_left ? 10 : 6), -b->arena.height * 256, 0, from_left ? -1 : 1, 1};
+  // Near enough to be on the screen of a player who has just come in.
+  b->body[0] = (OwBossBody){OwBossWidth(b) * (from_left ? 6 : 10), -b->arena.height * 256, 0, from_left ? -1 : 1, 1};
   Enter(b, kBossIntro);
 }
 
@@ -210,10 +213,10 @@ void OwBossStep(OwBoss *b) {
     if (s->x < 0 || s->x > OwBossWidth(b)) s->life = 0;
   }
   if (OwBossFighting(b) && b->state != kBossBeaten) {
-    if (b->state != kBossIntro || b->timer > 1)
+    if (b->state != kBossIntro || b->timer >= kBossFreezeFrames)
       for (int p = 0; p < 4; p++)
         if ((OwBossAlive(b) >> p & 1) && (b->away[p] >= kBossGoneFrames || b->px[p] < -16 || b->px[p] > OwBossWidth(b) + 16))
-          b->dead |= 1 << p;  // Left or disconnected.
+          b->players &= ~(1 << p);  // Left or disconnected.
     if (!OwBossAlive(b)) {
       memset(b->shot, 0, sizeof(b->shot));
       b->spots = 0;
@@ -331,7 +334,8 @@ int OwBossHit(OwBoss *b, int player, int body, int damage, bool bomb) {
   if (!open && (damage /= 2) < 1) damage = 1;
   if (damage > b->hp) damage = b->hp;
   b->hp -= damage;
-  // Not in the design: with only the 20-frame wait, a player who keeps bouncing on his thorns beats him in 8 seconds.
+  // Not in the design: with only the 20-frame wait, a player who keeps bouncing on his thorns wins in 8 seconds,
+  // openings or not. This makes it slower than fighting him as he is meant to be fought.
   b->hit_wait[player] = open ? kBossHitWait : kBossAwakeWait;
   if (open) b->open_hits[player]++;
   if (bomb) b->bomb_wait = kBossBombWait;

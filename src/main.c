@@ -825,6 +825,8 @@ static bool OwScriptPad(uint32 *pad) {
     script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
   static unsigned tick;
   unsigned s = tick++ / 60 % 10;
+  if (script == 29 || script == 30)  // SMW_OW_BOSS=1: win with stomps only; 30 loses the first fight on purpose.
+    return OwBossScript(script, pad);
   if (script == 28) {  // SMW_OW_PUZZLEROOM=1. Y, walk across the bridge, Up, exit.
     *pad = tick == 310 ? 2 : tick >= 330 && tick < 510 ? 0x80 :
            tick == 520 ? 0x10 : tick >= 540 && tick < 565 ? 0x80 : 0;

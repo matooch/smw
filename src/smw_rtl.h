@@ -28,6 +28,7 @@ bool SmwCoopExtraEntered(void);
 bool SmwCoopExtraLeavesBonus(void);
 // Each player has two fireballs: -1 outside co-op (use the native slots), -2 when this player has none left.
 int SmwCoopFireballSlot(void);
+int SmwCoopFireballOwner(int k);  // Player slot.
 // The Yoshi "thanks" message appears once per game, however many Yoshis hatch.
 bool SmwCoopYoshiThanks(void);
 // The team shares one lives pool and one four-slot reserve. A 1-up from anyone refills the pool.

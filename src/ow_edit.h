@@ -11,6 +11,7 @@ int OwMineFrames(uint8_t tile, uint8_t tool);
 
 // Puzzle transitions and zone journal replay only, inside the current window.
 void OwSyncPuzzleTile(int x, int y, uint8_t tile);
+void OwPuzzleWrite(int wx, int wy, bool solid);  // Castle stone or air at a world cell, from the primary zone.
 bool OwPuzzleInteract(int player, uint8_t press);
 
 // Replay the journal verbatim. Detached torches already have their own entries.

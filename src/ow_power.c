@@ -77,6 +77,12 @@ bool OwFireballWorld(uint8_t k) {
   int cy = (int16)PAIR16(ext_spr_ypos_hi[k], ext_spr_ypos_lo[k]) + 8;
   int col = cx >> 4, row = cy >> 4;
   int dir = (int8)ext_spr_xspeed[k] < 0 ? -1 : 1;
+  int slot = SmwCoopFireballOwner(k);
+  if (OwBossToolHit(slot, kOwItemFlower, cx - 4, cy - 4, 8, 8)) {
+    ExtSpr05_MarioFireball_02A02C(k);
+    ExtSpr05_MarioFireball_02A045(k);
+    return true;
+  }
   int t = OwMeltTile(col, row);
   t |= OwMeltTile(col + dir, row);
   t |= OwMeltTile(col, row + 1);

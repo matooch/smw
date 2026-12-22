@@ -78,7 +78,10 @@ static void Hits(void) {
 	CHECK(OwBossHit(&b, 0, 0, 3, false) == 1);  // Awake: half, rounded down.
 	CHECK(OwBossHit(&b, 0, 0, 3, false) == 0);  // Waiting.
 	CHECK(OwBossHit(&b, 1, 0, 1, false) == 1);  // At least 1.
+	Run(&b, kBossLand);
+	b.hit_wait[0] = kBossAwakeWait;
 	Run(&b, kBossStun);
+	CHECK(b.hit_wait[0] <= kBossHitWait);  // A late awake hit does not cost the opening.
 	b.hit_wait[0] = b.hit_wait[1] = 0;
 	CHECK(OwBossHit(&b, 0, 0, 10, true) == 10 && b.hit_wait[0] == 20);
 	CHECK(OwBossHit(&b, 1, 0, 10, true) == 0);  // One bomb per party per 90 frames.

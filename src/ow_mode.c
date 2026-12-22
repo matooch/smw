@@ -190,6 +190,17 @@ static void PuzzleRoom(void) {
   OwInvAdd(&g_ow.inv[0], kOwStrongholdKey);
 }
 
+// SMW_OW_BOSS=1: a lantern room and Bramblebrow's den at the start. Up at the gate starts the fight, as often as you like.
+static void BossRoom(void) {
+  int x = g_ow.spawn_x, y = OwStartY0(g_ow.seed, x) + 16;
+  char spec[80];
+  snprintf(spec, sizeof(spec), "%d,%d,%d,%d", x - 4, y - 9, x + 38, y);
+  if (!CastleBox(spec)) return;
+  for (int i = 3; i <= 8; i++)
+    OwStoreSet(&g_ow.edits, x + 9, y - i, kMatCastleStone);
+  OwBossTestRoom(&(OwArena){x + 10, x + 37, x + 9, x + 38, x - 3, x + 9, x, y, 8});
+}
+
 void OwBoot(void) {
   if (g_ow.booted)
     return;
@@ -294,6 +305,7 @@ void OwBoot(void) {
   const char *box = getenv("SMW_OW_CASTLESTONE");
   if (box) CastleBox(box);
   if (getenv("SMW_OW_PUZZLEROOM") && atoi(getenv("SMW_OW_PUZZLEROOM"))) PuzzleRoom();
+  if (getenv("SMW_OW_BOSS") && atoi(getenv("SMW_OW_BOSS"))) BossRoom();
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);
@@ -469,6 +481,8 @@ void OwPlayerHurt(int damage) {
   if (player_current_state || timer_end_level || timer_star_power || timer_player_hurt)
     return;
   int p = SmwPlayerCtxLoaded();
+  if (OwBossShield(p))
+    return;
   OwMineCancel(p);
   bool dead = OwHpDamage(&g_ow.hp[p], damage);
   if (OwHurtLog())
@@ -555,6 +569,8 @@ void OwRespawn(void) {
   OwMineCancel(p);
   int player = OwZonePlayer(p);
   g_ow.sleeping[player] = 0;  // Ticket 126: death ends the sleep.
+  if (OwBossRespawn(p))
+    return;
   // A bed point stores the world floor row. OwTileAt takes a window-relative row.
   if (!g_ow.claims.house[player] && g_ow.beds.valid[player] &&
       OwTileAt(g_ow.beds.x[player], g_ow.beds.y[player] - 1 - g_ow.window_y0) != kOwBed) {
@@ -710,6 +726,7 @@ void OwBootStep(void) {
       OwLoadWindow(g_ow.window_x0);
     OwNpcStep(&g_ow.town, g_ow.seed, g_ow.window_x0, g_ow.window_y0, g_ow.clock);
     OwRaidStep();
+    OwBossGameStep();
     OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
     OwEnemyHpStep();    // Enemy HP per slot (ticket 053): set when a slot becomes alive, cleared when it goes to 0.
   }
@@ -792,6 +809,12 @@ void OwPlayerInput(int p) {
   const char *kill_frame = getenv("SMW_OW_KILL");
   if (kill_frame && player == 0 && misc_game_mode == 20 && snes_frame_counter == strtoul(kill_frame, NULL, 10))
     DamagePlayer_Kill();
+  if (OwBossInput(p)) {
+    g_ow.mine_held[p] = 0;
+    player_xspeed = player_yspeed = 0;
+    io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
+    return;
+  }
   if (ChestInput(player, p, !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && (press & 8), press)) {
     g_ow.mine_held[p] = 0;
     player_xspeed = player_yspeed = 0;

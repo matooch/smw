@@ -19,7 +19,7 @@ enum { kBossEvShake = 1, kBossEvThud = 2, kBossEvGrowl = 4, kBossEvScrape = 8 };
 enum {
   kBossCountdownFrames = 300, kBossWipeFrames = 60, kBossFreezeFrames = 60, kBossNameFrames = 90, kBossDropFrames = 40,
   kBossSplitFrames = 90, kBossHopFrames = 24, kBossExitFrame = 75, kBossGoneFrames = 60,
-  kBossHitWait = 20, kBossAwakeWait = 90, kBossBombWait = 90, kBossMaxMinions = 6,
+  kBossHitWait = 20, kBossAwakeWait = 150, kBossBombWait = 90, kBossMaxMinions = 6,
 };
 
 // World columns and rows, inclusive. floor is the row of the floor tiles. The gates are two tiles high, above it.
@@ -104,12 +104,11 @@ void OwBossPlayer(int slot);          // Loaded player, after moving: position, 
 bool OwBossShield(int slot);          // This player can't be hurt now.
 bool OwBossRespawn(int slot);         // The loaded player died: true = back at the lantern.
 bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h);  // Window px.
-bool OwBossFireball(int slot, int x, int y);
 bool OwBossQuiet(void);               // A fight is near this zone: no ordinary spawns.
 bool OwBossDrawn(void);
 void OwBossDrawLine(struct Ppu *ppu, uint32_t *line, int y);
 const OwBoss *OwBossShown(int player);  // The fight this player is in or next to, for the HUD.
-void OwBossTestRoom(void);            // SMW_OW_BOSS=1.
+void OwBossTestRoom(const OwArena *arena);  // SMW_OW_BOSS=1.
 bool OwBossTestSpawn(uint16_t *x, uint16_t *y);
 bool OwBossScript(int script, uint32_t *pad);
 bool OwBossGateTile(int i, int *x, int *y);        // Gate tiles that must be saved open: i = 0.. until false.

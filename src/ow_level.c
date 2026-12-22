@@ -321,6 +321,10 @@ void OwSpawnPlayer(void) {
     return;
   }
   int start = g_ow.spawn_x - g_ow.window_x0;
+  if (OwBossTestSpawn(&x, &y)) {
+    player_xpos = x, player_ypos = y;
+    return;
+  }
   if (OwPartAt(&g_ow.puzzle, g_ow.spawn_x + 1, g_ow.window_y0 + 14)) {
     player_xpos = start * 16;
     player_ypos = 16 * 16 - 32;

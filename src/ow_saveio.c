@@ -353,6 +353,13 @@ void OwSaveWrite(void) {
     d.hp[p] = g_ow.hp[p].hp;         // Ticket 029: HP saves with the world.
   }
   if (g_ow_zones) OwZonesExport(&d);
+  // A fight is never saved: its players are at the lantern and the gate is open.
+  int bx, by;
+  for (int p = 0; p < 4; p++)
+    if (OwBossSavedPlace(p, &bx, &by)) {
+      d.player[p].x = bx - d.player[p].x0 * 16, d.player[p].y = by - d.player[p].y0 * 16;
+      if (p == 0) d.xpos = bx - d.window_x0 * 16, d.ypos = by - d.window_y0 * 16;
+    }
   d.found = g_ow.story.found;
   d.beaten = g_ow.story.beaten;
   d.castle_open = g_ow.story.castle_open;
@@ -368,6 +375,8 @@ void OwSaveWrite(void) {
   // Ticket 107: the window's unflushed edits are written without touching the store (nothing a rollback or the hash sees
   // changes). Candidates: regions the store marked dirty, regions with unflushed edits, and those the last save wrote with some.
   uint32_t np = g_ow_zones ? 0 : OwWindowPending(pend), nr = OwStoreDirtyRegions(&g_ow.edits, reg, kOwMaxPendRegions);
+  for (int i = 0; np < kOwMaxPend && OwBossGateTile(i, &bx, &by); i++)
+    pend[np++] = (OwPend){.x = bx, .y = by, .tile = kMatAir};
   static int32_t now_pend[kOwMaxPendRegions][2];
   uint32_t nnow = 0;
   for (uint32_t i = 0; i < np + g_nprev; i++) {

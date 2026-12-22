@@ -91,9 +91,9 @@ void OwEnemyHpStep(void) {
 // and town actors never enter this loop.
 static void OwEnemyToolHit(uint8_t k, int damage);
 
-bool OwToolAttack(uint8_t item, uint16_t *hits, OwToolRect box) {
+bool OwToolAttack(int slot, uint8_t item, uint16_t *hits, OwToolRect box) {
   const OwToolDef *tool = &OwItem(item)->tool;
-  bool hit = false;
+  bool hit = OwBossToolHit(slot, item, box.x, box.y, box.w, box.h);
   for (int k = 0; k < kNormalSlots; k++) {
     if (spr_current_status[k] != 8 || !OwEnemyBySprite(spr_spriteid[k]))
       continue;
