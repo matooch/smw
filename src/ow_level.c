@@ -384,7 +384,7 @@ bool OwTorchAt(int wx, int y) {
 // the world (generation plus the stored edits).
 uint8_t OwTileAt(int wx, int y) {
   int x = wx - g_ow.window_x0;
-  if (g_ow.arena && OwArenaTilts()) return OwArenaPlatform(x * 16 + 8, y * 16 + 8) ? kMatCastleStone : kOwAir;
+  if (g_ow.arena && (unsigned)x < 16 && OwArenaTilts()) return OwArenaPlatform(x * 16 + 8, y * 16 + 8) ? kMatCastleStone : kOwAir;
   if (x >= 0 && x < kOwWindowW && y >= 0 && y < kOwWindowH) {
     int o = TableOffset(x, y);
     return OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
