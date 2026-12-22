@@ -10,6 +10,7 @@ void OwFortStep(void);  // Every in-level frame of every zone, after the window 
 bool OwFortInteract(int slot, uint8_t press);  // press: kOwActBreak, kOwActPlace. True if a part or fixture took it.
 void OwFortPush(int slot);     // The loaded player walks against push blocks.
 void OwFortBounce(int slot);   // The loaded player stands on a mushroom cap.
+void OwCapLaunch(void);        // Throws the loaded player up.
 bool OwFortNoSprint(void);     // The loaded player is inside: running is the top speed, and there is no take-off.
 bool OwFortRespawn(int slot);  // A death inside: marks the lantern or the apron as the way back.
 bool OwFortWarpCell(int player, int *x, int *floor);  // Takes the mark, as a world cell.

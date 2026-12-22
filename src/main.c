@@ -1166,7 +1166,10 @@ static uint32 OwFortScript(int script) {
     {'c', 52}, {'w', 50}, {'j', 46}, {'w', 45}, {'c', 43}, {'C', 46}, {'b', 0}, {'w', 42}, {'w', 38},
     {'j', 35}, {'w', 30}, {'d', 28}, {'c', 26}, {'C', 24}, {'w', 21}, {'w', 19},
     {'w', 16}, {'b', 0}, {'c', 17}, {'C', 14}, {'c', 13}, {'C', 15}, {'w', 16}, {'p', 0}, {'w', 14}, {'w', 11}, {'p', 0}, {'w', 9},
-    {'w', 5}, {'p', 0}, {'t', 6}, {'w', 3}, {'w', 2}, {'p', 0}, {'t', 60}, {'R', 7}, {'w', 7}, {'p', 0}, {'t', 6},
+    {'w', 5}, {'p', 0}, {'t', 6}, {'w', 3}, {'R', 7}, {'w', 7}, {'p', 0}, {'t', 6},
+  };
+  static const Step iggy[] = {  // The gate, the fight, up to the vault, the chest, the pipe.
+    {'w', 2}, {'f', 0}, {'w', 2}, {'p', 0}, {'t', 12}, {'w', 3}, {'p', 0}, {'t', 32}, {'w', 7}, {'p', 0}, {'t', 60},
   };
   static const Step again[] = {
     {'w', 33}, {'w', 38}, {'w', 42}, {'t', 12}, {'w', 38}, {'j', 35}, {'w', 30}, {'d', 28}, {'w', 33}, {'t', 60},
@@ -1185,11 +1188,13 @@ static uint32 OwFortScript(int script) {
   static int stuck;
   static bool was_fast;
   bool fast;
-  const Step *steps = script == 60 || script == 62 ? spore : script == 61 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
-  unsigned count = script == 60 || script == 62 ? countof(spore) : script == 61 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
+  const Step *steps = script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
+  unsigned count = script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
   unsigned first = script == 45 ? 0 : script == 43 ? count - 4 : count;  // 40 ends by looking into the boss's room.
   if (script >= 43 && script <= 45)
     count = first + countof(ending);
+  if (script == 74 || script == 75)  // Without the short way out, and the partner's wait.
+    first -= script == 74 ? 3 : 1, count = first + countof(iggy);
   if (script == 62) {
     for (first = 0; spore[first++].op != 'd'; ) {}
     count = first + countof(again);
@@ -1199,9 +1204,9 @@ static uint32 OwFortScript(int script) {
     if (OwZonePlayer(s) == player)
       slot = s;
   const OwFortMan *m = &g_ow.forts.man[player < 0 ? 0 : player];
-  if (at == count || !m->fort)
+  if (at == count || (!m->fort && !g_ow.arena))
     return 0;
-  Step s = at < first ? steps[at] : script == 62 ? again[at - first] : ending[at - first];
+  Step s = at < first ? steps[at] : script == 62 ? again[at - first] : script >= 74 ? iggy[at - first] : ending[at - first];
   bool air = *SmwPlayerCtxByte(slot, &player_in_air_flag) != 0, done = false;
   int dx = s.n * 16 - m->x;
   uint32 pad = dx > 2 ? 0x80 : dx < -2 ? 0x40 : 0;
@@ -1230,8 +1235,13 @@ static uint32 OwFortScript(int script) {
     for (int p = 0; p < (g_coop ? g_simultaneous_players : 1); p++) done &= g_ow.forts.man[p].room == s.n;
     break;
   case 'f':
-    OwBossScript(script, &pad);
-    done = OwStoryBossBeaten(1) && !g_ow.bosses[0].kind;
+    if (script < 74)
+      OwBossScript(script, &pad);
+    else if (g_ow.arena)
+      OwArenaScript(script, t, &pad);
+    else if (!g_ow.bosses[0].kind && script == 74 && t % 30 == 0)  // Also after a lost fight.
+      pad = kPadPlace;
+    done = OwStoryBossBeaten(script < 74 ? 1 : 2) && !g_ow.bosses[0].kind && !g_ow.arena;
     break;
   }
   if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && t == 900 && ++stuck)) {
@@ -1278,7 +1288,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = tick < 200 ? 0 : tick % 120 < 20 ? 1 : tick % 120 == 26 ? 0x20 : 0;
     return true;
   }
-  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 62)) {
+  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 62) || script == 74 || script == 75) {
     *pad = script == 42 ? OwShaftScript() : OwFortScript(script);
     return true;
   }

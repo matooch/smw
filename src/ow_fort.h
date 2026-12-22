@@ -111,6 +111,7 @@ bool OwFortUnlock(OwForts *s, int f, int room, const OwFortPart *p, int player);
 // Moves push block i of the room one cell if nothing is there; `blocked` says someone is.
 bool OwFortMove(OwForts *s, int f, int room, int i, int dx, int dy, bool blocked);
 bool OwFortBossRoom(int f, int room);
+bool OwFortArenaGate(int f, int room);  // The room's gate leads to a boss with an arena of his own, and after him to the vault, the next room.
 bool OwFortCapAwake(const OwForts *s, int f, int room, const OwFortPart *cap);  // Its channel is on and no push block rests on it.
 bool OwFortBounces(const OwForts *s, int f, int sx, int sy);  // The cell is a cap that is awake.
 int OwFortStalk(int f, int sx, int sy);  // The air under a cap, down to the ground: 1 under its left half, 2 under its right, else 0.

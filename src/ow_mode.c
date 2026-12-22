@@ -54,7 +54,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(forts); X(raids); X(folks);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(no_build); X(forts); X(raids); X(folks);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -76,7 +76,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(no_build); X(forts); X(raids); X(folks);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(no_build); X(forts); X(raids); X(folks);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -203,7 +203,7 @@ void OwBoot(void) {
   // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0, 30 stone in slot 1 (ticket 039: enough for a bench)
   // and one of each power-up item in bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
   // SMW_OW_GIVE=4: a copper sword, helm and vest, as a new player has for the first stronghold; 5: the same in nova.
-  // SMW_OW_EQUIP=N: every player starts wearing item N, a power-up or an accessory (debug, ticket 029).
+  // SMW_OW_EQUIP=N: every player starts wearing item N, a power-up or an accessory (debug, ticket 029), or with tool N in slot 0.
   // Script 18 starts a fresh world at a trader with enough money for any offer.
   bool trade_script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 18;
   int script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
@@ -253,9 +253,12 @@ void OwBoot(void) {
     }
   {
     const char *equip = getenv("SMW_OW_EQUIP");
-    if (equip)
-      for (int p = 0; p < 4; p++)
+    for (int p = 0; equip && p < 4; p++) {
+      if (OwItem(atoi(equip))->kind == kKindTool)
+        g_ow.inv[p].item[0] = (uint8_t)atoi(equip), g_ow.inv[p].count[0] = 1;
+      else
         *(OwItem(atoi(equip))->kind == kKindAccessory ? &g_ow.inv[p].acc[0] : &g_ow.inv[p].equip) = (uint8_t)atoi(equip);
+    }
   }
   // SMW_OW_SPAM=n (debug, offline): n stone edits in far columns (ticket 107), made through the journal like a window flush;
   // the self-check then shows the snapshot size does not grow with the number of edits.

@@ -91,6 +91,7 @@ static inline bool OwBossHalves(const OwBoss *b) { return b->body[1].alive; }
 
 int OwBossHp(int base, int players);
 int OwBossThirds(const OwBoss *b);           // Lost thirds of his HP, 0-3: the stock bosses' own hit count.
+static inline bool OwBossBuilt(int kind) { return kind > kOwBossNone && kind < kOwBossKinds && kOwBossDefs[kind].hp; }
 int OwBossPush(const OwBoss *b, bool stomp);  // Frames a hit pushes him for.
 int OwBossFlags(const OwBoss *b, int body);  // State flags as they apply to one body.
 int OwBossLeapY(int t, bool half);           // Height in 1/16 px at frame t of a leap.

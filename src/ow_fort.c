@@ -15,6 +15,18 @@ bool OwFortBossRoom(int f, int room) {
   return false;
 }
 
+static bool Gated(int f, int room) {
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  for (int i = r->first; i < r->first + r->count; i++)
+    if (kOwForts[f].parts[i].kind == kFortGate)
+      return true;
+  return false;
+}
+
+bool OwFortArenaGate(int f, int room) {
+  return Gated(f, room) && !OwFortBossRoom(f, room) && (room == kOwForts[f].rooms || !OwFortBossRoom(f, room + 1));
+}
+
 int OwFortCount(void) { return kFortCount; }
 const OwFortDef *OwFortDefAt(int f) { return &kOwForts[f]; }
 
@@ -187,8 +199,8 @@ static int StumpTile(uint64_t seed, const OwFortSite *s, const OwFortDef *d, int
   return up <= 3 ? kMatBackWall : kMatPlank;  // Doorways on both sides.
 }
 
-// A gate that keeps players out by itself: the way out of the boss's room, and the last gate while his fight is missing.
-static bool ShutGate(int f, int room) { return room == kOwForts[f].rooms || OwFortBossRoom(f, room); }
+// A gate that keeps players out by itself: the way out of the boss's room, and the one to a boss in an arena zone.
+static bool ShutGate(int f, int room) { return OwFortBossRoom(f, room) || OwFortArenaGate(f, room); }
 
 void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]) {
   int x0 = cx * kOwChunk, y0 = cy * kOwChunk;
@@ -405,7 +417,7 @@ static void Fresh(OwFortUse *u, int f, int room) {
 
 bool OwFortBossBeaten(OwForts *s, int f) {
   for (int room = 1; room <= kOwForts[f].rooms; room++)
-    if (OwFortBossRoom(f, room) && !OwFortDone(s, f, room)) {
+    if (ShutGate(f, room) && !OwFortDone(s, f, room)) {
       s->save[f].finished |= 1u << (room - 1);
       return true;
     }

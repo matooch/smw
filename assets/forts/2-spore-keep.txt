@@ -138,21 +138,12 @@ L....a.^^#
 ##########
 end
 
-room 7 at 0,0 10x18 "Lantern"
+room 7 at 0,9 10x9 "Lantern"
   P lantern
   C chest supply
   e exit
-  Z gate
+  Z gate                   # to Iggy, in an arena of his own; after him, up to the vault
 map
-##########
-##########
-##########
-##########
-##########
-##########
-##########
-##########
-##########
 ##########
 #........#
 #........#
@@ -161,5 +152,20 @@ map
 #........#
 #Z........
 #Z.P.C.e..
+##########
+end
+
+room 8 at 0,0 10x9 "Vault"
+  S chest reward
+  H pipe
+map
+##########
+#........#
+#........#
+#........#
+#........#
+#........#
+#........#
+#..S...H.#
 ##########
 end

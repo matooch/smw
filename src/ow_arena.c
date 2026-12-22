@@ -323,7 +323,8 @@ static uint32_t IggyPad(int slot, int x, int y, bool air, unsigned tick, bool bl
 }
 
 // SMW_OW_SCRIPT with SMW_OW_ARENA=lemmy. 70: go in and win. 71: lose the first fight on purpose, then win. 72: walk
-// outside meanwhile. 73: go in, fight for 10 seconds, leave with "go home". 76-79: the same with SMW_OW_ARENA=iggy.
+// outside meanwhile. 73: go in, fight for 10 seconds, leave with "go home". 76-79: the same with SMW_OW_ARENA=iggy;
+// 78 with SMW_OW_EQUIP=133 puts the bounce cap down and jumps on it. 74, 75: only the fight, for OwFortScript.
 bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   enum { kRight = 0x80, kLeft = 0x40, kRun = 2, kJump = 1 };
   static int fights, was = -1;
@@ -332,7 +333,7 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   *pad = 0;
   if (script >= 76) script -= 6;
   const OwArena *room = OwBossTestArena();
-  if (!g_ow.booted || misc_game_mode != 20 || !room->height || g_ow.clock < 200) return true;
+  if (!g_ow.booted || misc_game_mode != 20 || (!room->height && !g_ow.arena) || g_ow.clock < 200) return true;
   int player = OwZoneLocalPlayer(), slot = 0;
   for (int s = 0; s < OwZoneSlots(); s++)
     if (OwZonePlayer(s) == player) slot = s;
@@ -342,12 +343,18 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   int to = x;
   bool jump = false;
   if (g_ow.arena != was && (was = g_ow.arena)) fights++;
+  if (script >= 74 && !g_ow.arena) return true;
   if (!g_ow.arena) {
     in_room = 0;
     if (script != 72 && (g_ow.story.beaten || (script == 73 && fights))) return true;  // Stay.
     int gate = (room->gate_in - g_ow.window_x0) * 16;
     to = gate - 24;
     if (script == 72 && !g_ow.story.beaten) to -= tick % 200 < 100 ? 170 : 210, jump = tick % 50 < 25;  // Then wait there for the others.
+    const OwCap *cap = &g_ow.caps[player];
+    if (script == 72 && OwInvSelectedItem(&g_ow.inv[slot]) == kOwItemBounceCap) {
+      if (cap->until > g_ow.clock) to = (cap->x - g_ow.window_x0) * 16 + 8, jump = true;
+      else to = x, *pad = tick % 60 ? 0 : kPadPlace;
+    }
     if (script != 72 && !g_ow.bosses[0].kind && abs(x - to) < 10 && tick % 30 == 0) *pad = kPadPlace;
   } else {
     if (script == 73 && ++in_room > 600) {
