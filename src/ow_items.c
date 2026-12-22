@@ -58,10 +58,10 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [33] = { "IRON BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffb0b8c0u, 0xff707880u },
   [34] = { "SILVER BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffe0e8f0u, 0xffa0a8b0u },
   [35] = { "GOLD BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffe8c030u, 0xffa88010u },
-  [36] = kNone,
-  [37] = kNone,
-  [38] = kNone,
-  [39] = kNone,
+  [36] = { "COPPER SWORD", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u, { kToolMelee, kDigNone, 18, 12, 1, 32, 0 } },
+  [37] = { "IRON SWORD", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u, { kToolMelee, kDigNone, 18, 12, 2, 32, 0 } },
+  [38] = { "SILVER SWORD", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u, { kToolMelee, kDigNone, 18, 12, 3, 32, 0 } },
+  [39] = { "GOLD SWORD", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u, { kToolMelee, kDigNone, 18, 12, 4, 32, 0 } },
   [40] = { "COP. SHOVEL", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u, DIG(kDigShovel, SOFT) },
   [41] = { "IRON SHOVEL", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u, DIG(kDigShovel, SOFT) },
   [42] = { "SIL. SHOVEL", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u, DIG(kDigShovel, SOFT) },
@@ -88,7 +88,7 @@ int OwDigFrames(uint8_t block, uint8_t selected_item) {
   const OwItemDef *b = OwItem(block), *item = OwItem(selected_item);
   const OwToolDef *tool = &item->tool;
   int pick = tool->dig_kind == kDigPick ? item->tool_tier : 0;
-  if (!b->hardness || b->tool_tier > pick)
+  if (tool->kind == kToolMelee || !b->hardness || b->tool_tier > pick)
     return -1;
   if (block >= 64 || !(tool->fast_on & MAT(block)))
     return b->hardness;

@@ -10,7 +10,7 @@
 
 typedef enum OwKind { kKindNone, kKindBlock, kKindMaterial, kKindPowerUp, kKindTool } OwKind;
 
-enum { kOwItemCopperShovel = 40, kOwItemCopperAxe = 44 };
+enum { kOwItemCopperSword = 36, kOwItemCopperShovel = 40, kOwItemCopperAxe = 44 };
 typedef enum OwToolKind { kToolNone, kToolDig, kToolMelee, kToolThrow, kToolBomb } OwToolKind;
 typedef enum OwDigKind { kDigNone, kDigPick, kDigShovel, kDigAxe } OwDigKind;
 
@@ -32,6 +32,15 @@ typedef struct OwItemDef {
 enum { kOwItemIdMax = 60 };  // The highest id with a row; above it OwItem returns a kKindNone row.
 
 const OwItemDef *OwItem(uint8_t id);  // Never NULL: unknown ids return a kKindNone row.
+
+// Claim an overlapping normal sprite once per swing. The caller owns the mask.
+static inline int OwSwingDamage(const OwToolDef *tool, uint16_t *hits, int slot) {
+  uint16_t bit = 1u << slot;
+  if (*hits & bit)
+    return 0;
+  *hits |= bit;
+  return tool->damage;
+}
 
 // Ticket 037: frames to dig `block` with the selected hotbar item `selected_item`, or -1 when it cannot be
 // dug at all (hardness 0, or the block's tool_tier is above the selected pick's tier; bare hands are tier 0).

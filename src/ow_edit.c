@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_edit.h"
+#include "ow_enemy.h"
 #include "ow_aim.h"
 #include "ow_inv.h"
 #include "ow_items.h"
@@ -208,10 +209,23 @@ OwToolRect OwToolHitBox(int player) {
   return (OwToolRect){right ? x + 14 : x + 2 - reach, center - 8, reach, 16};
 }
 
+// Bush and plant are the ground foliage kinds in OwDecorate. They occupy
+// generated air, so an explicit air edit marks a cut across window reloads.
+static void CutFoliage(OwToolRect box) {
+  for (int y = box.y >> 4; y <= (box.y + box.h - 1) >> 4; y++)
+    for (int x = box.x >> 4; x <= (box.x + box.w - 1) >> 4; x++) {
+      if ((unsigned)x >= kOwWindowW || (unsigned)y >= kOwWindowH)
+        continue;
+      int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
+      if (OwTileAt(wx, y) == kOwAir && OwHasFoliage(&g_ow.edits, g_ow.seed, wx, wy))
+        OwStoreSet(&g_ow.edits, wx, wy, kOwAir);
+    }
+}
+
 void OwPlayerEdit(int player) {
   OwSwing *swing = &g_ow.swing[player];
   if (swing->left && !--swing->left)
-    swing->item = 0;
+    *swing = (OwSwing){0};
   if (g_ow.dig_cooldown[player])
     g_ow.dig_cooldown[player]--;
   if (player_current_state) {  // Hurt or dying: the mine is cancelled (the hurt path also clears it).
@@ -222,11 +236,19 @@ void OwPlayerEdit(int player) {
   int tx, ty;
   OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, (io_controller_hold1 & 8) != 0,
               (io_controller_hold1 & 4) != 0, player_current_power_up != 0, &tx, &ty);
+  if (OwItem(swing->item)->tool.kind == kToolMelee) {
+    if (!swing->left)
+      swing->left = OwItem(swing->item)->tool.swing_frames;
+    OwToolRect box = OwToolHitBox(player);
+    OwSwordAttack(swing, box);
+    CutFoliage(box);
+    return;
+  }
   // A fresh Y press starts the mine; a running mine only continues (no restart on a re-run frame).
   if (io_controller_press1 & 0x40) {
     uint8_t item = OwInvSelectedItem(&g_ow.inv[player]);
-    if (!g_ow.inv[player].open && OwItem(item)->kind == kKindTool)
-      *swing = (OwSwing){item, OwItem(item)->tool.swing_frames};
+    if (!g_ow.inv[player].open && OwItem(item)->tool.kind == kToolDig)
+      *swing = (OwSwing){item, OwItem(item)->tool.swing_frames, 0};
     if (OwMineStart(player, tx, ty))
       return;
     OwMineContinue(player, tx, ty);  // A press that cannot mine (air, undiggable) keeps the game's press.

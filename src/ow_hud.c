@@ -67,6 +67,25 @@ static void ToolArt(const Canvas *c, const OwItemDef *item, int x, int y, int di
     for (int i = 0; i < 5; i++)
       colors[i] = DimColor(colors[i]);
   int steps = IntMax(dx, abs(dy));
+  if (item->tool.kind == kToolMelee) {
+    // Short grip, brass crossguard and a tapered blade along the swing vector.
+    int guard = steps / 3;
+    for (int i = 0; i <= steps + 2; i++) {
+      int sx = x + dir * (i * dx / steps), sy = y + i * dy / steps;
+      int radius = i < guard || i >= steps ? 1 : 2;
+      Fill(c, sx - radius, sy - radius, 2 * radius + 1, 2 * radius + 1, colors[i < guard ? 0 : 2]);
+    }
+    for (int i = guard + 1; i <= steps + 1; i++) {
+      int sx = x + dir * (i * dx / steps), sy = y + i * dy / steps;
+      if (i < steps)
+        Fill(c, sx - 1, sy - 1, 3, 3, colors[3]);
+      Fill(c, sx, sy, 1, 1, colors[4]);
+    }
+    for (int j = -3; j <= 3; j++)
+      Fill(c, x + dir * ((guard * dx - j * dy) / steps), y + (guard * dy + j * dx) / steps,
+           2, 2, colors[1]);
+    return;
+  }
   for (int i = 0; i <= steps; i++) {
     int sx = x + dir * (i * dx / steps), sy = y + i * dy / steps;
     Fill(c, sx - 1, sy - 1, 3, 3, colors[0]);
@@ -100,7 +119,7 @@ static void Icon(const Canvas *c, int x, int y, int item) {
       break;
   }
   const OwItemDef *def = OwItem(item);
-  if (def->tool.dig_kind) {
+  if (def->kind == kKindTool) {
     ToolArt(c, def, x + 1, y + 10, 1, 6, -6, false);
     return;
   }
@@ -356,7 +375,7 @@ static void IconDim(const Canvas *c, int x, int y, int item) {
       break;
   }
   const OwItemDef *def = OwItem(item);
-  if (def->tool.dig_kind) {
+  if (def->kind == kKindTool) {
     ToolArt(c, def, x + 1, y + 10, 1, 6, -6, true);
     return;
   }

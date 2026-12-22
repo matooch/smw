@@ -52,6 +52,8 @@ uint32_t OwStoreDiff(const OwWorldEdits *s, uint64_t seed, int x0, int y0, const
 void OwStoreFlush(OwWorldEdits *s, uint64_t seed, int x0, int y0, const uint8_t win[kOwWindowH][kOwWindowW]);
 // Window at (x0, y0) = generation with the stored edits of that area applied.
 void OwStoreLoad(const OwWorldEdits *s, uint64_t seed, int x0, int y0, uint8_t win[kOwWindowH][kOwWindowW]);
+// Ground foliage occupies air. Any explicit edit, including air, replaces it.
+bool OwHasFoliage(const OwWorldEdits *s, uint64_t seed, int x, int y);
 // The world tile at (x, y): the stored edit if there is one, else generation (OwGenTile).
 uint8_t OwWorldTile(const OwWorldEdits *s, uint64_t seed, int x, int y);
 

@@ -139,6 +139,8 @@ void OwBoot(void) {
   // SMW_OW_EQUIP=N: every player's equip slot starts as item N (debug, ticket 029).
   // Script 18 starts a fresh world at a trader with enough money for any offer.
   bool trade_script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 18;
+  if (getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 19)
+    OwInvAdd(&g_ow.inv[0], kOwItemCopperSword);
   if (trade_script)
     g_ow.coins[0] = 150;
   if (getenv("SMW_OW_GIVE"))
@@ -547,6 +549,16 @@ void OwPlayerInput(int p) {
   }
   if (was && !v->open)
     OwInvReturnHeld(v);
+  // Consume the sword press before SMW can also fire or spin. Latch it
+  // until OwPlayerEdit runs with the updated position and facing.
+  uint8_t selected = OwInvSelectedItem(v);
+  if (!was && !v->open && !v->quiet && !player_current_state && misc_game_mode == 20 &&
+      OwItem(selected)->tool.kind == kToolMelee) {
+    g_ow.mine_left[p] = 0;
+    if ((press & 0x40) && !g_ow.swing[p].left)
+      g_ow.swing[p].item = selected;
+    io_controller_press1 &= ~0x40;
+  }
   if (was || v->open || v->quiet)  // The close frame and the frames until B is up reach the game as no input.
     io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
 }

@@ -33,6 +33,18 @@ static void TestTools(void) {
 
 TEST_MAIN(
 	TestTools();
+	for (int tier = 1; tier <= 4; tier++) {
+		int id = kOwItemCopperSword + tier - 1;
+		const OwToolDef *sword = &OwItem(id)->tool;
+		CHECK(sword->kind == kToolMelee && OwDigFrames(kOwDirt, id) == -1);
+		for (int swing = 0; swing < 2; swing++) {
+			uint16_t hits = 0;
+			CHECK(OwSwingDamage(sword, &hits, 11) == tier);
+			CHECK(OwSwingDamage(sword, &hits, 0) == tier);
+			for (int frame = 1; frame < sword->swing_frames; frame++)
+				CHECK(OwSwingDamage(sword, &hits, 11) == 0);
+		}
+	}
 	// Blocks 1-3: the original tile ids keep today's map16 numbers and icon colors.
 	CHECK(OwItem(1)->kind == kKindBlock && OwItem(1)->map16 == 0x14A);
 	CHECK(OwItem(2)->kind == kKindBlock && OwItem(2)->map16 == 0x14E);
@@ -76,8 +88,8 @@ TEST_MAIN(
 	}
 	// Unknown ids (the gaps, above the table, 0) are kKindNone rows, never NULL.
 	CHECK(OwItem(0)->kind == kKindNone && OwItem(19)->kind == kKindNone && OwItem(23)->kind == kKindNone);
-	CHECK(OwItem(28)->kind == kKindNone && OwItem(31)->kind == kKindNone && OwItem(36)->kind == kKindNone);
-	CHECK(OwItem(39)->kind == kKindNone && OwItem(52)->kind == kKindNone && OwItem(255)->kind == kKindNone);
+	CHECK(OwItem(28)->kind == kKindNone && OwItem(31)->kind == kKindNone && OwItem(30)->kind == kKindNone);
+	CHECK(OwItem(29)->kind == kKindNone && OwItem(52)->kind == kKindNone && OwItem(255)->kind == kKindNone);
 	CHECK(OwItem(255) != NULL);
 	// OwDigFrames (ticket 037): -1 when undiggable, otherwise hardness / (1 + pick tier), at least 2.
 	CHECK(OwDigFrames(kOwDirt, 0) == 8);          // Dirt, bare hands.

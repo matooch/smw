@@ -72,6 +72,10 @@ void OwSpawnGameStep(void) {
   uint32_t frame = g_ow.clock;  // Review 050: in the snapshot; snes_frame_counter is native and not rolled back.
   if (frame % 8)
     return;
+  // Script 19 uses the normal spawn path with one fixed sparring partner.
+  bool sword = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 19;
+  if (sword && frame != 288)
+    return;
   // The candidate column: 2 to 4 tiles past the left or right edge of the camera, alternating
   // sides by frame; the distance comes from the frame number and OwHash3, no libc random.
   int side = (int)((frame >> 3) & 1);  // 0: past the left edge, 1: past the right edge.
@@ -79,6 +83,7 @@ void OwSpawnGameStep(void) {
   int dist = 6 + (int)(h % 3);  // Review 050: past the widescreen margin (about 4.5 columns each side).
   int camcol = mirror_current_layer1_xpos >> 4;  // The camera's left edge, in level columns.
   int wx = g_ow.window_x0 + camcol + (side ? 16 + dist : -dist);
+  if (sword) wx = g_ow.window_x0 + (player_xpos >> 4) + 4;
   if (wx < g_ow.window_x0 || wx >= g_ow.window_x0 + kOwWindowW)
     return;  // Outside the window: no spawn this step.
   int airrow = OwSurfaceAirRow(wx);
@@ -90,6 +95,7 @@ void OwSpawnGameStep(void) {
   int y = airrow * 16 + 8;
   uint8_t id = OwSpawnPick(g_ow.seed, frame, wx, airrow, kOwBiomePlains, false, OwAliveEnemies(),
                            OwIsNight(g_ow.clock));
+  if (sword) id = kOwSprKoopaGreen;
   if (!id)
     return;  // At the cap, or the roll came up empty.
   // The stock spawn pattern (SpawnSprite in ow_shift.c, LoadOneSprite in smw_02.c): a free slot,

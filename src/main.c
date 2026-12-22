@@ -779,6 +779,20 @@ static bool OwScriptPad(uint32 *pad) {
     script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
   static unsigned tick;
   unsigned s = tick++ / 60 % 10;
+  if (script == 19) {  // Copper sword: close to striking distance, tap Y each swing.
+    *pad = 0;
+    for (int k = 0; k < 12; k++) {
+      if (!g_ow.spr_hp[k] || g_ram[0x14C8 + k] != 8)
+        continue;
+      int dx = (int)GetSprXPos(k) - *(uint16 *)(g_ram + 0x94);
+      if (abs(dx) > 26)
+        *pad = dx < 0 ? 0x40 : 0x80;
+      else if (!g_ow.swing[0].left)
+        *pad = 2;
+      break;
+    }
+    return true;
+  }
   if (script == 17 || script == 18) {  // FINDVILLAGE: approach the trader, talk, hold right, then A and B.
     const OwTalk *talk = &g_ow.dialogue.player[0];
     int x = (int16)*(uint16 *)(g_ram + 0x94), y = (int16)*(uint16 *)(g_ram + 0x96);

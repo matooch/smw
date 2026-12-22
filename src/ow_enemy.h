@@ -7,12 +7,16 @@
 // itself is ticket 040's OwEnemyBySprite (src/ow_spawn.h).
 #include <stdint.h>
 #include <stdbool.h>
+#include "ow_mode.h"
+#include "ow_edit.h"
 
 // True for the two enemies this ticket hooks: Goomba (0x0F) and green Koopa (0x04).
 bool OwEnemyHpHooked(uint8_t id);
 // When a slot becomes alive with an OwEnemyDef sprite, set its HP from the table;
 // when a slot's status goes to 0, clear its HP. Called every frame while in-level.
 void OwEnemyHpStep(void);
+void OwSwordAttack(OwSwing *swing, OwToolRect box);
+void OwEnemySwordHit(uint8_t k, int damage);
 // A stomp landed on slot k (already decided a stomp by SMW's code): subtract 1 HP,
 // bounce Mario, play the stomp sound and give the slot 16 frames of no-contact.
 // Returns true when the hit was absorbed (HP left), false when SMW's own code should run.

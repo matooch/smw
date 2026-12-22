@@ -10,6 +10,7 @@ int OwPrice(uint8_t item, bool sell) {
     [16] = 12, 32, 24,                // power-ups
     [24] = 16, 24, 6, 6,              // crafted blocks
     [32] = 12, 20, 32, 48,            // bars
+    [kOwItemCopperSword] = 30, 50, 80, 120,
     [kOwItemCopperShovel] = 30, 50, 80, 120,
     [kOwItemCopperAxe] = 30, 50, 80, 120,
     [kOwItemCopperPick] = 30, 50, 80, 120,
@@ -21,7 +22,7 @@ int OwPrice(uint8_t item, bool sell) {
 
 OwOffers OwTradeOffers(uint64_t seed, uint32_t npc, const OwInv *v) {
   OwOffers o = {0};
-  uint8_t pool[] = {1, 2, 3, 16, 17, 18, 24, 25, 26, 27, 48, 49, 50, 51};
+  uint8_t pool[] = {1, 2, 3, 16, 17, 18, 24, 25, 26, 27, 48, 49, 50, 51, kOwItemCopperSword};
   OwRng rng;
   OwRngSeed(&rng, seed ^ ((uint64_t)npc << 32));
   o.buys = 4 + OwRngRange(&rng, 3);

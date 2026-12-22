@@ -14,17 +14,20 @@ static void Run(void) {
 
   OwInv v = {0};
   int sizes = 0;
+  bool sword = false;
   for (int npc = 0; npc < 64; npc++) {
     OwOffers a = OwTradeOffers(1234, npc, &v);
     OwOffers b = OwTradeOffers(1234, npc, &v);
     CHECK(a.buys >= 4 && a.buys <= 6 && a.buys == b.buys);
     sizes |= 1 << a.buys;
     for (int i = 0; i < a.buys; i++) {
+      sword |= a.stock[i] == kOwItemCopperSword;
       CHECK(a.stock[i] == b.stock[i] && OwPrice(a.stock[i], false));
       for (int j = 0; j < i; j++)
         CHECK(a.stock[i] != a.stock[j]);
     }
   }
+  CHECK(sword);
   CHECK(sizes == 0x70);
 
   OwTalk t = {0, kOwBuy, 0};

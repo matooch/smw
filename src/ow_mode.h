@@ -13,6 +13,7 @@
 
 typedef struct OwSwing {
   uint8_t item, left;  // Latch the starting tool through hotbar changes.
+  uint16_t hits;  // One bit per normal sprite slot.
 } OwSwing;
 
 // All open-world state outside g_ram. Saved with rollback states and co-op checkpoints
