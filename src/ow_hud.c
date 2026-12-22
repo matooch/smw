@@ -313,6 +313,7 @@ static void Hearts(const Canvas *c, int x, int y, int hp) {
   if (hp > kOwMaxHp)
     hp = kOwMaxHp;
   int x0 = x + (kBarW - (kOwMaxHp / 2 * (kHeartW + kHeartGap) - kHeartGap)) / 2;
+  if (g_ow.arena) Fill(c, x0 - 2, y - 2, kOwMaxHp / 2 * (kHeartW + kHeartGap) - kHeartGap + 4, kHeartH + 4, 0xff10141c);  // Boss rooms have busy floors.
   for (int k = 0; k < kOwMaxHp / 2; k++) {
     int hx = x0 + k * (kHeartW + kHeartGap);
     if (hp >= 2 * k + 2)
