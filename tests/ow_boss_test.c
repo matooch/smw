@@ -166,7 +166,7 @@ static void Ends(void) {
 	CHECK(OwBossHit(&b, 0, 0, 2, false) == 1 && b.state == kBossBeaten && OwBossHalves(&b));
 	b.dead = 1;  // The last player falls on the same frame: still a win.
 	for (int i = 0; i < 149; i++) OwBossStep(&b);
-	CHECK(b.state == kBossBeaten && !b.body[0].y);
+	CHECK(b.state == kBossBeaten && !b.body[0].y && b.body[0].x != b.body[1].x);
 	OwBossStep(&b);
 	CHECK(!b.kind);
 }

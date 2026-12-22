@@ -185,6 +185,9 @@ static void StartFight(OwBoss *b) {
 
 static void StepBeaten(OwBoss *b) {
   int exit = b->arena.gate_out > b->arena.x1 ? 1 : -1;
+  int side = b->body[0].x <= b->body[1].x ? -16 : 16;
+  if (b->timer < 60 && abs(b->body[0].x - b->body[1].x) < 32 * 16)  // Room to look at each other.
+    b->body[0].x = Clamp(b->body[0].x + side, 256, OwBossWidth(b) * 16 - 256), b->body[1].x = Clamp(b->body[1].x - side, 256, OwBossWidth(b) * 16 - 256);
   for (int i = 0; i < 2; i++) {
     OwBossBody *o = &b->body[i];
     if (o->y < 0) o->y = o->y > -64 ? 0 : o->y + 64;
@@ -230,8 +233,13 @@ void OwBossStep(OwBoss *b) {
   OwBossBody *o = &b->body[active];
   bool half = OwBossHalves(b), done = t >= frames;
   static const uint8_t kSpeed[3] = {8, 12, 16};
-  if (half && b->state >= kBossWalk && b->state <= kBossStun)
-    Walk(b, !active, NextPlayer(OwBossAlive(b), b->target), 8);
+  if (half && b->state >= kBossWalk && b->state <= kBossStun) {
+    OwBossBody *idle = &b->body[!active];
+    int next = NextPlayer(OwBossAlive(b), b->target);
+    int gap = (o->x - idle->x) >> 4, way = b->px[next] - (idle->x >> 4);
+    if (abs(gap) >= 40 || (gap < 0) != (way < 0))  // He doesn't walk into his other half: two warnings must not overlap.
+      Walk(b, !active, next, 8);
+  }
 
   switch (b->state) {
   case kBossCountdown:
