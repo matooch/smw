@@ -29,9 +29,12 @@ bool OwArenaIggyClimbs(uint8_t k);  // He is climbing back: the game must not mo
 bool OwArenaIggyThrows(uint8_t k);  // Counts up to his next throw.
 void OwArenaIggy(uint8_t k, int x, int y);  // After his move: the edge and the players. Takes the place of the game's own check.
 // Morton's hall (084e), also Roy's and Ludwig's kind of room. k is his sprite slot. The game's own code walks, falls and dies.
-bool OwArenaHallHolds(void);          // He stands still: before the fight, or shaking before he drops.
+bool OwArenaHallHolds(uint8_t k);     // Morton, Roy: stands still or shakes, or a move the stock code doesn't have. True: skip it.
 bool OwArenaHallDrops(uint8_t k);     // On the ceiling: someone is below, so the warning starts.
-int OwArenaHallLands(void);           // Stuns everyone on the ground. The frames he stays down.
+int OwArenaHallLands(uint8_t k);      // Stuns everyone on the ground. The frames he stays down.
+bool OwArenaLudwig(uint8_t k);        // His whole frame. False: another Koopaling.
+bool OwArenaScrolls(void);            // Ludwig's hall: 384 px wide, with a camera.
+int OwArenaTarget(uint8_t k);         // The slot he turns to, or -1: the nearest.
 void OwArenaHall(uint8_t k);          // Contact with every player.
 void OwArenaHallDraw(void);
 bool OwArenaBlink(uint8_t k);  // Drawing only.

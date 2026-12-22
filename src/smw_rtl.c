@@ -8,6 +8,7 @@
 #include "ow_level.h"
 #include "variables.h"
 #include <limits.h>
+#include "ow_arena.h"
 #include <time.h>
 #include "common_cpu_infra.h"
 #include "consts.h"
@@ -232,9 +233,8 @@ static bool SmwLocalCoopRoom(void) {
 }
 
 // A vertical level is two screens wide. A boss hall says 255 screens.
-// shortcut: Morton's and Roy's one screen; Ludwig's hall is two, change it with him.
 static int CoopLevelWidth(void) {
-  return misc_level_layout_flags & 1 ? 512 : misc_nmito_use_flag & 0x40 ? 256 : misc_screens_in_lvl * 256;
+  return misc_level_layout_flags & 1 ? 512 : misc_nmito_use_flag & 0x40 ? OwArenaScrolls() ? 384 : 256 : misc_screens_in_lvl * 256;
 }
 
 // Zooming out needs the level map to draw beyond the screen, which is only done for horizontal levels.
@@ -479,7 +479,8 @@ static int CoopY(int p) {
 
 // Co-op players may leave the screen, so only the level's edges hold them.
 bool SmwCoopLevelEdges(uint16 *left, uint16 *right) {
-  if (!SmwLocalCoopRoom() || misc_level_layout_flags & 1)  // A vertical level's camera is held at its screen.
+  // A vertical level's camera is held at its screen, and Ludwig's hall keeps everyone in the one view they share.
+  if (!SmwLocalCoopRoom() || misc_level_layout_flags & 1 || OwArenaScrolls())
     return false;
   *left = 0;
   *right = CoopLevelWidth() - 256;
@@ -1087,6 +1088,8 @@ bool SmwCoopBeginSprite(uint8 k) {
           (CTX8(p, sprites_yoshi_slot_index) == k + 1 || CTX8(p, yoshi_stray_yoshi_flag) == k + 1))
         target = p, bound = true;
   }
+  if (target < 0 && g_ow.arena)
+    target = OwArenaTarget(k);
   int nearest = -1;
   for (int p = 0; target < 0 && p < g_simultaneous_players; ++p) {
     // A loose Yoshi needs a player without a Yoshi, as it claims the player's slot for drawing.
@@ -1349,19 +1352,20 @@ uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical) {
     g_coop_focus[vertical].frame = -1;
     return mario;
   }
-  int sum = 0, count = 0, leader = INT_MIN, alive = 0;
+  int sum = 0, count = 0, leader = INT_MIN, last = INT_MAX, alive = 0;
   for (int p = 0; p < g_simultaneous_players; ++p)
     if (CoopAlive(p)) {
       int v = p == 0 ? (int16)mario : vertical ? CoopY(p) : CoopX(p);
       sum += v;
       leader = IntMax(leader, v);
+      last = IntMin(last, v);
       alive |= 1 << p;
       ++count;
     }
   if (!count)
     return mario;
   // Follow the leader so whoever falls behind can drop off-screen and catch up.
-  int focus = vertical ? sum / count : IntMax(sum / count, leader - kCoopLeaderLead);
+  int focus = vertical ? sum / count : OwArenaScrolls() ? (last + leader) / 2 : IntMax(sum / count, leader - kCoopLeaderLead);
   CoopFocus *f = &g_coop_focus[vertical];
   if (f->frame != snes_frame_counter) {
     if (f->frame < 0)
