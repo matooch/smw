@@ -1,6 +1,6 @@
 # 125 — The 12-22 integration: villages, coin blocks and tools together
 
-Phase: integration · Branch: ow/int-1222 (worktree /Users/bigman/Github/smw-ow-1222) · Status: todo · Owner: Codex
+Phase: integration · Branch: ow/int-1222 (worktree /Users/bigman/Github/smw-ow-1222) · Status: done · Owner: Codex
 
 ## State
 - `ow/int-1222` starts at `ow/116-cavern-outposts`, which carries the village chain:
@@ -42,3 +42,15 @@ Phase: integration · Branch: ow/int-1222 (worktree /Users/bigman/Github/smw-ow-
 - [ ] Online: 0 "diverged".
 - [ ] At least one frame each for a village, a trade, a sword swing and a bomb blast, viewed and listed (never
       committed).
+
+## Done and review (Codex, Claude review, 2026-12-22)
+Codex resolved the conflicts, and Claude committed the merge as a77ef79. **Accept.**
+- **Tests:** 34 tests pass, and no conflict markers remain.
+- **Scripts:** 16-22 each log their feature. The sword script is now **22**.
+- **Self-checks and world check:** 27 self-checks found 0 mismatches. After a bomb, the world check found 0 differing
+  tiles.
+- **Online:** 8/9 at a village to frame 3,600, 0 divergences.
+- **My checks:**
+  - I viewed the trade frame: stone, gold pick, copper pick, bomb and mushroom.
+  - Walk self-check after the commit: 0 mismatches.
+- **Installed** as /Applications/SMW.app.
