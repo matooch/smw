@@ -27,6 +27,7 @@ typedef enum OwMat {
 	kMatIce, kMatCopper, kMatIron, kMatSilver, kMatGold, kMatGem, kMatBedrock,
 	kMatCoal = 19, kMatCount,  // 16-18 are inventory power-ups.
 	// Generated structures, outside the natural material range.
+	kMatCastleStone = 21,  // Structure only, no inventory item.
 	kMatPlank = 52, kMatRoof, kMatBackWall, kMatDoor, kMatBed, kMatChest, kMatVillageBench,
 	kMatStalk, kMatCap, kMatCoinBlock, kMatUsedBlock,
 	kMatTuft, kMatPlant, kMatBush, kMatEnd

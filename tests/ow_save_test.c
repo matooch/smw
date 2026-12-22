@@ -56,11 +56,23 @@ int main(void) {
 	a.found = 0x57;
 	a.beaten = 0x55;
 	for (int p = 0; p < 4; p++) a.player[p].keys = a.beaten;
+	CHECK(OwMaskSet(&a.no_build, 32, 511, true));
+	CHECK(OwMaskSet(&a.no_build, -1, 0, true));
+	CHECK(OwMaskSet(&a.no_build, -32, 0, true));
+	CHECK(OwMaskSet(&a.no_build, -32, 0, false));
+	CHECK(OwMaskSet(&a.no_build, 12, 1, true));
+	CHECK(OwMaskSet(&a.no_build, 12, 1, false));
+	CHECK(!OwMaskSet(&a.no_build, 12, 512, true));
+	CHECK(a.no_build.count == 2);
+	size_t mask_bytes = 4 + 2 * kOwMaskBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 14);
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + kOwStoryBytes + kOwBedBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 15);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
+	CHECK(!memcmp(&a.no_build, &b.no_build, sizeof(a.no_build)));
+	CHECK(OwMaskHas(&b.no_build, -1, 0) && OwMaskHas(&b.no_build, 32, 511));
+	CHECK(!OwMaskHas(&b.no_build, -32, 0) && !OwMaskHas(&b.no_build, 12, 1));
 	CHECK(b.found == 0x57 && b.beaten == 0x55 && !b.castle_open);
 	for (int p = 0; p < 4; p++) CHECK(b.player[p].keys == 0x55);
 	CHECK(!memcmp(&a.raids, &b.raids, sizeof(a.raids)));
@@ -112,13 +124,19 @@ int main(void) {
 		for (int i = 0; i < 4; i++) CHECK(!b.beds.valid[i] && !b.beds.x[i] && !b.beds.y[i]);  // Ticket 133: an older save loads with no bed points.
 		OwSaveFree(&b);
 	}
-	// Strip only the v14 story extension to reconstruct a v13 save.
+	// Reconstruct v14 and v13 without the no-build mask.
 	size_t story = n - tail - kOwBedBytes - kOwStoryBytes;
-	memcpy(again, buf, story);
+	memcpy(again, buf, story - mask_bytes);
+	again[5] = 14;
+	memcpy(again + story - mask_bytes, buf + story, kOwStoryBytes + kOwBedBytes + tail);
+	SetChecksum(again, n - mask_bytes);
+	CHECK(!OwSaveParse(again, n - mask_bytes, 1234, &b));
+	CHECK(!b.no_build.count && b.found == a.found);
+	OwSaveFree(&b);
 	again[5] = 13;
-	memcpy(again + story, buf + story + kOwStoryBytes, kOwBedBytes + tail);
-	SetChecksum(again, n - kOwStoryBytes);
-	CHECK(!OwSaveParse(again, n - kOwStoryBytes, 1234, &b));
+	memcpy(again + story - mask_bytes, buf + story + kOwStoryBytes, kOwBedBytes + tail);
+	SetChecksum(again, n - mask_bytes - kOwStoryBytes);
+	CHECK(!OwSaveParse(again, n - mask_bytes - kOwStoryBytes, 1234, &b));
 	CHECK(!b.found && !b.beaten && !b.castle_open);
 	for (int p = 0; p < 4; p++) CHECK(!b.player[p].keys);
 	CHECK(!memcmp(&a.beds, &b.beds, sizeof(a.beds)) && b.nregions == 2);
@@ -190,6 +208,7 @@ int main(void) {
 		ed[0].tile = kMatCoinBlock;
 		ed[1].tile = kMatUsedBlock;
 		ed[2].tile = kMatCoal;
+		ed[3].tile = kMatCastleStone;
 		size_t rn = OwRegionSerialise(1234, rx, ry, ed, m, big, sizeof(big));
 		CHECK(rn == 26 + (size_t)m * 3 + 4);
 		CHECK(OwRegionParse(big, rn, 1234, &rx2, &ry2, back, &c) == NULL && rx2 == rx && ry2 == ry && c == m && !memcmp(ed, back, m * sizeof(OwEdit)));

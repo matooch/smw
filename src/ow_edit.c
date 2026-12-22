@@ -56,6 +56,7 @@ static void OwSetTileAt(int x, int y, uint16_t map16) {
 bool OwSetTile(int x, int y, uint16_t map16) {
   if ((map16 != kMap16Blank && OwTileToMap16(OwMap16ToTile(map16)) != map16) || x < 0 || x >= kOwWindowW || y < 0 || y >= kOwWindowH)
     return false;
+  if (OwTileAt(g_ow.window_x0 + x, y) == kMatCastleStone) return false;
   OwSetTileAt(x, y, map16);
   OwZonesNoteEdit(g_ow.window_x0 + x, g_ow.window_y0 + y, OwMap16ToTile(map16));
   // Ticket 046: after the tile changed, re-pick the pieces of the 3x3 around it. Looks only: the edit store keeps the
@@ -107,6 +108,7 @@ static bool AimSolid(int o) {
 
 bool OwEditAllowed(int slot, int tx, int ty) {
   int x = g_ow.window_x0 + tx;
+  if (OwTileAt(x, ty) == kMatCastleStone) return false;
   OwVillage v = g_ow.window_y0 + ty > 200 ? OwOutpostAt(g_ow.seed, x) : OwVillageAt(g_ow.seed, x);
   return OwCanBuild(&g_ow.claims, OwZonePlayer(slot), &v, x, g_ow.window_y0 + ty);
 }
@@ -128,7 +130,7 @@ static bool OwMineStart(int player, int tx, int ty) {
   uint8_t tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
   if (!OwEditAllowed(player, tx, ty)) {
     if (OwMineLog())
-      printf("ow mine refused: protected village tile %d at %d,%d\n", tile, g_ow.window_x0 + tx, g_ow.window_y0 + ty);
+      printf("ow mine refused: protected %s tile %d at %d,%d\n", tile == kMatCastleStone ? "castle stone" : "village", tile, g_ow.window_x0 + tx, g_ow.window_y0 + ty);
     return false;
   }
   int frames = OwMineFrames(tile, OwInvSelectedItem(&g_ow.inv[player]));
@@ -189,6 +191,11 @@ static void OwPlace(int player, int tx, int ty) {
     return;
   if (AimSolid(o) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029); X toward a solid does nothing.
     return;
+  if (OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty)) {
+    if (OwMineLog() || getenv("SMW_OW_TRACE"))
+      printf("ow place refused (no-build) at %d,%d\n", g_ow.window_x0 + tx, g_ow.window_y0 + ty);
+    return;
+  }
   if (!OwHasSolidNeighbour(AimSolid(AimTile(tx - 1, ty)), AimSolid(AimTile(tx + 1, ty)),
                            AimSolid(AimTile(tx, ty - 1)), AimSolid(AimTile(tx, ty + 1)))) {
     if (getenv("SMW_OW_TRACE"))
@@ -203,6 +210,8 @@ static void OwPlace(int player, int tx, int ty) {
   if (getenv("SMW_OW_TRACE"))
     printf("ow place p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
   if (OwSetTile(tx, ty, OwTileToMap16(OwInvSelectedItem(inv)))) {
+    if (OwMineLog())
+      printf("ow placed at %d,%d\n", g_ow.window_x0 + tx, g_ow.window_y0 + ty);
     OwInvTakeSelected(inv);
     g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
   }
@@ -316,8 +325,13 @@ static void Detonate(int slot, const OwBomb *b) {
   for (int dy = -2; dy <= 2; dy++) {
     for (int dx = -2; dx <= 2; dx++) {
       int wx = b->x + dx, wy = b->y + dy;
-      if (!OwInBlast(dx * 16, dy * 16) || (unsigned)wy >= kOwWorldRows || OwBlastProtected(slot, wx, wy))
+      if (!OwInBlast(dx * 16, dy * 16) || (unsigned)wy >= kOwWorldRows)
         continue;
+      if (OwBlastProtected(slot, wx, wy)) {
+        if (OwMineLog() && OwTileAt(wx, y + dy) == kMatCastleStone)
+          printf("ow bomb f%u protected castle stone at %d,%d\n", g_ow.clock, wx, wy);
+        continue;
+      }
       uint8_t tile = OwTileAt(wx, y + dy);
       if (!OwItem(tile)->hardness)
         continue;

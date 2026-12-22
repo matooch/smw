@@ -734,7 +734,7 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
   } else {
     // Air: light blue only where X could place (ticket 041). A neighbour outside the level table reads
     // as not solid, as in OwPlace.
-    if (!OwItemIsBlock(OwInvSelectedItem(v)) ||
+    if (OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty) || !OwItemIsBlock(OwInvSelectedItem(v)) ||
         !OwHasSolidNeighbour(SelSolid(SelTile(tx - 1, ty)), SelSolid(SelTile(tx + 1, ty)),
                              SelSolid(SelTile(tx, ty - 1)), SelSolid(SelTile(tx, ty + 1))))
       return;

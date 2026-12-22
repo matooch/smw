@@ -53,7 +53,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(raids);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(no_build); X(raids);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -75,7 +75,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(edit_mode); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(mine_held); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(raider); X(raid_left); X(refill);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(raids);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(no_build); X(raids);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -131,6 +131,33 @@ void OwSelfCheckFrame(uint32_t inputs) {
   }
   printf("ow selfcheck: frame %u ok (snapshot %u bytes, %llu stored edits, journal head %u)\n", (unsigned)counter, (unsigned)state.size, (unsigned long long)g_ow.edits.count, (unsigned)OwStoreHead(&g_ow.edits));
   fflush(stdout);
+}
+
+// Inclusive world coordinates. Stage the mask before writing any edits so
+// a bad or oversized debug box cannot leave a partially protected arena.
+static void CastleBox(const char *spec) {
+  int x0, y0, x1, y1;
+  char extra;
+  if (sscanf(spec, "%9d,%4d,%9d,%4d%c", &x0, &y0, &x1, &y1, &extra) != 4 ||
+      x1 < x0 || y1 < y0 || y0 < 0 || y1 >= kOwWorldRows ||
+      (int64_t)(x1 - x0 + 1) * (y1 - y0 + 1) > kOwJournalN) {
+    fprintf(stderr, "Invalid SMW_OW_CASTLESTONE box\n");
+    return;
+  }
+  OwNoBuild mask = g_ow.no_build;
+  for (int y = y0 + 1; y < y1; y++)
+    for (int x = x0 + 1; x < x1; x++)
+      if (!OwMaskSet(&mask, x, y, true)) {
+        fprintf(stderr, "Castle box exceeds no-build capacity\n");
+        return;
+      }
+  g_ow.no_build = mask;
+  for (int y = y0; y <= y1; y++)
+    for (int x = x0; x <= x1; x++) {
+      bool wall = x == x0 || x == x1 || y == y0 || y == y1;
+      OwStoreSet(&g_ow.edits, x, y, wall ? kMatCastleStone : kMatAir);
+    }
+  printf("ow castle box %d,%d to %d,%d (window %d,%d)\n", x0, y0, x1, y1, g_ow.window_x0, g_ow.window_y0);
 }
 
 void OwBoot(void) {
@@ -234,6 +261,8 @@ void OwBoot(void) {
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
+  const char *box = getenv("SMW_OW_CASTLESTONE");
+  if (box) CastleBox(box);
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);

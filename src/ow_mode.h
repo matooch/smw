@@ -6,6 +6,7 @@
 // map. See src/ow_mode.c and docs/open-world/spikes/S1-boot-into-level.md.
 #include <stdint.h>
 #include "ow_chest.h"
+#include "ow_nobuild.h"
 #include <stdbool.h>
 #include "ow_inv.h"
 #include "ow_raid.h"
@@ -52,6 +53,7 @@ typedef struct OwState {
   uint32_t clock;           // Day/night clock (ticket 049): simulated frames since boot; see src/ow_clock.h.
   OwDialogue dialogue;
   OwClaims claims;
+  OwNoBuild no_build;
   OwChests chests;
   uint8_t sleeping[4];       // In a village bed at night (ticket 126), indexed like claims; wakes on any button.
   OwStory story;
@@ -67,6 +69,15 @@ typedef struct OwState {
   OwWorldEdits edits;       // Stored edits, sparse (107). NOT in snapshots: they hold snap_head and a load seeks the journal to it. The window's own edits are in g_ram until OwFlushWindow.
 } OwState;
 extern OwState g_ow;
+
+// World coordinates. Setting fails for invalid rows or a full mask.
+static inline bool OwStructSetNoBuild(int x, int y, bool on) {
+  return OwMaskSet(&g_ow.no_build, x, y, on);
+}
+
+static inline bool OwIsNoBuild(int x, int y) {
+  return OwMaskHas(&g_ow.no_build, x, y);
+}
 
 // Public story API. Players are global 0..3, strongholds and keys are 1..7.
 static inline void OwStoryFind(int n) {
