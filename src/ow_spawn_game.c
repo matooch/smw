@@ -9,6 +9,7 @@
 // machine, and g_ow.spawns counts the spawns in the snapshot and the gameplay hash.
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "ow_mode.h"
 #include "ow_edit.h"
 #include "ow_zones.h"
@@ -67,14 +68,58 @@ static int OwSurfaceAirRow(int wx) {
   return -1;
 }
 
+static void SpawnInSlot(int k, uint8 id, int x, int y, uint32_t frame) {
+  SetSprXYPos(k, (uint16_t)x, (uint16_t)y);
+  spr_current_status[k] = 1;
+  spr_spriteid[k] = id;
+  InitializeNormalSpriteRAMTables(k);
+  spr_load_status_table_index[k] = 0xff;  // Not loaded from a level's sprite list.
+  g_ow.spawns++;
+  if (SpawnLog())
+    printf("ow spawn f%u id %02x x %d y %d\n", (unsigned)frame, (unsigned)id, x, y), fflush(stdout);
+}
+
+// Spike 079: SMW_OW_SPAWN=id,x,y replaces random spawns with one encounter.
+// Window pixels after rebase, decimal or 0x-prefixed. Use identical settings
+// on both peers. Frame 312 falls inside the first self-check replay.
+static bool DebugSpawn(uint32_t frame) {
+  const char *spec = getenv("SMW_OW_SPAWN");
+  if (!spec || !strchr(spec, ','))
+    return false;
+  int id, x, y;
+  char extra;
+  if (sscanf(spec, "%6i,%6i,%6i%c", &id, &x, &y, &extra) != 3 ||
+      (unsigned)id > 0xc8 || (unsigned)x >= kOwWindowW * 16 ||
+      (unsigned)y >= kOwWindowH * 16 || (id == 0x29 && (y & 255) >= 0x70))
+    return true;  // Sprite 29 indexes a seven-entry table with bits 4..7 of Y.
+  if (frame == 312) {
+    int first = id == 0xa9 ? 4 : FindFreeNormalSpriteSlot_LowPriority();
+    int last = id == 0xa9 ? 7 : first;  // Reznor's controller is slot 7, checking slots 4..7.
+    if (first < 0 || last >= kNormalSlots)
+      return true;
+    for (int k = first; k <= last; k++)
+      if (spr_current_status[k])
+        return true;
+    for (int k = first; k <= last; k++)
+      SpawnInSlot(k, id, x, y, frame);
+  }
+  if (SpawnLog() && frame >= 312 && frame % 32 == 0) {
+    for (int k = 0; k < kNormalSlots; k++)
+      if (spr_current_status[k] && spr_spriteid[k] == id)
+        printf("ow probe f%u slot %d status %d state %d xy %d,%d mode %d nmi %02x end %d\n",
+               (unsigned)frame, k, spr_current_status[k], spr_table00c2[k], GetSprXPos(k),
+               GetSprYPos(k), misc_level_mode_setting, misc_nmito_use_flag, timer_end_level);
+    fflush(stdout);
+  }
+  return true;
+}
+
 // One spawn decision per 8 simulated frames (ticket 050). Called from OwBootStep while
 // misc_game_mode == 20, after the window rebase. The frame counter is in the rollback snapshot
 // and advances the same on every machine, so the same frames decide the same spawns everywhere.
 void OwSpawnGameStep(void) {
-  if (!SpawnEnabled())
-    return;
   uint32_t frame = g_ow.clock;  // Review 050: in the snapshot; snes_frame_counter is native and not rolled back.
-  if (frame % 8)
+  if (frame % 8 || DebugSpawn(frame) || !SpawnEnabled())
     return;
   // Scripts 19 and 20 use the normal spawn path with one fixed sparring partner.
   int script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
@@ -121,14 +166,7 @@ void OwSpawnGameStep(void) {
   uint8_t k = FindFreeNormalSpriteSlot_LowPriority();
   if (k == 0xff)
     return;  // No free slot.
-  SetSprXYPos(k, (uint16_t)x, (uint16_t)y);
-  spr_current_status[k] = 1;
-  spr_spriteid[k] = id;
-  InitializeNormalSpriteRAMTables(k);
-  spr_load_status_table_index[k] = 0xff;  // Not loaded from a level's sprite list.
-  g_ow.spawns++;
-  if (SpawnLog())
-    printf("ow spawn f%u id %02x x %d y %d\n", (unsigned)frame, (unsigned)id, x, y), fflush(stdout);
+  SpawnInSlot(k, id, x, y, frame);
 }
 
 static unsigned PlayersInVillage(OwVillage v) {
