@@ -16,7 +16,8 @@ typedef enum OwTile {
 	kOwDirt,
 	kOwStone,
 	kOwTileCount,
-	kOwPlank = kMatPlank, kOwRoof, kOwBackWall, kOwDoor, kOwBed, kOwChest, kOwVillageBench, kOwStalk, kOwCap
+	kOwPlank = kMatPlank, kOwRoof, kOwBackWall, kOwDoor, kOwBed, kOwChest, kOwVillageBench, kOwStalk, kOwCap,
+	kOwCoinBlock = kMatCoinBlock, kOwUsedBlock = kMatUsedBlock
 } OwTile;
 
 static inline int OwPassable(int t) {

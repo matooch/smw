@@ -37,7 +37,7 @@ int OwTerrainRenderReady(void) {
   // Temporary pack aliases in material order: plank, roof, wall, frame,
   // bed, chest, bench, stalk, cap. Never write these aliases into the world.
   static const int packs[] = {kMatClay, 26, kMatMud, 27, kMatSnow, 25, 24, kMatSand, OW_TERRAIN_THEME};
-  for (int k = kMatGrass; k < kMatEnd; ++k) {
+  for (int k = kMatGrass; k <= kMatCap; ++k) {
     if (k >= kMatCount && k < kMatPlank) continue;
     int pack = k < kMatCount ? k : packs[k - kMatPlank];
     const OwTerrainPackData *p = OwTerrainPack(k == kMatCap ? "mushroom-forest" : OwMatPackName(OwMatDrawOf(pack)->pack));
@@ -108,7 +108,7 @@ int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
   // The overhang is visual only. Neighbour reads work across chunk seams.
   if (id == kMatAir && (cell(tx - 1, ty) == kMatCap || cell(tx + 1, ty) == kMatCap))
     id = kMatCap;
-  if (id <= kMatAir || (id >= kMatCount && id < kMatPlank) || id >= kMatEnd || !OwTerrainRenderReady())
+  if (id <= kMatAir || (id >= kMatCount && id < kMatPlank) || id > kMatCap || !OwTerrainRenderReady())
     return 0;
   int north = cell(tx, ty - 1), e = cell(tx + 1, ty), s = cell(tx, ty + 1), w = cell(tx - 1, ty);
   int ne = cell(tx + 1, ty - 1), se = cell(tx + 1, ty + 1), sw = cell(tx - 1, ty + 1), nw = cell(tx - 1, ty - 1);

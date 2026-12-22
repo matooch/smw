@@ -494,6 +494,21 @@ static OwMat GenTile(uint64_t seed, int x, int y, int surf, GenVariant variant)
 	return m;
 }
 
+// Called for air cells in the world pass. Sample raw terrain across chunk
+// seams so the floor and five rows of headroom never depend on load order.
+int OwCaveCoinBlock(uint64_t seed, int x, int y)
+{
+	// Keep only the first of adjacent rolls, including across chunk seams.
+	if (OwHash3(seed + 119, x, y) % 200 || OwHash3(seed + 119, x - 1, y) % 200 == 0) return 0;
+	int surf = OwSurface2(seed, x);
+	if (!GenIsCave(seed, x, y, surf)) return 0;
+	GenVariant variant = GenColumnVariant(seed, x);
+	if (GenTile(seed, x, y + 3, surf, variant) == kMatAir) return 0;
+	for (int dy = -2; dy <= 2; dy++)
+		if (dy && GenTile(seed, x, y + dy, surf, variant) != kMatAir) return 0;
+	return 1;
+}
+
 void OwGenChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 {
 	// Unbounded across (054): cx is any int32 (the valid range is

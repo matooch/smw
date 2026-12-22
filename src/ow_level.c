@@ -43,6 +43,8 @@ uint16_t OwTileToMap16(uint8_t t) {
   if (t == kOwPlank || t == kOwRoof) return 0x134 + t - kOwPlank;
   if (t >= kOwBackWall && t <= kOwCap) return 0x60 + t - kOwBackWall;
   switch (t) {
+  case kOwCoinBlock: return 0x124;
+  case kOwUsedBlock: return 0x132;
   case kOwGrass: return kMap16PieceSingle;
   case kOwDirt: return kMap16PieceFill;
   default: {
@@ -60,6 +62,9 @@ uint8_t OwMap16ToTile(uint16_t m) {
   if (m >= 0x60 && m <= 0x66) return kOwBackWall + m - 0x60;
   m = OwBiomeBase(m);
   switch (m) {
+  case 0x124: return kOwCoinBlock;
+  case 0x152:  // Invisible solid during the bounce. A save mid-bounce must keep the spent block.
+  case 0x132: return kOwUsedBlock;
   case kMap16PieceTop:  // Also the single: kMap16PieceSingle is this number.
   case kMap16PieceTopLeft:
   case kMap16PieceTopRight: return kOwGrass;
@@ -248,8 +253,7 @@ void OwLoadWindow(int x0) {
   misc_screens_in_lvl = 32;
   camera_last_screen_horiz = 32;
 
-  // Relative to each loaded window. Only replace air so flushing this debug
-  // block (which has no material ID) cannot dig a hole in saved terrain.
+  // Relative to each loaded window. Only replace air, never a saved used block.
   const char *block = getenv("SMW_OW_COINBLOCK");
   int x, y;
   char extra;

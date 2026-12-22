@@ -4,6 +4,7 @@
 #include "ow_mode.h"
 #include "ow_edit.h"
 #include "ow_level.h"
+#include "ow_zones.h"
 #include "ow_family_gfx.h"
 #include "smw_rtl.h"
 #include "variables.h"
@@ -3282,11 +3283,16 @@ void GenericPage01Tile(GenTileArgs *gta) {  // 00c0c4
   uint16 v0 = blocks_ypos & 0x1F0 | ((uint8)blocks_xpos >> 4);
   uint16 v1 = (uint8)(blocks_map16_to_generate - 9);
   uint8 *v2 = gta->ptr_lo_map16_data + v0;
+  uint8 v3 = kGenericPage01Tile_Map16Page01TileLo[v1];
+  // The stock bounce bypasses OwSetTile. Journal the spent block as soon as
+  // the invisible solid replaces it, so other zones and mid-bounce saves agree.
+  if (g_ow.active && !(uint8)misc_current_layer_being_processed &&
+      (v3 == 0x52 || v3 == 0x32) && (v2[0] | v2[0x10000] << 8) == 0x124)
+    OwZonesNoteEdit(g_ow.window_x0 + (blocks_xpos >> 4), g_ow.window_y0 + (blocks_ypos >> 4), kOwUsedBlock);
   if (g_lunar_magic)
     v2[0x10000] = 1;
   else
     v2[0x10000] |= 1;
-  uint8 v3 = kGenericPage01Tile_Map16Page01TileLo[v1];
   v2[0] = v3;
   GenericPage01Tile_00C0FB(gta, 2 * (v3 | 0x100));
 }
