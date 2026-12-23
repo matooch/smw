@@ -24,6 +24,7 @@
 #include "variables.h"
 
 enum { kCrushDamage = 10 };  // BALANCE 2, a Thwomp's.
+enum { kLavaDamage = 4, kLavaDeep = 6 };  // BOSSES 1.4. How deep the feet are in it before it hurts.
 
 static bool Log(void) {
   static int on = -1;
@@ -544,6 +545,33 @@ void OwFortCrush(int slot) {
     }
     return;
   }
+}
+
+// Lava costs HP, takes the room's key, and sends its player back to where the room begins.
+void OwFortBurn(int slot) {
+  const OwFortMan *m = Note(slot);
+  int player = OwZonePlayer(slot), f = m->fort - 1;
+  if (!m->alive || !m->fort || !m->room || player_current_state)
+    return;
+  const OwFortRoom *r = &OwFortDefAt(f)->room[m->room - 1];
+  const OwFortUse *u = r->rate ? OwFortUseOf(&g_ow.forts, f, m->room) : NULL;
+  int left = u ? u->timer[r->water - 1] - kFortLavaRest : 0;
+  if (left == r->rate * (r->off - r->on) - 1)
+    io_sound_ch3 = 32;  // Wendy's tide.
+  else if (left > 0 && left % r->rate == kFortLavaRise + 24)
+    io_sound_ch3 = 35;  // The next row in a moment.
+  if (m->y + 32 < OwFortLava(&g_ow.forts, f, m->room, (m->x + 8) >> 4) + kLavaDeep)
+    return;
+  if (Log())
+    printf("ow fort f%u room %d lava caught p%d at %d,%d\n", g_ow.clock, m->room, player, m->x, m->y), fflush(stdout);
+  if (g_ow.forts.key[player] == f + 1 && r->start == kFortKeyColumn)
+    g_ow.forts.key[player] = 0;
+  if (WarpToRoom(player, f, m->room, kFortStart)) {
+    player_xspeed = player_yspeed = 0;
+    Go(player);
+  }
+  OwPlayerBurnt(kLavaDamage);  // Last: a death has a way back of its own.
+  timer_player_hurt = IntMin(timer_player_hurt, 60);  // Long enough for the way back, too short to dive in again for nothing.
 }
 
 bool OwFortNoSprint(void) {

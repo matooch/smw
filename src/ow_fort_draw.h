@@ -9,6 +9,8 @@
 // art 0: nothing. row 1: the upper cell of a two-high part. water, raft: their tops in pixels below the top of the cell.
 typedef struct OwFortLook { uint8_t art, row, state, number, crate, raft_x; int16_t water, raft, lift_x, lift_y; bool outside;
   uint8_t press; int16_t floor;  // A crusher at lift_x, lift_y: what it does (kFortCrush...) + 1, and where it lands.
+  int16_t lava, mark, next; uint8_t heat;  // Tops of the lava, of its last row and of its next one, below the top of the cell. heat: 1 it runs, 2 it is
+                                           // about to rise, 4 the column that starts it.
   uint8_t light; int16_t lamp_x, lamp_y; } OwFortLook;  // light: 0 dark, 1 in the circle of the lamp at (lamp_x, lamp_y), the same way, 2 everywhere.
 
 // True inside a stronghold or its apron, with the part at world cell (x, y) if there is one.

@@ -10,6 +10,7 @@ reach the boss and the way out, and an expert who cannot get past a room without
 knows nothing about enemies, timers or exact physics.
 """
 import glob
+import heapq
 import os
 import re
 import sys
@@ -28,6 +29,8 @@ ALIASES = {'valve': 'switch', 'passage': 'hatch', 'false': 'hatch'}
 RAFT = 3  # Cells wide, lifts too.
 CLOCK = 65520  # The room's clock starts over here (ow_fort.c).
 NO_CHANNEL = 4
+KEY = 255  # A lava's start column: it starts with the key.
+LAVA_REST = 240  # Frames it stays at its top row before it drains (kFortLavaRest in ow_fort.h).
 LIGHT = 25  # A lamp's radius squared, in cells (kFortLight in ow_fort.h).
 OPEN = '.o'   # Air and a coin.
 GROUPS = ('cap', 'beat', 'lift')
@@ -51,6 +54,7 @@ class Room:
         self.n, self.x, self.y, self.w, self.h, self.name = n, x, y, w, h, name
         self.decl, self.map, self.parts = {}, [], []
         self.water = None  # (channel, top row while it is off, while it is on, in the finished room), sheet rows.
+        self.lava = None  # (channel, frames per row, first top row, last top row, start column or KEY), sheet cells.
 
     def cells(self):
         for y in range(self.y, self.y + self.h):
@@ -95,6 +99,12 @@ def parse(text, name):
                 raise Bad(where + 'expected one "water CHANNEL OFF-ROW ON-ROW off|on"')
             off, on = room.y + int(m[2]), room.y + int(m[3])
             room.water = int(m[1]), off, on, off if m[4] == 'off' else on
+        elif words[0] == 'lava' and room:  # lava CHANNEL RATE FROM-ROW TO-ROW COLUMN|key: rises a row every RATE frames once someone is past the column.
+            m = re.fullmatch(r'lava ([0-3]) (\d+) (\d+) (\d+) (\d+|key)', ' '.join(words))
+            if not m or room.water or room.lava or not 32 <= int(m[2]) <= 240 or not 2 <= int(m[4]) < int(m[3]) <= room.h or \
+                    (m[5] != 'key' and not 0 < int(m[5]) < room.w - 1) or int(m[2]) * (int(m[3]) - int(m[4])) + LAVA_REST > 3600:
+                raise Bad(where + 'expected one "lava CHANNEL RATE FROM-ROW TO-ROW COLUMN|key"')
+            room.lava = int(m[1]), int(m[2]), room.y + int(m[3]), room.y + int(m[4]), KEY if m[5] == 'key' else room.x + int(m[5])
         elif words == ['map'] and room:
             in_map = True
         elif room and len(words) > 1 and len(words[0]) == 1 and words[0] not in BARE and (words[1] in KINDS or words[1] in ALIASES):
@@ -250,6 +260,48 @@ def wet(fort, room, where):
                 raise Bad(where + 'the raft at %d,%d would crush its rider at row %d' % (p.x - room.x, p.y - room.y, y - room.y))
 
 
+def basin(fort, room, where):
+    """Where the lava is: every hollow below its last row but shafts that lead out of the room. The way in and out stays over it."""
+    channel, rate, first, top, start = room.lava
+    begins = [p for p in room.parts if p.kind == 'start']
+    if len(begins) != 1 or begins[0].y + 2 > top or (start != KEY and begins[0].x == start):
+        raise Bad(where + 'lava needs one start, at least two rows over its last row and beside its column')
+    if start == KEY and not any(p.kind == 'chest' and p.a == CHESTS['key'] and not p.c for p in room.parts):
+        raise Bad(where + 'lava that starts with the key needs a key')
+    if any(p.kind in ('raft', 'lift', 'crusher', 'enemy', 'order') for p in room.parts):
+        raise Bad(where + 'lava does not mix with rafts, lifts, crushers, enemies and order doors')
+    if any(p.kind in ('switch', 'lamp', 'timed', 'plate') and p.channel == channel for p in room.parts):
+        raise Bad(where + 'the lava needs a channel of its own')
+    left = {(x, y) for x, y in room.cells() if y >= top and fort.grid[y][x] != '#'}
+    inside = set()
+    while left:
+        todo, hollow = [left.pop()], set()
+        while todo:
+            x, y = todo.pop()
+            hollow.add((x, y))
+            for c in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if c in left:
+                    left.remove(c)
+                    todo.append(c)
+        if not any(x in (room.x, room.x + room.w - 1) or y == room.y + room.h - 1 for x, y in hollow):
+            inside |= hollow
+    if not any(y >= first for x, y in inside):
+        raise Bad(where + 'the lava runs out, or has no pool to rise from')
+    room.span = min(x for x, y in inside), max(x for x, y in inside)
+    if any(room.span[0] <= x <= room.span[1] and y >= top and fort.grid[y][x] != '#' and (x, y) not in inside for x, y in room.cells()):
+        raise Bad(where + 'a shaft leads out in the middle of the lava')
+
+
+def past(room, x, key):
+    """The lava runs for whoever is here."""
+    start = room.lava[4]
+    return bool(key) if start == KEY else (x >= start) if begin(room).x < start else (x <= start)
+
+
+def begin(room):
+    return next(p for p in room.parts if p.kind == 'start')
+
+
 def ways(fort, room, where):
     """A lift never carries anyone into a wall, and lifts that share a channel share their round."""
     solid = {(p.x, p.y - i) for p in room.parts for i in range(2 if p.kind in TWO_HIGH else 1)
@@ -354,6 +406,8 @@ def layout(fort, name):
                     raise Bad(where + 'more than 8 of %s in the stronghold' % p.kind)
         if room.water:
             wet(fort, room, where)
+        if room.lava:
+            basin(fort, room, where)
         ways(fort, room, where)
         dark(room, where)
         presses(fort, room, where)
@@ -402,6 +456,7 @@ class Search:
         self.fort, self.tall, self.up, self.across, self.midair, self.without = fort, tall, up, across, midair, without
         self.bounce = bounce  # Up and across from a cap.
         self.swim = swim      # Out of the water, from the cell under its surface.
+        self.burns = True
         self.level = {r.n: r.water[1] if r.water else fort.h for r in fort.rooms}
         self.cache, self.lifts = {}, {}
         self.start = {r.n: tuple((p.x, p.y) for p in r.parts if falls(p)) for r in fort.rooms}
@@ -580,7 +635,7 @@ class Search:
                     yield done, here, channels | (1 << p.channel if runs_out(p) else 0), push, locks, 1, level
                 if p.kind == 'lock' and key and not locks >> p.b & 1:
                     # A lock whose key runs out finishes its room at once: nothing shuts behind whoever opened it.
-                    over = any(runs_out(q) for q in p.room.parts)
+                    over = any(runs_out(q) for q in p.room.parts) or p.room.lava and p.room.lava[4] == KEY
                     yield max(done, here) if over else done, here, channels, push, locks | 1 << p.b, 0, level
         for d in (-1, 1):
             if (x + d, y) in self.blocks(self.fort.rooms[here - 1], dyn) and not self.solid(x + 2 * d, y, dyn) and self.free(x + 2 * d, y) and \
@@ -617,6 +672,14 @@ class Search:
                 shut = dyn[:2] + (dyn[2] & ~(1 << p.channel),) + dyn[3:5] + (0 if runs_out(p) else dyn[5],) + dyn[6:]
                 if self.fits(x, y, shut):
                     yield x, y, up, across, shut
+        here = self.fort.rooms[dyn[1] - 1]
+        runs = here.lava and here.n > dyn[0] and past(here, x, dyn[5])
+        if self.burns and (runs or here.lava and here.n > dyn[0] and y >= here.lava[2] and here.span[0] <= x <= here.span[1]):  # Caught by the lava, or it has drained and all starts over.
+            new = dyn[:2] + (0, self.start[here.n], dyn[4], 0) + dyn[6:]
+            yield begin(here).x, begin(here).y, 0, 0, new
+            new = new[:5] + dyn[5:]
+            if runs and self.fits(x, y, new):
+                yield x, y, up, across, new
         ground = self.solid(x, y + 1, dyn) or self.ride(x, y + 1, dyn)
         swims = y >= self.water(self.fort.owner[x, y], dyn)
         cap = ground and self.bounces(x, y + 1, dyn)
@@ -711,6 +774,39 @@ def meddled(fort, name, room):
                                                                          [(x - room.x, y - room.y) for x, y in lost[0][4][3]]))
 
 
+def race(fort, name, room):
+    """A careful player who walks gets out ahead of the lava with a quarter of the time to spare, however the beats fall."""
+    channel, rate, first, top, start = room.lava
+    search = Search(fort, 2, 3, 4, False, (7, 3), (3, 3))
+    search.burns = False
+    beats = {(p.x, p.y): p.a - p.b for p in room.parts if p.kind == 'beat'}
+
+    def dry(x, y, t):  # The last 16 frames of every row are the rise.
+        return (t * 5 // 4 + 30 if t else 0) < (rate * (first - y) - 16 if y >= top and room.span[0] <= x <= room.span[1] else rate * (first - top) + LAVA_REST)
+
+    s = begin(room)
+    todo, best = [(0, 0, (s.x, s.y, 0, 0, (room.n - 1, room.n, 0, search.start[room.n], 0, 0, search.level[room.n])))], {}
+    while todo:
+        t, _, state = heapq.heappop(todo)
+        if state in best:
+            continue
+        best[state] = t
+        x, y, dyn = state[0], state[1], state[4]
+        if dyn[1] > room.n or dyn[0] >= room.n:
+            return t
+        for new in map(search.weigh, search.moves(state)):
+            if new == 'out' or new in best or new[4][1] < room.n:
+                continue
+            nx, ny, late = new[0], new[1], t
+            if past(room, x, dyn[5]) or past(room, nx, new[4][5]):
+                late += 13 * abs(nx - x) + (9 * (y - ny) if ny < y else 5 * (ny - y)) + (0 if (nx, ny) != (x, y) else 8 if new[4][3] != dyn[3] else 20)
+                if (nx, ny + 1) in beats and (x, y + 1) not in beats:
+                    late += beats[nx, ny + 1]
+            if dry(nx, ny, late) and (late == t or dry(x, y, late)):
+                heapq.heappush(todo, (late, len(best) * 64 + len(todo), new))
+    raise Bad('%s: room %d: nobody who walks gets out ahead of the lava' % (name, room.n))
+
+
 def play(fort, name):
     careful = Search(fort, 2, 3, 4, False, (7, 3), (3, 3)).run()
     walk = fort.rooms if fort.goal.n == len(fort.rooms) or any(p.kind == 'boss' for p in fort.goal.parts) else fort.rooms[:fort.goal.n]
@@ -729,6 +825,8 @@ def play(fort, name):
     for room in fort.rooms[:fort.goal.n - 1]:
         if any(p.kind in ('crusher', 'plate') for p in room.parts):
             meddled(fort, name, room)
+        if room.lava:
+            room.time = race(fort, name, room)
     for p in fort.parts:
         if p.kind in ('push', 'cap', 'beat', 'lift') and p is not next(q for q in p.room.parts if q.kind == p.kind):
             continue  # These count as one part.
@@ -750,7 +848,7 @@ def check(path):
     layout(fort, name)
     openings(fort, name)
     states = play(fort, name)
-    print('%s: ok, %d rooms, %d states' % (name, len(fort.rooms), states))
+    print('%s: ok, %d rooms, %d states%s' % (name, len(fort.rooms), states, ''.join(', room %d in %d frames' % (r.n, r.time) for r in fort.rooms if r.lava)))
     return fort
 
 
@@ -766,6 +864,8 @@ def header(forts):
             out.append('  // %d: %s.' % (r.n, r.name))
             out += ['  {kFort%s, %d, %d, %d, %d, %d, %d},' % (KINDS[p.kind], p.x, p.y, p.channel, p.a, p.b, p.c) for p in r.parts]
             water = ', %d, %d, %d, %d' % (r.water[0] + 1, *r.water[1:]) if r.water else ', 0, 0, 0, 0'
+            if r.lava:  # Dry when it is finished.
+                water = ', %d, %d, %d, %d, %d, %d, %d, %d' % (r.lava[0] + 1, r.lava[2], r.lava[3], r.y + r.h, r.lava[1], r.lava[4], *r.span)
             rooms.append('  {%d, %d, %d, %d, %d, %d%s},' % (r.x, r.y, r.w, r.h, first, len(r.parts), water))
             first += len(r.parts)
         out += ['};', 'static const OwFortRoom kFort%dRooms[] = {' % f.n] + rooms + ['};']

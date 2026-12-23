@@ -8,6 +8,8 @@
 // lamp ends where the rules say it ends. Blocks with shut eyes are solid in the dark, those with a flame in the light.
 // Stronghold 6 (ticket 087c) is of worn stone with dead ivy on its ledges. Its crushers have teeth and hang on chains; dust
 // falls and a shadow grows on the floor before one comes down. Brass on the floor sinks under a weight.
+// Stronghold 7 (ticket 087e) is of cool black basalt with ash on its ledges: only lava is orange. The wall is charred up to where
+// the lava will stop, a dotted line of embers hangs in the column that starts it, and sparks mark the row it rises to next.
 #include "ow_fort_draw.h"
 #include "ow_mode.h"
 #include "ow_level.h"
@@ -529,6 +531,82 @@ static uint16_t BeanPixel(int part, int x, int y) {
   return v == drop || v == low ? RGB(2, 9, 3) : v == drop + 1 ? RGB(20, 31, 10) : v == 4 ? RGB(5, 16, 4) : RGB(10, 24, 6);
 }
 
+// ---- Stronghold 7.
+
+// Black basalt in upright blocks, with a pale skin of ash on every ledge and dull red deep in its joints.
+static uint16_t CitadelPixel(int mask, int x, int y) {
+  int u = x & 15, v = y & 15, col = x >> 3, by = (y + (int)(OwHash3(104, col, 0) & 3) * 6) & 31, bx = x & 7;
+  uint32_t h = OwHash3(105, col, (y + (int)(OwHash3(104, col, 0) & 3) * 6) >> 5);
+  if (mask & 1) {
+    int ash = 3 + (int)(OwHash3(106, x >> 1, y >> 4) % 3);
+    if (v < ash)
+      return v == 0 ? RGB(27, 27, 28) : v == ash - 1 ? RGB(11, 11, 14) : RGB(20, 20, 22);
+  }
+  if ((mask & 4 && !u) || (mask & 8 && u == 15) || (mask & 2 && v == 15))
+    return RGB(2, 2, 4);
+  if ((mask & 4 && u == 1) || (mask & 8 && u == 14) || (mask & 2 && v == 14))
+    return RGB(16, 16, 20);
+  int k = !bx || !by ? -4 : bx == 1 || by == 1 ? 3 : bx > 5 || by > 28 ? -1 : (int)(h % 3) - 1;
+  if (!mask)
+    return k == -4 && h % 5 == 0 ? RGB(8, 2, 3) : RGB(4 + k / 2, 4 + k / 2, 6 + k / 2);
+  return RGB(9 + k, 9 + k, 12 + k);
+}
+
+// Black pillars before a dark red deep, with thin far falls of lava too dim to be taken for the real one.
+static uint16_t CitadelBackdrop(int x, int y, uint32_t clock) {
+  int px = x & 127, py = y & 127, sy = y + (int)(clock / 4);
+  uint32_t spark = OwHash3(107, x >> 5, sy >> 5);
+  int dx = (x & 31) - 4 - (int)(spark & 15) - ((sy >> 3) & 1), dy = (sy & 31) - (int)(spark >> 4 & 31);
+  if (px < 30) {  // A pillar, with rings.
+    int edge = IntMin(px, 29 - px);
+    if (py < 10)
+      return py == 9 || !edge ? RGB(3, 2, 4) : py == 0 ? RGB(12, 9, 11) : RGB(8, 6, 8);
+    if (edge < 3)
+      return edge ? RGB(5, 3, 5) : RGB(3, 2, 4);
+    return px < 9 ? RGB(9, 6, 8) : px % 7 == 0 ? RGB(5, 3, 5) : RGB(7, 4, 6);
+  }
+  if (spark >> 10 & 1 && !dx && !dy)
+    return RGB(19, 9, 5);
+  if (px > 74 && px < 82 && OwHash3(108, x >> 7, 0) % 3) {
+    int flow = (y - (int)(clock / 2)) & 15;
+    return px == 75 || px == 81 ? RGB(9, 3, 4) : flow < 5 + (px & 3) ? RGB(13, 5, 4) : RGB(11, 4, 4);
+  }
+  int far = 40 + (int)(OwHash3(109, x >> 4, 0) % 9) * 5 - abs((x & 15) - 8);  // Rock hanging in the distance.
+  return py < far ? RGB(6, 3, 5) : py < far + 2 ? RGB(9, 4, 5) : ((x ^ y) & 1) && py > 96 ? RGB(9, 3, 4) : RGB(7, 2, 4);
+}
+
+// The lava with its glow, and its marks on the wall, over the color `c`; `wall` where that is bare wall.
+static uint16_t Lava(OwFortLook look, int x, int y, uint32_t clock, uint16_t c, bool wall) {
+  static const int8_t swell[16] = {0, 0, 0, 1, 1, 2, 2, 2, 1, 1, 0, 0, 0, -1, -1, 0};
+  int v = y & 15, u = x & 15, depth = v - look.lava - swell[(x + (int)(clock / 5)) >> 1 & 15];
+  bool runs = look.heat & 1, soon = look.heat & 2;
+  if (depth >= 0) {
+    if (depth < 3)
+      return depth == 0 ? RGB(31, 31, 21) : depth == 1 ? RGB(31, 27, 8) : RGB(31, 20, 3);
+    int sx = x + (int)(clock / 7), sy = y - (int)(clock / 9);
+    uint32_t h = OwHash3(110, sx >> 4, sy >> 3);
+    int bx = (sx & 15) - 3 - (int)(h & 7), by = (sy & 7) - 3, r = bx * bx + by * by * 3;
+    if (h >> 5 & 1 && r < 14)
+      return r > 7 ? RGB(31, 17, 3) : RGB(31, 25, 7);
+    if ((x + y * 2 + (int)(clock / 6)) % 23 < 5 && depth > 6)
+      return RGB(21, 5, 2);
+    return depth < 14 ? RGB(30, 12, 2) : RGB(26, 8, 2);
+  }
+  if (depth > -9 && (!wall || (x + y) % 2 || depth > -5))  // Its light on what is just over it.
+    c = RGB(IntMin((c & 31) + 10 + depth, 31), IntMin((c >> 5 & 31) + (9 + depth) / 2, 31), c >> 10 & 31);
+  if (!wall)
+    return c;
+  if (runs && v - look.next >= 0 && v - look.next < 2 && (u + (int)(clock / 4)) % 8 < (soon ? 6 : 3) && (!soon || clock & 4))
+    return soon ? RGB(31, 29, 14) : RGB(28, 13, 4);
+  if (soon && v > look.next && (OwHash3(111, x >> 1, (y + (int)clock) >> 2) & 31) == 0)
+    return RGB(31, 24, 8);  // Sparks.
+  if (v == look.mark || v == look.mark + 1)
+    return u % 8 < 6 ? RGB(17, 15, 15) : RGB(9, 7, 8);
+  if (look.heat & 4 && (u == 7 || u == 8) && (v & 7) < 4)
+    return runs ? RGB(31, 14, 3) : (clock / 16 + v / 8) & 1 ? RGB(24, 11, 5) : RGB(16, 7, 5);
+  return v > look.mark && ((x * 5 + y * 3) & 7) < 6 ? RGB((c & 31) / 2, (c >> 5 & 31) / 2, (c >> 10 & 31) / 2) : c;
+}
+
 uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
   if (look.outside)
     return 0;
@@ -540,6 +618,8 @@ uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
     return Bright(look, x, y) ? ManorBackdrop(x, y) : Dim(ManorBackdrop(x, y));
   if (look.number == 6)
     return RuinBackdrop(x, y, clock);
+  if (look.number == 7)
+    return look.lava == kFortDry ? CitadelBackdrop(x, y, clock) : Lava(look, x, y, clock, CitadelBackdrop(x, y, clock), true);
   if (look.number != 2)
     return OwPocketBackdrop(kBiomeIdCastleRuins, x, y);
   // Spores rise and sway.
@@ -582,7 +662,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   const OwForts *s = &g_ow.forts;
   int number = OwFortDefAt(f)->number, entry = OwFortDefAt(f)->entry;
   look->number = number;
-  look->water = look->raft = kFortDry;
+  look->water = look->raft = look->lava = kFortDry;
   int in = number == 5 ? OwFortRoomAt(f, sx, sy) : 0;
   for (int i = 0; in > 0 && i < OwFortDefAt(f)->room[in - 1].count; i++) {  // The nearest lamp that burns.
     const OwFortPart *lamp = &OwFortDefAt(f)->parts[OwFortDefAt(f)->room[in - 1].first + i];
@@ -624,6 +704,15 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
     OwFortLiftAt(s, f, room, lift, &left, &top);
     if (left > sx * 16 - 48 && left < sx * 16 + 16 && top > sy * 16 - 16 && top < sy * 16 + 16)
       look->lift_x = left - sx * 16, look->lift_y = top - sy * 16;
+  }
+  int lava = OwFortLava(s, f, room, sx);
+  if (lava != kFortDry) {
+    const OwFortRoom *r = &OwFortDefAt(f)->room[room - 1];
+    int left = OwFortLavaLeft(s, f, room);
+    look->lava = lava - sy * 16, look->mark = (r->on - sy) * 16, look->next = (lava + 15) / 16 * 16 - 16 - sy * 16;
+    look->heat = (left > 0) | (left > 0 && left < 32) << 1 | (sx == r->start) << 2;
+    if (OwFortDone(s, f, room))
+      look->mark = 99, look->heat = 0;  // All over.
   }
   if (level != kFortDry) {
     const OwFortRoom *r = &OwFortDefAt(f)->room[room - 1];
@@ -788,7 +877,7 @@ static uint16_t Shape(OwFortLook look, int x, int y, uint32_t clock) {
   case kArtCap: return OwCapPixel(look.row * 16 + u, v, look.state, look.state == 3 ? 3 : 0);
   case kArtStalk: return StalkPixel(look.state == 1 ? u - 16 : u, y);
   case kArtCoin: return CoinPixel(u, v, clock);
-  case kArtWall: return look.number == 6 ? RuinPixel(look.state, x, y) : look.number == 5 ? (Bright(look, x, y) ? ManorPixel(look.state, x, y) : Dim(ManorPixel(look.state, x, y))) : look.number == 4 ? CloudBrickPixel(look.state, x, y) : look.number == 3 ? CrystalPixel(look.state, x, y) : WallPixel(look.state, x, y);
+  case kArtWall: return look.number == 7 ? CitadelPixel(look.state, x, y) : look.number == 6 ? RuinPixel(look.state, x, y) : look.number == 5 ? (Bright(look, x, y) ? ManorPixel(look.state, x, y) : Dim(ManorPixel(look.state, x, y))) : look.number == 4 ? CloudBrickPixel(look.state, x, y) : look.number == 3 ? CrystalPixel(look.state, x, y) : WallPixel(look.state, x, y);
   }
   return Color(c);
 }
@@ -809,5 +898,7 @@ uint16_t OwFortPixel(OwFortLook look, int x, int y, uint32_t clock) {
   }
   if (!c && look.crate && v < 0 && v >= -16)
     c = Color(kCrate[v + 16][x & 15]);
+  if (c && look.number == 7 && look.lava != kFortDry && look.art != kArtWall)
+    return Lava(look, x, y, clock, c, false);
   return !c ? OwFortBackdrop(look, x, y, clock) : look.number == 3 && look.art != kArtWall ? Water(look, x, y, clock, c) : c;
 }
