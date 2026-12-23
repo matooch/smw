@@ -975,8 +975,8 @@ static void DrawFood(const Canvas *c) {
 // The friend's words, or the boss's.
 static void RoofHud(const Canvas *c, const OwBoss *b) {
   char text[60];
-  if (b->state == kBossWipe) Banner(c, 30, "Leaving so soon?\nI'd just warmed up.", 0xffffffff);
-  if (b->state != kBossWalk || b->step < kFriendDoor || b->step >= kFriendLeaves) return;
+  if (b->state == kBossWipe) Banner(c, 60, "Leaving so soon?\nI'd just warmed up.", 0xffffffff);
+  if (!OwArenaRoof() || b->state != kBossWalk || b->step < kFriendDoor || b->step >= kFriendLeaves) return;
   snprintf(text, sizeof(text), "%s:%s", kNpcNames[b->spot[kFriendWho] % 32],
            b->step < kFriendThrow + kFoodAir ? " Catch!" : b->phase == 1 ? "\nEat! Then hit him!" : "\nLast one! Make it count!");
   Banner(c, 30, text, 0xffffd23f);

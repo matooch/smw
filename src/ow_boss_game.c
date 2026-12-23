@@ -186,14 +186,14 @@ static int Hit(OwBoss *b, int player, int body, int damage, bool bomb) {
   int before = b->hp, state = b->state;
   if (!OwBossHit(b, player, body, damage, bomb)) return 0;
   io_sound_ch3 = 40;
-  if (!b->hp)  // On this very frame: nothing that happens later can take the key away.
+  if (!b->hp && b->kind != kOwBossBowser)  // On this very frame: nothing that happens later can take the key away.
     OwStoryGiveKey(player, b->stronghold);
   if (!b->hp && b->stronghold == 7)
     for (int s = 0; s < OwZoneSlots(); s++)
       if (OwZonePlayer(s) == player) OwInvAdd(&g_ow.inv[s], 124);
   if (Log())
     printf("ow boss f%u hit by p%d in %s: hp %d -> %d%s\n", g_ow.clock, player, kOwBossDefs[b->kind].states[state].name,
-           before, b->hp, b->hp ? "" : ", key given"), fflush(stdout);
+           before, b->hp, b->hp || b->kind == kOwBossBowser ? "" : ", key given"), fflush(stdout);
   return before - b->hp;
 }
 
