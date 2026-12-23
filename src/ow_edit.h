@@ -8,6 +8,9 @@
 bool OwPlaceSupported(int x, int y, uint8_t item);
 bool OwEditAllowed(int slot, int tx, int ty);
 int OwMineFrames(uint8_t tile, uint8_t tool);
+// Ticket 087d: what breaking window tile (tx, ty) breaks, a bit for each cell of the 3 x 3 from its upper left; bit 4 is the tile itself. With a wide
+// glove on, a pick or shovel takes the blocks around it that it is made for and that take it `most` frames at most. *slowest: the longest of those.
+int OwMineCells(int slot, int tx, int ty, int most, int *slowest);
 
 // A stronghold's parts and zone journal replay only, inside the current window.
 void OwSyncPuzzleTile(int x, int y, uint8_t tile);

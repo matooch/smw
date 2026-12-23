@@ -192,7 +192,7 @@ static void Ruins(void) {
   const OwFortSite *s = OwFortSiteAt(seed, 5);
   const OwFortDef *d = OwFortDefAt(5);
   int distance = s->left + 40 - 16, sx, sy, depth;
-  CHECK(d->number == 6 && d->w == 60 && d->h == 30 && d->rooms == 7 && !OwFortHoused(5));
+  CHECK(d->number == 6 && d->w == 60 && d->h == 30 && d->rooms == 8 && OwFortHoused(5) && OwFortArenaGate(5, 7));
   CHECK((distance >= 1100 && distance <= 1700) || (distance <= -1100 && distance >= -1700));
   for (int f = 0; f < 5; f++) {
     const OwFortSite *a = OwFortSiteAt(seed, f);
@@ -680,6 +680,7 @@ static void Press(void) {
 // The same for the ruins: plates, blocks, crushers and the key's half minute.
 static void AgainRuins(void) {
   static OwForts s;
+  CHECK(Part(5, 8, kFortChest)->a == kFortChestReward && Part(5, 8, kFortPipe));
   for (int room = 1; room <= 6; room++) {
     s = (OwForts){0}, s.man[0] = (OwFortMan){6, room, 1, 0, 0, 0}, s.save[5].finished = (1 << (room - 1)) - 1;
     OwFortTick(&s, 1), Settled(&s);

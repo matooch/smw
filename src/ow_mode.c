@@ -385,6 +385,30 @@ void OwBoot(void) {
       g_ow.hp[p].hp = 8;
     }
   }
+  if (script == 148) {  // Two columns off a village's left edge.
+    g_ow.spawn_x = OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, g_ow.spawn_x)).left - 2;
+    g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+    g_ow.window_y0 = OwStartY0(g_ow.seed, g_ow.spawn_x);
+    printf("ow village: left edge %d, column %d in the window\n", g_ow.spawn_x + 2, g_ow.spawn_x + 2 - g_ow.window_x0);
+  }
+  if (script >= 145 && script <= 147) {  // Ticket 087d, for a wide glove: things people made, ores and stone to the right, soils to the left. 146: at the world's top, 147: at its bottom.
+    static const uint8_t kWall[3][7] = {  // The last three rows above the floor, columns -4 to -2 and 2 to 4.
+      {kMatFurnace, kMatSand, kMatGlass, 0, kMatChest, kMatStone, kMatNova},
+      {kMatPlank, kMatDirt, kMatAir, 0, kMatAir, kMatStone, kMatDoor},
+      {kMatGrass, kMatStone, kMatClay, 0, kMatBed, kMatCopper, kMatIron},
+    };
+    int x = g_ow.spawn_x, row = script == 146 ? 5 : script == 147 ? kOwWindowH - 4 : 16;
+    if (script > 145) g_ow.window_y0 = script == 146 ? 0 : kOwWorldRows - kOwWindowH;
+    for (int i = -6; i <= 6; i++)
+      for (int j = 0; j < kOwWindowH; j++) {
+        int k = script == 146 ? j : j - row + 3, c = i < -1 ? i + 4 : i > 1 ? i + 2 : -1;
+        if (j > row + 3 && script != 147) break;
+        OwStoreSet(&g_ow.edits, x + i, g_ow.window_y0 + j, j >= row ? kMatStone : k >= 0 && k < 3 && c >= 0 && c < 7 ? kWall[k][c] : !i && script == 146 && j == 4 ? kMatBed : kMatAir);
+      }
+    for (int p = 0; p < 4; p++)
+      g_ow.inv[p] = (OwInv){.item = {kOwItemCopperPick, kOwItemCopperShovel, 51}, .count = {1, 1, 1}, .acc = {kOwItemWideGlove}};
+    if (script == 146) g_ow.beds.x[0] = x, g_ow.beds.y[0] = 5, g_ow.beds.valid[0] = 1;  // Nobody can start this far up: the fall ends in this bed, with the camera in place.
+  }
   const char *box = getenv("SMW_OW_CASTLESTONE");
   if (box) CastleBox(box);
   if (getenv("SMW_OW_BOSS") && atoi(getenv("SMW_OW_BOSS"))) BossRoom();
@@ -586,9 +610,11 @@ static void Hurt(int damage, bool lava) {
   bool dead = OwHpDamage(&g_ow.hp[p], damage);
   if (OwHurtLog())
     printf("ow hurt p%d hp=%d\n", p, g_ow.hp[p].hp), fflush(stdout);
-  if (dead)
+  if (dead) {
+    if (player_riding_yoshi_flag && sprites_yoshi_slot_index)  // Else the rider would come back sunk into the floor.
+      spr_table00c2[sprites_yoshi_slot_index - 1] = 0, player_riding_yoshi_flag = 0;
     DamagePlayer_Kill();
-  else {
+  } else {
     io_sound_ch1 = 4;
     timer_player_hurt = 127;
   }
