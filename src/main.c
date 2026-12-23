@@ -1188,6 +1188,23 @@ static uint32 OwJarScript(bool second) {
   return x > goal + 2 ? 0x40 : x < goal - 2 ? 0x80 : 0;
 }
 
+// SMW_OW_SCRIPT=113 (with SMW_OW_FINDFORT=5): off the manor's apron, up to the cellar, along the roof, and back in.
+static uint32 OwManorScript(void) {
+  static const signed char way[][2] = {{-4, 5}, {-4, 2}, {-5, 0}, {-2, 0}, {2, -1}, {12, -1}, {-1, 8}, {3, 8}};
+  static unsigned t, at;
+  if (!g_ow.booted || misc_game_mode != 20 || g_ow.clock < 100 || at == countof(way)) return 0;
+  const OwFortSite *f = OwFortSiteAt(g_ow.seed, 4);
+  int x = (g_ow.window_x0 - f->x) * 16 + (int16)player_xpos, row = g_ow.window_y0 - f->y + ((int16)player_ypos + 31) / 16;
+  int to = way[at][0] * 16, dx = to - x;
+  t++;
+  if (abs(dx) < 12 && !player_in_air_flag && (row == way[at][1] || (way[at][1] == -1 && row == -2))) {
+    printf("ow manor script t%u step %u done at %d, row %d\n", t, at, x >> 4, row), fflush(stdout);
+    at++, t = 0;
+    return 0;
+  }
+  return (dx > 4 ? 0x80 : dx < -4 ? 0x40 : 0) | (row > way[at][1] && t % 60 < 40 ? 1 : 0);
+}
+
 static uint32 OwFortScript(int script) {
   typedef struct Step { char op; signed char n; } Step;
   static const Step solo[] = {
@@ -1437,6 +1454,10 @@ static bool OwScriptPad(uint32 *pad) {
     return OwBossScript(script, pad);
   if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83))  // SMW_OW_ARENA=lemmy, iggy or morton; see OwArenaScript.
     return OwArenaScript(script, tick, pad);
+  if (script == 113) {
+    *pad = OwManorScript();
+    return true;
+  }
   if (script == 97 || script == 98) {
     *pad = OwJarScript(script == 98);
     return true;

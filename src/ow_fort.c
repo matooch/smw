@@ -326,7 +326,7 @@ void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
         if (t < 0 && kPlace[d->number].tower)
           t = StalkTile(seed, d, x, sx, sy, y, out[r][c]);
         if (t < 0 && OverManor(d, sx, sy) && (sx < 0 || sy == d->entry - 14 || out[r][c] == kMatStone))
-          t = sx < -3 && sy == d->entry - 7 ? kMatLedge : kMatAir;
+          t = sx < -2 && sy == d->entry - 7 ? kMatLedge : kMatAir;
         if (t < 0 && OverWell(d, sx, sy))
           t = kMatAir;
         if (t < 0 && out[r][c] == kMatDirt && OverWell(d, sx, sy - 1))
