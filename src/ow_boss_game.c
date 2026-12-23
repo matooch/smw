@@ -14,6 +14,7 @@
 #include "ow_level.h"
 #include "ow_mode.h"
 #include "ow_spawn.h"
+#include "ow_villager.h"
 #include "ow_zones.h"
 #include "common_rtl.h"
 #include "consts.h"
@@ -185,14 +186,14 @@ static int Hit(OwBoss *b, int player, int body, int damage, bool bomb) {
   int before = b->hp, state = b->state;
   if (!OwBossHit(b, player, body, damage, bomb)) return 0;
   io_sound_ch3 = 40;
-  if (!b->hp)  // On this very frame: nothing that happens later can take the key away.
+  if (!b->hp && b->kind != kOwBossBowser)  // On this very frame: nothing that happens later can take the key away.
     OwStoryGiveKey(player, b->stronghold);
   if (!b->hp && b->stronghold == 7)
     for (int s = 0; s < OwZoneSlots(); s++)
       if (OwZonePlayer(s) == player) OwInvAdd(&g_ow.inv[s], 124);
   if (Log())
     printf("ow boss f%u hit by p%d in %s: hp %d -> %d%s\n", g_ow.clock, player, kOwBossDefs[b->kind].states[state].name,
-           before, b->hp, b->hp ? "" : ", key given"), fflush(stdout);
+           before, b->hp, b->hp || b->kind == kOwBossBowser ? "" : ", key given"), fflush(stdout);
   return before - b->hp;
 }
 
@@ -298,6 +299,7 @@ bool OwBossRespawn(int slot) {
   b->dead |= 1 << player;
   if (g_ow.arena) {  // ow_zones.c takes the player out after this frame.
     OwHpFill(&g_ow.hp[slot]);
+    OwCarryLost(slot);
     player_xspeed = player_yspeed = player_current_state = 0;
     timer_player_hurt = 127;
     if (Log())
@@ -597,8 +599,53 @@ static void BridgeLine(const Line *l) {
   }
 }
 
+// The roof's stair turret, 36 x 48, behind everything. u from its left, v from its top. open: 0-18 px of the doorway.
+static uint32_t Turret(int u, int v, int open) {
+  int du = 2 * u - 35, dv = v < 25 ? 2 * (25 - v) : 0, r = du * du + dv * dv;  // Half pixels from the middle of the arch.
+  if (v < 6 && (u / 6 & 1)) return 0;
+  if (r < 18 * 18) {
+    int door = u - 9 + open, plank = door % 6;
+    if (u < 9 + open) return u == 8 + open && open < 18 ? 0x1c1008 : v > 44 ? 0x5c3c20 : 0x24140c + (v / 12) * 0x060302;  // Stairs, lit from below.
+    if (v == 27 || v == 41) return IronColor('s');
+    if (v == 28 || v == 42) return IronColor(plank == 3 ? 'w' : 'd');
+    if (door > 12 && door < 16 && v > 32 && v < 37) return v == 33 ? 0xffe080 : 0xb87818;
+    return !plank ? 0x3c2014 : plank == 1 ? 0xc88848 : (door * 7 + v * 5) % 17 < 3 ? 0x8c5428 : 0xa86c34;
+  }
+  if (r < 23 * 23) {  // The arch, with a line between its stones.
+    int stone = (dv ? abs(du) - dv : v) & 15;
+    return r >= 22 * 22 || stone < 2 ? 0x30301c : du < 0 ? 0xd0d098 : 0x98986c;
+  }
+  int row = v / 8, x = (u + (row & 1 ? 6 : 0)) % 12, y = v % 8;
+  if (!u || u == 35 || !v || x == 11 || y == 7) return 0x28281c;
+  int shade = (u > 26) + (y == 6 || x == 10) - (!y || !x);
+  return shade < 0 ? 0xb0b078 : shade == 0 ? 0x888858 : shade == 1 ? 0x606040 : 0x484830;
+}
+
+static void RoofLine(const Line *l) {
+  const OwBoss *b = &g_ow.bosses[g_ow.arena - 1];
+  const OwBossShot *spark = &b->shot[7];
+  int v = l->y - kRoofY + 48, step = b->step, row = l->y - kRoofY + 32;
+  int open = step >= kFriendLeaves ? 18 - 18 * (step - kFriendLeaves) / (kFriendGone - kFriendLeaves) : IntMin(18, step);
+  if (v >= 0 && v < 48) {
+    unsigned who = b->spot[kFriendWho];
+    OwVillagerLook look = {6 * b->spot[kFriendRole] + who % 6, who / 6 % 5, who / 30 % 8};  // As OwVillagerAppearance.
+    int since = step - kFriendThrow, pose = since < -12 ? 0 : since < 48 ? (since + 12) % 12 < 8 && since >= 0 ? 12 : 11 : 6 + (step / 8 & 1);
+    for (int u = 0; u < 36; u++) {
+      int x = kFriendX - 18 + u, c = u - 10;
+      if (l->ppu->bgBuffers[0].data[x + kPpuExtraLeftRight] & 0xff) continue;
+      uint32_t rgb = Turret(u, v, open);
+      if (row >= 0 && c >= 0 && c < 16 && u < 9 + open) {
+        unsigned i = kVillagerRow[kVillagerFrame[look.design][pose][row]][15 - c];
+        if (i) rgb = OwVillagerColor(look, i);
+      }
+      if (rgb) Dot(l, x, rgb);
+    }
+  }
+  if (spark->life) Art(l, spark->x - 5, spark->pad - 5, kStar, 5, 5, 2, false);
+}
+
 bool OwBossDrawn(void) {
-  if (g_ow.arena && (OwArenaLava() || OwArenaBridge())) return true;
+  if (g_ow.arena && (OwArenaRoof() || OwArenaLava() || OwArenaBridge())) return true;
   for (int i = 0; i < kOwBossSlots; i++)
     if (g_ow.bosses[i].kind && g_ow.bosses[i].state != kBossCountdown && !kOwBossDefs[g_ow.bosses[i].kind].level) return true;
   return false;
@@ -609,6 +656,7 @@ void OwBossDrawLine(Ppu *ppu, uint32_t *line, int y) {
   Line l = {ppu, line, y + (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y)};
   if (g_ow.arena && OwArenaLava()) WendyLine(&l);
   if (g_ow.arena && OwArenaBridge()) BridgeLine(&l);
+  if (OwArenaRoof()) RoofLine(&l);
   for (int i = 0; i < kOwBossSlots; i++) {
     const OwBoss *b = &g_ow.bosses[i];
     int64_t left = ((int64_t)b->arena.x0 - g_ow.window_x0) * 16 - cam;

@@ -8,6 +8,9 @@
 #include "ow_enemy.h"
 #include "ow_level.h"
 #include "ow_items.h"
+#include "ow_farm.h"
+#include "ow_npc.h"
+#include "ow_village.h"
 #include "ow_pad.h"
 #include "ow_rebase.h"
 #include "ow_rng.h"
@@ -47,6 +50,8 @@ enum {
   // The tide, in the order of its frames: it falls, lies still, rises to just below the ledges, and covers them.
   kTideFall = 40, kTideWarning = 90, kTideHigh = 120, kLavaLow = 400, kLavaNear = 352, kLavaHigh = 326,
   kRingHold = 40, kRingLife = 255, kRingLeaves = 12,
+  // Bowser: the car, and spr_table151c from which on he fights. spr_table1534 of a Mechakoopa: the player who threw it + 1.
+  kCar = 0xa0, kBall = 0xa1, kMechakoopa = 0xa2, kThrowBlock = 0x53, kCarFights = 7, kCarBounces = 9, kCarBox = 36, kCarryReach = 24,
 };
 
 static OwBoss *Fight(void) { return &g_ow.bosses[g_ow.arena - 1]; }
@@ -55,7 +60,9 @@ static bool Is(int k, int state) {
   return spr_current_status[k] == 8 && spr_spriteid[k] == kKoopaling && spr_table151c[k] == state;
 }
 
-static bool Hall(void) { return (misc_nmito_use_flag & 0xc0) == 0xc0; }
+static bool Hall(void) { return (misc_nmito_use_flag & 0xc1) == 0xc0; }
+
+static bool Bowser(void) { return g_ow.arena && Fight()->kind == kOwBossBowser; }
 
 static bool Wendy(void) { return g_ow.arena && Fight()->kind == kOwBossWendy; }
 
@@ -98,8 +105,22 @@ static void LoadRoom(int level, int music) {
   g_ow.respawn_who = 0;
   player_xspeed = player_yspeed = 0;
   player_carrying_something_flag1 = player_carrying_something_flag2 = 0;
+  for (int s = 0; s < 4; s++) g_ow.acts[s].carry = 0;
   OwLoadStockLevel(level);
   io_music_ch1 = music < 0 ? misc_music_register_backup & 0x3f : music;
+}
+
+// Their face and name both come from this number (ow_npc.c, ow_villager.h).
+static void ChooseFriend(void) {
+  OwBoss *b = Fight();
+  int level;
+  const OwFolk *f = OwFolkBest(&g_ow.folks, b->players, &level);
+  int32_t left = f ? f->left : OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
+  int home = f ? f->home : kNpcGuide;
+  if (!f) f = OwFolkFind(&g_ow.folks, left, home);
+  b->spot[kFriendWho] = OwHash3(g_ow.seed + 111, left, home + 8 * (f ? f->gen : 0)) % 480;
+  b->spot[kFriendRole] = home % kNpcRoles;
+  b->spot[kFriendLevel] = level;
 }
 
 void OwArenaEnter(int fight, int zone) {
@@ -110,6 +131,7 @@ void OwArenaEnter(int fight, int zone) {
   g_ow.window_x0 = kFarColumn + zone * kFarStep;
   g_ow.window_y0 = 0;
   misc_m7_rotation = counter_direction_to_tilt_platform = counter_tilting_platform_phase = 0;
+  bowserbattle_var14b0 = bowserbattle_var14b1 = bowserbattle_var14b5 = bowserbattle_var14b6 = bowserbattle_var14b8 = 0;  // Left over from a lost fight.
   LoadRoom(kOwBossDefs[b->kind].level, -1);
   if (Wendy()) {  // The stock room has seven pipes side by side.
     static const uint16_t kColumns[3][3] = {{0x133, 0x134, kMap16Blank}, {0x09d, 0x09e, 0x130}, {0x133, 0x134, kMap16Blank}};
@@ -119,6 +141,10 @@ void OwArenaEnter(int fight, int zone) {
     }
   }
   g_ow.arena_px = player_xpos, g_ow.arena_py = player_ypos;
+  if (Bowser()) {
+    ChooseFriend();
+    g_ow.arena_px = 120, g_ow.arena_py = 160;  // The room itself puts them there later.
+  }
 }
 
 void OwArenaHome(int32_t *x0, uint16_t *y0, int *x, int *y) {
@@ -147,6 +173,72 @@ bool OwArenaSpawn(uint16_t *x, uint16_t *y) {
   mirror_current_layer1_ypos = g_home_y > 112 ? g_home_y - 112 : 0;
   return true;
 }
+
+// ---- Carrying. OwActs says who holds what: a slot's OwActs stay with its player when others leave, the game's own note doesn't.
+
+bool OwArenaCarries(void) { return Bowser(); }
+
+static void Carried(void) {
+  for (int k = 0; k < 12; k++) {
+    int s = 0;
+    while (s < OwZoneSlots() && (g_ow.acts[s].carry & kOwCarrySlot) != k + 1) s++;
+    if (spr_current_status[k] != 11) {
+      if (s < OwZoneSlots()) g_ow.acts[s].carry = 0;
+    } else if (s < OwZoneSlots()) {
+      SmwCoopGiveSprite(k, s);
+    } else {
+      spr_current_status[k] = 9;  // Its carrier has left.
+    }
+  }
+}
+
+void OwCarryLost(int slot) {
+  int k = (g_ow.acts[slot].carry & kOwCarrySlot) - 1;
+  g_ow.acts[slot].carry = 0;
+  if (k < 0 || spr_current_status[k] != 11) return;
+  spr_current_status[k] = 9;
+  if (getenv("SMW_OW_LOG")) printf("ow carry f%u %d without its carrier\n", g_ow.clock, k), fflush(stdout);
+}
+
+void OwCarryInput(int slot) {
+  OwActs *a = &g_ow.acts[slot];
+  if (!OwArenaCarries()) return;
+  if (a->carry) {
+    bool up = io_controller_hold1 & 8 || (a->aimed && (a->wy - g_ow.window_y0) * 16 < (int16)player_ypos);
+    if (a->press & kOwActBreak) {
+      if (a->aimed && !up) player_facing_direction = (a->wx - g_ow.window_x0) * 16 > (int16)player_xpos;  // Toward the pointer.
+      a->carry |= up ? kOwCarryUp : kOwCarryThrow;
+    }
+  } else {
+    int best = -1, near = kCarryReach + 1;
+    if (!(a->press & kOwActPlace) || player_riding_yoshi_flag) return;
+    for (int k = 0; k < 12; k++) {
+      int dx = abs((int16)(GetSprXPos(k) - player_xpos)), dy = abs((int16)(GetSprYPos(k) - 16 - player_ypos));
+      if (spr_current_status[k] == 9 && (spr_spriteid[k] == kMechakoopa || spr_spriteid[k] == kThrowBlock) && dy <= kCarryReach && dx < near)
+        near = dx, best = k;
+    }
+    if (best < 0) return;
+    a->carry = best + 1;
+    spr_current_status[best] = 11;
+    SmwCoopGiveSprite(best, slot);
+    player_carrying_something_flag1 = 1;
+    timer_display_player_pick_up_pose = 8;
+  }
+  a->used |= a->held & (kOwActBreak | kOwActPlace);  // The hotbar rests.
+  a->held &= ~a->used, a->press &= ~a->used;
+}
+
+bool OwCarryHolds(uint8_t k) {
+  int slot = SmwPlayerCtxLoaded(), how = g_ow.acts[slot].carry & ~kOwCarrySlot;
+  if (!how) return true;
+  io_controller_hold1 = (io_controller_hold1 & ~15) | (how & kOwCarryDrop ? 0 : how & kOwCarryUp ? 8 : player_facing_direction ? 1 : 2);
+  spr_table1534[k] = how & kOwCarryDrop ? 0 : OwZonePlayer(slot) + 1;
+  if (getenv("SMW_OW_LOG"))
+    printf("ow carry f%u p%d lets go of %d, how %d, at %d,%d\n", g_ow.clock, OwZonePlayer(slot), k, how, GetSprXPos(k), GetSprYPos(k)), fflush(stdout);
+  return false;
+}
+
+static void RoofStep(OwBoss *b);
 
 // Runs before the game's mode, so whatever the frame before has started is taken back before it does anything.
 void OwArenaStep(void) {
@@ -178,6 +270,11 @@ void OwArenaStep(void) {
   if (Hall()) {
     if (flag_sprites_locked)  // The pillars come down: nobody moves, but nobody has left.
       for (int s = 0; s < OwZoneSlots(); s++) b->away[OwZonePlayer(s)] = 0;
+    return;
+  }
+  if (OwArenaCarries()) Carried();
+  if (Bowser()) {
+    RoofStep(b);
     return;
   }
   if (Wendy())
@@ -230,6 +327,7 @@ static bool g_ring_hits;  // Only while it does.
 int OwArenaTouch(void) {
   const OwBossDef *def = &kOwBossDefs[Fight()->kind];
   int k = spr_current_slotid;
+  if (Bowser()) return spr_spriteid[k] == kMechakoopa || (spr_spriteid[k] == kCar && spr_table151c[k] != kCarBounces) ? def->touch : def->heavy;
   return g_ring_hits || (Wendy() && spr_spriteid[k] == kLooseFire) || spr_spriteid[k] == kIggyBall || (Hall() && spr_spriteid[k] == kKoopaling && HallFalls(k)) ? def->heavy : def->touch;
 }
 
@@ -778,8 +876,131 @@ void OwArenaHallDraw(void) {
   if (b->flash & 2) mirror_m7_xpos += 256;  // A blink.
 }
 
+// ---- Bowser. The game's own code flies, drops, burns, bounces and breaks down.
+
+bool OwArenaRoof(void) { return Bowser(); }
+int OwArenaCarHits(void) { return Fight()->hp_max / 3; }
+int OwArenaCarWait(void) { return Fight()->hp_max > 6 ? 60 : 84; }
+
+static int Car(void) {  // Or -1.
+  for (int k = 0; k < 12; k++)
+    if (spr_current_status[k] == 8 && spr_spriteid[k] == kCar) return k;
+  return -1;
+}
+
+int OwArenaFood(int i, int *x, int *y) {
+  const OwBossShot *f = &Fight()->shot[i];
+  int t = IntMin(kFoodAir, 255 - f->life);
+  *x = kFriendX - 12 + (f->x - kFriendX + 12) * t / kFoodAir;
+  *y = kRoofY - 20 + 20 * t / kFoodAir - 56 * 4 * t * (kFoodAir - t) / (kFoodAir * kFoodAir);
+  return f->life ? f->pad : 0;
+}
+
+// He throws where the stock car threw a mushroom: while it hangs there with nobody in it. One thing for each living player.
+static void Friend(OwBoss *b) {
+  int k = Car(), n = 0;
+  if (b->step && ++b->step > kFriendGone) b->step = 0;
+  if (!b->step && k >= 0 && spr_table151c[k] == 2 && spr_decrementing_table1540[k] >= 0xf0) b->step = 1, b->spots = 0;  // spots: who has eaten.
+  for (int s = 0; s < OwZoneSlots(); s++) {
+    int player = OwZonePlayer(s), x = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos) + 8, feet = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos) + 32;
+    if (!(OwBossAlive(b) >> player & 1)) continue;
+    if (b->step == kFriendThrow + 12 * n++) {
+      int item = b->spot[kFriendLevel] >= kLevelFriend ? 116 : 115;  // A pie, or the guide's stew.
+      if (b->spot[kFriendLevel] == kLevelBest && g_ow.inv[s].equip < kOwItemCape) item = kOwItemFlower;
+      b->shot[player] = (OwBossShot){IntMax(20, IntMin(200, x)), 0, 255, 0, item};
+      io_sound_ch1 = 37;
+    }
+    for (int i = 0; i < 4 && !(b->spots >> player & 1); i++) {
+      int fx, fy, item = OwArenaFood(i, &fx, &fy);
+      if (!item || b->shot[i].life > 255 - kFoodAir / 2 || abs(fx - x) > 14 || fy < feet - 34 || fy > feet + 8) continue;
+      g_ow.hp[s].hp = IntMin(kOwMaxHp, g_ow.hp[s].hp + (item == kOwItemFlower ? 10 : OwFoodHeal(item)));
+      OwInv *v = &g_ow.inv[s];  // The flower is worn at once, over nothing or a mushroom.
+      if (item == kOwItemFlower && v->equip < kOwItemCape && (!v->equip || OwInvAdd(v, v->equip))) v->equip = item;
+      b->shot[i].life = 0;
+      b->spots |= 1 << player;
+      io_sound_ch1 = 10;
+      if (getenv("SMW_OW_LOG")) printf("ow food f%u p%d eats %d, hp %d\n", g_ow.clock, player, item, g_ow.hp[s].hp), fflush(stdout);
+    }
+  }
+  for (int i = 0; i < 4; i++)
+    if (b->shot[i].life && (b->shot[i].life > 255 - kFoodAir || g_ow.clock & 1)) b->shot[i].life--;  // On the ground it keeps twice as long.
+}
+
+static void RoofStep(OwBoss *b) {
+  for (int j = 0; j < 2; j++)
+    if (spr_current_status[j] == 8) spr_table1534[j] = 0;  // Awake again.
+  b->phase = IntMin(2, 3 * (b->hp_max - b->hp) / b->hp_max);
+  if (b->shot[7].life) b->shot[7].life--;
+  Friend(b);
+}
+
+// Stock: under the top one is the car's body, which only pushes; Bowser himself and the propeller hurt.
+static void TouchCar(int k) {
+  OwBoss *b = Fight();
+  int player = OwZonePlayer(SmwPlayerCtxLoaded());
+  for (int box = 0; box < 3; box++) {
+    CollInfo ci;
+    if (player_current_state || (!box && b->calm[player])) return;
+    spr_property_bits1662[k] = kCarBox + box;
+    StandardSpriteToSpriteCollisionChecks_GetMarioClipping(&ci);
+    StandardSpriteToSpriteCollisionChecks_GetSpriteClippingA(k, &ci);
+    if (!StandardSpriteToSpriteCollisionChecks_CheckContact(&ci)) continue;
+    b->calm[player] = 32;
+    if (box) {
+      DamagePlayer_Hurt();
+    } else {
+      bool right = (int16)(player_xpos - GetSprXPos(k)) >= 0;
+      player_yspeed = 0;
+      player_xspeed = (right ? 1 : -1) * (bowserbattle_var14b6 | bowserbattle_var14b1 ? 16 : 64);
+      io_sound_ch1 = 1;
+    }
+  }
+}
+
+void OwArenaCar(uint8_t k) {
+  TouchCar(k);
+  for (int q = SmwCoopNextSolidPlayer(-1); q >= 0; q = SmwCoopNextSolidPlayer(q)) TouchCar(k);
+}
+
+bool OwArenaCarHit(uint8_t j) {
+  OwBoss *b = Fight();
+  int player = spr_table1534[j] - 1;
+  if (player < 0) return false;
+  if (!(OwBossAlive(b) >> player & 1)) player = OwBossNextPlayer(OwBossAlive(b), player);
+  b->hit_wait[player] = 0;
+  return OwBossRoomHit(b, player, 1, false);
+}
+
+static bool RoofToolHit(int slot, int x, int y, int w, int h) {
+  OwBoss *b = Fight();
+  int k = Car(), player = OwZonePlayer(slot);
+  bool touched = false;
+  for (int j = 0; j < 2; j++) {
+    int sx = GetSprXPos(j), sy = GetSprYPos(j);
+    if (spr_current_status[j] != 8 || spr_spriteid[j] != kMechakoopa || sx >= x + w || sx + 16 <= x || sy >= y + h || sy + 16 <= y) continue;
+    CheckPlayerToNormalSpriteColl_SetStunnedTimer(j);
+    spr_xspeed[j] = 0, spr_yspeed[j] = -32;
+    io_sound_ch1 = 3;
+    touched = true;
+  }
+  if (k < 0 || spr_table151c[k] < kCarFights) return touched;
+  int sx = GetSprXPos(k) - 12, sy = GetSprYPos(k) + 4;
+  if (sx >= x + w || sx + 56 <= x || sy >= y + h || sy + 92 <= y) return touched;
+  if (!b->hit_wait[player]) {
+    b->hit_wait[player] = kBossHitWait;
+    b->shot[7] = (OwBossShot){IntMax(sx, IntMin(sx + 56, x + w / 2)), 0, 10, 0, IntMax(sy, IntMin(sy + 92, y + h / 2))};  // A spark: hit is unused, pad its y.
+    io_sound_ch1 = 1;
+  }
+  return true;
+}
+
+void OwArenaCarFlies(int far) {
+  if (far >= 0x60) OwBossRoomOver(Fight(), OwZonePlayer(0));
+}
+
 bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int h) {
   bool touched = false;
+  if (Bowser()) return RoofToolHit(slot, x, y, w, h);
   if (Hall()) {
     int k = Koopaling();
     for (int i = 0; i < 5; i++) {  // Fire and cape put out Ludwig's fireballs.
@@ -1020,6 +1241,144 @@ static uint32_t WendyPad(int slot, int x, int y, bool air, unsigned tick, int re
   return pad;
 }
 
+// Where the car will be in t frames, for the bots: the game's own steps, but nothing new is dropped. x is its middle, y its top.
+typedef struct CarSim { int x, y, vx, vy, state, wait, turn_x, turn_y; } CarSim;  // x, y in 1/16 px.
+
+static CarSim CarNow(int k) {
+  return (CarSim){((int16)GetSprXPos(k) + 16) * 16, (int16)GetSprYPos(k) * 16, (int8)spr_xspeed[k], (int8)spr_yspeed[k], spr_table151c[k],
+                  IntMax(IntMax(bowserbattle_var14b1, bowserbattle_var14b6), bowserbattle_var14b5), spr_table1528[k] & 1, spr_table1534[k] & 1};
+}
+
+static void CarStep(CarSim *c, int player_x) {
+  if (c->wait) {
+    c->wait--;
+    return;
+  }
+  c->x += c->vx, c->y += c->vy;
+  int right = player_x * 16 > c->x;
+  if (c->state == kCarFights) {
+    c->vx += c->turn_x ? 1 : -1, c->vy += c->turn_y ? -1 : 1;
+    if (abs(c->vx) == 56) c->turn_x ^= 1;
+    if (abs(c->vy) == 28) c->turn_y ^= 1;
+  } else if (c->state == kCarFights + 1) {
+    c->vx = IntMax(-32, IntMin(32, c->vx + (right ? 1 : -1)));
+    c->vy = IntMax(-32, IntMin(32, c->vy + (c->y < 256 ? 2 : -2)));
+  } else {
+    c->vy += 3;
+    if (c->y >= 1600) c->y = 1600, c->vy = -96, c->vx = right ? 16 : -16;
+  }
+}
+
+// Does something thrown up from x after `wait` frames come down on his head? The body underneath swallows it.
+static bool ThrowHits(CarSim c, int x, int y, int vx, int wait) {
+  for (int i = 0; i < wait; i++) CarStep(&c, x);
+  if (c.wait > 3) return false;
+  int ix = x * 16, iy = y * 16, vy = -112;
+  for (int i = 0; i < 110 && iy < y * 16 + 16; i++) {
+    CarStep(&c, x);
+    ix += vx, iy += vy, vy = IntMin(64, vy + 3);
+    int dx = abs(ix - c.x) >> 4, top = (iy - c.y) >> 4;
+    if (dx < 36 && top + 13 > 32 && top < 88) return false;
+    if (dx < 34 && top + 13 > 6 && top < 22) return true;
+  }
+  return false;
+}
+
+// Frames until something hits a player who walks to a place, or jumps (speed -80) on the way. 99: nothing soon.
+static int RoofSafe(int k, int x, int y, int to, int vx, int speed, int tall) {
+  CarSim c = CarNow(k);
+  bool fights = c.state >= kCarFights && !bowserbattle_var14b5;
+  for (int t = 0, py = y * 8, at = x * 32; t <= (speed ? 80 : 36); t++) {
+    int px = at / 32, feet, want = to < px - 3 ? -40 : to > px + 3 ? 40 : 0;  // Speeds here are in 1/32 px.
+    int gain = want * vx < 0 ? 8 : 3;
+    vx += IntMax(-gain, IntMin(gain, want - vx)), at += vx;
+    if (speed) py = IntMin(192 * 8, py + speed / 2), speed += speed < 0 ? 3 : 6;
+    feet = py / 8;
+    CarStep(&c, px);
+    int cx = c.x >> 4, cy = c.y >> 4;
+    if (fights && feet > cy && feet - tall < cy + (abs(cx - px) < 24 ? 98 : abs(cx - px) < 36 ? 88 : 0)) return t;
+    for (int i = 0; i < 12; i++) {
+      int id = spr_spriteid[i], ex = (int16)GetSprXPos(i) + 8, ey = (int16)GetSprYPos(i) + 16, vx = (int8)spr_xspeed[i], vy = (int8)spr_yspeed[i];
+      if (spr_current_status[i] != 8 || (id != kMechakoopa && id != kBall && id != kLavaBubble)) continue;
+      int half = id == kBall ? 24 : id == kLavaBubble ? 15 : 16, high = id == kBall ? 42 : 16;
+      ex += vx * t / 16, ey = IntMin(192, ey + (vy * t + (id == kBall ? t * t * 3 / 2 : 0)) / 16);
+      if (id == kBall && !vx && ey > 150 && abs(ex - px) < 60) half = 40;
+      if (abs(ex - px) < half && feet > ey - high && feet - tall < ey) return t;
+    }
+  }
+  return 99;
+}
+
+// Stuns a Mechakoopa, fetches it, and throws it from where it will come down on him.
+static uint32_t RoofPad(int slot, int x, int y, bool air, unsigned tick, bool blade, bool strikes_car, bool keeps) {
+  enum { kRight = 0x80, kLeft = 0x40, kUp = 0x10, kJump = 1 };
+  static int held, still;
+  int k = Car(), to = 100 + (int)(g_ow.seed % 5) * 14, speed = (int8)*SmwPlayerCtxByte(slot, &player_yspeed), xspeed = (int8)*SmwPlayerCtxByte(slot, &player_xspeed);
+  uint32_t pad = 0;
+  bool jump = false, carries = g_ow.acts[slot].carry;
+  int tall = *SmwPlayerCtxByte(slot, &player_current_power_up) ? 26 : 14;
+  if (k < 0) return 0;
+  CarSim car = CarNow(k);
+  int cx = car.x >> 4, near = -1, best = 999;
+  for (int j = 0; j < 2; j++) {
+    int d = abs((int16)GetSprXPos(j) + 8 - x) - (spr_current_status[j] == 9 ? 60 : 0);
+    if (spr_spriteid[j] == kMechakoopa && (spr_current_status[j] == 8 || spr_current_status[j] == 9) && d < best) best = d, near = j;
+  }
+  bool ball = spr_current_status[8] == 8 && spr_spriteid[8] == kBall, fights = car.state >= kCarFights;
+  if (strikes_car) {
+    to = cx;
+    jump = air || abs(to - x) < 50;
+    if (tick % 8 == 2) pad = kPadBreak;
+  } else if (carries && keeps) {
+    return 0;
+  } else if (carries && (!fights || spr_decrementing_table1540[(g_ow.acts[slot].carry & kOwCarrySlot) - 1] < 20)) {
+    return tick & 1 ? kPadBreak : 0;  // It wakes in his hands.
+  } else if (carries) {
+    best = 999;
+    for (int at = 24; at <= 232; at += 4) {
+      int wait = abs(at - x) * 4 / 5 + 4;
+      if (wait < best && ThrowHits(car, at < x ? at - 10 : at + 10, y - 19, 0, wait)) best = wait, to = at;
+    }
+    if (best == 999) to = cx < 128 ? 200 : 56;
+    if (!air && ThrowHits(car, x + (*SmwPlayerCtxByte(slot, &player_facing_direction) ? 10 : -10), y - 19, xspeed / 2, 1)) {
+      still = 80;  // He follows the player: stay where the throw was planned for.
+      return kUp | (tick & 1 ? kPadBreak : 0);
+    }
+  } else if (near >= 0) {
+    int mx = (int16)GetSprXPos(near) + 8, my = (int16)GetSprYPos(near) + 16, side = x < mx ? -1 : 1;
+    if (mx < 40) side = 1;
+    if (mx > 216) side = -1;
+    if (spr_current_status[near] == 9 && fights && spr_decrementing_table1540[near] > 60) {
+      to = mx;
+      if (abs(mx - x) < 18 && !air && my > y - 10) pad = tick & 1 ? kPadPlace : 0;
+    } else if (blade) {
+      to = mx + side * 30;
+      if (abs(to - x) < 12 && abs(my - y) < 24) pad = tick % 8 == 2 ? kPadBreak : side > 0 ? kLeft : kRight, to = x;
+    } else {
+      to = air && y < my - 12 ? mx : mx + side * 34;
+      jump = air ? speed < 0 : abs(to - x) < 10;
+    }
+  } else if (fights) {
+    to = cx < 128 ? 200 : 56;  // Out from under him.
+  }
+  if (still && still--) to = x, jump = false, pad = 0;
+  to = IntMax(16, IntMin(240, to));
+  int safe = RoofSafe(k, x, y, to, xspeed * 2, air ? speed ? speed : 1 : jump ? -80 : 0, tall);
+  for (int i = 0; !strikes_car && i < 14 && safe < (air ? 99 : 30); i++) {  // A clean jump over the ball first: backing off ends in a corner.
+    bool leap = !air && ball == (i < 7);
+    static const int16_t kSteer[7] = {0, -24, 24, -60, 60, -110, 110};
+    int end = IntMax(16, IntMin(240, x + kSteer[i % 7])), now = RoofSafe(k, x, y, end, xspeed * 2, air ? speed ? speed : 1 : leap ? -80 : 0, tall);
+    if ((air ? i >= 7 : leap && now < 99) || now <= safe) continue;
+    safe = now, to = end, pad &= ~(uint32_t)(kLeft | kRight);
+    if (!air) jump = leap;
+  }
+  if (jump && !air && held > 3) jump = false;
+  if (air && speed < 0) jump = true;  // Full height.
+  held = jump ? held + 1 : 0;
+  if (!(pad & (kLeft | kRight))) pad |= to < x - 3 ? kLeft : to > x + 3 ? kRight : 0;
+  return pad | (jump ? kJump : 0);
+}
+
 static bool Hungry(int slot, int player) {
   const OwMeal *meal = &g_ow.farm.meals[player];
   return g_ow.hp[slot].hp <= kOwMaxHp / 2 && OwFoodHeal(g_ow.inv[slot].item[1]) && !meal->eating && !meal->wait;
@@ -1029,10 +1388,12 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   enum { kRight = 0x80, kLeft = 0x40, kRun = 2, kJump = 1 };
   static int fights, was = -1;
   static unsigned in_room;
-  static bool held, won;  // Larry gives no key.
+  static bool held, won;  // Larry and Bowser give no key.
   *pad = 0;
-  bool idle = script == 140;  // Stands still in every fight.
+  bool idle = script == 140 || script == 164;  // Stands still in every fight.
   if (idle) script = 71;
+  bool strikes_car = script == 165, keeps = script == 166;
+  if (script >= 160) script = script > 163 ? 70 : script - 90;
   bool camps = script == 105, mixed = script == 106;  // Stays on its pipe; stomps, throws and strikes.
   if (camps || mixed) script = 70;
   script -= script == 104 ? 0 : script >= 100 ? 30 : script >= 80 ? 10 : script >= 76 ? 6 : 0;
@@ -1062,12 +1423,19 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
     }
     if (script != 72 && !g_ow.bosses[0].kind && abs(x - to) < 10 && tick % 30 == 0) *pad = kPadPlace;
   } else {
-    if (Larry() && Fight()->state == kBossBeaten) won = true;
+    if ((Larry() || Bowser()) && Fight()->state == kBossBeaten) won = true;
     if (script == 73 && ++in_room > 600) {
       *pad = kPadInv;
       return true;
     }
     if (script == 71 && (fights == 1 || idle)) return true;
+    if (Bowser()) {
+      *pad = RoofPad(slot, x, y, air, tick, blade, strikes_car, keeps);
+      bool loose = spr_current_status[0] == 9 || spr_current_status[1] == 9;  // Place would pick it up.
+      if (Hungry(slot, player) && !g_ow.acts[slot].carry && !strikes_car && !loose) *pad = (*pad & ~(kPadBreak | kPadPlace)) | (g_ow.inv[slot].selected == 1 ? tick & 1 ? kPadPlace : 0 : 2 * kPadSlot);
+      else if (g_ow.inv[slot].selected) *pad = (*pad & ~kPadBreak) | kPadSlot;
+      return true;
+    }
     if (Hall()) {
       int item = OwInvSelectedItem(&g_ow.inv[slot]);
       *pad = HallPad(x, y, air, tick, item == kOwItemHammer || item == kOwItemBoomerang ? 62 : blade || power ? 28 : 0, power);

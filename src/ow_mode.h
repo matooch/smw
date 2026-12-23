@@ -25,6 +25,7 @@
 #include "ow_map.h"
 #include "ow_story.h"
 #include "ow_boss.h"
+#include "ow_yoshi.h"
 
 typedef struct OwSwing {
   uint8_t item, left;  // Latch the starting tool through hotbar changes.
@@ -36,6 +37,7 @@ typedef struct OwSwing {
 typedef struct OwCap { int32_t x, y; uint32_t until; } OwCap;  // World tile, and the clock when it is gone.
 typedef struct OwJar { int32_t x, y, n; uint32_t until; } OwJar;  // A bridge of n cloud tiles from (x, y) to the right (ticket 086d).
 
+enum { kOwCarrySlot = 15, kOwCarryThrow = 16, kOwCarryUp = 32, kOwCarryDrop = 64 };
 // One player's open-world buttons this frame (ticket 145), from their OwPad.
 typedef struct OwActs {
   uint8_t held, press;  // kOwAct* buttons; press is the first frame.
@@ -44,7 +46,8 @@ typedef struct OwActs {
   int32_t entry_x;
   int16_t entry_y;
   uint8_t room, fort;
-  uint8_t drop_frames, drop_slot, drop_item, pad;
+  uint8_t drop_frames, drop_slot, drop_item;
+  uint8_t carry;       // Sprite slot + 1 of what they hold in a boss room, and kOwCarry* in the frame they let go (ow_arena.c).
   int32_t wx, wy;       // World tile under the pointer, set before anything moves in the frame.
 } OwActs;
 
@@ -93,6 +96,7 @@ typedef struct OwState {
   OwWellMenu well_menu[4];
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).
+  OwYoshis yoshis;          // Every Yoshi: eggs, babies, the grown and the dead (ticket 171a). Shared by the zones.
   OwRaider raider[12];
   int32_t raid_left;
   OwTown town;              // Residents of the village intersecting this zone.

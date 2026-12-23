@@ -46,6 +46,9 @@ typedef struct OwFortPart {
 typedef struct OwFortRoom {
   uint8_t x, y, w, h, first, count;  // Parts first..first + count - 1.
   uint8_t water, off, on, end;       // Channel + 1 of its water, or 0. Its top row while the channel is off, on, and in a finished room.
+  // Ticket 087e: with a rate it is lava, which rises a row every so many frames, in the sheet columns left..right, while anyone is at
+  // or past the column `start`, or has the key.
+  uint8_t rate, start, left, right;
 } OwFortRoom;
 typedef struct OwFortDef {
   uint8_t number, w, h, entry, rooms;  // number: 1-7 as in OwStoryFind. entry: the row players stand in to come in.
@@ -76,7 +79,7 @@ typedef struct OwFortUse {
   uint8_t enemies;                // Enemies still to appear, one bit each.
   uint8_t fresh;                  // The room has just started.
   uint8_t dirty;                  // Some tiles do not match the state yet.
-  uint16_t level;                 // The water's surface, in pixels from the sheet's top.
+  uint16_t level;                 // The water's or lava's surface, in pixels from the sheet's top.
   uint16_t phase[kFortChannels];  // How far the lifts on each channel are on their round. Not saved. Those on none follow the clock.
 } OwFortUse;
 
@@ -157,6 +160,11 @@ int OwFortBeatLeft(const OwForts *s, int f, int room, const OwFortPart *beat);  
 // The room's water moves one pixel towards where its channel wants it, with the push blocks on its rafts. It waits while
 // body() finds someone in a block's way.
 void OwFortFlow(OwForts *s, int f, int room, bool (*body)(int f, int sx, int sy));
+// Lava (ticket 087e). It rises in steps, a pixel a frame for the last 16 of a row's frames, and rests at its top row. Then, or once
+// nobody is past its column any more, it drains and the room starts over.
+enum { kFortKeyColumn = 255, kFortLavaRise = 16, kFortLavaRest = 240, kFortLavaDrain = 4 };
+int OwFortLava(const OwForts *s, int f, int room, int sx);  // Its surface in the sheet column, or kFortDry.
+int OwFortLavaLeft(const OwForts *s, int f, int room);  // Frames until it starts to rise again: 0 while it does, -1 when it will not.
 // Crushers (ticket 087c). They wait, shake, fall 4 pixels a frame, rest and rise 1, all by the room's clock; a push block under
 // one holds it up. Returns its lower edge in pixels from the sheet's top. *act: what it does.
 enum { kFortCrushShake = 30, kFortCrushRest = 45 };

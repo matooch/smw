@@ -41,6 +41,7 @@ static const struct { OwBiomeId biome; int min, max, top, side; bool stump, well
   [4] = {kBiomeIdSky, 700, 0, 0, -1, false, false, true, "Cloud tower", "Sky key: the wind is back."},
   [5] = {kBiomeIdGhostCellar, 800, 1300, 330, 1, false, false, false, "Haunted manor", "Lantern key: kinder nights."},
   [6] = {kBiomeIdCastleRuins, 1100, 1700, 385, -1, false, false, false, "Old fortress", "Stone key: walls stand firm."},
+  [7] = {kBiomeIdLavaCave, 1500, 2200, 388, 1, false, false, false, "Magma citadel", "Ember key: the hearths burn."},  // Right over the lava layer.
 };
 
 enum { kTowerGap = 12, kTowerTries = 10, kStalkLeft = 13 };  // Air under the tower; candidates in one region; the beanstalk's left edge.
@@ -187,7 +188,7 @@ static int ApronTile(const OwFortDef *d, int sx, int sy) {
       return kMatCastleStone;
     return sy == d->entry - 2 && sx <= -6 ? kMatLedge : kMatAir;
   }
-  if ((kPlace[d->number].biome == kBiomeIdGhostCellar || kPlace[d->number].biome == kBiomeIdCastleRuins) && sx >= -5 && (sy == d->entry - 5 || sy == d->entry - 2))
+  if ((kPlace[d->number].biome == kBiomeIdGhostCellar || kPlace[d->number].biome == kBiomeIdCastleRuins || kPlace[d->number].biome == kBiomeIdLavaCave) && sx >= -5 && (sy == d->entry - 5 || sy == d->entry - 2))
     return sx < -2 ? kMatLedge : kMatAir;  // A gap to the cellar or the hall above, and a step up to it.
   return sy == d->entry - 5 && !kPlace[d->number].tower ? kMatCastleStone : kMatAir;
 }
@@ -224,6 +225,11 @@ static bool OverWell(const OwFortDef *d, int sx, int sy) {
 // from the tier above in every bay, through whatever the cavern's rim is there.
 static bool OverManor(const OwFortDef *d, int sx, int sy) {
   return kPlace[d->number].biome == kBiomeIdGhostCellar && sx >= -5 && sy >= d->entry - (sx % 26 < 3 ? 14 : 13) && sy < (sx < 0 ? d->entry - 5 : d->entry - 9) && sx < d->w;
+}
+
+// The way up from the citadel's apron, and a walk along its roof under the lava cave.
+static bool OverCitadel(const OwFortDef *d, int sx, int sy) {
+  return kPlace[d->number].biome == kBiomeIdLavaCave && sx >= -5 && sx < d->w && sy >= -4 && sy < (sx < 0 ? d->entry - 5 : 0);
 }
 
 // The way up from the ruins' apron: to the walk over the roof, and through one hole in the hall above. Its lava pit is walled
@@ -327,7 +333,7 @@ void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
           }
           for (int i = 0; t == kMatAir && i < d->rooms; i++) {
             const OwFortRoom *w = &d->room[i];
-            if (w->water && sy >= w->off && (unsigned)(sx - w->x) < w->w && (unsigned)(sy - w->y) < w->h)
+            if (w->water && !w->rate && sy >= w->off && (unsigned)(sx - w->x) < w->w && (unsigned)(sy - w->y) < w->h)
               t = kMatWater;
           }
         } else if (stump && y < s->y + d->entry + 1) {
@@ -339,6 +345,8 @@ void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
           t = StalkTile(seed, d, x, sx, sy, y, out[r][c]);
         if (t < 0 && OverManor(d, sx, sy) && (sx < 0 || sy == d->entry - 14 || out[r][c] == kMatStone))
           t = sx < -2 && sy == d->entry - 7 ? kMatLedge : kMatAir;
+        if (t < 0 && OverCitadel(d, sx, sy))
+          t = kMatAir;
         if (t < 0)
           t = RuinTile(d, sx, sy, out[r][c]);
         if (t < 0 && OverWell(d, sx, sy))
@@ -630,12 +638,16 @@ bool OwFortWeigh(OwForts *s, int f, int room, bool (*rests)(int f, int sx, int s
 
 // ---- Water.
 
-int OwFortLevel(const OwForts *s, int f, int room) {
+static int Surface(const OwForts *s, int f, int room) {  // Water or lava.
   const OwFortRoom *r = room > 0 ? &kOwForts[f].room[room - 1] : NULL;
   if (!r || !r->water)
     return kFortDry;
   const OwFortUse *u = OwFortUseOf(s, f, room);
   return u ? u->level : 16 * (OwFortDone(s, f, room) ? r->end : r->off);
+}
+
+int OwFortLevel(const OwForts *s, int f, int room) {
+  return room > 0 && kOwForts[f].room[room - 1].rate ? kFortDry : Surface(s, f, room);
 }
 
 int OwFortRaftTop(const OwForts *s, int f, int room, const OwFortPart *raft) {
@@ -683,7 +695,7 @@ static int Goal(const OwForts *s, int f, int room) {
 void OwFortFlow(OwForts *s, int f, int room, bool (*body)(int f, int sx, int sy)) {
   OwFortUse *u = Use(s, f, room);
   const OwFortRoom *r = &kOwForts[f].room[room - 1];
-  if (!u || !r->water || u->level == Goal(s, f, room))
+  if (!u || !r->water || r->rate || u->level == Goal(s, f, room))
     return;
   int was = u->level, next = was + (was < Goal(s, f, room) ? 1 : -1), push;
   uint8_t moved[kFortPushes][2];
@@ -805,7 +817,7 @@ void OwFortTakeKey(OwForts *s, int f, int room, const OwFortPart *p, int player)
 // Everything in the room goes where it stays. False if that has to wait for a free entry.
 static bool Finish(OwForts *s, int f, int room) {
   OwFortUse *u = Use(s, f, room);
-  int level = OwFortLevel(s, f, room);  // The water still has to go where it stays.
+  int level = Surface(s, f, room);  // The water still has to go where it stays.
   if (!u && !(u = Use(s, -1, 0)))
     return false;
   OwFortUse was = *u;
@@ -824,7 +836,7 @@ bool OwFortUnlock(OwForts *s, int f, int room, const OwFortPart *p, int player) 
   if (u)
     u->dirty = 1;
   int in;
-  if (Clock(f, &in) && in == room)
+  if ((Clock(f, &in) && in == room) || kOwForts[f].room[room - 1].start == kFortKeyColumn)
     Finish(s, f, room);  // The clock stops: nothing shuts on whoever is behind.
   return true;
 }
@@ -846,10 +858,11 @@ bool OwFortMove(OwForts *s, int f, int room, int i, int dx, int dy, bool blocked
   return true;
 }
 
-// The room as its file has it. The entry keeps its place.
+// The room as its file has it. The entry keeps its place, and its lava drains.
 static void Fresh(OwFortUse *u, int f, int room) {
   const OwFortRoom *r = &kOwForts[f].room[room - 1];
-  *u = (OwFortUse){.fort = f + 1, .room = room, .dirty = 1, .level = 16 * r->off};
+  int level = r->rate && u->fort == f + 1 && u->room == room ? u->level : 16 * r->off;
+  *u = (OwFortUse){.fort = f + 1, .room = room, .dirty = 1, .level = level};
   int push = 0, enemies = 0;
   for (int i = r->first; i < r->first + r->count; i++) {
     const OwFortPart *p = &kOwForts[f].parts[i];
@@ -858,6 +871,56 @@ static void Fresh(OwFortUse *u, int f, int room) {
     enemies += p->kind == kFortEnemy;
   }
   u->enemies = (1u << enemies) - 1;
+}
+
+// ---- Lava.
+
+int OwFortLava(const OwForts *s, int f, int room, int sx) {
+  const OwFortRoom *r = room > 0 ? &kOwForts[f].room[room - 1] : NULL;
+  return r && r->rate && sx >= r->left && sx <= r->right ? Surface(s, f, room) : kFortDry;
+}
+
+int OwFortLavaLeft(const OwForts *s, int f, int room) {
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  const OwFortUse *u = OwFortUseOf(s, f, room);
+  int left = u && r->rate ? u->timer[r->water - 1] - kFortLavaRest : 0;
+  return left <= 0 ? -1 : (left - 1) % r->rate + 1 <= kFortLavaRise ? 0 : (left - 1) % r->rate + 1 - kFortLavaRise;
+}
+
+// Someone is where the lava runs for.
+static bool Past(const OwForts *s, const OwFortUse *u) {
+  int f = u->fort - 1;
+  const OwFortRoom *r = &kOwForts[f].room[u->room - 1];
+  bool right = true;  // The column is to the right of where the room begins.
+  for (int i = r->first; i < r->first + r->count; i++)
+    if (kOwForts[f].parts[i].kind == kFortStart)
+      right = kOwForts[f].parts[i].x < r->start;
+  for (int p = 0; p < 4; p++) {
+    const OwFortMan *m = &s->man[p];
+    int x = (m->x + 8) >> 4;
+    if (m->alive && m->fort == f + 1 && m->room == u->room && (r->start == kFortKeyColumn ? s->key[p] == f + 1 : right ? x >= r->start : x <= r->start))
+      return true;
+  }
+  return false;
+}
+
+// A frame of the room's lava. Its timer runs down to the end of its rest (OwFortTick).
+static void Tide(const OwForts *s, OwFortUse *u) {
+  int f = u->fort - 1, room = u->room;
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  uint16_t *timer = &u->timer[r->water - 1];
+  bool runs = !u->closing && Past(s, u);
+  if (*timer && !runs)
+    Fresh(u, f, room), u->fresh = 1;
+  if (!*timer && runs && u->level == 16 * r->off)
+    *timer = r->rate * (r->off - r->on) + kFortLavaRest, u->channels |= 1u << (r->water - 1), u->dirty = 1;
+  if (*timer) {
+    int left = *timer > kFortLavaRest ? *timer - kFortLavaRest : 0, rows = (left + r->rate - 1) / r->rate, rise = left - (rows - 1) * r->rate;
+    u->level = left ? 16 * (r->on + rows - 1) + (rise < kFortLavaRise ? rise : kFortLavaRise) : 16 * r->on;
+  } else {
+    int goal = Goal(s, f, room);
+    u->level = u->level + kFortLavaDrain < goal ? u->level + kFortLavaDrain : goal;
+  }
 }
 
 bool OwFortBossBeaten(OwForts *s, int f) {
@@ -907,6 +970,9 @@ unsigned OwFortTick(OwForts *s, int players) {
     OwFortUse *u = &s->use[i];
     if (!u->fort)
       continue;
+    const OwFortRoom *r = &kOwForts[u->fort - 1].room[u->room - 1];
+    if (r->rate)
+      Tide(s, u);
     if (u->closing) {
       bool rides = OwFortDone(s, u->fort - 1, u->room) && HasLift(u->fort - 1, u->room) && !Empty(s, u);
       if (rides)
@@ -917,8 +983,13 @@ unsigned OwFortTick(OwForts *s, int players) {
     }
     Beat(s, u);
     for (int c = 0; c < kFortChannels; c++)
-      if (u->timer[c] && !--u->timer[c])
+      if (u->timer[c] && !--u->timer[c]) {
         u->channels &= ~(1u << c), u->dirty = 1;
+        if (r->rate && c == r->water - 1) {
+          Fresh(u, u->fort - 1, u->room), u->fresh = 1;
+          break;
+        }
+      }
     u->empty = Empty(s, u) ? u->empty + 1 : 0;
     if (u->empty >= kFortEmptyFrames) {
       Fresh(u, u->fort - 1, u->room);
@@ -973,7 +1044,8 @@ bool OwFortGet(OwForts *s, const uint8_t *p) {
       Fresh(u, f, room);  // The enemies are not saved: they appear again.
     int pushes = 0;
     const OwFortRoom *r = &kOwForts[f].room[room - 1];
-    if (r->water ? p[31] < (r->off < r->on ? r->off : r->on) || p[31] > (r->off < r->on ? r->on : r->off) : p[31])
+    int most = r->rate ? r->end : r->off < r->on ? r->on : r->off;
+    if (r->water ? p[31] < (r->off < r->on ? r->off : r->on) || p[31] > most : p[31])
       return false;
     u->level = 16 * p[31];
     for (int k = r->first; k < r->first + r->count; k++)

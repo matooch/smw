@@ -147,8 +147,8 @@ bool OwSetTile(int x, int y, uint16_t map16) {
 static bool BodyInTile(int tx, int ty) {
   for (int p = 0; p < (g_simultaneous_coop ? g_simultaneous_players : 1); p++)
     if (SmwCoopPlayerAlive(p) && *SmwPlayerCtxByte(p, &player_current_state) != 9 &&
-        OwBodyOverlapsTile(*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), *(uint16 *)SmwPlayerCtxByte(p, &player_ypos),
-                           *SmwPlayerCtxByte(p, &player_current_power_up) != 0, tx, ty))
+        OwBodyOverlapsTile(*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), *(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + (*SmwPlayerCtxByte(p, &player_riding_yoshi_flag) ? 16 : 0),
+                           *SmwPlayerCtxByte(p, &player_current_power_up) || *SmwPlayerCtxByte(p, &player_riding_yoshi_flag), tx, ty))
       return true;
   return false;
 }
@@ -195,6 +195,7 @@ bool OwEditAllowed(int slot, int tx, int ty) {
   int x = g_ow.window_x0 + tx;
   if (g_ow.arena || OwTileAt(x, ty) == kMatCastleStone) return false;
   if (OwFortWall(x, g_ow.window_y0 + ty)) return OwTorchSpot(slot, x, ty);
+  if (OwYoshiEggAt(&g_ow.yoshis, x, g_ow.window_y0 + ty)) return false;
   OwVillage v = g_ow.window_y0 + ty > 200 ? OwOutpostAt(g_ow.seed, x) : OwVillageAt(g_ow.seed, x);
   return OwCanBuild(&g_ow.claims, OwZonePlayer(slot), &v, x, g_ow.window_y0 + ty);
 }
@@ -716,6 +717,7 @@ void OwPlayerEdit(int player) {
   if (!g_ow.inv[player].open) OwFortPush(player), OwFortBounce(player);
   OwFortHaunt(player);
   OwFortCrush(player);
+  OwFortBurn(player);
   CapBounce(player);
   Pound(player);
   if (player_current_power_up == 2 && timer_active_cape_spin) {

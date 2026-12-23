@@ -168,6 +168,9 @@ void OwSaveBoot(void) {
   uint8_t spare = g_ow.folks.spare;  // The host's setting, not the world's.
   g_ow.folks = g_loaded.folks;
   g_ow.folks.spare = spare;
+  g_ow.yoshis = g_loaded.yoshis;
+  for (int i = 0; i < kYoshiMax; i++)  // Whoever rode it may not be back: it stands beside them.
+    if (g_ow.yoshis.rec[i].place == kYoshiRidden) g_ow.yoshis.rec[i].place = kYoshiOut;
   memcpy(g_ow.inv, g_loaded.inv, sizeof(g_ow.inv));
   for (int p = 0; p < 4; p++) {
     g_ow.story.keys[p] = g_loaded.player[p].keys;
@@ -214,6 +217,7 @@ void OwSaveWrite(void) {
   d.beds = g_ow.beds;      // Ticket 133: the bed respawn points save with the world.
   d.dialogue = g_ow.dialogue;
   d.folks = g_ow.folks;
+  d.yoshis = g_ow.yoshis;
   memcpy(d.inv, g_ow.inv, sizeof(d.inv));
   for (int p = 0; p < 4; p++) {
     d.player[p].coins = g_ow.coins[p];

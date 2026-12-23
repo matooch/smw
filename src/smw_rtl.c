@@ -9,6 +9,8 @@
 #include "variables.h"
 #include <limits.h>
 #include "ow_arena.h"
+#include "ow_yoshi_game.h"
+#include "ow_armor.h"
 #include <time.h>
 #include "common_cpu_infra.h"
 #include "consts.h"
@@ -565,7 +567,7 @@ static void SmwBubblePlayer(int p, bool keep) {
                      .bubble_x = x * kLocalActorScale, .bubble_feet = feet * kLocalActorScale};
   // The slot is claimed each frame (stray flag = last frame's claim), so either may be the current one.
   uint8 yoshi = CTX8(p, sprites_yoshi_slot_index) ? CTX8(p, sprites_yoshi_slot_index) : CTX8(p, yoshi_stray_yoshi_flag);
-  if (keep && CTX8(p, player_riding_yoshi_flag) && yoshi) {
+  if (keep && !g_ow.active && CTX8(p, player_riding_yoshi_flag) && yoshi) {  // In the open world it waits where it is.
     // Yoshi waits with the rider and comes back with them.
     cp->had_yoshi = true;
     cp->yoshi_color = spr_table15f6[yoshi - 1];
@@ -1070,6 +1072,8 @@ void SmwCoopYoshiMounted(uint8 k) {
   sprites_yoshi_slot_index = k + 1;
 }
 
+void SmwCoopGiveSprite(uint8 k, int p) { g_spr_owner[k] = p + 1; }
+
 // Returns false for a sprite that has no player to run with.
 bool SmwCoopBeginSprite(uint8 k) {
   if (!CoopSpritesActive())
@@ -1506,10 +1510,12 @@ typedef struct CoopPiece {
   const uint8 *gfx;  // Tile data: a 16x16 piece is two tile rows 16 tiles apart, as in GFX32 and in VRAM.
   bool large, flip;
   uint8 palette;
+  bool body;       // The player, not a cape or Yoshi.
   bool character;  // From the character's own tiles: drawn with its full palette.
 } CoopPiece;
 
 typedef struct CoopSprite {
+  int player;
   int bubble_left, bubble_top;
   bool bubble;
   const uint16 *palette, *character_palette;
@@ -1726,6 +1732,7 @@ static int SmwPrepareCoopSprites(CoopSprite *out) {
     const CoopPlayer *cp = &g_coop[p];
     CoopSprite *s = &out[count];
     uint8 power = cp->bubbled ? 0 : CTX8(p, player_current_power_up);
+    s->player = p;
     s->bubble = cp->bubbled;
     s->count = 0;
     s->palette = CoopStockPalette(p, power);
@@ -1739,7 +1746,7 @@ static int SmwPrepareCoopSprites(CoopSprite *out) {
       s->bubble_top = top - 2;
       for (int i = 0; i < 2; ++i) {
         unsigned offset = ((gfx[i] & 0xf7) << 6) + ((gfx[i] & 8) ? 0x4000 : 0);
-        s->pieces[i] = (CoopPiece){left, top - 6 + 16 * i, CoopGfx32(p) + offset, true, true, 0,
+        s->pieces[i] = (CoopPiece){left, top - 6 + 16 * i, CoopGfx32(p) + offset, true, true, 0, true,
                                    CoopCharacterTile(p, CoopGfx32(p) + offset)};
       }
       s->count = 2;
@@ -1758,12 +1765,130 @@ static int SmwPrepareCoopSprites(CoopSprite *out) {
         bool character = gfx && CoopCharacterTile(p, gfx);
         if (gfx)
           s->pieces[s->count++] = (CoopPiece){tiles[i].x, tiles[i].y, gfx, tiles[i].large,
-                                              (tiles[i].flags & 0x40) != 0, (tiles[i].flags >> 1) & 7, character};
+                                              (tiles[i].flags & 0x40) != 0, (tiles[i].flags >> 1) & 7,
+                                              !(tiles[i].flags & 15) && (tiles[i].chr == 0 || tiles[i].chr == 2 || tiles[i].chr == 0x7f),
+                                              character};
       }
     }
     ++count;
   }
   return count;
+}
+
+// Ticket 173: helm and vest, over the players as they are drawn this frame. Only a picture.
+typedef struct ArmorLook {
+  int player, left, top;
+  bool native;
+  OwArmorPic pic;
+} ArmorLook;
+static ArmorLook g_armor_looks[kSmwMaxPlayers];
+static int g_armor_count;
+
+enum { kArmorOther = 16 };  // Ink of what is in front of him: his cape, his Yoshi.
+
+static void ArmorInk(ArmorLook *a, int left, int top, const uint8 *gfx, bool large, bool flip, bool body) {
+  int size = large ? 16 : 8;
+  for (int row = 0; row < size; row++) {
+    const uint8 *tiles = gfx + (row & 8 ? 16 * 32 : 0) + (row & 7) * 2;
+    for (int col = 0; col < size; col++) {
+      int x = left + col - a->left, y = top + row - a->top, from = flip ? size - 1 - col : col, shift = 7 - (from & 7);
+      if ((unsigned)x >= kArmorSize || (unsigned)y >= kArmorSize)
+        continue;
+      const uint8 *p = tiles + (from >> 3) * 32;
+      int ink = (p[0] >> shift & 1) | (p[1] >> shift & 1) << 1 | (p[16] >> shift & 1) << 2 | (p[17] >> shift & 1) << 3;
+      if (ink)
+        a->pic.ink[y][x] = body ? ink : kArmorOther;
+    }
+  }
+}
+
+// Player p's helm and vest over what is in a->pic.ink. palette: colors 6-15, or NULL for all from the PPU's row.
+static void ArmorDress(ArmorLook *a, int p, const uint16 *palette) {
+  int c = a->native ? SmwPlayerCharacter() : SmwCharacterOfPlayer(OwZonePlayer(p));  // Alone, the native player is Mario.
+  const OwInv *v = &g_ow.inv[p];
+  if (!CoopCharacterOf(c)) c = 0;
+  uint32 colors[16];
+  for (int i = 0; i < 16; i++) {
+    uint32 bgr = palette && i >= 6 ? palette[i - 6] : g_ppu->cgram[0x80 + i];
+    colors[i] = (bgr & 31) << 19 | (bgr >> 5 & 31) << 11 | (bgr >> 10 & 31) << 3;
+  }
+  bool big = CTX8(p, player_current_power_up) && !g_coop[p].bubbled;
+  OwArmorDress(&a->pic, c == 3 ? kArmorToadette : c >= 2 ? kArmorToad : kArmorMario, big, v->helm ? v->helm - 75 : 0,
+               v->vest ? v->vest - 80 : 0, colors);
+  a->player = p;
+  g_armor_count++;
+}
+
+static void SmwPrepareArmor(const CoopSprite *sprites, int count) {
+  g_armor_count = 0;
+  if (g_ppu_skip_draw || !g_ow.active || misc_game_mode != 20)
+    return;
+  if ((g_ow.inv[0].helm || g_ow.inv[0].vest) && !g_coop[0].bubbled) {
+    // The native player, from the PPU's own sprite list: its dynamic tiles in palette row 0.
+    const Ppu *ppu = g_ppu;
+    ArmorLook *a = &g_armor_looks[g_armor_count];
+    bool found = false;
+    memset(a->pic.ink, 0, sizeof(a->pic.ink));
+    a->native = true;
+    for (int e = 127; e >= 0; e--) {
+      int attr = ppu->oam[e * 2 + 1], chr = attr & 0xff, y = ppu->oam[e * 2] >> 8, high = ppu->highOam[e >> 2] >> (e & 3) * 2 & 3;
+      if ((attr & 0xf00) || (chr != 0 && chr != 2 && chr != 0x7f))
+        continue;
+      int x = (ppu->oam[e * 2] & 0xff) - (high & 1) * 256, wide_x = ppu->wideSpriteX[e], wide_y = ppu->wideSpriteY[e];
+      if (wide_x != INT16_MAX && (uint8)wide_x == (uint8)x && ((unsigned)wide_x >= kPpuXPixels) == (high & 1))
+        x = wide_x;
+      if (wide_y != INT16_MAX && (uint8)wide_y == y)
+        y = wide_y;
+      else if (y >= 0xf0)
+        continue;
+      if (!found)
+        a->left = x - 24, a->top = y - 32;
+      found = true;
+      ArmorInk(a, x, y, (const uint8 *)(ppu->vram + ((PPU_objTileAdr1(ppu) + chr * 16) & 0x7fff)), high >> 1, attr >> 14 & 1, true);
+    }
+    if (found)
+      ArmorDress(a, 0, NULL);
+  }
+  for (int i = 0; i < count; i++) {
+    const CoopSprite *s = &sprites[i];
+    if (!g_ow.inv[s->player].helm && !g_ow.inv[s->player].vest)
+      continue;
+    ArmorLook *a = &g_armor_looks[g_armor_count];
+    bool found = false;
+    memset(a->pic.ink, 0, sizeof(a->pic.ink));
+    a->native = false;
+    for (int j = 0; j < s->count && !found; j++)
+      if (s->pieces[j].body)
+        a->left = s->pieces[j].left - 24, a->top = s->pieces[j].top - 32, found = true;
+    for (int j = 0; j < s->count; j++) {
+      const CoopPiece *pc = &s->pieces[j];
+      ArmorInk(a, pc->left, pc->top, pc->gfx, pc->large, pc->flip, pc->body);
+    }
+    if (found)
+      ArmorDress(a, s->player, s->character_palette ? s->character_palette : s->palette);
+  }
+}
+
+enum { kArmorBody = 1, kArmorCrest = 2 };
+
+static void SmwDrawArmorLine(const Ppu *ppu, uint32 *line, int y, const ArmorLook *a, int parts) {
+  int row = y - a->top;
+  if ((unsigned)row >= kArmorSize)
+    return;
+  for (int c = 0; c < kArmorSize; c++) {
+    uint32 rgb = a->pic.rgb[row][c];
+    int x = a->left + c;
+    if (!rgb || x < -ppu->extraLeftRight || x >= kPpuXPixels + ppu->extraLeftRight)
+      continue;
+    // The native player's own pixels show only where the PPU drew them; his crest goes where any actor would.
+    uint16 shown = ppu->bgBuffers[0].data[x + kPpuExtraLeftRight];
+    int ink = a->pic.ink[row][c];
+    if (!(parts & (ink ? kArmorBody : kArmorCrest)))
+      continue;
+    if (a->native && ink ? (shown & 0xff) != 0x80 + ink : shown >= 0xa000)
+      continue;
+    line[x] = ppu->brightnessMult[rgb >> 19 & 31] << 16 | ppu->brightnessMult[rgb >> 11 & 31] << 8 | ppu->brightnessMult[rgb >> 3 & 31];
+  }
 }
 
 // Render-only village actors, anchored to the floor below row 31.
@@ -1821,8 +1946,12 @@ static void SmwDrawCoopActorsLine(Ppu *ppu, int y, uint8 *dest, const CoopSprite
   if (!ppu->renderBuffer || PPU_forcedBlank(ppu))
     return;
   uint32 *line = (uint32 *)dest + ppu->renderOrigin;
+  int armor = g_armor_count && g_armor_looks[0].native;
+  if (armor) SmwDrawArmorLine(ppu, line, y, &g_armor_looks[0], kArmorBody);
   if (g_ow.active) SmwDrawTownLine(ppu, line, y);
   if (g_ow.active) OwBossDrawLine(ppu, line, y);
+  if (g_ow.active) OwYoshiDrawLine(ppu, line, y);
+  if (armor) SmwDrawArmorLine(ppu, line, y, &g_armor_looks[0], kArmorCrest);  // The rooms' own walls go where the PPU drew nothing.
   for (int i = 0; i < count; ++i) {
     const CoopSprite *s = &sprites[i];
     if (s->bubble)
@@ -1842,6 +1971,7 @@ static void SmwDrawCoopActorsLine(Ppu *ppu, int y, uint8 *dest, const CoopSprite
         SmwDrawLocalPlayerTileLine(ppu, line, pc->left, size, tiles, pc->flip, pc->palette ? NULL : s->palette,
                                    ppu->cgram + 0x80 + pc->palette * 16);
     }
+    if (armor < g_armor_count && g_armor_looks[armor].player == s->player) SmwDrawArmorLine(ppu, line, y, &g_armor_looks[armor++], kArmorBody | kArmorCrest);
   }
 }
 
@@ -2163,7 +2293,8 @@ void SmwDrawPpuFrame(void) {
   bool wide_smasher = wide_level && misc_level_tileset_setting == 1 && misc_level_layer3_settings == 2;
   CoopSprite coop_sprites[kSmwMaxPlayers];
   int coop_count = !g_ppu_skip_draw && SmwLocalCoopRoom() ? SmwPrepareCoopSprites(coop_sprites) : 0;
-  bool draw_actors = coop_count || (!g_ppu_skip_draw && g_ow.active && (g_ow.town.count || OwBossDrawn()));
+  SmwPrepareArmor(coop_sprites, coop_count);
+  bool draw_actors = coop_count || g_armor_count || (!g_ppu_skip_draw && g_ow.active && (g_ow.town.count || OwBossDrawn() || g_ow.yoshis.last_id));
   for (int i = 0; i <= 224; i++) {
     if (wide_tide) {
       // The HUD uses Layer 3 with scroll zero. The level IRQ switches to the tide,

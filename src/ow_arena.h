@@ -50,6 +50,22 @@ int OwArenaLava(void);         // Drawing: the top of the lava, window px. 0: no
 int OwArenaRing(int *x);       // Drawing: its middle; returns its bottom, 0 = none.
 bool OwArenaShakes(int x);     // Drawing: the pipe at x.
 bool OwArenaBlink(uint8_t k);  // Drawing only.
+// Bowser's roof (084i). The stock battle, k is the car's slot.
+bool OwArenaRoof(void);
+int OwArenaCarHits(void);       // The Mechakoopas that end a phase.
+int OwArenaCarWait(void);       // Until the next pair, in steps of 4 frames.
+void OwArenaCar(uint8_t k);     // Contact with every player.
+bool OwArenaCarHit(uint8_t j);  // Sprite j came down on his head. False: nobody threw it.
+void OwArenaCarFlies(int far);  // Beaten and on his way: over once he is small.
+// Carrying, on foot: Place picks up the nearest stunned thing in reach, Break throws it, up while aiming up.
+// The friend at the roof door, between two phases. b->step counts the frames of the visit, 0 = nobody.
+enum { kFriendX = 224, kRoofY = 192, kFriendDoor = 20, kFriendThrow = 50, kFriendLeaves = 220, kFriendGone = 240, kFoodAir = 40 };
+enum { kFriendWho = 0, kFriendRole = 1, kFriendLevel = 2 };  // b->spot[].
+int OwArenaFood(int i, int *x, int *y);  // Drawing: player i's food, its bottom middle in window px; returns the item, 0 = none.
+bool OwArenaCarries(void);      // This room has it, in place of the game's own way with the run button.
+void OwCarryInput(int slot);    // Loaded player.
+void OwCarryLost(int slot);     // They died: it stays where it is.
+bool OwCarryHolds(uint8_t k);   // Its carrier is loaded. False: lets go, the way the game's direction buttons now say.
 bool OwArenaScript(int script, unsigned tick, uint32_t *pad);
 
 #endif

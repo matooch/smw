@@ -7,6 +7,7 @@
 #include "ow_enemy.h"
 #include "ow_mode.h"
 #include "ow_arena.h"
+#include "ow_yoshi_game.h"
 #include <string.h>
 
 void (*kUnk_18137[13])(uint8) = {
@@ -814,6 +815,7 @@ void ProcessNormalSprites() {  // 01808c
     player_relative_yposition_during_screen_shake = 0;
   }
   SmwCoopEndNormalSprites();
+  OwYoshiAfter();
 }
 
 uint8 CheckIfNormalSpriteOffScreen(uint8 k) {  // 0180cb
@@ -2824,7 +2826,7 @@ LABEL_9:
     }
     SprStatus09_Stunned_019624(k);
     CheckNormalSpriteToNormalSpriteCollision(k);
-    if (yoshi_in_pipe || (io_controller_hold1 & 0x40) != 0) {
+    if (yoshi_in_pipe || (OwArenaCarries() ? OwCarryHolds(k) : (io_controller_hold1 & 0x40) != 0)) {
       SprStatus0B_Carried_01A0B1(k);
       return;
     }
@@ -3587,6 +3589,8 @@ void CheckPlayerToNormalSpriteColl_01AA42(uint8 k) {  // 01aa42
     if (spr_spriteid[k] == 30)
       spr_decrementing_table1540[sprites_lakitu_cloud_slot_index] = 31;
   } else {
+    if (OwArenaCarries())  // Picked up with a button of its own: a touch must not kick it away.
+      return;
     if ((io_controller_hold1 & 0x40) != 0 && !(player_riding_yoshi_flag | player_carrying_something_flag1)) {
       spr_current_status[k] = 11;
       ++player_carrying_something_flag1;
@@ -8099,6 +8103,15 @@ void Spr035_Yoshi_HandleOffYoshi(uint8 k) {  // 01ee61
     }
     Spr035_Yoshi_DrawYoshisWings(k, v3);
   }
+}
+
+// Open world (ticket 171a): a pose's head or body as decompressed for the dynamic tiles, and where it goes from the
+// sprite's position when he looks right. The picture looks left.
+const uint8 *SmwYoshiTile(int pose, bool body, int *dx, int *dy) {
+  uint8 tile = body ? kSpr035_Yoshi_YoshiBodyTiles[pose] : kSpr035_Yoshi_YoshiHeadTiles[pose];
+  *dx = body ? 0 : (int8)kSpr035_Yoshi_YoshiHeadXDisp[pose];
+  *dy = kSpr035_Yoshi_YoshiPositionY[pose] + (body ? 16 : kSpr035_Yoshi_YoshiHeadYDisp[pose]);
+  return g_ram + 0x8500 + 32 * ((uint8 *)kGenericSpriteOAMData_Tiles)[(uint8)(kGenericSpriteOAMData_TilesOffset[0x35] + tile)];
 }
 
 uint8 Spr035_Yoshi_01EF18(uint8 k) {  // 01ef18

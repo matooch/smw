@@ -14,6 +14,7 @@
 #include "ow_mode.h"
 #include "ow_hud.h"
 #include "ow_craft.h"
+#include "ow_egg.h"
 #include "ow_trade.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
@@ -33,6 +34,7 @@
 #include "ow_spawn.h"
 #include "ow_folk_game.h"
 #include "ow_fort_game.h"
+#include "ow_yoshi_game.h"
 #include "coop.h"
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
@@ -56,7 +58,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm); X(satchels); X(wells); X(well_menu); X(map);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(well_menu); X(map);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -78,7 +80,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm); X(satchels); X(wells); X(well_menu); X(map);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(well_menu); X(map);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -182,7 +184,7 @@ static void BossRoom(void) {
   OwBossTestRoom(kOwBossBramblebrow, &(OwArena){x + 10, x + 37, x + 9, x + 38, x - 3, x + 9, x, y, 8});
 }
 
-// SMW_OW_ARENA=lemmy, iggy, morton, ludwig, roy, wendy or larry (debug, tickets 084b and 084d to 084h): a lantern room and a gate to that boss's room at the start, open to the world on the left.
+// SMW_OW_ARENA=lemmy, iggy, morton, ludwig, roy, wendy, larry or bowser (debug, tickets 084b and 084d to 084i): a lantern room and a gate to that boss's room at the start, open to the world on the left.
 static void ArenaRoom(int kind) {
   int x = g_ow.spawn_x, y = OwStartY0(g_ow.seed, x) + 16;
   char spec[80];
@@ -265,6 +267,11 @@ void OwBoot(void) {
         *(OwItem(atoi(equip))->kind == kKindAccessory ? &g_ow.inv[p].acc[0] : &g_ow.inv[p].equip) = (uint8_t)atoi(equip);
     }
   }
+  // SMW_OW_ARMOR=n (debug, ticket 173): player p wears helm and vest n + p, 1 copper to 5 nova and round again.
+  for (int p = 0; getenv("SMW_OW_ARMOR") && p < 4; p++) {
+    int tier = (atoi(getenv("SMW_OW_ARMOR")) + p + 4) % 5;
+    g_ow.inv[p].helm = 76 + tier, g_ow.inv[p].vest = 81 + tier;
+  }
   // SMW_OW_SPAM=n (debug, offline): n stone edits in far columns (ticket 107), made through the journal like a window flush;
   // the self-check then shows the snapshot size does not grow with the number of edits.
   if (getenv("SMW_OW_SPAM"))
@@ -322,6 +329,12 @@ void OwBoot(void) {
     biome_row = s->y + OwFortDefAt(fort - 1)->entry + 1;
     printf("ow fort %d: at %d,%d, stump column %d, ground row %d\n", fort, s->x, s->y, s->stump, s->ground);
   }
+  int egg_x, egg_y;
+  if (script == 178 && OwEggChest(g_ow.seed, &egg_x, &egg_y)) {  // Ticket 171a: beside the first egg.
+    g_ow.spawn_x = egg_x - 1;
+    g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+    biome_row = egg_y + 1;
+  }
   if (outpost.count) {
     g_ow.spawn_x = outpost.houses[0].left + 2;
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
@@ -367,7 +380,7 @@ void OwBoot(void) {
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
   OwFortBoot();
-  if (script == 168) {
+  if (script == 168 || script == 174) {
     g_ow.spawn_x = OwWellInRegion(g_ow.seed, OwSurfaceRegion(g_ow.seed, 16)) - 1;
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     g_ow.window_y0 = OwStartY0(g_ow.seed, g_ow.spawn_x);
@@ -409,13 +422,14 @@ void OwBoot(void) {
       g_ow.inv[p] = (OwInv){.item = {kOwItemCopperPick, kOwItemCopperShovel, 51}, .count = {1, 1, 1}, .acc = {kOwItemWideGlove}};
     if (script == 146) g_ow.beds.x[0] = x, g_ow.beds.y[0] = 5, g_ow.beds.valid[0] = 1;  // Nobody can start this far up: the fall ends in this bed, with the camera in place.
   }
+  OwYoshiBoot();
   const char *box = getenv("SMW_OW_CASTLESTONE");
   if (box) CastleBox(box);
   if (getenv("SMW_OW_BOSS") && atoi(getenv("SMW_OW_BOSS"))) BossRoom();
   const char *arena = getenv("SMW_OW_ARENA");
   if (arena) ArenaRoom(!strcmp(arena, "iggy") ? kOwBossIggy : !strcmp(arena, "morton") ? kOwBossMorton :
                        !strcmp(arena, "ludwig") ? kOwBossLudwig : !strcmp(arena, "roy") ? kOwBossRoy : !strcmp(arena, "wendy") ? kOwBossWendy :
-                       !strcmp(arena, "larry") ? kOwBossLarry : kOwBossLemmy);
+                       !strcmp(arena, "larry") ? kOwBossLarry : !strcmp(arena, "bowser") ? kOwBossBowser : kOwBossLemmy);
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);
@@ -617,6 +631,7 @@ static void Hurt(int damage, bool lava) {
   } else {
     io_sound_ch1 = 4;
     timer_player_hurt = 127;
+    if (g_ow.acts[p].carry) g_ow.acts[p].carry |= kOwCarryDrop;
   }
 }
 
@@ -645,7 +660,7 @@ static void OwReturnBed(int player) {
   }
   int row = floor - g_ow.window_y0;
   player_xpos = player_current_xpos = (x - g_ow.window_x0) * 16;
-  player_ypos = player_current_ypos = row * 16 - 32;
+  player_ypos = player_current_ypos = row * 16 - (player_riding_yoshi_flag ? 48 : 32);
   if (reload || g_ow_zones || !g_simultaneous_coop) {
     mirror_current_layer1_xpos = misc_layer1_pos[0].x = player_xpos > 128 ? player_xpos - 128 : 0;
     mirror_current_layer1_ypos = misc_layer1_pos[0].y = player_ypos > 112 ? player_ypos - 112 : 0;
@@ -682,7 +697,7 @@ void OwReturnHome(int player) {
         OwPassable(OwTileAt(c, row - 1)) && OwPassable(OwTileAt(c, row - 2)))
       best = abs(c - x), col = c;
   player_xpos = player_current_xpos = (col - g_ow.window_x0) * 16;
-  player_ypos = player_current_ypos = row * 16 - 32;
+  player_ypos = player_current_ypos = row * 16 - (player_riding_yoshi_flag ? 48 : 32);
   if (reload || g_ow_zones || !g_simultaneous_coop) {
     mirror_current_layer1_xpos = misc_layer1_pos[0].x = player_xpos > 128 ? player_xpos - 128 : 0;
     mirror_current_layer1_ypos = misc_layer1_pos[0].y = player_ypos > 112 ? player_ypos - 112 : 0;
@@ -728,6 +743,9 @@ void OwRespawn(void) {
   int p = SmwPlayerCtxLoaded();
   if (g_ow.arena && OwArenaFell(p))
     return;
+  if (player_riding_yoshi_flag && sprites_yoshi_slot_index)  // Killed without a hit. His Yoshi stays where he died.
+    spr_table00c2[sprites_yoshi_slot_index - 1] = 0;
+  player_riding_yoshi_flag = 0;
   if (g_ow_zones) OwZoneChangeLives(p, -1);
   OwMineCancel(p);
   int player = OwZonePlayer(p);
@@ -932,6 +950,7 @@ void OwBootStep(void) {
     OwRaidStep();
     OwBossGameStep();
     OwFolkStep();
+    OwYoshiStep();
     if (!g_ow.arena) OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
     OwEnemyHpStep();    // Enemy HP per slot (ticket 053): set when a slot becomes alive, cleared when it goes to 0.
   }
@@ -1010,11 +1029,11 @@ static bool WellInput(int p, int player, bool use, int press, int cell, bool con
   // Script 168 skips the long hike to the second sleeping well. Both
   // awakenings and both return trips use the normal controls.
   static int script = -1;
-  if (script < 0) script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 168;
-  if (script) {
+  if (script < 0) script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
+  if (script == 168 || script == 174) {  // 174: on a Yoshi.
     if (g_ow.clock % 100 == 0)
       printf("well f%u p%d column %d awake %u\n", g_ow.clock, player, col, g_ow.wells.count), fflush(stdout);
-    if (!player && g_ow.clock == 220) {
+    if (!player && g_ow.clock == (script == 174 ? 600 : 220)) {
       for (int r = 2; r < 100; r++) {
         int x = OwWellInRegion(g_ow.seed, r);
         if (x != kWellNone) {
@@ -1137,7 +1156,7 @@ static bool ChestInput(int player, int slot, bool open, uint8_t press, uint8_t c
 
 // The villager under the pointer or, without one, beside the loaded player; ahead: pixels further the way they face.
 static const OwNpc *VillagerAt(int p, int ahead) {
-  int x = (int16)player_xpos + 8 + (player_facing_direction & 1 ? ahead : -ahead), feet = (int16)player_ypos + 32, tx, ty;
+  int x = (int16)player_xpos + 8 + (player_facing_direction & 1 ? ahead : -ahead), feet = (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32), tx, ty;
   if (g_ow.acts[p].aimed) {
     if (!OwPlayerTarget(p, &tx, &ty)) return NULL;
     x = tx * 16 + 8, feet = ty * 16 + 16;
@@ -1203,6 +1222,15 @@ static bool MapInput(int player, const OwPad *in, bool toggle, bool back, bool a
   return true;
 }
 
+// The chest with the world's first egg has not been opened or dug up.
+static bool EggWaits(void) {
+  int x, y;
+  if (!OwEggChest(g_ow.seed, &x, &y) || OwWorldTile(&g_ow.edits, g_ow.seed, x, y) != kMatChest) return false;
+  for (uint32_t i = 0; i < g_ow.chests.table.used; i++)
+    if (g_ow.chests.table.entries[i].x == x && g_ow.chests.table.entries[i].y == y) return false;
+  return true;
+}
+
 void OwPlayerInput(int p) {
   // Ticket 145: move and jump are SNES buttons (Y only runs), the rest comes in the player's OwPad.
   OwActs *a = &g_ow.acts[p];
@@ -1223,7 +1251,8 @@ void OwPlayerInput(int p) {
   if (blow)
     OwPlayerHurt(blow);
   // Lava bypasses armor and burns twice a second.
-  if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + 28) >> 4) == kOwLava && !timer_player_hurt) {
+  if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + (player_riding_yoshi_flag ? 44 : 28)) >> 4) == kOwLava && !timer_player_hurt) {
+    OwYoshiScorch(OwZonePlayer(p));
     OwPlayerBurnt(2);
     if (timer_player_hurt)
       timer_player_hurt = 30;
@@ -1372,8 +1401,11 @@ void OwPlayerInput(int p) {
     } else if (click || back) {
       if ((talk->line == kOwTradeLine || talk->line == kOwUpgradeLine) && back)
         *talk = (OwTalk){0};
-      else
+      else {
+        bool told = talk->line == kOwEggLine;
         OwTalkAdvance(talk, OwTownFind(&g_ow.town, talk->npc)->role, OwStoryNextFort(g_ow.story.beaten));
+        if (talk->line == kOwLiveLine && !told && EggWaits()) talk->line = kOwEggLine;
+      }
       v->quiet = !talk->line;
     }
     if (talk->line || v->quiet) {
@@ -1382,11 +1414,17 @@ void OwPlayerInput(int p) {
       return;
     }
   }
+  if (!was && !player_current_state) OwCarryInput(p);
   // Run held picks up a shell and letting go throws it, as in SMW. Break throws it too: a controller's run is a toggle.
   if (player_carrying_something_flag1 && !was && !player_current_state && (a->press & kOwActBreak)) {
     io_controller_hold1 &= ~0x40;
     a->used |= kOwActBreak;
     a->held &= ~kOwActBreak, a->press &= ~kOwActBreak;
+  }
+  if (!was && !v->quiet && !player_current_state && misc_game_mode == 20 && (a->press & kOwActPlace) && OwYoshiUse(p)) {
+    OwMineCancel(p);
+    a->used |= kOwActPlace;
+    a->held &= ~kOwActPlace, a->press &= ~kOwActPlace;
   }
   // Give nearby parts priority over mining, bombs and held tools.
   if (!was && !v->quiet && !player_current_state &&

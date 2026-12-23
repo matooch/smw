@@ -201,7 +201,26 @@ static void Push(void) {  // BOSSES 3: frames by the players who came in, not by
 	b.players = 15, b.dead = 8;
 	CHECK(OwBossPush(&b, true) == 16 && OwBossPush(&b, false) == 11);
 	CHECK(OwBossHp(kOwBossDefs[kOwBossLudwig].hp, 4) == 246 && OwBossHp(kOwBossDefs[kOwBossRoy].hp, 4) == 403);
-	CHECK(OwBossBuilt(kOwBossIggy) && OwBossBuilt(kOwBossMorton) && OwBossBuilt(kOwBossRoy) && OwBossBuilt(kOwBossWendy) && OwBossBuilt(kOwBossLarry) && !OwBossBuilt(kOwBossKinds) && kOwBossDefs[kOwBossIggy].falls == 2 && kOwBossDefs[kOwBossLarry].falls == 3);
+	CHECK(OwBossBuilt(kOwBossIggy) && OwBossBuilt(kOwBossMorton) && OwBossBuilt(kOwBossRoy) && OwBossBuilt(kOwBossWendy) && OwBossBuilt(kOwBossLarry) && OwBossBuilt(kOwBossBowser) && !OwBossBuilt(kOwBossKinds) && kOwBossDefs[kOwBossIggy].falls == 2 && kOwBossDefs[kOwBossLarry].falls == 3);
 }
 
-TEST_MAIN(Push(); Leap(); Spots(); Hits(); Phases(); Charge(); Ends(); StockRoom())
+static void Roof(void) {  // Ticket 084i: his bar counts throws, two or three a third.
+	for (int n = 1; n <= 4; n++) {
+		OwBoss b;
+		OwBossBegin(&b, kOwBossBowser, 0, &kArena);
+		for (int i = 0; i < 300; i++) {
+			for (int p = 0; p < n; p++) See(&b, p, -100);
+			OwBossStep(&b);
+		}
+		CHECK(b.state == kBossIntro && b.hp == (n > 2 ? 9 : 6) && b.hp_max == b.hp);
+		for (int i = 0; i < 200 && b.state != kBossWalk; i++) {
+			for (int p = 0; p < n; p++) See(&b, p, 0);
+			OwBossStep(&b);
+		}
+		CHECK(OwBossHit(&b, 0, 0, 1, false) == 1 && OwBossThirds(&b) == 0);
+		b.hp = 1, b.hit_wait[0] = 0;
+		CHECK(OwBossHit(&b, 0, 0, 1, false) == 1 && b.state == kBossBeaten);
+	}
+}
+
+TEST_MAIN(Roof(); Push(); Leap(); Spots(); Hits(); Phases(); Charge(); Ends(); StockRoom())

@@ -100,14 +100,23 @@ int main(void) {
 	CHECK(!OwMapSeen(&a.explored, -1, 14) && !OwMapSeen(&a.explored, -2, 15));
 	a.explored.pin_x[2] = -800, a.explored.pin_y[2] = 512;
 	a.explored.towns = 1, a.explored.town_x[0] = 99, a.explored.town_y[0] = 110;
+	// Ticket 171a: an egg, one that is ridden and one that died.
+	a.yoshis.last_id = 9;
+	a.yoshis.rec[0] = (OwYoshi){.id = 4, .born = 7, .home_x = -88, .home_y = 104, .x = -1400, .y = 1680, .stage = kYoshiEgg, .color = 1, .name = 31};
+	a.yoshis.rec[2] = (OwYoshi){.id = 7, .born = 3, .fed = 6, .hurt = 29990, .home_x = -84, .home_y = 104, .x = 999, .y = 8000, .stage = kYoshiGrown, .place = kYoshiRidden, .owner = 2, .color = 3, .trait = 2, .name = 4, .meals = 3, .wound = 5};
+	a.yoshis.rec[3] = (OwYoshi){.id = 9, .home_x = -84, .home_y = 104, .stage = kYoshiDead, .wound = kYoshiHp};
+	OwYoshis yoshis = {.rec = {a.yoshis.rec[0], a.yoshis.rec[2], a.yoshis.rec[3]}, .last_id = 9};
+	a.yoshis.rec[2].emote = 3, a.yoshis.rec[2].stepped = 77;  // The moment is not saved.
+	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 32);
-	CHECK(n == kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + kFarmBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 33);
+	CHECK(n == kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(!memcmp(&a.explored, &b.explored, sizeof(a.explored)));
 	CHECK(OwArmor(&b.inv[2]) == 7);
 	CHECK(!memcmp(&folks, &b.folks, sizeof(folks)));
+	CHECK(!memcmp(&yoshis, &b.yoshis, sizeof(yoshis)));
 	CHECK(!memcmp(a.forts.place, b.forts.place, sizeof(a.forts.place)));
 	CHECK(!memcmp(a.forts.save, b.forts.save, sizeof(a.forts.save)) && !memcmp(a.forts.key, b.forts.key, 4));
 	CHECK(a.forts.save[0].finished == 15 && OwFortUseOf(&b.forts, 0, 5) && OwFortUseOf(&b.forts, 0, 4)->closing);
@@ -150,6 +159,24 @@ int main(void) {
 	static uint8_t v24[sizeof(buf)], v16[sizeof(buf)];
 	size_t n24 = n;
 	memcpy(v24, buf, n);
+	// Two of one Yoshi, a stage that does not exist and a dead one that came back are refused.
+	for (int bad = 0; bad < 3; bad++) {
+		memcpy(again, buf, n);
+		uint8_t *y = again + n - tail - yoshi_bytes + 5;
+		if (!bad) y[0] = 7;
+		else y[2 * kYoshiBytes + 32] = bad == 1 ? 9 : kYoshiBaby;
+		SetChecksum(again, n);
+		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
+	}
+	// v32 lacks the Yoshis.
+	memmove(buf + n - tail - yoshi_bytes, buf + n - tail, tail);
+	n -= yoshi_bytes;
+	buf[5] = 32;
+	SetChecksum(buf, n);
+	CHECK(!OwSaveParse(buf, n, 1234, &b));
+	CHECK(!b.yoshis.last_id && !b.yoshis.rec[0].stage && b.last_key == a.last_key && !memcmp(&a.wells, &b.wells, sizeof(a.wells)) && b.nregions == 2);
+	CHECK(!memcmp(&a.explored, &b.explored, sizeof(a.explored)));
+	// v27 lacks the map too.
 	memmove(buf + n - tail - kMapBytes, buf + n - tail, tail);
 	n -= kMapBytes;
 	buf[5] = 27;

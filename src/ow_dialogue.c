@@ -124,6 +124,7 @@ static const char *const kLines[kOwLineEnd] = {
   "I slept. A whole night.\nWith the lamp off!",
   "I'm naming a price list\nafter you. Prices are up.",
   "World's saved.\nNap's back on, then.",
+  [kOwEggLine] = "A cave hides a spotted egg.\n{n} {way}, {deep}.",
 };
 
 const char *OwTalkText(uint32_t line) {

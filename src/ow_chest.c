@@ -1,7 +1,9 @@
 #include <stddef.h>
 #include "ow_chest.h"
+#include "ow_egg.h"
 #include "ow_items.h"
 #include "ow_rng.h"
+#include "ow_yoshi.h"
 
 bool OwChestAccess(const OwClaims *claims, int player, uint64_t seed, int x, int y) {
   OwVillage v = OwVillageAt(seed, x);
@@ -26,6 +28,9 @@ static OwChest Roll(uint64_t seed, int x, int y) {
   if (y == OwSurface2(seed, x) - 1 && OwColumnVariant(seed, x) == kVariantSnow &&
       !(OwHash3(seed + 163, x, y) & 3))
     c.item[n] = 125, c.count[n] = 1;
+  int ex, ey;  // Ticket 171a: an egg in one chest of eight below ground, and in the one every world has.
+  if ((y > OwSurface2(seed, x) && !(OwHash3(seed + 171, x, y) & 7)) || (OwEggChest(seed, &ex, &ey) && x == ex && y == ey))
+    c.item[n] = kYoshiSpottedEgg, c.count[n] = 1;
   return c;
 }
 

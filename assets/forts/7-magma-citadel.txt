@@ -1,0 +1,166 @@
+# Stronghold 7, design: docs/open-world/STRONGHOLDS.md section 7. The path runs right along the top (1, 2, 3), down a shaft, and
+# back left along the bottom (4, 5, 6, 7). Every room is a basin: players come in on a ledge that stays dry, cross it, and leave
+# on another one.
+# "lava CHANNEL RATE FROM TO COLUMN|key": its surface rises from row FROM to row TO, one row every RATE frames, for as long as
+# anyone is at or past COLUMN (seen from "s", where it sends whoever it catches), or has the key. At TO it rests for four seconds,
+# drains, and the room starts over.
+fort 7 magma_citadel 60x30
+
+room 1 at 0,0 20x15 "First tide"
+  lava 0 90 13 7 6         # runs once someone has hopped over the pool
+  s start
+map
+####################
+#..................#
+#...............oo..
+....................
+..................##
+.s...............###
+####............####
+####.......o...#####
+####..........######
+####...o....########
+####......##########
+######..############
+######..############
+######..############
+####################
+end
+
+room 2 at 20,0 20x15 "Choose"
+  lava 0 80 13 6 6         # all three ways can be seen from the foot of the ledge, before it runs
+  s start
+map
+####################
+#....#.....####....#
+.....#.....####.....
+.s...#.....####.....
+###..#...#.#oo#...##
+###..#..##.#oo#..###
+###..#...#.#..#...##
+###...............##
+###...#.....#..#..##
+###...............##
+###...............##
+#########..###..####
+#########..###..####
+#########..###..####
+####################
+end
+
+room 3 at 40,0 20x15 "Sinking steps"
+  lava 0 80 13 6 7
+  s start
+  M beat 240 150 0
+  N beat 240 150 120
+map
+####################
+#......##......#...#
+.......##..........#
+.s.....##..........#
+###....##.....##...#
+###....##.....##...#
+###....##.NN..##...#
+###MM..##.....##...#
+###...........##...#
+###.........MM##...#
+###..NN.......##...#
+###...........##...#
+###....###....##...#
+###....###....##...#
+#################..#
+end
+
+room 4 at 40,15 20x15 "Cool the core"
+  lava 3 130 13 6 14
+  s start
+  a switch 0               # the low one first: it is the first to go
+  b switch 1
+  D door 0&1
+map
+#################..#
+#..................#
+.D.................#
+.D..............s..#
+####...........#####
+####...b.......#####
+####..###......#####
+####.......#########
+####...........#####
+####...........#####
+####....##.....#####
+####.a.........#####
+#########..#########
+#########..#########
+####################
+end
+
+room 5 at 22,15 18x15 "Dead weight"
+  lava 3 120 13 6 13
+  s start
+  O push 5,10
+  p plate 0
+  D door 0
+map
+##################
+#................#
+.D................
+.D..............s.
+####..........####
+####..........####
+####..##..O...####
+####.....#########
+#####.........####
+####..........####
+#####p........####
+##########..######
+##########..######
+##########..######
+##################
+end
+
+room 6 at 8,15 14x15 "Key of ash"
+  lava 0 60 13 6 key
+  s start
+  K chest key
+  L lock
+map
+##############
+#............#
+L.............
+L...........s.
+####.......###
+###........###
+###........###
+###...##...###
+###........###
+###........###
+#####......###
+###.......K###
+###...########
+###...########
+##############
+end
+
+room 7 at 0,15 8x15 "Lantern"
+  Z gate                   # shut until Wendy moves in; the rock below is her vault's
+  P lantern
+  C chest supply
+  e exit
+map
+########
+#......#
+#.......
+#.......
+#Z.....#
+#ZP.Ce.#
+########
+########
+########
+########
+########
+########
+########
+########
+########
+end

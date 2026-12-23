@@ -12,6 +12,7 @@ void OwFortPush(int slot);     // The loaded player walks against push blocks.
 void OwFortBounce(int slot);   // The loaded player stands on a mushroom cap.
 void OwFortHaunt(int slot);    // The loaded player goes through a door, or meets a ring of Boos.
 void OwFortCrush(int slot);    // The loaded player and the crushers.
+void OwFortBurn(int slot);     // The loaded player and the lava.
 bool OwFortLampAt(int x, int y);  // A lamp burns at this world cell. For the picture only: the rules ask OwFortLit.
 void OwCapLaunch(void);        // Throws the loaded player up.
 bool OwFortNoSprint(void);     // The loaded player is inside: running is the top speed, and there is no take-off.

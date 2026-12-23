@@ -102,6 +102,17 @@ int OwFolkPoints(const OwFolks *f, int32_t left, int home, int player) {
   return a ? a->points[player] : 0;
 }
 
+const OwFolk *OwFolkBest(const OwFolks *f, unsigned players, int *level) {
+  const OwFolk *best = NULL;
+  int most = 0;
+  for (int i = 0; i < kFolkMax; i++)
+    for (int p = 0; p < 4; p++)
+      if (f->rec[i].used && !f->rec[i].died && (players >> p & 1) && f->rec[i].points[p] > most && !OwHostile(f, p, f->rec[i].left))
+        best = &f->rec[i], most = best->points[p];
+  *level = OwLevelOf(most);
+  return *level >= kLevelFriend ? best : NULL;
+}
+
 void OwFolkEmote(OwFolk *a, int emote) {
   a->emote = emote;
   a->emote_left = 90;

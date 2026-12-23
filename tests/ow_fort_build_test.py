@@ -18,6 +18,8 @@ with open(os.path.join(ROOT, 'assets', 'forts', '5-haunted-manor.txt')) as f:
     MANOR = f.read()
 with open(os.path.join(ROOT, 'assets', 'forts', '6-ruined-fortress.txt')) as f:
     RUINS = f.read()
+with open(os.path.join(ROOT, 'assets', 'forts', '7-magma-citadel.txt')) as f:
+    CITADEL = f.read()
 
 # (what is wrong, text to replace, its replacement, the reason the checker must give)
 BROKEN = [
@@ -84,6 +86,16 @@ BROKEN_RUINS = [
     ('a key that opens no doors', '  K chest key 0 30 ', '  K chest key 1 30 ', 'cannot get into room 7'),
 ]
 
+BROKEN_CITADEL = [
+    ('lava too fast to walk ahead of', '  lava 0 80 13 6 6 ', '  lava 0 60 13 6 6 ', 'ahead of the lava'),
+    ('lava in no hurry at all', '  lava 0 60 13 6 key', '  lava 0 250 13 6 key', 'expected one "lava'),
+    ('lava on the door\'s channel', '  lava 3 130 13 6 14', '  lava 0 130 13 6 14', 'channel of its own'),
+    ('a key room without a key', '  K chest key', '  K chest supply', 'key'),
+    ('no pool', '#########..###..####\n#########..###..####\n#########..###..####', '####################\n####################\n####################', 'pool'),
+    ('the right way closed', '###...#.....#..#..##', '###...#.....#..#####', 'cannot get into room 3'),
+    ('a plate that opens nothing', '  p plate 0\n  D door 0', '  p plate 1\n  D door 0', 'cannot get into room 6'),
+]
+
 
 def check(text):
     with tempfile.TemporaryDirectory() as tmp:
@@ -97,8 +109,8 @@ def check(text):
 assert subprocess.run([sys.executable, BUILD, '--check']).returncode == 0
 for good, what, old, new, reason in [(GOOD,) + b for b in BROKEN] + [(CAPS,) + b for b in BROKEN_CAPS] + [(WATER,) + b for b in BROKEN_WATER] + \
         [(CLOUDS,) + b for b in BROKEN_CLOUDS] + [(MANOR,) + b for b in BROKEN_MANOR] + \
-        [(RUINS,) + b for b in BROKEN_RUINS]:
+        [(RUINS,) + b for b in BROKEN_RUINS] + [(CITADEL,) + b for b in BROKEN_CITADEL]:
     assert good.count(old) >= 1, what
     code, said = check(good.replace(old, new, 1))
     assert code and reason in said, '%s: %s' % (what, said)
-print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS + BROKEN_MANOR + BROKEN_RUINS))
+print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS + BROKEN_MANOR + BROKEN_RUINS + BROKEN_CITADEL))
