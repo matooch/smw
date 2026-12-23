@@ -18,7 +18,12 @@ enum {
   kFortCap,  // Ticket 086a: a mushroom cap that throws players up. Two cells wide, one part each.
   kFortRaft,  // Ticket 086b: three cells wide, solid from above only, floats on the room's water. x: its left cell, y: its lowest place.
   kFortBeat,  // Ticket 086c: a block that comes and goes with the room's clock.
-  kFortLift   // Ticket 086c: a cloud, three cells wide, solid from above only, that goes to and fro. x, y: where it starts, its left cell.
+  kFortLift,  // Ticket 086c: a cloud, three cells wide, solid from above only, that goes to and fro. x, y: where it starts, its left cell.
+  // Ticket 087a. Only a lamp on a lit channel makes light that counts (OwFortLit): torches are for the eyes.
+  kFortLamp, kFortShy, kFortGhost,  // Shy blocks are solid in the dark, ghost blocks in the light.
+  kFortHatch, kFortOrder, kFortStart,  // Doors to a cell of the room; an order door has its turn, or leads to the start.
+  kFortPortrait,
+  kFortRing   // Boos on a circle around the cell's lower right corner.
 };
 enum { kFortChestKey, kFortChestSupply, kFortChestReward };
 
@@ -26,9 +31,12 @@ typedef struct OwFortPart {
   uint8_t kind, x, y, channel;  // The bottom cell of a two-high part.
   uint8_t a, b;  // Block: solid while its channel is on; a = 1 for a bridge, which a finished room keeps. Push: the end cell. Timed: a = seconds. Chest: a = kFortChest*. Enemy: a =
                  // sprite. Chest and lock: b = their bit in OwFortSave. Cap: a = its right half, b = asleep while its channel is off.
-                 // Switch: a = drawn as a valve. Door: a = seconds until it shuts again, or 0.
+                 // Switch: a = drawn as a valve. Door: a = seconds until it shuts again, or 0; b = a second channel it needs + 1, or 0.
+                 // Lamp: a = seconds. Shy and ghost: a = 1 if a finished room keeps it. Hatch, order: a, b = the cell they lead to.
+                 // Portrait: a = it is a switch. Ring: a = radius in cells, b = places left out of kFortRingSize.
   uint8_t c;     // Beat: solid while (clock + c) % a < b. Lift: a, b = where it turns back, c = seconds until its channel goes off, or 0;
-                 // channel kFortChannels: it always runs.
+                 // channel kFortChannels: it always runs. Chest: it falls like a push block. Hatch: a real door. Order: its number.
+                 // Ring: a quarter of its period in frames.
 } OwFortPart;
 typedef struct OwFortRoom {
   uint8_t x, y, w, h, first, count;  // Parts first..first + count - 1.
@@ -71,12 +79,15 @@ typedef struct OwFortUse {
 typedef struct OwFortMan { uint8_t fort, room, alive, big; int16_t x, y; } OwFortMan;  // fort: index + 1. x, y: pixels from the sheet's corner.
 typedef struct OwFortWarp { uint8_t fort; int8_t x, y; } OwFortWarp;  // Where a player is being sent; fort 0 = nowhere.
 
+typedef struct OwFortSlip { uint8_t wait, x, y; } OwFortSlip;  // A player on the way through a hatch: frames left, and the sheet cell. Not saved.
+
 typedef struct OwForts {
   OwFortSave save[kFortMax];
   OwFortUse use[kFortUses];
   uint8_t key[4];      // Global player: index + 1 of the stronghold whose key they carry. Never an item, so it cannot leave.
   OwFortMan man[4];
   OwFortWarp warp[4];
+  OwFortSlip slip[4];
   uint16_t place[kFortMax];  // Where each one stands: its candidate + 1, chosen once a world (OwFortChoose). 0 = not yet.
 } OwForts;
 
@@ -119,6 +130,14 @@ bool OwFortOn(const OwForts *s, int f, int room, int channel);  // False in a fi
 bool OwFortPartSolid(const OwForts *s, int f, int room, const OwFortPart *p);
 int OwFortTile(const OwForts *s, int f, int sx, int sy);  // Castle stone, water or air.
 static inline bool OwFortCell(const OwForts *s, int f, int sx, int sy) { return OwFortTile(s, f, sx, sy) == kMatCastleStone; }
+// Light (ticket 087a): from the room's lamps alone, and everywhere in a finished room.
+enum { kFortLight = 25, kFortRingSize = 8, kFortSlipFrames = 20 };  // A lamp's radius squared, in cells.
+bool OwFortLit(const OwForts *s, int f, int room, int sx, int sy);
+static inline bool OwFortFalls(const OwFortPart *p) { return p->kind == kFortPush || (p->kind == kFortChest && p->c); }  // It has a place in OwFortUse.push.
+// Uses a hatch or an order door: true, and the cell it leads to. False if it is only paint.
+bool OwFortEnter(OwForts *s, int f, int room, const OwFortPart *p, int *x, int *y);
+bool OwFortRingBoo(const OwForts *s, int f, int room, const OwFortPart *ring, int i, int *x, int *y);  // Its middle in pixels, or false.
+bool OwFortHaunted(int f, int room);  // Ghosts may stay: its file has one.
 // Water (ticket 086b). Heights are pixels from the sheet's top.
 enum { kFortDry = 0x7fff, kFortRaftWide = 3 };
 int OwFortLevel(const OwForts *s, int f, int room);  // The surface, or kFortDry.

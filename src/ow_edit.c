@@ -687,6 +687,7 @@ void OwPlayerEdit(int player) {
     return;
   }
   if (!g_ow.inv[player].open) OwFortPush(player), OwFortBounce(player);
+  OwFortHaunt(player);
   CapBounce(player);
   Pound(player);
   if (player_current_power_up == 2 && timer_active_cape_spin) {

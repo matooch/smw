@@ -7,7 +7,8 @@
 
 // lift_x, lift_y: from the cell's corner to the lift's, in pixels. outside: the sky shows behind it, no wall.
 // art 0: nothing. row 1: the upper cell of a two-high part. water, raft: their tops in pixels below the top of the cell.
-typedef struct OwFortLook { uint8_t art, row, state, number, crate, raft_x; int16_t water, raft, lift_x, lift_y; bool outside; } OwFortLook;
+typedef struct OwFortLook { uint8_t art, row, state, number, crate, raft_x; int16_t water, raft, lift_x, lift_y; bool outside;
+  uint8_t light; int16_t lamp_x, lamp_y; } OwFortLook;  // light: 0 dark, 1 in the circle of the lamp at (lamp_x, lamp_y), the same way, 2 everywhere.
 
 // True inside a stronghold or its apron, with the part at world cell (x, y) if there is one.
 bool OwFortLookAt(int x, int y, OwFortLook *look);
@@ -15,6 +16,8 @@ bool OwFortLookAt(int x, int y, OwFortLook *look);
 uint16_t OwFortPixel(OwFortLook look, int x, int y, uint32_t clock);
 // A bounce cap, 32 x 16: BGR555, or 0 outside its shape. dip: rows it is pressed down.
 uint16_t OwCapPixel(int x, int y, bool awake, int dip);
+// A Boo of a ring, 16 x 16, and whether it looks to the left.
+uint16_t OwBooPixel(int x, int y, bool left);
 // A cloud bridge of n tiles, n * 16 x 16, the same way.
 uint16_t OwBridgePixel(int x, int y, int n);
 // The wall behind the rooms, with the water in front of it.

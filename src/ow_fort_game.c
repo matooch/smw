@@ -62,7 +62,7 @@ static bool BodyIn(int f, int sx, int sy) {
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
   int x = (s->x + sx - g_ow.window_x0) * 16, y = (s->y + sy - g_ow.window_y0) * 16;
   for (int k = 0; k < 12; k++)
-    if (spr_current_status[k] >= 8 && OwEnemyBySprite(spr_spriteid[k]) && abs(GetSprXPos(k) - x) < 14 && abs(GetSprYPos(k) - y) < 16)
+    if (spr_current_status[k] >= 8 && OwEnemyBySprite(spr_spriteid[k]) && !OwGhost(spr_spriteid[k]) && abs(GetSprXPos(k) - x) < 14 && abs(GetSprYPos(k) - y) < 16)
       return true;
   return false;
 }
@@ -100,6 +100,13 @@ static void Sync(OwFortUse *u) {
   const OwFortRoom *r = &OwFortDefAt(f)->room[u->room - 1];
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
   u->dirty = 0;
+  // Nobody is shut in when the light goes out or on: as long as someone is in one of these cells, all of their kind wait.
+  bool inside[2] = {false, false};
+  for (int i = r->first; i < r->first + r->count; i++) {
+    const OwFortPart *p = &OwFortDefAt(f)->parts[i];
+    if (p->kind == kFortShy || p->kind == kFortGhost)
+      inside[p->kind == kFortGhost] |= BodyIn(f, p->x, p->y);
+  }
   for (int y = r->y; y < r->y + r->h; y++)
     for (int x = r->x; x < r->x + r->w; x++) {
       int push;
@@ -109,7 +116,7 @@ static void Sync(OwFortUse *u) {
       int want = OwFortTile(&g_ow.forts, f, x, y), now = OwTileAt(s->x + x, s->y + y - g_ow.window_y0);
       if (want == now || (want != kMatCastleStone && now != kMatCastleStone && now != kMatWater && now != kMatAir))
         continue;  // Torches and coins stay.
-      if (want == kMatCastleStone && BodyIn(f, x, y))
+      if (want == kMatCastleStone && (BodyIn(f, x, y) || (p && p->kind == kFortShy && inside[0]) || (p && p->kind == kFortGhost && inside[1])))
         u->dirty = 1;
       else
         OwWriteCastleTile(s->x + x, s->y + y, want);
@@ -141,7 +148,7 @@ static void HostRoom(OwFortUse *u) {
       if (u->enemies >> enemy & 1 && (unsigned)row < kOwWindowH && OwSpawnEnemy(p->a, (s->x + p->x - g_ow.window_x0) * 16, row * 16))
         u->enemies &= ~(1u << enemy);
       enemy++;
-    } else if (p->kind == kFortPush) {
+    } else if (OwFortFalls(p)) {
       const uint8_t *at = u->push[push];
       if (!(g_ow.clock & 3) && OwFortMove(&g_ow.forts, f, room, push, 0, 1, BodyIn(f, at[0], at[1] + 1)) && Log())
         printf("ow fort f%u room %d block %d fell to %d,%d\n", g_ow.clock, room, push, at[0], at[1]), fflush(stdout);
@@ -315,10 +322,18 @@ bool OwFortInteract(int slot, uint8_t press) {
     const OwFortPart *p = &OwFortDefAt(f)->parts[i];
     int dx = p->x * 16 - m->x, dy = m->y + 32 - p->y * 16;  // dy: the feet under the part's top.
     // Parts keep their short reach (ticket 083); a pointer also has to be on the part.
-    bool two = p->kind == kFortLock || p->kind == kFortGate;
+    bool two = p->kind == kFortLock || p->kind == kFortGate || p->kind == kFortHatch || p->kind == kFortOrder;
+    if (p->kind == kFortChest && p->c && OwFortUseOf(s, f, m->room)) {  // Wherever it has fallen to.
+      const uint8_t *at = OwFortUseOf(s, f, m->room)->push[0];
+      dx = at[0] * 16 - m->x, dy = m->y + 32 - at[1] * 16;
+    }
     if (abs(dx) > 24 || (a->aimed && (a->wx != site->x + p->x || a->wy > site->y + p->y || a->wy < site->y + p->y - two)))
       continue;
-    if (p->kind == kFortSwitch && dy >= 0 && dy <= 36) {
+    if (p->kind == kFortPortrait && !p->a && abs(dx) <= 12 && dy >= 0 && dy <= 36) {
+      io_sound_ch3 = 42;  // Only paint.
+      return true;
+    }
+    if ((p->kind == kFortSwitch || p->kind == kFortLamp || (p->kind == kFortPortrait && abs(dx) <= 12)) && dy >= 0 && dy <= 36) {
       if (!OwFortToggle(s, f, m->room, p))
         continue;
       io_sound_ch1 = 11;
@@ -328,6 +343,16 @@ bool OwFortInteract(int slot, uint8_t press) {
     }
     if (!(press & kOwActPlace) || dy < -12 || dy > 24)
       continue;
+    int to_x, to_y;
+    if (two && abs(dx) <= 12 && !player_in_air_flag && !s->slip[player].wait && OwFortEnter(s, f, m->room, p, &to_x, &to_y)) {
+      s->slip[player] = (OwFortSlip){kFortSlipFrames, to_x, to_y};
+      blocks_xpos = player_xpos, blocks_ypos = player_ypos + 16;
+      SpawnSmokePuff();
+      io_sound_ch3 = 15;
+      if (Log())
+        printf("ow fort f%u room %d p%d door %d leads to %d,%d\n", g_ow.clock, m->room, player, i, to_x, to_y), fflush(stdout);
+      return true;
+    }
     if (p->kind == kFortLock && OwFortUnlock(s, f, m->room, p, player)) {
       io_sound_ch1 = 15;
       if (Log())
@@ -403,6 +428,39 @@ void OwFortBounce(int slot) {
   OwCapLaunch();
   if (Log())
     printf("ow fort f%u room %d bounce at %d,%d\n", g_ow.clock, m->room, (m->x + 8) >> 4, y), fflush(stdout);
+}
+
+bool OwFortLampAt(int x, int y) {
+  int sx, sy, push, f = OwFortAt(g_ow.seed, x, y, &sx, &sy) - 1;
+  const OwFortPart *p = f < 0 ? NULL : OwFortPartAt(&g_ow.forts, f, sx, sy, &push);
+  int room = p && p->kind == kFortLamp ? OwFortRoomAt(f, sx, sy) : 0;
+  return room && (OwFortDone(&g_ow.forts, f, room) || OwFortOn(&g_ow.forts, f, room, p->channel));
+}
+
+// The way through a hatch, and the Boos of a ring.
+void OwFortHaunt(int slot) {
+  int player = OwZonePlayer(slot);
+  const OwFortMan *m = Note(slot);
+  OwFortSlip *way = &g_ow.forts.slip[player];
+  if (!m->alive || !m->fort || !m->room) {
+    way->wait = 0;
+    return;
+  }
+  if (way->wait) {
+    player_xspeed = 0;
+    if (!--way->wait) {
+      g_ow.forts.warp[player] = (OwFortWarp){m->fort, way->x, way->y};
+      Go(player);
+      return;
+    }
+  }
+  const OwFortRoom *r = &OwFortDefAt(m->fort - 1)->room[m->room - 1];
+  for (int i = r->first; i < r->first + r->count; i++) {
+    const OwFortPart *p = &OwFortDefAt(m->fort - 1)->parts[i];
+    for (int k = 0, x, y; p->kind == kFortRing && k < kFortRingSize; k++)
+      if (OwFortRingBoo(&g_ow.forts, m->fort - 1, m->room, p, k, &x, &y) && abs(x - m->x - 8) < 12 && y > m->y + (m->big ? 2 : 10) && y < m->y + 38)
+        OwPlayerHurt(OwContactDamage(0x37));
+  }
 }
 
 bool OwFortNoSprint(void) {

@@ -1,0 +1,156 @@
+# Stronghold 5, design: docs/open-world/STRONGHOLDS.md section 7. The path runs like that of the Root fort: right along the
+# top, left along the middle, right along the bottom. Light is a circle of 5 cells around every lamp on a lit channel.
+# "lamp CHANNEL SECONDS [spare]"; shy blocks are solid in the dark, ghost blocks in the light, "bridge" and "wall" say how
+# they end up. "passage X,Y" and "false X,Y": a door to that cell, which only light tells apart. "order N X,Y": a door that
+# counts its candles; taken out of turn it leads to the "start". "ring RADIUS GAP PERIOD": Boos around the letter's lower
+# right corner, 8 places less GAP, once round in PERIOD frames.
+fort 5 haunted_manor 60x30
+
+room 1 at 0,0 20x10 "Three doors"
+  a lamp 0 8 spare         # shows which door is real; trying them all costs only time
+  D false 1,8
+  R passage 14,8
+map
+####################
+#..........##.......
+#..........##.......
+#..........##....###
+#..........####....#
+...........##......#
+...........##...####
+...D.aD..R.##...####
+...D..D..R.##...####
+####################
+end
+
+room 2 at 20,0 20x10 "Shy bridge"
+  a lamp 0 6               # opens the wall and takes the bridge behind it away
+  W shy wall
+  B shy bridge
+  D false 1,2              # out of the pit again
+map
+####################
+...a..W.....a.......
+......W.............
+#########BBBBBB#####
+#########......#####
+#########......#####
+#########......#####
+#########..D...#####
+#########..D...#####
+####################
+end
+
+room 3 at 40,0 20x10 "Ghost stairs"
+  a lamp 0 7
+  G ghost bridge
+  b enemy boo
+map
+####################
+...................#
+...................#
+###..........###...#
+###........GG###...#
+###..........###.b.#
+###.....GG...###...#
+###......a...###...#
+###..........###...#
+#################..#
+end
+
+room 4 at 40,10 20x10 "Gallery"
+  l lamp 0 8 spare         # shows who is only paint
+  q portrait 1
+  p portrait
+  A door 1
+  P lantern
+map
+#################..#
+###................#
+###................#
+###................#
+###................#
+###................#
+###................#
+..A..p.q.plp.p.....#
+..A.............P..#
+####################
+end
+
+room 5 at 20,10 20x10 "Boo ring"
+  a lamp 0 12
+  c lamp 1 12
+  B door 0&1               # only while both burn
+  r ring 4 3 420
+map
+####################
+###................#
+###................#
+###................#
+###................#
+###................#
+###......r.........#
+..B....a.##.c.......
+..B......##.........
+####################
+end
+
+room 6 at 0,10 20x10 "Lost hall"
+  U order 1 6,8
+  T order 2 10,8
+  H order 3 6,8
+  Q order 4 3,8
+  s start
+map
+####################
+#...#..............#
+#...#..............#
+#...#...T....U.....#
+#...#...T....U.....#
+#...#..########....#
+#...#..............#
+#...#...Q....H..##..
+#...#...Q....H..##s.
+#..#################
+end
+
+room 7 at 0,20 36x10 "Key in the dark"
+  a lamp 0 8               # opens the floor, and lets the key fall
+  S shy wall
+  X shy bridge
+  K chest key falls
+  c lamp 1 8 spare
+  F false 2,8
+  R passage 23,8
+  U passage 13,8           # back for whoever forgot the key
+  L lock
+map
+#..#################################
+#............###K###################
+#...........a###X###################
+#............###.###################
+########SS######.###################
+#..................###.......#.....#
+#..................###.......#.....#
+#....F..c...R......###..U....L......
+#....F......R......###..U....L......
+####################################
+end
+
+room 8 at 36,20 24x10 "Lantern"
+  Z gate                   # shut until Ludwig moves in; the rock on the right is his vault's
+  P lantern
+  C chest supply
+  e exit
+map
+########################
+#...........############
+#...........############
+#...........############
+#...........############
+#...........############
+#...........############
+............Z###########
+..P...C..e..Z###########
+########################
+end
