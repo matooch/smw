@@ -427,6 +427,7 @@ bool OwArenaLudwig(uint8_t k) {
   AttackDone();
   if (was == kLeap && spr_table1626[k] == 2) spr_table1528[k] = kSpin, spr_table1570[k] = 1;
   if (spr_table1528[k] == kSpin) b->step = kSpinWarning, spr_xspeed[k] = 0, io_sound_ch3 = 37;
+  if (spr_table1528[k] == kLeap) spr_table160e[k] = x < (kHallLeft + kHallRight) / 2 ? 20 : -20;  // Inwards, never onto someone at the wall.
   if (spr_table1528[k] == kFire) memset(b->open_hits, 0, sizeof(b->open_hits)), spr_xspeed[k] = 0;
   return true;
 }
@@ -565,7 +566,7 @@ static uint32_t IggyPad(int slot, int x, int y, bool air, unsigned tick, bool bl
 // reach: how far from him to use the tool, 0 = stomp.
 static uint32_t HallPad(int x, int y, bool air, unsigned tick, int reach, bool power) {
   enum { kRight = 0x80, kLeft = 0x40, kJump = 1 };
-  static bool held;
+  static int held;  // Frames.
   int k = Koopaling(), to = 128;
   uint32_t pad = 0;
   bool jump = false;
@@ -573,24 +574,25 @@ static uint32_t HallPad(int x, int y, bool air, unsigned tick, int reach, bool p
     int bx = GetSprXPos(k), by = GetSprYPos(k) + 16, side = x < bx ? -1 : 1;
     bool ludwig = Ludwig(k);
     int left = ludwig ? kHallLeft : spr_table1534[k], right = ludwig ? kHallRight : spr_table160e[k];
-    if (bx < left + 34) side = 1;
-    if (bx > right - 32) side = -1;
+    int gap = IntMax(34, reach);
+    if (bx < left + gap) side = 1;
+    if (bx > right - gap + 2) side = -1;
     if (HallDown(k)) {
       if (reach) {
         to = bx + side * reach;
-        if (abs(x - to) < 10) pad = tick % 8 == 2 ? power ? kPadPower : kPadBreak : side > 0 ? kLeft : kRight, to = x;
+        if (abs(x - to) < 10 && !(air && reach > 34)) pad = tick % 8 == 2 ? power ? kPadPower : kPadBreak : side > 0 ? kLeft : kRight, to = x;
       } else {
         to = air && y < by ? bx : bx + side * 30;
         jump = air || abs(x - to) < 12;
       }
     } else if (ludwig && spr_table1528[k] == kSpin) {
-      int speed = (int8)spr_xspeed[k];  // Over the shell.
-      to = x;
+      int speed = (int8)spr_xspeed[k];  // Over the shell, or on top of it: that bounces.
+      to = air && (y < by - 30 || abs(x - bx) < 14) ? bx : Fight()->step ? x < bx ? bx - 60 : bx + 60 : x < bx ? x - 9 : x + 9;
       jump = air ? held : !Fight()->step && speed * (x - bx) > 0 && abs(x - bx) < 20 + abs(speed) * 5 / 4;
     } else if (ludwig) {
-      to = bx + ((int8)spr_xspeed[k] < 0 ? 60 : -60);  // Under his arc.
+      to = by > 100 ? bx + side * 60 : bx + ((int8)spr_xspeed[k] < 0 ? 60 : -60);  // Under his arc.
     } else if (spr_table1528[k]) {
-      to = bx + side * 34;
+      to = bx + side * gap;
       jump = spr_table1528[k] != kKick && !Fight()->step && by > 88;
     } else if (by < 80) {
       to = bx;
@@ -604,8 +606,8 @@ static uint32_t HallPad(int x, int y, bool air, unsigned tick, int reach, bool p
     if (spr_current_status[i] == 8 && spr_spriteid[i] == kLudwigFire && spr_decrementing_table1540[i] < 16 &&
         (int8)spr_xspeed[i] * d < 0 && abs(d) < 48) jump = !air || held;
   }
-  if (jump && !air && held) jump = false;
-  held = jump;
+  if (jump && !air && held > 3) jump = false;
+  held = jump ? held + 1 : 0;
   if (to < x - 4 && !(pad & kRight)) pad |= kLeft;
   if (to > x + 4 && !(pad & kLeft)) pad |= kRight;
   return pad | (jump ? kJump : 0);
@@ -613,7 +615,7 @@ static uint32_t HallPad(int x, int y, bool air, unsigned tick, int reach, bool p
 
 // SMW_OW_SCRIPT with SMW_OW_ARENA=lemmy. 70: go in and win. 71: lose the first fight on purpose, then win. 72: walk
 // outside meanwhile. 73: go in, fight for 10 seconds, leave with "go home". 76-79: the same with SMW_OW_ARENA=iggy;
-// 78 with SMW_OW_EQUIP=133 puts the bounce cap down and jumps on it. 80-83: SMW_OW_ARENA=morton. 100-103: SMW_OW_ARENA=ludwig or roy. 74, 75, 84, 85: only
+// 78 with SMW_OW_EQUIP=133 puts the bounce cap down and jumps on it. 80-83: SMW_OW_ARENA=morton. 100-103: SMW_OW_ARENA=ludwig or roy; 104: 100 with stomps only. 74, 75, 84, 85: only
 // the fight, for OwFortScript.
 bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   enum { kRight = 0x80, kLeft = 0x40, kRun = 2, kJump = 1 };
@@ -621,7 +623,7 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   static unsigned in_room;
   static bool held;
   *pad = 0;
-  script -= script >= 100 ? 30 : script >= 80 ? 10 : script >= 76 ? 6 : 0;
+  script -= script == 104 ? 0 : script >= 100 ? 30 : script >= 80 ? 10 : script >= 76 ? 6 : 0;
   const OwArena *room = OwBossTestArena();
   if (!g_ow.booted || misc_game_mode != 20 || (!room->height && !g_ow.arena) || g_ow.clock < 200) return true;
   int player = OwZoneLocalPlayer(), slot = 0;
@@ -629,6 +631,7 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
     if (OwZonePlayer(s) == player) slot = s;
   int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8, y = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 32;
   bool air = *SmwPlayerCtxByte(slot, &player_in_air_flag), blade = OwItem(OwInvSelectedItem(&g_ow.inv[slot]))->tool.kind == kToolMelee;
+  if (script == 104) script = 70, blade = false;
   bool power = g_ow.inv[slot].equip >= kOwItemCape;  // A cape or a flower (SMW_OW_EQUIP=17, 18).
   int to = x;
   bool jump = false;
@@ -653,8 +656,8 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
     }
     if (script == 71 && fights == 1) return true;
     if (Hall()) {
-      int kind = OwItem(OwInvSelectedItem(&g_ow.inv[slot]))->tool.kind;
-      *pad = HallPad(x, y, air, tick, kind == kToolThrow ? 60 : blade || power ? 28 : 0, power);
+      int item = OwInvSelectedItem(&g_ow.inv[slot]);
+      *pad = HallPad(x, y, air, tick, item == kOwItemHammer || item == kOwItemBoomerang ? 62 : blade || power ? 28 : 0, power);
       return true;
     }
     if (OwArenaTilts()) {
