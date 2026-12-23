@@ -391,6 +391,7 @@ void OwBoot(void) {
     g_ow.window_y0 = OwStartY0(g_ow.seed, g_ow.spawn_x);
     printf("ow village: left edge %d, column %d in the window\n", g_ow.spawn_x + 2, g_ow.spawn_x + 2 - g_ow.window_x0);
   }
+  if (script == 157 || script == 184) g_ow.inv[0].acc[0] = kOwItemEmberCloak;
   if (script >= 180 && script <= 183) {  // Ticket 087f: a pool of lava, and an ember cloak for everyone but the second player.
     for (int i = -12; i <= 32; i++)
       for (int j = 4; j < 22; j++)
@@ -652,7 +653,7 @@ static void OwReturnBed(int player) {
   }
   int row = floor - g_ow.window_y0;
   player_xpos = player_current_xpos = (x - g_ow.window_x0) * 16;
-  player_ypos = player_current_ypos = row * 16 - 32;
+  player_ypos = player_current_ypos = row * 16 - (player_riding_yoshi_flag ? 48 : 32);  // A rider's feet are lower: else they'd be stuck in the floor.
   if (reload || g_ow_zones || !g_simultaneous_coop) {
     mirror_current_layer1_xpos = misc_layer1_pos[0].x = player_xpos > 128 ? player_xpos - 128 : 0;
     mirror_current_layer1_ypos = misc_layer1_pos[0].y = player_ypos > 112 ? player_ypos - 112 : 0;
@@ -689,7 +690,7 @@ void OwReturnHome(int player) {
         OwPassable(OwTileAt(c, row - 1)) && OwPassable(OwTileAt(c, row - 2)))
       best = abs(c - x), col = c;
   player_xpos = player_current_xpos = (col - g_ow.window_x0) * 16;
-  player_ypos = player_current_ypos = row * 16 - 32;
+  player_ypos = player_current_ypos = row * 16 - (player_riding_yoshi_flag ? 48 : 32);
   if (reload || g_ow_zones || !g_simultaneous_coop) {
     mirror_current_layer1_xpos = misc_layer1_pos[0].x = player_xpos > 128 ? player_xpos - 128 : 0;
     mirror_current_layer1_ypos = misc_layer1_pos[0].y = player_ypos > 112 ? player_ypos - 112 : 0;
