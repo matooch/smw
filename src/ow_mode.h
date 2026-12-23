@@ -122,16 +122,16 @@ static inline bool OwStructSetNoBuild(int x, int y, bool on) {
 }
 
 // The travel pipe to the castle: two columns wide, three rows high. True on it and on the ground under it.
-enum { kOwPipeHigh = 3 };
-static inline bool OwPipeAt(int x, int y) {
+enum { kCastlePipeHigh = 3 };
+static inline bool OwCastlePipeAt(int x, int y) {
   int left = g_ow.story.pipe_x;
-  return left && (unsigned)(x - left) < 2 && (unsigned)(OwSurface2(g_ow.seed, left) - y) <= kOwPipeHigh;
+  return left && (unsigned)(x - left) < 2 && (unsigned)(OwSurface2(g_ow.seed, left) - y) <= kCastlePipeHigh;
 }
 
 static inline bool OwIsNoBuild(int x, int y) {
   int sx, sy;
   return g_ow.arena || OwMaskHas(&g_ow.no_build, x, y) || OwFortAt(g_ow.seed, x, y, &sx, &sy) ||
-         OwFortBeanstalk(g_ow.seed, x, y) || OwPipeAt(x, y);
+         OwFortBeanstalk(g_ow.seed, x, y) || OwCastlePipeAt(x, y);
 }
 
 // Public story API. Players are global 0..3, strongholds and keys are 1..7.
@@ -183,6 +183,8 @@ void OwPlayerInput(int p);
 enum { kWellClick = 16, kWellRows = 6 };
 bool OwWellHere(int x);
 bool OwWellClear(int x);  // The ground and the two cells over it are as the generator made them.
+bool OwPipeOpen(const OwPipe *at, int rows);  // Room for a player to stand on it.
+int OwPipeNth(const OwWellMenu *m, int n);     // The nth destination from there, or -1.
 int OwWellList(int origin, int start, int *out, int capacity);
 void OwReturnHome(int player);
 bool OwLastLight(int slot);       // HP of this player has just run out: true if a last light keeps them alive.

@@ -412,6 +412,22 @@ void OwBoot(void) {
     for (int p = 0; p < 4; p++)
       if (p != 1) g_ow.inv[p].acc[0] = kOwItemEmberCloak;
   }
+  if (script == 186) {  // A rope that ends a cell above the floor, and more of it to place.
+    for (int i = -4; i <= 12; i++)
+      for (int j = 4; j < 18; j++)
+        OwStoreSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, j >= 16 || (j == 5 && i >= 4) ? kMatStone : j > 5 && j < 15 && i == 4 ? kMatRope : kMatAir);
+    for (int p = 0; p < 4; p++) g_ow.inv[p].item[0] = kMatRope, g_ow.inv[p].count[0] = 20;
+  }
+  if (script == 187) {  // Travel pipes far away and deep down, and two to build. SMW_OW_ONEPIPE=1: only the far one.
+    for (int k = 0; k < (getenv("SMW_OW_ONEPIPE") ? 1 : 2); k++) {
+      int x = g_ow.spawn_x + (k ? 40 : 3000), y = OwSurface2(g_ow.seed, x) + (k ? 60 : 0);
+      for (int i = -3; i <= 4; i++)
+        for (int j = -7; j <= 0; j++)
+          OwStoreSet(&g_ow.edits, x + i, y + j, !j ? kMatStone : j >= -2 && (i == 0 || i == 1) ? kMatPipe : kMatAir);
+      OwPipeAdd(&g_ow.wells, x, y - 2);
+    }
+    for (int p = 0; p < 4; p++) g_ow.inv[p].item[0] = kOwItemPipe, g_ow.inv[p].count[0] = 2;
+  }
   if (script >= 145 && script <= 147) {  // Ticket 087d, for a wide glove: things people made, ores and stone to the right, soils to the left. 146: at the world's top, 147: at its bottom.
     static const uint8_t kWall[3][7] = {  // The last three rows above the floor, columns -4 to -2 and 2 to 4.
       {kMatFurnace, kMatSand, kMatGlass, 0, kMatChest, kMatStone, kMatNova},
@@ -662,10 +678,10 @@ static void OwReturnBed(int player) {
   int x = g_ow.beds.x[player], floor = g_ow.beds.y[player];
   bool fort = OwFortWarpCell(player, &x, &floor);  // Or to where a stronghold sends them (ticket 082).
   OwWellMenu *well = &g_ow.well_menu[player];
-  bool travel = well->pending;
+  bool travel = well->pending, pipe = travel && well->pipe;
   if (travel) {
     x = well->target;
-    floor = OwSurface2(g_ow.seed, x);
+    floor = pipe ? well->target_y : OwSurface2(g_ow.seed, x);
     *well = (OwWellMenu){0};
   }
   bool reload = x < g_ow.window_x0 || x >= g_ow.window_x0 + kOwWindowW ||
@@ -680,7 +696,7 @@ static void OwReturnBed(int player) {
       spr_current_status[k] = g_ow.spr_hp[k] = 0;
   }
   int row = floor - g_ow.window_y0;
-  player_xpos = player_current_xpos = (x - g_ow.window_x0) * 16;
+  player_xpos = player_current_xpos = (x - g_ow.window_x0) * 16 + (pipe ? 8 : 0);
   player_ypos = player_current_ypos = row * 16 - (player_riding_yoshi_flag ? 48 : 32);  // A rider's feet are lower: else they'd be stuck in the floor.
   if (reload || g_ow_zones || !g_simultaneous_coop) {
     mirror_current_layer1_xpos = misc_layer1_pos[0].x = player_xpos > 128 ? player_xpos - 128 : 0;
@@ -688,7 +704,7 @@ static void OwReturnBed(int player) {
     InitializeLevelLayer1And2Tilemaps();
   }
   if (OwHurtLog())
-    printf("ow respawn p%d %s at %d,%d\n", player, travel ? "well" : fort ? "stronghold" : "bed", x, floor), fflush(stdout);
+    printf("ow respawn p%d %s at %d,%d\n", player, pipe ? "pipe" : travel ? "well" : fort ? "stronghold" : "bed", x, floor), fflush(stdout);
 }
 
 // Keep a nearby death in the current window. A distant home gets its own
@@ -1043,6 +1059,78 @@ static void WellTravel(int player, int x) {
   else OwReturnHome(player);
 }
 
+bool OwPipeOpen(const OwPipe *at, int rows) {
+  for (int i = 0; i < 2 * rows; i++) {
+    int x = at->x + (i & 1), y = at->y - 1 - i / 2, row = y - g_ow.window_y0;
+    int t = (unsigned)(x - g_ow.window_x0) < kOwWindowW && (unsigned)row < kOwWindowH ? OwTileAt(x, row) :
+            OwWorldTile(&g_ow.edits, g_ow.seed, x, y);  // The store can lag behind the live table, as for a well.
+    if (!OwPassable(t) || t == kOwLava) return false;
+  }
+  return true;
+}
+
+int OwPipeNth(const OwWellMenu *m, int n) {
+  for (int i = 0; i < (int)g_ow.wells.pipes && n >= 0; i++)
+    if ((g_ow.wells.pipe[i].x != m->origin || g_ow.wells.pipe[i].y != m->origin_y) && n-- == 0) return i;
+  return -1;
+}
+
+static bool PipeTravel(int player, int i) {
+  const OwPipe *to = &g_ow.wells.pipe[i];
+  if (!OwPipeOpen(to, player_riding_yoshi_flag ? 3 : 2)) {
+    io_sound_ch3 = 42;
+    return false;
+  }
+  if (getenv("SMW_OW_LOG"))
+    printf("pipe travel p%d %d,%d -> %d,%d\n", player, g_ow.well_menu[player].origin, g_ow.well_menu[player].origin_y, to->x, to->y), fflush(stdout);
+  g_ow.well_menu[player] = (OwWellMenu){.pending = 1, .pipe = 1, .target = to->x, .target_y = to->y};
+  player_xspeed = player_yspeed = 0;
+  io_sound_ch1 = 4;
+  if (g_ow_zones) OwZoneReturnHome(player);
+  else OwReturnHome(player);
+  return true;
+}
+
+// Down on a travel pipe, or use beside it: to the only other one at once, else a list.
+static bool PipeInput(int p, int player, bool use, bool down, int press, int cell, bool confirm, bool back) {
+  OwWellMenu *m = &g_ow.well_menu[player];
+  bool open = m->open && m->pipe;
+  if (!open && (m->open || (!use && !down))) return false;
+  if (player_current_state || misc_game_mode != 20 || g_ow.arena || player_carrying_something_flag1) {
+    if (open) *m = (OwWellMenu){0};
+    return false;
+  }
+  int x = g_ow.window_x0 * 16 + (int16)player_xpos + 8;
+  int feet = g_ow.window_y0 * 16 + (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32);
+  if (!open) {
+    int tx, ty, at = -1;
+    for (int i = 0; i < (int)g_ow.wells.pipes && at < 0; i++) {
+      int dx = x - g_ow.wells.pipe[i].x * 16 - 16, dy = feet - g_ow.wells.pipe[i].y * 16;
+      if (abs(dx) < 20 && abs(dy) <= 2 && !player_in_air_flag) at = i;
+      else if (use && abs(dx) < 36 && dy > 0 && dy <= 32 &&
+               (!g_ow.acts[p].aimed || (OwPlayerTarget(p, &tx, &ty) && OwPipeAt(&g_ow.wells, g_ow.window_x0 + tx, g_ow.window_y0 + ty) == i))) at = i;
+    }
+    if (at < 0) return false;
+    if (OwWellBlocked(g_ow.bosses, &g_ow.raids, g_ow.clock)) {
+      io_sound_ch3 = 42;
+      return true;
+    }
+    *m = (OwWellMenu){.open = 1, .pipe = 1, .origin = g_ow.wells.pipe[at].x, .origin_y = g_ow.wells.pipe[at].y};
+    if (g_ow.wells.pipes == 2) PipeTravel(player, OwPipeNth(m, 0));  // If its other end is blocked, the list says so.
+    return true;
+  }
+  if (back || OwWellBlocked(g_ow.bosses, &g_ow.raids, g_ow.clock) || OwPipeAt(&g_ow.wells, m->origin, m->origin_y) < 0 ||
+      abs(x - m->origin * 16 - 16) > 40 || abs(feet - m->origin_y * 16 - 16) > 40) {
+    *m = (OwWellMenu){0};
+    return true;
+  }
+  int index = m->cursor + (cell ? cell - kWellClick : (press >> 2 & 1) - (press >> 3 & 1));
+  if (OwPipeNth(m, index) >= 0) m->cursor = index;
+  else while (m->cursor && OwPipeNth(m, m->cursor) < 0) m->cursor--;  // Someone took one away.
+  if (confirm && OwPipeNth(m, m->cursor) >= 0) PipeTravel(player, OwPipeNth(m, m->cursor));
+  return true;
+}
+
 static bool WellInput(int p, int player, bool use, int press, int cell, bool confirm, bool back) {
   OwWellMenu *m = &g_ow.well_menu[player];
   int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
@@ -1317,8 +1405,9 @@ void OwPlayerInput(int p) {
     OwTakeInput(p);
     return;
   }
-  if (WellInput(p, player, use && !was && !talk->line && !v->quiet && !g_ow.sleeping[player] &&
-                !g_ow.chests.menu[player].index, press, in->cell, confirm, back)) {
+  bool free = !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index;
+  if (PipeInput(p, player, use && free, (press & 4) && free, press, in->cell, confirm, back) ||
+      WellInput(p, player, use && free, press, in->cell, confirm, back)) {
     player_xspeed = player_yspeed = 0;
     OwMineCancel(p);
     OwTakeInput(p);

@@ -50,10 +50,10 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     return 0;
   size_t nfolk = 0;
   for (int i = 0; i < kFolkMax; i++) nfolk += d->folks.rec[i].used;
-  if (d->wells.count > kWellMax) return 0;
+  if (d->wells.count > kWellMax || d->wells.pipes > kPipeMax) return 0;
   size_t nyoshi = 0;
   for (int i = 0; i < kYoshiMax; i++) nyoshi += d->yoshis.rec[i].stage != kYoshiNone;
-  size_t n = kOwLightBytes + kMapBytes + 1 + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t n = kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -192,6 +192,9 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     p[32] = a->stage, p[33] = a->place, p[34] = a->owner, p[35] = a->color, p[36] = a->trait, p[37] = a->name, p[38] = a->meals, p[39] = a->wound;
     p += kYoshiBytes;
   }
+  *p++ = d->wells.pipes;
+  for (unsigned i = 0; i < d->wells.pipes; i++, p += kPipeBytes)
+    Put(p, (uint32_t)d->wells.pipe[i].x, 4), Put(p + 4, (uint32_t)d->wells.pipe[i].y, 4);
   Put(p, (uint32_t)d->pipe_x, 4), p += 4;
   for (int i = 0; i < 4; i++, p += 4) Put(p, d->light_day[i], 4);
   Put(p, d->nregions, 4), p += 4;
@@ -295,8 +298,13 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     if (n < yoshis + 5 || in[yoshis + 4] > kYoshiMax) return "bad Yoshi count";
     regions += 5 + in[yoshis + 4] * kYoshiBytes;
   }
+  size_t pipes = regions;
+  if (in[5] >= 34) {
+    if (n < pipes + 1 || in[pipes] > kPipeMax) return "bad pipe count";
+    regions += 1 + in[pipes] * kPipeBytes;
+  }
   size_t light = regions;
-  if (in[5] >= 34) regions += kOwLightBytes;
+  if (in[5] >= 35) regions += kOwLightBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -518,7 +526,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       if ((unsigned)map->pin_y[i] > kOwWorldRows) return "bad pin row";
     }
   }
-  if (in[5] >= 34) {
+  if (in[5] >= 35) {
     out->pipe_x = (int32_t)Get(in + light, 4);
     if (out->pipe_x && (!out->castle_open || out->pipe_x < kOwGen2MinCx * kOwChunk || out->pipe_x >= kOwGen2MaxCx * kOwChunk)) return "bad travel pipe";
     for (int i = 0; i < 4; i++)
@@ -616,6 +624,9 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     }
     if ((why = OwYoshiCheck(&out->yoshis))) return why;
   }
+  if (in[5] >= 34)
+    for (int i = 0; i < in[pipes]; i++)
+      if (!OwPipeAdd(&out->wells, (int32_t)Get(in + pipes + 1 + i * kPipeBytes, 4), (int32_t)Get(in + pipes + 5 + i * kPipeBytes, 4))) return "bad pipe";
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))
     return "out of memory";
   out->nregions = count;
@@ -706,7 +717,7 @@ const char *OwRegionParse(const uint8_t *in, size_t n, uint64_t seed, int *rx, i
     // Region v1 used 63..65 for foliage. These are tile bytes, never story keys.
     if (e.tile >= 63 && e.tile <= 65) e.tile = kMatTuft + e.tile - 63;
     // Water: a valve in the Sunken fort writes it as edits.
-    if ((!OwFoliage(e.tile) && !OwHillBody(e.tile) && !OwNaturalMaterial(e.tile) && !OwCraftedBlock(e.tile) && e.tile != kOwTorch && e.tile != kMatCastleStone && e.tile != kMatWater && e.tile != kOwCoinBlock && e.tile != kOwUsedBlock) || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
+    if ((!OwFoliage(e.tile) && !OwHillBody(e.tile) && !OwNaturalMaterial(e.tile) && !OwCraftedBlock(e.tile) && e.tile != kOwTorch && e.tile != kMatCastleStone && e.tile != kMatWater && e.tile != kMatPipe && e.tile != kOwCoinBlock && e.tile != kOwUsedBlock) || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
       return "bad edit list";
     out[i] = e;
   }

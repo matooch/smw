@@ -842,13 +842,13 @@ static bool Open(int f, int sx, int sy) {  // What lies outside the sheet is roc
 bool OwFortLookAt(int x, int y, OwFortLook *look) {
   *look = (OwFortLook){0};
   int sx, sy, push = 0, f = OwFortAt(g_ow.seed, x, y, &sx, &sy) - 1;
-  if (f < 0 && OwPipeAt(x, y)) {
+  if (f < 0 && OwCastlePipeAt(x, y)) {
     int left = g_ow.story.pipe_x, row = OwSurface2(g_ow.seed, left) - y;
     uint32_t since = g_ow.clock + 1 - g_ow.story.key_clock;
     if (!row)
       return false;
-    look->art = kArtTravel, look->outside = true, look->lift_x = (left - x) * 16, look->lift_y = (row - kOwPipeHigh) * 16;
-    look->state = g_ow.story.gate_open || since > 16 * kOwPipeHigh * 4 ? 0 : 16 * kOwPipeHigh - since / 4;
+    look->art = kArtTravel, look->outside = true, look->lift_x = (left - x) * 16, look->lift_y = (row - kCastlePipeHigh) * 16;
+    look->state = g_ow.story.gate_open || since > 16 * kCastlePipeHigh * 4 ? 0 : 16 * kCastlePipeHigh - since / 4;
     return true;
   }
   if (f < 0) {
@@ -880,8 +880,8 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   }
   if (number == kOwCastle) {
     look->light = sx < 0 ? 3 : 0;
-    if (g_ow.story.pipe_x && (unsigned)(sx - kFortCastlePipe) < 2 && sy <= entry && sy > entry - kOwPipeHigh) {
-      look->art = kArtTravel, look->lift_x = (kFortCastlePipe - sx) * 16, look->lift_y = (entry + 1 - kOwPipeHigh - sy) * 16;
+    if (g_ow.story.pipe_x && (unsigned)(sx - kFortCastlePipe) < 2 && sy <= entry && sy > entry - kCastlePipeHigh) {
+      look->art = kArtTravel, look->lift_x = (kFortCastlePipe - sx) * 16, look->lift_y = (entry + 1 - kCastlePipeHigh - sy) * 16;
       return true;
     }
     int inner = sx >= 20, gx = inner ? 31 : 10;  // The gate in room 1, and a door like it in room 2 to what is not built yet.

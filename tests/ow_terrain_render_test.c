@@ -66,6 +66,7 @@ static void CheckBlockArt(void) {
 	uint16_t row[16], later[16];
 	int count = 0;
 	for (material = kMatCoal; material <= kOwItemIdMax; ++material) {
+		if (material == kOwItemPipe) continue;  // Its cells are kMatPipe, which the scenery draws.
 		if (OwItem(material)->kind != kKindBlock &&
 		    material != kMatCastleStone && material != kMatVillageBench) continue;
 		int visible = 0, changed = 0;

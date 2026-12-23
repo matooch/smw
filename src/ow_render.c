@@ -79,6 +79,8 @@ static int DrawTile(int x, int y) {
       tile = tile == kMatPlank ? kMatDirt : tile == kMatBackWall ? kMatAir : tile;
     }
     cells[i][j].id = 1 + (cells[i][j].biome == kBiomeIdCount ? OwSceneLook(g_ow.seed, x, tile) : OwPocketLook(cells[i][j].biome, tile));
+    if (tile == kMatPipe && OwPipeAt(&g_ow.wells, x, y) >= 0)
+      cells[i][j].id = 1 + kMatPipe + 256 * (kStyleCount + 1);  // Looks the same everywhere, and like no other pipe.
     OwFortLookAt(x, y, &cells[i][j].fort);
     if (cells[i][j].fort.art && tile != kOwTorch)
       cells[i][j].id = 1 + kOwAir;  // Castle stone looks like the walls; a part stands out against them.

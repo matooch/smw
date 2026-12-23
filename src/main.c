@@ -1647,6 +1647,38 @@ static bool OwScriptPad(uint32 *pad) {
            (!g_coop || join) && tick >= walk && tick < walk + 32 ? 0x80 : 0;
     return true;
   }
+  if (script == 186) {  // To the rope, lengthen it where he stands, up it, down, up again and off with a jump.
+    *pad = 0;
+    if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;
+    int slot = g_coop && CoopLocalPlayer(g_coop) > 0 ? 1 : 0;
+    int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), dx = (g_ow.spawn_x + 4 - g_ow.window_x0) * 16 - x;
+    if (tick >= 150 && tick < 330) *pad = dx > 2 ? 0x80 : dx < -2 ? 0x40 : 0;
+    else if (tick >= 340 && tick < 344) *pad = kPadPlace, OwPadAim(&g_script_aim, 0, 1, 0, 0);
+    else if (tick >= 380 && tick < 640) *pad = 0x10;
+    else if (tick >= 700 && tick < 1000) *pad = 0x20;
+    else if (tick >= 1050 && tick < 1150) *pad = 0x10;
+    else if (tick >= 1200 && tick < 1220) *pad = 0x81;
+    if (tick % 20 == 0) printf("ow rope t%u: p%d %d,%d climbs %d air %d ropes %d\n", tick, slot, x, (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos), *SmwPlayerCtxByte(slot, &player_climbing_flag), *SmwPlayerCtxByte(slot, &player_in_air_flag), g_ow.inv[slot].count[0]);
+    return true;
+  }
+  if (script == 187) {  // Builds a pipe, jumps on it, travels three times by the list and digs up the last one. A partner only watches.
+    *pad = 0;
+    if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;
+    if (g_coop && CoopLocalPlayer(g_coop) > 0) return true;
+    static int goal;
+    int x = g_ow.window_x0 * 16 + (int16)player_xpos;
+    if (g_coop && tick >= 60 && tick < 90) *pad = 0x80;  // Off the partner, who would be in the way.
+    if (tick >= 150 && tick < 154) *pad = kPadPlace, OwPadAim(&g_script_aim, 2, 0, 0, 0);
+    if (tick == 170 && g_ow.wells.pipes) goal = g_ow.wells.pipe[g_ow.wells.pipes - 1].x * 16 + 8;
+    if (tick >= 200 && tick < 390) *pad = (goal > x + 2 ? 0x80 : goal < x - 2 ? 0x40 : 0) | (tick < 240);
+    if (tick == 400 || tick == 700 || tick == 740 || tick == 1000 || tick == 1030) *pad = 0x20;  // In, in, one down the list, in.
+    if (tick == 460 || tick == 780 || tick == 1060) *pad = 1;
+    if (tick >= 1250 && tick < 1800) *pad = kPadBreak, OwPadAim(&g_script_aim, 0, 1, 0, 0);
+    if (tick % 50 == 0)
+      printf("ow pipes t%u: at %d,%d air %d menu %d pipes %u held %d\n", tick, (x + 8) >> 4, g_ow.window_y0 + (((int16)player_ypos + 32) >> 4), player_in_air_flag,
+             g_ow.well_menu[0].open, g_ow.wells.pipes, g_ow.inv[0].count[0]), fflush(stdout);
+    return true;
+  }
   if (script >= 180 && script <= 183) {
     *pad = 0;
     if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;

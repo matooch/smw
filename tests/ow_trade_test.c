@@ -72,7 +72,7 @@ static void Run(void) {
   }
   for (int i = 0; i <= 255; i++) {
     int price = OwPrice(i, false, 0);
-    CHECK((price > 0) == (OwItem(i)->kind != kKindNone && OwItem(i)->kind != kKindKey && i != kOwBedrock && i != kOwStrongholdKey && (i < 132 || i == kOwItemWoodPick) && i != 124 && i != 125));
+    CHECK((price > 0) == (OwItem(i)->kind != kKindNone && OwItem(i)->kind != kKindKey && i != kOwBedrock && i != kOwStrongholdKey && (i < 132 || i == kOwItemWoodPick || i == kOwItemPipe) && i != 124 && i != 125));
     CHECK(price >= 2 * OwPrice(i, true, 0));
   }
   CHECK(OwPrice(kOwDirt, false, 0) == 2);

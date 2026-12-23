@@ -34,6 +34,10 @@ int main(void) {
     assert(!OwWellWake(&w, i));
   }
   assert(!OwWellWake(&w, kWellMax));
+  assert(OwPipeAdd(&w, 10, 50) && !OwPipeAdd(&w, 11, 51) && OwPipeAdd(&w, 12, 50) && OwPipeAdd(&w, -9, 300));
+  assert(OwPipeAt(&w, 11, 51) == 0 && OwPipeAt(&w, 13, 50) == 1 && OwPipeAt(&w, 11, 52) < 0 && OwPipeAt(&w, 9, 50) < 0);
+  OwPipeDrop(&w, 0);
+  assert(w.pipes == 2 && OwPipeAt(&w, 10, 50) < 0 && OwPipeAt(&w, 12, 50) == 0 && OwPipeAt(&w, -8, 301) == 1 && !w.pipe[2].y);
   int other = 0, rare = 0;
   for (int seed = 1; seed <= 200; seed++) {
     int start = OwSurfaceRegion(seed, 16);

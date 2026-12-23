@@ -215,7 +215,7 @@ uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a) {
       return 1;
     }
     if (tile != kOwAir && tile != kOwCoin && OwPassable(tile)) {  // Walk-through village interiors and mushroom trees.
-      blocks_currently_processed_map16_tile_lo = 0x25;
+      blocks_currently_processed_map16_tile_lo = tile == kMatRope ? 6 : 0x25;  // Rope climbs as the stock vine.
       return 0;
     }
     if (OwFamilyIsGround(t) || OwFamilyPiece(t, &fam, &piece) ||

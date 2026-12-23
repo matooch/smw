@@ -293,7 +293,7 @@ static bool PipeFits(int x, int y) {
   int left;
   if (OwVillageSite(g_ow.seed, x, &left) || !OwWellClear(x) || OwWellHere(x))
     return false;
-  for (int j = 0; j <= kOwPipeHigh; j++) {
+  for (int j = 0; j <= kCastlePipeHigh; j++) {
     int tile = OwWorldTile(&g_ow.edits, g_ow.seed, x, y - j);
     if (OwFortShaft(g_ow.seed, x, y - j) || (j ? tile != kMatAir : tile < kMatGrass || tile > kMatIce))
       return false;
@@ -417,7 +417,7 @@ static bool Travel(int slot, int player, const OwFortMan *m) {
     return false;
   int x = below ? s->x + kFortCastlePipe : left, row = below ? s->y + OwFortDefAt(kFortCastle)->entry + 1 : floor;
   if (abs((x - g_ow.window_x0) * 16 + 8 - (int16)player_xpos) > 20 || abs(feet - row * 16) > 16 ||
-      (a->aimed && ((unsigned)(a->wx - x) >= 2 || (unsigned)(row - 1 - a->wy) >= kOwPipeHigh)))
+      (a->aimed && ((unsigned)(a->wx - x) >= 2 || (unsigned)(row - 1 - a->wy) >= kCastlePipeHigh)))
     return false;
   if (!below && OwWellBlocked(g_ow.bosses, &g_ow.raids, g_ow.clock)) {
     io_sound_ch3 = 42;  // Nobody leaves the others alone with a raid, as with the wells.

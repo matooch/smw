@@ -38,6 +38,26 @@ bool OwWellWake(OwWells *w, int x) {
   return true;
 }
 
+int OwPipeAt(const OwWells *w, int x, int y) {
+  for (unsigned i = 0; i < w->pipes; i++)
+    if ((unsigned)(x - w->pipe[i].x) < 2 && (unsigned)(y - w->pipe[i].y) < 2) return i;
+  return -1;
+}
+
+bool OwPipeAdd(OwWells *w, int x, int y) {
+  if (w->pipes >= kPipeMax || x < kOwGen2MinCx * kOwChunk || x >= (kOwGen2MaxCx + 1) * kOwChunk - 1 || y < 1 || y >= kOwWorld2H - 2)
+    return false;
+  for (int i = 0; i < 4; i++)
+    if (OwPipeAt(w, x + (i & 1), y + (i >> 1)) >= 0) return false;
+  w->pipe[w->pipes++] = (OwPipe){x, y};
+  return true;
+}
+
+void OwPipeDrop(OwWells *w, int i) {
+  memmove(&w->pipe[i], &w->pipe[i + 1], (--w->pipes - i) * sizeof(*w->pipe));
+  w->pipe[w->pipes] = (OwPipe){0};
+}
+
 int OwVillageWell(uint64_t seed, int x) {
   int left;
   // The second gap is always present, protected and clear of the grain patch.
