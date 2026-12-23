@@ -170,7 +170,8 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 086b | [Stronghold 3, Sunken fort: rooms 1-7](086b-sunken-fort.md) | 086a, 144 | accepted, merged |
 | 086c | [Stronghold 4, Cloud tower: floors 1-7](086c-cloud-tower.md) | 086b | accepted, merged |
 | 086d | [Lemmy moves into the Cloud tower](086d-cloud-tower-end.md) | 086c, 084b | accepted, merged |
-| 087a | [Stronghold 5, Haunted manor: rooms 1-7](087a-haunted-manor.md) | 086d | Opus running |
+| 087a | [Stronghold 5, Haunted manor: rooms 1-7](087a-haunted-manor.md) | 086d | accepted, merged |
+| 087b | [Ludwig moves into the Haunted manor](087b-haunted-manor-end.md) | 087a, 084f, 169 | Opus running |
 | 086 | Strongholds 2-4 (spore keep, sunken fort, cloud tower) | 085 | content — to write |
 | 087 | Strongholds 5-7 (haunted manor, ruined fortress, magma citadel) | 086 | content — to write |
 | 088 | Ghost houses and side strongholds (optional, puzzle-first, rewards) | 083, 084 | content — to write |
@@ -209,6 +210,6 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 166 | [Raids that grow with the keys, and their captain](166-raids-by-keys.md) | 156, 160 | accepted, merged |
 | 167 | [Dropping items, and the satchel after death](167-dropped-items.md) | 145, 160 | accepted, merged |
 | 168 | [Star wells](168-star-wells.md) | 144, 086c | accepted, merged |
-| 169 | [Villagers know the story](169-villagers-know-the-story.md) | 160, 166 | Codex queue |
+| 169 | [Villagers know the story](169-villagers-know-the-story.md) | 160, 166 | accepted, merged |
 | 170 | [Friends fight beside you in raids](170-friends-in-raids.md) | 160, 166 | Codex queue |
 | 150 | [Plants for every biome](150-biome-plants.md) | 144, 147, 162 | Codex queue |

@@ -1,6 +1,6 @@
 # 169 — Villagers know the story
 
-Phase: 6 · Depends on: 160, 166 · Branch: ow/169-villagers-know-the-story · Status: Codex queue · Owner: Codex
+Phase: 6 · Depends on: 160, 166 · Branch: ow/169-villagers-know-the-story · Status: accepted, merged · Owner: Codex
 
 Design: [SCRIPT.md](../SCRIPT.md) sections 0, 4 (the guide and one hint for each stronghold), 6 (the villages react), 10 (after the
 ending), 11 (check that nothing is missing). Use the texts word for word.

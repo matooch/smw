@@ -1,6 +1,6 @@
 # 087a — Stronghold 5, Haunted manor: rooms 1-7
 
-Phase: 7 · Depends on: 086d · Branch: ow/087a-haunted-manor (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 086d · Branch: ow/087a-haunted-manor (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [STRONGHOLDS.md](../STRONGHOLDS.md) sections 2-4, 6 and 7 (Stronghold 5), [BIOME_SHEETS.md](../BIOME_SHEETS.md) (ghost cellar),
 [BALANCE.md](../BALANCE.md) for enemies.
