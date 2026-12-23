@@ -11,6 +11,10 @@ typedef struct {
   uint32_t night;
   uint16_t survivors;  // One-based night. Bit zero is the captain.
   uint8_t keys, horns;  // Dusk tier and calls already made, even after unloading.
+  // Transient, shared between zones. Door damage is lost on reload.
+  uint32_t stepped;
+  uint16_t siege[5];  // One per town actor.
+  uint16_t pad;
 } OwRaid;
 
 typedef struct {

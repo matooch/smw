@@ -124,6 +124,15 @@ bool OwFolkFirst(OwFolk *a, int player, uint8_t did, uint32_t clock) {
   return first;
 }
 
+void OwFolkThankDefender(OwFolk *a, int player) {
+  if (a && !a->died) OwFolkWarm(a, player, 10);
+}
+
+bool OwFolkJoins(const OwPersona *p, int level, int hp, bool fleeing) {
+  if (hp * 2 <= OwFolkMaxHp(p) || (fleeing && hp < OwFolkMaxHp(p))) return false;
+  return !OwHasTrait(p, kTraitTimid) && (p->fights || level >= kLevelClose);
+}
+
 void OwFolkAlarm(OwFolk *a, int foe, int goal, int near) {
   if (a->foe && near >= a->near) return;
   a->foe = foe;
@@ -158,7 +167,10 @@ void OwFolkMove(OwFolk *a, const OwPersona *p, int plan_x, bool inside, int door
     if (inside) a->x = door;
   }
   if (a->foe) {
-    a->mode = low || OwHasTrait(p, kTraitTimid) || (!p->fights && a->foe != kFoeEnemy) ? kFolkFlee : p->fights ? kFolkFight : kFolkDodge;
+    bool fight = p->fights || a->foe == kFoeFollow || a->foe == kFoeCover;
+    if (low || a->foe == kFoeShelter || OwHasTrait(p, kTraitTimid)) a->mode = kFolkFlee;
+    else if (fight) a->mode = kFolkFight;
+    else a->mode = a->foe == kFoeEnemy ? kFolkDodge : kFolkFlee;
     a->heat = a->mode == kFolkFlee ? 300 : 90;
   } else if (a->heat && !--a->heat) {
     a->mode = kFolkReturn;
@@ -174,7 +186,7 @@ void OwFolkMove(OwFolk *a, const OwPersona *p, int plan_x, bool inside, int door
     int to = a->x + (a->goal > a->x ? -32 : 32);
     if (a->foe) Walk(a, to < 0 ? 0 : to > width ? width : to, jog);
   } else if (a->mode == kFolkFight && a->foe && a->foe != kFoeBell) {
-    if (a->near > kFolkReach) {
+    if (a->near > kFolkReach || a->foe == kFoeFollow) {
       if (!a->swing) Walk(a, a->goal < 0 ? 0 : a->goal > width ? width : a->goal, jog);
     } else if (!a->cool) {
       a->facing_left = a->goal < a->x;
