@@ -1070,6 +1070,8 @@ void SmwCoopYoshiMounted(uint8 k) {
   sprites_yoshi_slot_index = k + 1;
 }
 
+void SmwCoopGiveSprite(uint8 k, int p) { g_spr_owner[k] = p + 1; }
+
 // Returns false for a sprite that has no player to run with.
 bool SmwCoopBeginSprite(uint8 k) {
   if (!CoopSpritesActive())

@@ -135,7 +135,7 @@ static void OwEnemyToolHit(uint8_t k, int damage, int player) {
 
 void OwSpriteContact(uint8_t k) {
   if (g_ow.active)
-    OwPlayerHurt(OwArenaLava() ? OwArenaTouch() : OwContactDamage(spr_spriteid[k]));  // Wendy's loose fireballs are heavy.
+    OwPlayerHurt(OwArenaLava() || OwArenaRoof() ? OwArenaTouch() : OwContactDamage(spr_spriteid[k]));  // Some of what flies there is heavy.
   else
     DamagePlayer_Hurt();
 }

@@ -35,6 +35,7 @@ typedef struct OwSwing {
 typedef struct OwCap { int32_t x, y; uint32_t until; } OwCap;  // World tile, and the clock when it is gone.
 typedef struct OwJar { int32_t x, y, n; uint32_t until; } OwJar;  // A bridge of n cloud tiles from (x, y) to the right (ticket 086d).
 
+enum { kOwCarrySlot = 15, kOwCarryThrow = 16, kOwCarryUp = 32, kOwCarryDrop = 64 };
 // One player's open-world buttons this frame (ticket 145), from their OwPad.
 typedef struct OwActs {
   uint8_t held, press;  // kOwAct* buttons; press is the first frame.
@@ -43,7 +44,8 @@ typedef struct OwActs {
   int32_t entry_x;
   int16_t entry_y;
   uint8_t room, fort;
-  uint8_t drop_frames, drop_slot, drop_item, pad;
+  uint8_t drop_frames, drop_slot, drop_item;
+  uint8_t carry;       // Sprite slot + 1 of what they hold in a boss room, and kOwCarry* in the frame they let go (ow_arena.c).
   int32_t wx, wy;       // World tile under the pointer, set before anything moves in the frame.
 } OwActs;
 

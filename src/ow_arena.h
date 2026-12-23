@@ -51,8 +51,16 @@ int OwArenaRing(int *x);       // Drawing: its middle; returns its bottom, 0 = n
 bool OwArenaShakes(int x);     // Drawing: the pipe at x.
 bool OwArenaBlink(uint8_t k);  // Drawing only.
 // Bowser's roof (084i). The stock battle, k is the car's slot.
-bool OwArenaRoof(void);  // Drawing.
+bool OwArenaRoof(void);
+int OwArenaCarHits(void);       // The Mechakoopas that end a phase.
+int OwArenaCarWait(void);       // Until the next pair, in steps of 4 frames.
+void OwArenaCar(uint8_t k);     // Contact with every player.
+bool OwArenaCarHit(uint8_t j);  // Sprite j came down on his head. False: nobody threw it.
 void OwArenaCarFlies(int far);  // Beaten and on his way: over once he is small.
+// Carrying, on foot: Place picks up the nearest stunned thing in reach, Break throws it, up while aiming up.
+bool OwArenaCarries(void);      // This room has it, in place of the game's own way with the run button.
+void OwCarryInput(int slot);    // Loaded player.
+bool OwCarryHolds(uint8_t k);   // Its carrier is loaded. False: lets go, the way the game's direction buttons now say.
 bool OwArenaScript(int script, unsigned tick, uint32_t *pad);
 
 #endif

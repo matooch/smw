@@ -28,6 +28,13 @@ static const OwBossState kRoomStates[kBossStates] = {
   [kBossWalk] = {"fight", {0}, kBossOpen},
   [kBossBeaten] = {"beaten", {900}, kBossSafe},  // The room's own ending cuts this short (OwBossRoomOver).
 };
+static const OwBossState kRoofStates[kBossStates] = {  // After a wipe there is time to read what he says.
+  [kBossCountdown] = {"countdown", {kBossCountdownFrames, kBossCountdownFrames, kBossCountdownFrames}, kBossSafe},
+  [kBossWipe] = {"wipe", {180, 180, 180}, kBossSafe},
+  [kBossIntro] = {"intro", {120}, kBossSafe},
+  [kBossWalk] = {"fight", {0}, kBossOpen},
+  [kBossBeaten] = {"beaten", {900}, kBossSafe},
+};
 static const uint8_t kBramblePatterns[3][4] = {
   {kBossCrouch, kBossTremble}, {kBossCrouch, kBossTremble, kBossScrape, kBossTremble}, {kBossCrouch},
 };
@@ -48,7 +55,7 @@ const OwBossDef kOwBossDefs[kOwBossKinds] = {
     "Mind the floor, dear.\nIt just did its nails.", "I'm fine! I meant\nto do that! Hmph!", 0xd3},
   [kOwBossLarry] = {"LARRY", 1, 12, 14, NULL, kRoomStates,
     "This is MY bridge now.\nI guard it. Very hard.", "They said hold the bridge.\nNobody said which end.", 0x96, 3},
-  [kOwBossBowser] = {"BOWSER", 6, 12, 16, NULL, kRoomStates,
+  [kOwBossBowser] = {"BOWSER", 6, 12, 16, NULL, kRoofStates,
     "You dug all this way\nto lose? I'm touched.", "Fine! Keep your warm rock!\nIt gave me a headache!", 0x9b},
 };
 
@@ -213,7 +220,7 @@ static void StartFight(OwBoss *b) {
     b->kind = kOwBossNone;
     return;
   }
-  b->hp = b->hp_max = OwBossHp(kOwBossDefs[b->kind].hp, n);
+  b->hp = b->hp_max = b->kind == kOwBossBowser ? n > 2 ? 9 : 6 : OwBossHp(kOwBossDefs[b->kind].hp, n);  // Two or three throws a third.
   b->target = OwBossNextPlayer(b->players, 3);
   bool from_left = b->arena.gate_in < b->arena.x0;
   // Near enough to be on the screen of a player who has just come in.

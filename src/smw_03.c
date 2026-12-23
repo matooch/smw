@@ -2352,7 +2352,7 @@ void Spr0A0_ActivateBowserBattle_Init(uint8 k) {  // 03a0f1
   InitializeNormalSpriteRAMTables(k);
   spr_xoffscreen_flag[k] = 0;
   SetSprXYPos(k, 0xd0, -0x80);
-  spr_table187b[k] = 2;
+  spr_table187b[k] = g_ow.arena ? OwArenaCarHits() : 2;
   spr_table00c2[k] = 3;
   InitializeMode7TilemapsAndPalettes(k);
 }
@@ -2546,7 +2546,7 @@ uint8 Spr0A0_ActivateBowserBattle_ReturnsTwice_03A5AD(uint8 k) {  // 03a5ad
       }
       return true;
     } else {
-      bowserbattle_var14b0 = 84;
+      bowserbattle_var14b0 = g_ow.arena ? OwArenaCarWait() : 84;
     }
   } else {
     uint8 v2 = bowserbattle_var14b6;
@@ -2595,7 +2595,7 @@ uint8 Spr0A0_ActivateBowserBattle_ReturnsTwice_03A661(uint8 k) {  // 03a661
           spr_xspeed[k] = 0;
           return res;
         }
-        spr_table187b[k] = 2;
+        spr_table187b[k] = g_ow.arena ? OwArenaCarHits() : 2;
         spr_table151c[k] = 1;
         v1 = 0x80;
         spr_decrementing_table1540[k] = 0x80;
@@ -3139,6 +3139,10 @@ void Spr0A0_ActivateBowserBattle_03B020(uint8 k, uint8 r2) {  // 03b020
 void Spr0A0_ActivateBowserBattle_03B078(uint8 k) {  // 03b078
   if ((uint8)misc_m7_angle == 32 && spr_table151c[k] >= 7 && !misc_m7_rotation) {
     Spr0A0_ActivateBowserBattle_03B0DC(k);
+    if (g_ow.arena) {
+      OwArenaCar(k);
+      return;
+    }
     if (!spr_decrementing_table154c[k]) {
       spr_property_bits1662[k] = 36;
       if (CheckPlayerToNormalSpriteCollision(k) & 1) {
@@ -3189,6 +3193,8 @@ void Spr0A0_ActivateBowserBattle_03B0F3(uint8 k, uint8 j) {  // 03b0f3
     ++spr_property_bits1662[k];
     StandardSpriteToSpriteCollisionChecks_GetSpriteClippingA(k, &ci);
     if (!(StandardSpriteToSpriteCollisionChecks_CheckContact(&ci)) || bowserbattle_var14b5)
+      return;
+    if (g_ow.arena && !OwArenaCarHit(j))
       return;
     bowserbattle_var14b5 = 76;
     bowserbattle_var14b3 = 0;

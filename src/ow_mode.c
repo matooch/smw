@@ -591,6 +591,7 @@ static void Hurt(int damage, bool lava) {
   else {
     io_sound_ch1 = 4;
     timer_player_hurt = 127;
+    if (g_ow.acts[p].carry) g_ow.acts[p].carry |= kOwCarryDrop;
   }
 }
 
@@ -1290,6 +1291,7 @@ void OwPlayerInput(int p) {
       return;
     }
   }
+  if (!was && !player_current_state) OwCarryInput(p);
   // Run held picks up a shell and letting go throws it, as in SMW. Break throws it too: a controller's run is a toggle.
   if (player_carrying_something_flag1 && !was && !player_current_state && (a->press & kOwActBreak)) {
     io_controller_hold1 &= ~0x40;
