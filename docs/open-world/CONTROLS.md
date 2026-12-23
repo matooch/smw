@@ -79,3 +79,18 @@ This replaces the X and Y rules in QUESTIONS G1, G1a and G1b, and ticket 043.
 | A4 | Windows and macOS packages, including `ow_terrain.dat` (093) |
 
 **Name:** "Super Mario Biome", a working title (QUESTIONS N6). Keep it in one place in the code so it is easy to change.
+
+## Command prompt (built, f790103)
+
+`~` opens it in the open world and pauses the game; Esc or `~` closes it, Up brings back the last command. Commands act for
+player 1. Not online: a command would change one player's game only. Fights started this way give no key.
+
+| Command | Does |
+|---|---|
+| `give torch 20`, `give key 3` | Items by name or part of it. A key counts its boss as beaten |
+| `kit nova`, `coins 500`, `keys`, `heal` | A metal's armor and tools, money, all seven keys, full health |
+| `spawn goomba 3`, `spawn yoshi`, `boss lemmy` | Enemies, a grown Yoshi, any boss |
+| `tp home`, `village`, `outpost`, `fort 3`, `castle`, `desert`, `500`, `500 300` | Travel; `tp` alone lists the places and where you are |
+| `time night`, `raid` | Skips forward to that time; a raid on the village you are in |
+
+For tests: `SMW_OW_CONSOLE="400:give torch 20;460:boss lemmy"` runs commands on those frames.
