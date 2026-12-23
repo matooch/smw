@@ -31,7 +31,7 @@ static inline int OwFolkDamage(const OwPersona *p) { return 1 + p->skill / 4; }
 
 enum { kFolkMax = 256, kStandingMax = 32, kFolkMourning = 5, kFolkSafe = 40, kFolkSwing = 16, kFolkStrike = 8, kFolkReach = 20 };
 enum { kFolkCalm, kFolkFlee, kFolkFight, kFolkDodge, kFolkReturn };
-enum { kFoeNone, kFoeEnemy, kFoePlayer, kFoeBell };  // Bell: a raid is on, whether or not anyone is near.
+enum { kFoeNone, kFoeEnemy, kFoePlayer, kFoeBell, kFoeFollow, kFoeCover, kFoeShelter };  // Bell: a raid is on, whether or not anyone is near.
 enum { kEmoteNone, kEmoteFear, kEmoteAnger, kEmoteHeart, kEmoteSad };
 enum { kDidTalk = 1, kDidGift = 2, kDidTrade = 4, kDidSave = 8 };  // Once a day each.
 
@@ -84,6 +84,9 @@ bool OwFolkFirst(OwFolk *a, int player, uint8_t did, uint32_t clock);  // True o
 
 // One frame. plan_x, inside: where their day has them. width: the village, in pixels.
 void OwFolkMove(OwFolk *a, const OwPersona *p, int plan_x, bool inside, int door, int width, uint32_t clock);
+void OwFolkThankDefender(OwFolk *a, int player);
+// Level of the closest present friend, or stranger if none. Retreat until healed.
+bool OwFolkJoins(const OwPersona *p, int level, int hp, bool fleeing);
 void OwFolkEmote(OwFolk *a, int emote);
 void OwFolkAlarm(OwFolk *a, int foe, int goal, int near);
 enum { kWoundNone, kWoundHurt, kWoundDied };

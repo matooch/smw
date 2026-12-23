@@ -194,7 +194,44 @@ static void Moves(void) {
   CHECK(!OwFolkFind(&f, 100, 0));
 }
 
+static void RaidFriends(void) {
+  OwPersona plain = {.trait = {kTraitGruff, kTraitCurious}, .skill = 2};
+  OwPersona guard = plain, timid = plain;
+  guard.fights = 1;
+  timid.trait[1] = kTraitTimid;
+  int hp = OwFolkMaxHp(&plain);
+  CHECK(OwFolkJoins(&guard, kLevelStranger, hp, false));
+  CHECK(!OwFolkJoins(&plain, OwLevelOf(69), hp, false));
+  CHECK(OwFolkJoins(&plain, OwLevelOf(70), hp, false));
+  CHECK(!OwFolkJoins(&timid, kLevelBest, hp, false));
+  CHECK(!OwFolkJoins(&guard, kLevelBest, hp / 2, false));
+  CHECK(!OwFolkJoins(&plain, kLevelClose, hp - 1, true));
+  CHECK(OwFolkJoins(&plain, kLevelClose, hp, true));
+
+  OwFolk a = {.used = 1};
+  a.points[1] = 60;
+  OwFolkThankDefender(&a, 1);
+  CHECK(a.points[0] == 0 && a.points[1] == 70);
+  OwFolk dead = {.died = 1};
+  OwFolkThankDefender(&dead, 1);
+  CHECK(dead.points[1] == 0);
+
+  OwFolkAlarm(&a, kFoeFollow, 240, 60);
+  OwFolkMove(&a, &plain, 200, true, 200, 640, 1000);
+  CHECK(a.mode == kFolkFight && a.x > 200 && !a.swing);
+  OwFolkAlarm(&a, kFoeFollow, 206, 6);
+  OwFolkMove(&a, &plain, 200, true, 200, 640, 1001);
+  CHECK(!a.swing);  // Reaching a player isn't an attack.
+  OwFolkAlarm(&a, kFoeCover, 210, 7);
+  OwFolkMove(&a, &plain, 200, true, 200, 640, 1002);
+  CHECK(a.swing == kFolkSwing);
+  OwFolkAlarm(&a, kFoeShelter, 200, UINT16_MAX);
+  OwFolkMove(&a, &plain, 200, true, 200, 640, 1003);
+  CHECK(a.mode == kFolkFlee && a.x < 203);
+}
+
 static void Run(void) {
+  RaidFriends();
   Personas();
   Levels();
   Full();

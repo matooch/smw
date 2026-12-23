@@ -31,10 +31,10 @@ static int Frail(void) {
 }
 
 static int Slots(void) { return g_simultaneous_coop ? OwZoneSlots() : 1; }
-static bool RaidOn(void) {
+static OwRaid *RaidOn(void) {
   uint32_t phase = g_ow.clock % kOwDayFrames;
-  const OwRaid *r = phase < kRaidDusk ? NULL : OwRaidFind(&g_ow.raids, g_ow.town.left, g_ow.clock / kOwDayFrames + 1);
-  return r && r->survivors;
+  OwRaid *r = phase < kRaidDusk ? NULL : OwRaidFind(&g_ow.raids, g_ow.town.left, g_ow.clock / kOwDayFrames + 1);
+  return r && r->survivors ? r : NULL;
 }
 static bool Out(const OwNpc *a) { return a->state != kNpcGone && a->state != kNpcInside; }
 
@@ -60,8 +60,8 @@ int OwFolkLevel(int player, const OwNpc *a) {
   return OwLevelOf(OwFolkPoints(&g_ow.folks, g_ow.town.left, a->home, player));
 }
 
-static bool Hurt(const OwNpc *a, int damage, int player) {
-  if (!Out(a) || !damage || (player >= 0 && g_ow.folks.spare)) return false;
+static bool Damage(const OwNpc *a, int damage, int player) {
+  if (!damage || (player >= 0 && g_ow.folks.spare)) return false;
   OwFolk *f = OwFolkGet(&g_ow.folks, g_ow.town.left, a->home);
   if (!f) return false;
   if (f->mode == kFolkCalm) f->x = a->x;
@@ -81,6 +81,10 @@ static bool Hurt(const OwNpc *a, int damage, int player) {
     if (Log()) printf("ow village f%u %d turns on p%d\n", g_ow.clock, g_ow.town.left, player), fflush(stdout);
   }
   return true;
+}
+
+static bool Hurt(const OwNpc *a, int damage, int player) {
+  return Out(a) && Damage(a, damage, player);
 }
 
 bool OwFolkAttack(int slot, int damage, uint16_t *hits, OwToolRect box, uint8_t meant) {
@@ -127,19 +131,83 @@ int OwFolkHitsPlayer(int slot) {
   return 0;
 }
 
+// Each party takes the nearest occupied door, one raider per door. Progress
+// stays with the house if the attacker dies. Only blows at the door count.
+static void Siege(OwRaid *r) {
+  // Indexed by keys. At 60 Hz even the fastest breach takes a full minute.
+  static const struct { int parties, ticks; } siege[] = {
+    {1, 9600}, {1, 9000}, {2, 5700}, {2, 5200},
+    {2, 4900}, {5, 3800}, {5, 3600}, {5, 3600},
+  };
+  if (r->stepped == g_ow.clock) return;
+  r->stepped = g_ow.clock;
+  const OwTown *t = &g_ow.town;
+  unsigned doors = 0, attackers = 0;
+  for (int i = 0; i < t->count; i++) {
+    const OwNpc *a = &t->actors[i];
+    if (a->state == kNpcInside || (a->state == kNpcHurt && a->x == a->door)) doors |= 1u << i;
+  }
+  for (int k = 0; k < kNormalSlots; k++) {
+    if (!g_ow.raider[k].member || spr_current_status[k] != 8 || g_ow.raider[k].state != kRaidWalk) continue;
+    if (abs((int16)GetSprYPos(k) + 16 - Floor()) <= 32) attackers |= 1u << k;
+  }
+  for (int n = 0; n < siege[r->keys].parties && doors && attackers; n++) {
+    int best = 1 << 20, slot = 0, home = 0;
+    for (int i = 0; i < t->count; i++) {
+      if (!(doors & (1u << i))) continue;
+      for (int k = 0; k < kNormalSlots; k++) {
+        if (!(attackers & (1u << k))) continue;
+        int d = abs((int16)GetSprXPos(k) - NpcX(&t->actors[i]));
+        if (d < best) best = d, slot = k, home = i;
+      }
+    }
+    doors &= ~(1u << home);
+    attackers &= ~(1u << slot);
+    const OwNpc *a = &t->actors[home];
+    if (!g_ow.raider[slot].banner) {
+      int left = (int16)GetSprXPos(slot) > NpcX(a);
+      spr_table157c[slot] = left;
+      spr_xspeed[slot] = best < 4 ? 0 : left ? -16 : 16;
+    }
+    if (best > 40) continue;
+    if (r->siege[home] < siege[r->keys].ticks) {
+      if (++r->siege[home] < siege[r->keys].ticks) continue;
+      if (Log()) printf("ow raid f%u breached home %d\n", g_ow.clock, home);
+    }
+    const OwEnemyDef *def = OwEnemyBySprite(spr_spriteid[slot]);
+    if (def) Damage(a, def->damage * Frail(), -1);
+  }
+}
+
 void OwFolkStep(void) {
   const OwTown *town = &g_ow.town;
-  bool raid = town->count && RaidOn();
+  OwRaid *raid = town->count ? RaidOn() : NULL;
+  bool observed = false;
   for (int i = 0; i < town->count; i++) {
     const OwNpc *a = &town->actors[i];
     if (a->state == kNpcGone) continue;
     int x = NpcX(a), floor = Floor(), helper = 0, close = 1 << 20;
+    int ally = -1, level = kLevelStranger, distance = 1 << 20;
+    int width = (town->right - town->left) * 16;
     for (int p = 0; p < Slots(); p++) {
       int d = PlayerNear(p, a, 400);
       if (d < close) close = d, helper = p;
+      if (!raid || d >= distance || PlayerNear(p, a, 128) != d) continue;
+      int px = a->x + (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) - x;
+      int bond = OwFolkLevel(OwZonePlayer(p), a);
+      if (px + 8 >= 0 && px + 8 < width + 16 && bond >= kLevelClose)
+        ally = px, distance = d, level = bond;
     }
-    if (close > 640) continue;  // Nothing happens to anyone unless a player is there to see it.
+    // A bell reaches the far end of the village, but an empty zone cannot advance a siege.
+    if (close > (raid ? width + 16 : 640)) continue;
+    observed = true;
     OwPersona who = OwFolkPersona(a);
+    bool fighter = who.fights;
+    if (raid) {
+      const OwFolk *resident = OwFolkFind(&g_ow.folks, town->left, i);
+      fighter = OwFolkJoins(&who, level, a->hp, resident && resident->mode == kFolkFlee);
+      if (!fighter) ally = -1;
+    }
     int foe = kFoeNone, goal = 0, near = 1 << 20;
     for (int k = 0; k < kNormalSlots; k++) {
       const OwEnemyDef *def = OwEnemyBySprite(spr_spriteid[k]);
@@ -154,19 +222,29 @@ void OwFolkStep(void) {
         }
         continue;
       }
-      if (d < 12 && y + 16 > floor - 26) Hurt(a, def->damage * Frail(), -1);
+      if (d < 12 && y + 16 > floor - 26 && !(raid && a->state == kNpcScared)) Hurt(a, def->damage * Frail(), -1);
       if (Strikes(a, dx)) OwEnemyVillagerHit(k, OwFolkDamage(&who));
-      if (d <= (who.fights && g_ow.raider[k].member ? 160 : 72) && d < near) foe = kFoeEnemy, near = d, goal = a->x + dx;
+      if (raid && (!fighter || (ally >= 0 && abs(a->x + dx - ally) > 80))) continue;
+      if (d <= (fighter && g_ow.raider[k].member ? 160 : 72) && d < near) foe = kFoeEnemy, near = d, goal = a->x + dx;
     }
     for (int p = 0; p < Slots() && !foe; p++) {
       int d = PlayerNear(p, a, 48);
       if (d <= 96 && d < near && Wanted(p)) foe = kFoePlayer, near = d, goal = a->x + (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) - x;
     }
-    if (!foe && raid) foe = kFoeBell, near = UINT16_MAX, goal = a->x;
-    if (!foe || (a->state == kNpcInside && !who.fights)) continue;
+    if (ally >= 0) {
+      if (foe) foe = kFoeCover;
+      else {
+        foe = kFoeFollow;
+        near = distance;
+        goal = distance <= kFolkReach ? a->x : ally + (ally > a->x ? -kFolkReach : kFolkReach);
+      }
+    }
+    if (!foe && raid) foe = fighter ? kFoeBell : kFoeShelter, near = UINT16_MAX, goal = a->x;
+    if (!foe || (!raid && a->state == kNpcInside && !who.fights)) continue;
     OwFolk *f = OwFolkGet(&g_ow.folks, town->left, i);
     if (f) OwFolkAlarm(f, foe, goal, near);
   }
+  if (raid && observed) Siege(raid);
 }
 
 void OwFolkTraded(int slot) {
@@ -181,7 +259,7 @@ void OwFolkRaidWon(int slot) {
   OwMakePeace(&g_ow.folks, player, g_ow.town.left, g_ow.clock);
   for (int i = 0; i < g_ow.town.count; i++) {
     OwFolk *f = g_ow.town.actors[i].state == kNpcGone ? NULL : OwFolkGet(&g_ow.folks, g_ow.town.left, i);
-    if (f) OwFolkWarm(f, player, 10);
+    OwFolkThankDefender(f, player);
   }
 }
 
