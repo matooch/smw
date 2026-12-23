@@ -16,7 +16,7 @@ static int count, selected, row, key, pad = -1;
 static char name[27], seed[128], draft[128], *field;
 static const char *notice;
 static const char *const modes[] = {"NORMAL", "EASY", "HARD"};
-static const char *const titles[] = {"BIOME", "WORLDS", "NEW WORLD", "WORLD", "RENAME", "MOVE TO TRASH?", "JOIN A FRIEND"};
+static const char *const titles[] = {"SUPER MARIO BIOME", "WORLDS", "NEW WORLD", "WORLD", "RENAME", "MOVE TO TRASH?", "JOIN A FRIEND"};
 static const char letters[] = "ABCDEFGHIJ" "KLMNOPQRST" "UVWXYZ.-_ " "0123456789";
 
 static void Page(enum Page next) {
@@ -128,10 +128,10 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
     UiText(&c, 20, 172, reason ? reason : buf, 36, 1, reason ? Rose : Mint);
   }
   int family = GamepadFamily(IntMax(pad, 0));
-  snprintf(buf, sizeof(buf), "%s %s", pad < 0 ? "ENTER" : GamepadButtonName(family, kGamepadBtn_A), field && pad < 0 ? "DONE" : "SELECT");
+  snprintf(buf, sizeof(buf), "%s %s", pad < 0 ? "ENTER" : GamepadButtonName(family, kGamepadBtn_B), field && pad < 0 ? "DONE" : "SELECT");
   UiText(&c, 20, 196, buf, 16, 1, Mint);
   if (field || page != Home) {
-    snprintf(buf, sizeof(buf), "%s BACK", pad < 0 ? "ESC" : GamepadButtonName(family, kGamepadBtn_B));
+    snprintf(buf, sizeof(buf), "%s BACK", pad < 0 ? "ESC" : GamepadButtonName(family, kGamepadBtn_A));
     UiText(&c, 180, 196, buf, 10, 1, Mint);
   }
 }
@@ -240,8 +240,8 @@ StartAction StartEvent(const SDL_Event *e, int x, int y, GameMenu *m) {
   } else if (e->type == SDL_CONTROLLERBUTTONDOWN) {
     pad = IntMax(0, GamepadLast());
     switch (e->cbutton.button) {
-    case SDL_CONTROLLER_BUTTON_A: k = SDLK_RETURN; break;
-    case SDL_CONTROLLER_BUTTON_B: k = SDLK_ESCAPE; break;
+    case SDL_CONTROLLER_BUTTON_B: k = SDLK_RETURN; break;  // By position, as in the game menu.
+    case SDL_CONTROLLER_BUTTON_A: k = SDLK_ESCAPE; break;
     case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: k = SDLK_PAGEUP; break;
     case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: k = SDLK_PAGEDOWN; break;
     case SDL_CONTROLLER_BUTTON_DPAD_UP: k = SDLK_UP; break;

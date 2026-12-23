@@ -6,7 +6,7 @@ typedef enum StartAction {
 } StartAction;
 
 typedef struct StartScreen {
-  bool enabled, visible, joining;
+  bool enabled, visible, joining, fresh;  // fresh: a new world that has no file yet.
   uint64_t seed;
   unsigned difficulty;
 } StartScreen;

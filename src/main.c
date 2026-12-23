@@ -764,6 +764,7 @@ static void ReturnToStart(const char *message) {
   OwSaveReset();
   OwStoreFree(&g_ow.edits);
   memset(&g_ow, 0, sizeof(g_ow));
+  OwHudReset();
   GameMenuClose(&g_menu);
   g_menu.at_start = true;
   g_menu.tab = g_menu.row = 0;
@@ -794,6 +795,7 @@ static void BeginWorld(StartAction action) {
   }
   g_start.visible = g_menu.at_start = false;
   g_start.joining = joining;
+  g_start.fresh = action == StartCreate;
   g_ow.active = !joining;
   g_ow.seed = joining ? 0 : g_start.seed;
   g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;
@@ -2906,7 +2908,7 @@ error_reading:;
         int bottom = 112 + 26 + 6 * lobby.players;
         if ((mouse_x >= 24 && mouse_x < 232 && mouse_y >= bottom - 16 && mouse_y < bottom) ||
             (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
-            (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B))
+            (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_A))
           ReturnToStart(NULL);
         continue;
       }
@@ -3027,6 +3029,10 @@ error_reading:;
     if (OwInputZoom())
       GameMenuCycleZoom(&g_menu);
     if (g_ow.active)
+      if (g_start.fresh && OwSaveReady()) {  // At once, or a crash leaves an empty folder, listed as damaged.
+        g_start.fresh = false;
+        OwSaveWrite();
+      }
       OwSaveTick();  // Every 5 minutes; the quit save is after the loop.
 
     if (g_coop) {

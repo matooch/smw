@@ -204,8 +204,12 @@ void OwSaveReset(void) {
   g_joiner = g_tried = g_have = g_spawn = g_installed = false;
 }
 
+bool OwSaveReady(void) {
+  return !g_joiner && g_ow.active && g_ow.booted && (misc_game_mode == 20 || (g_ow_zones && OwZonesReady()));
+}
+
 bool OwSaveWrite(void) {
-  if (g_joiner || !g_ow.active || !g_ow.booted || (misc_game_mode != 20 && !(g_ow_zones && OwZonesReady())))
+  if (!OwSaveReady())
     return false;
   static OwSaveData d;
   static OwPend pend[kOwMaxPend];

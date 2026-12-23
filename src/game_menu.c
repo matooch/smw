@@ -308,9 +308,9 @@ bool GameMenuEvent(GameMenu *m, const GameMenuInfo *info, const SDL_Event *event
       case SDL_CONTROLLER_BUTTON_DPAD_DOWN: key = SDLK_DOWN; break;
       case SDL_CONTROLLER_BUTTON_DPAD_LEFT: key = SDLK_LEFT; break;
       case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: key = SDLK_RIGHT; break;
-      case SDL_CONTROLLER_BUTTON_B: key = m->from_start ? SDLK_ESCAPE : SDLK_RETURN; break;
-      case SDL_CONTROLLER_BUTTON_START: key = SDLK_ESCAPE; break;
-      case SDL_CONTROLLER_BUTTON_A: key = m->from_start ? SDLK_RETURN : SDLK_ESCAPE; break;
+      case SDL_CONTROLLER_BUTTON_B: key = SDLK_RETURN; break;  // By position, as on a Nintendo pad: right is yes, bottom is back.
+      case SDL_CONTROLLER_BUTTON_START:
+      case SDL_CONTROLLER_BUTTON_A: key = SDLK_ESCAPE; break;
       case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: SetTab(m, m->tab - 1); break;
       case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: SetTab(m, m->tab + 1); break;
       }
@@ -463,9 +463,9 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
   Fill(&c, 162, 10, 84, 14, Ink);
   int pad = GamepadLast(), family = pad < 0 ? 0 : GamepadFamily(pad);
   char resume[16], select[48];
-  snprintf(resume, sizeof(resume), "%s %s", pad < 0 ? "ESC /" : GamepadButtonName(family, m->from_start ? kGamepadBtn_B : kGamepadBtn_A), m->at_start ? "BACK" : "RESUME");
+  snprintf(resume, sizeof(resume), "%s %s", pad < 0 ? "ESC /" : GamepadButtonName(family, kGamepadBtn_A), m->at_start ? "BACK" : "RESUME");
   snprintf(select, sizeof(select), "%s %s pages   %s select", GamepadButtonName(family, kGamepadBtn_L1),
-           GamepadButtonName(family, kGamepadBtn_R1), GamepadButtonName(family, m->from_start ? kGamepadBtn_A : kGamepadBtn_B));
+           GamepadButtonName(family, kGamepadBtn_R1), GamepadButtonName(family, kGamepadBtn_B));
   UiText(&c, 168, 14, resume, 12, 1, Mint);
   for (int i = 0; i < kTabCount; i++) {
     int x = 10 + i * 48;
@@ -574,7 +574,7 @@ void GameMenuDrawLobby(const GameMenu *m, uint8 *pixels, int pitch, int width, i
   }
   static const char kLeave[] = " TO LEAVE";
   const char *leave = !m->from_start ? Hint(m, 7, "B") : GamepadLast() < 0 ? "ESC" :
-      GamepadButtonName(GamepadFamily(GamepadLast()), kGamepadBtn_B);
+      GamepadButtonName(GamepadFamily(GamepadLast()), kGamepadBtn_A);
   int x = 128 - 3 * (int)(strlen(leave) + strlen(kLeave));
   UiText(&c, x, top + h - 12, leave, 10, 1, 0xffffcc73);
   UiText(&c, x + 6 * (int)strlen(leave), top + h - 12, kLeave, 20, 1, 0xff7d8590);
