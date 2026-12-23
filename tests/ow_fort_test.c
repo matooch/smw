@@ -281,22 +281,42 @@ static void Old(void) {
   // Someone has dug below the village: the castle moves over, and the others stay.
   OwFortSite castle = *OwFortSiteAt(seed, kFortCastle);
   g_dug_x = castle.x + 90, g_dug_y = castle.y + 20;
-  place[kFortCastle] = OwFortChoose(seed, kFortCastle, Dug);
+  place[kFortCastle] = OwFortChoose(seed, kFortCastle, Dug, false);
   CHECK(OwFortSetPlaces(place));
   OwWorldForget();
   CHECK(OwFortSiteAt(seed, kFortCastle)->x != castle.x && OwFortSiteAt(seed, 1)->x == first.x);
   CHECK(!Dug(OwFortSiteAt(seed, kFortCastle)->x - 8, castle.y - 7, OwFortSiteAt(seed, kFortCastle)->x + 179, castle.y + 29));
   g_dug_x = first.x + 30, g_dug_y = first.y + 15;
-  place[0] = OwFortChoose(seed, 0, Dug);
-  CHECK(place[0] == OwFortChoose(seed, 0, NULL));
-  int n = OwFortChoose(seed, 1, NULL);
-  place[1] = OwFortChoose(seed, 1, Dug);
+  place[0] = OwFortChoose(seed, 0, Dug, false);
+  CHECK(place[0] == OwFortChoose(seed, 0, NULL, false));
+  int n = OwFortChoose(seed, 1, NULL, false);
+  place[1] = OwFortChoose(seed, 1, Dug, false);
   CHECK(place[1] > n && OwFortSetPlaces(place) && !OwFortSetPlaces(place));
   OwWorldForget();
   CHECK(!OwFortAt(seed, g_dug_x, g_dug_y, &(int){0}, &(int){0}));
   Place(), Spore();
-  place[1] = OwFortChoose(seed, 1, Everywhere);  // Nowhere is free: the least.
+  place[1] = OwFortChoose(seed, 1, Everywhere, false);  // Nowhere is free: the least.
   CHECK(place[1] >= 1 && place[1] <= kFortPlaces);
+  OwFortSetPlaces((uint16_t[kFortMax]){0}), OwWorldForget();
+}
+
+// A new world: the strongholds at their distances from the first village, clear of each other and with the castle under it.
+static void Village(void) {
+  static const int far[] = {350, 600, 900, 0, 1300, 1700, 2200};
+  uint16_t place[kFortMax] = {0};
+  int start = OwNearestVillageStart(seed, 16);
+  for (int f = 0; f < OwFortCount(); f++) {
+    place[f] = OwFortChoose(seed, f, NULL, true);
+    CHECK(place[f] > kFortPlaces && place[f] <= 2 * kFortPlaces);
+    OwFortSetPlaces(place);
+    if (f < 7 && far[f]) CHECK(abs(OwFortSiteAt(seed, f)->x - start) <= far[f] + 40);
+  }
+  CHECK(abs(OwFortSiteAt(seed, kFortCastle)->x - start) <= 16);
+  for (int a = 0; a < 7; a++)
+    for (int b = 0; b < a; b++) {
+      const OwFortSite *p = OwFortSiteAt(seed, a), *q = OwFortSiteAt(seed, b);
+      CHECK(abs(p->left - q->left) >= 80 || abs(p->top - q->top) >= 60 || a == 3 || b == 3);
+    }
   OwFortSetPlaces((uint16_t[kFortMax]){0}), OwWorldForget();
 }
 
@@ -874,7 +894,7 @@ static void Again(void) {
 }
 
 int main(void) {
-  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Citadel(), Castle(), Old();
+  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Citadel(), Castle(), Old(), Village();
   seed = 1234;
   Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Citadel(), Castle();
   Rooms();

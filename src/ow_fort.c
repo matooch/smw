@@ -60,10 +60,10 @@ static OwFortSite CastleCandidate(uint64_t seed, int i) {
 enum { kTowerGap = 12, kTowerTries = 10, kStalkLeft = 13 };  // Air under the tower; candidates in one region; the beanstalk's left edge.
 
 // The nearest regions first, on its own side and then the other, each with places around its middle.
-static OwFortSite TowerCandidate(uint64_t seed, int f, int side, int i) {
+static OwFortSite TowerCandidate(uint64_t seed, int f, int side, int i, int start) {
   const OwFortDef *d = &kOwForts[f];
   int k = i / kTowerTries, j = i % kTowerTries;
-  int region = OwSurfaceRegion(seed, kStart) + (k & 1 ? -side : side) * (1 + k / 2);
+  int region = OwSurfaceRegion(seed, start) + (k & 1 ? -side : side) * (1 + k / 2);
   OwFortSite s = {.x = region * 600 + 300 + (j & 1 ? -24 : 24) * ((j + 1) / 2) - d->w / 2, .y = kOwWorld2H, .biome = kBiomeIdSky};
   for (int x = s.x - kStalkLeft; x < s.x + d->w; x++) {
     int top = OwSurface2(seed, x) - kTowerGap - d->h;
@@ -75,8 +75,8 @@ static OwFortSite TowerCandidate(uint64_t seed, int f, int side, int i) {
 }
 
 // Sky all around, and no village under it.
-static bool TowerFits(uint64_t seed, const OwFortSite *s, int w) {
-  int left, middle = s->x + w / 2 - kStart;
+static bool TowerFits(uint64_t seed, const OwFortSite *s, int w, int start) {
+  int left, middle = s->x + w / 2 - start;
   if (middle < kPlace[4].min && middle > -kPlace[4].min)
     return false;
   for (int x = s->x - kStalkLeft - 12; x < s->x + w + 12; x++)
@@ -101,16 +101,20 @@ const char *OwFortNews(int number) { return Known(number) ? kPlace[number].news 
 // Memoize only pure results, as in ow_village.c.
 static struct { OwFortSite site[kFortCount]; uint16_t place[kFortMax]; uint64_t seed; bool valid; } g_sites;
 
+// What candidate i's distances are counted from.
+static int Start(uint64_t seed, int i) { return i < kFortPlaces ? kStart : OwNearestVillageStart(seed, kStart); }
+
 // Candidate i: this side, the other side, then this side in a kingdom region: at most 80 of 600 columns are a village there.
 static OwFortSite Candidate(uint64_t seed, int f, int i) {
-  int n = kOwForts[f].number;
+  int n = kOwForts[f].number, start = Start(seed, i);
+  i %= kFortPlaces;
   if (n == kOwCastle)
     return CastleCandidate(seed, i);
   int side = (OwHash3(seed + 82, 0, 0) & 1 ? 1 : -1) * kPlace[n].side;
   if (kPlace[n].tower)
-    return TowerCandidate(seed, f, side, i);
+    return TowerCandidate(seed, f, side, i, start);
   int d = kPlace[n].min + (int)(OwHash3(seed + 82, n, i) % (uint32_t)(kPlace[n].max - kPlace[n].min + 1));
-  OwFortSite s = {.left = kStart + (i / 200 == 1 ? -side : side) * d - kOwBiomePocketW / 2, .top = kPlace[n].top, .biome = kPlace[n].biome};
+  OwFortSite s = {.left = start + (i / 200 == 1 ? -side : side) * d - kOwBiomePocketW / 2, .top = kPlace[n].top, .biome = kPlace[n].biome};
   s.x = s.left + kSheet, s.y = s.top + kSheetTop;
   s.stump = s.x - 5;
   return s;
@@ -127,8 +131,8 @@ static bool Fits(uint64_t seed, int f, int i, const OwFortSite *s) {
       return false;
   }
   if (kPlace[kOwForts[f].number].tower)
-    return TowerFits(seed, s, kOwForts[f].w);
-  return !kPlace[kOwForts[f].number].stump || StumpFits(seed, s->stump, i < 400);
+    return TowerFits(seed, s, kOwForts[f].w, Start(seed, i));
+  return !kPlace[kOwForts[f].number].stump || StumpFits(seed, s->stump, i % kFortPlaces < 400);
 }
 
 const OwFortSite *OwFortSiteAt(uint64_t seed, int f) {
@@ -158,10 +162,10 @@ bool OwFortSetPlaces(const uint16_t place[kFortMax]) {
 
 static int Floor(int v, int step) { return v / step * step - (v % step < 0 ? step : 0); }
 
-int OwFortChoose(uint64_t seed, int f, int (*edits)(int x0, int y0, int x1, int y1)) {
-  int best = 0, least = 0;
+int OwFortChoose(uint64_t seed, int f, int (*edits)(int x0, int y0, int x1, int y1), bool village) {
+  int best = 0, least = 0, first = village ? kFortPlaces : 0;
   OwFortSiteAt(seed, 0);  // The ones before it are in g_sites.
-  for (int i = 0; i < kFortPlaces; i++) {
+  for (int i = first; i < first + kFortPlaces; i++) {
     OwFortSite s = Candidate(seed, f, i);
     if (!Fits(seed, f, i, &s))
       continue;
@@ -181,7 +185,7 @@ int OwFortChoose(uint64_t seed, int f, int (*edits)(int x0, int y0, int x1, int 
     if (!least)
       break;
   }
-  return best ? best : 1;
+  return best ? best : first + 1;
 }
 
 const OwFortSite *OwFortRect(uint64_t seed, int x, int y) {

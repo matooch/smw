@@ -280,6 +280,21 @@ void OwBoot(void) {
   if (getenv("SMW_OW_X0"))
     g_ow.window_x0 = (int32_t)(strtol(getenv("SMW_OW_X0"), NULL, 10) & ~(long)(kOwRebaseCols - 1));
   g_ow.spawn_x = g_ow.window_x0 + 16;
+  // Players start beside the first village with 3 berries, and the strongholds stand around it. A saved world replaces all of this.
+  // The debug scripts keep the old start at column 16. SMW_OW_START=1 or 0 (debug) chooses for them.
+  if (getenv("SMW_OW_START") ? atoi(getenv("SMW_OW_START")) : !script) {
+    for (int f = 0; f < OwFortCount(); f++) {
+      g_ow.forts.place[f] = OwFortChoose(g_ow.seed, f, NULL, true);
+      OwFortSetPlaces(g_ow.forts.place);
+    }
+    OwWorldForget();
+    for (int p = 0; p < 4; p++)
+      for (int i = 0; i < 3; i++) OwInvAdd(&g_ow.inv[p], 110);
+    if (!getenv("SMW_OW_X0")) {
+      g_ow.spawn_x = OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, 16)).left - 2;
+      g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+    }
+  }
   bool settle = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 19;
   OwVillage outpost = {0};
   if (getenv("SMW_OW_FINDOUTPOST") && atoi(getenv("SMW_OW_FINDOUTPOST")))

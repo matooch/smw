@@ -788,7 +788,7 @@ static int EditsIn(int x0, int y0, int x1, int y1) {
 void OwFortBoot(void) {
   for (int f = 0; f < OwFortCount(); f++) {
     if (!g_ow.forts.place[f])
-      g_ow.forts.place[f] = OwFortChoose(g_ow.seed, f, EditsIn);
+      g_ow.forts.place[f] = OwFortChoose(g_ow.seed, f, EditsIn, false);
     if (OwFortSetPlaces(g_ow.forts.place))
       OwWorldForget();
     if (Log())

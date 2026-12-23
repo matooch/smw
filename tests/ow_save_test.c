@@ -77,7 +77,7 @@ int main(void) {
 	OwFortTick(&a.forts, 1);  // Room 5 is in use, with room 4 still to be tidied up.
 	a.forts.man[0] = (OwFortMan){0};
 	a.forts.key[2] = 1;
-	a.forts.place[0] = 7, a.forts.place[1] = 600;
+	a.forts.place[0] = 7, a.forts.place[1] = 1200;
 	size_t mask_bytes = 2 + 4 + 2 * kOwMaskBytes;
 	// Ticket 160: a dead villager in a house that lost one before, a friend, and a village at odds with player 1.
 	a.folks.rec[0] = (OwFolk){.left = v.left, .home = 1, .used = 1, .gen = 1, .died = 29001, .grudge = 2, .points = {4, 0, 100, 1}};
@@ -285,7 +285,7 @@ int main(void) {
 	// A place must be one of the candidates, and only a stronghold that exists has one.
 	for (int bad = 0; bad < 2; bad++) {
 		memcpy(again, buf, n);
-		again[n - tail - kFortPlaceBytes + (bad ? 2 * kFortMax - 1 : 1)] = 3;
+		again[n - tail - kFortPlaceBytes + (bad ? 2 * kFortMax - 1 : 1)] = 5;
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}
@@ -295,7 +295,7 @@ int main(void) {
 	buf[5] = 21;
 	SetChecksum(buf, n);
 	CHECK(!OwSaveParse(buf, n, 1234, &b));
-	CHECK(b.forts.place[0] == OwFortChoose(1234, 0, NULL) && !b.forts.place[1] && b.inv[2].acc[1] == kOwItemHeavyBoots && b.key_clock == 777 && b.nregions == 2);
+	CHECK(b.forts.place[0] == OwFortChoose(1234, 0, NULL, false) && !b.forts.place[1] && b.inv[2].acc[1] == kOwItemHeavyBoots && b.key_clock == 777 && b.nregions == 2);
 	OwSaveFree(&b);
 	// Accessories must be accessories, and not two of a kind.
 	for (int bad = 0; bad < 2; bad++) {

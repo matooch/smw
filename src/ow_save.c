@@ -428,9 +428,9 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 20 && !OwFortGet(&out->forts, in + forts))
     return "bad stronghold";
   if (in[5] == 20 || in[5] == 21)
-    out->forts.place[0] = OwFortChoose(seed, 0, NULL);
+    out->forts.place[0] = OwFortChoose(seed, 0, NULL, false);
   for (int i = 0; in[5] >= 22 && i < kFortMax; i++)
-    if ((out->forts.place[i] = Get(in + places + 2 * i, 2)) > (i < OwFortCount() ? kFortPlaces : 0))
+    if ((out->forts.place[i] = Get(in + places + 2 * i, 2)) > (i < OwFortCount() ? 2 * kFortPlaces : 0))
       return "bad stronghold place";
   if (in[5] >= 14) {
     const uint8_t *q = in + story;

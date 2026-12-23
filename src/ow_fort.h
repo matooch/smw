@@ -116,7 +116,8 @@ typedef struct OwFortSite {
 const OwFortSite *OwFortSiteAt(uint64_t seed, int f);
 // The place (OwForts.place) for a world without one: the first where edits() finds nothing in the area whose terrain the
 // stronghold changes, else the one with the least. NULL: a world without edits.
-int OwFortChoose(uint64_t seed, int f, int (*edits)(int x0, int y0, int x1, int y1));
+// `village`: around the first village, where a new world's players start, instead of column 16.
+int OwFortChoose(uint64_t seed, int f, int (*edits)(int x0, int y0, int x1, int y1), bool village);
 // The world's places, for every function here that takes a seed. True if they changed: what the generator made is stale.
 bool OwFortSetPlaces(const uint16_t place[kFortMax]);
 // The forced biome's rectangle at (x, y), or NULL. The tower and the castle have none.
@@ -192,7 +193,7 @@ bool OwFortBossBeaten(OwForts *s, int f);  // Finishes the boss's room; its way 
 unsigned OwFortTick(OwForts *s, int players);
 
 // The saved part, little-endian and of fixed size (version 18 of the world file).
-enum { kFortPlaceBytes = 2 * kFortMax, kFortPlaces = 600 };  // Saved apart from the rest since version 22.
+enum { kFortPlaceBytes = 2 * kFortMax, kFortPlaces = 600 };  // Saved apart from the rest since version 22. Places 601 to 1200: the same candidates around the first village.
 enum { kFortSaveBytes = kFortMax * 8 + kFortUses * 32 + 4 };
 void OwFortPut(const OwForts *s, uint8_t *p);
 bool OwFortGet(OwForts *s, const uint8_t *p);  // False if a value cannot be right.
