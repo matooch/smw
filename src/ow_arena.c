@@ -202,8 +202,9 @@ void OwArenaStep(void) {
 bool OwArenaFell(int slot) {
   OwHp *hp = &g_ow.hp[slot];
   if (!OwBossShield(slot) && (OwBossAlive(Fight()) >> OwZonePlayer(slot) & 1)) {
-    if (hp->hp <= kFallHp) return false;  // Also a death by damage: HP is 0 then.
-    hp->hp -= kFallHp;
+    int cost = OwWears(&g_ow.inv[slot], kOwItemEmberCloak) ? 0 : kFallHp;
+    if (hp->hp <= cost) return false;  // Also a death by damage: HP is 0 then.
+    hp->hp -= cost;
   } else if (!hp->hp) {
     OwHpFill(hp);  // Hurt after the fight ended, on the way out.
   }
@@ -290,7 +291,7 @@ static void WendyRoom(void) {  // For the loaded player.
     DamagePlayer_Hurt();
     g_ring_hits = false;
   }
-  if (feet <= top + 2 || player_current_state) return;
+  if (feet <= top + 2 || player_current_state || OwWears(&g_ow.inv[SmwPlayerCtxLoaded()], kOwItemEmberCloak)) return;
   int pipe = PipeAt(IntMax(0, IntMin(kPipes - 1, (x - kPipeX + kPipeStep / 2) / kPipeStep)));
   OwPlayerBurnt(kFallHp);
   if (player_current_state) return;

@@ -142,8 +142,8 @@ L...........s.
 ##############
 end
 
-room 7 at 0,15 8x15 "Lantern"
-  Z gate                   # shut until Wendy moves in; the rock below is her vault's
+room 7 at 0,15 8x7 "Lantern"
+  Z gate                   # to Wendy, in an arena of her own; after her, on to the vault
   P lantern
   C chest supply
   e exit
@@ -155,12 +155,18 @@ map
 #Z.....#
 #ZP.Ce.#
 ########
+end
+
+room 8 at 0,22 8x8 "Vault"
+  S chest reward
+  H pipe
+map
 ########
-########
-########
-########
-########
-########
-########
+#......#
+#......#
+#......#
+#......#
+#......#
+#S...H.#
 ########
 end

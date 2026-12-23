@@ -391,6 +391,13 @@ void OwBoot(void) {
     g_ow.window_y0 = OwStartY0(g_ow.seed, g_ow.spawn_x);
     printf("ow village: left edge %d, column %d in the window\n", g_ow.spawn_x + 2, g_ow.spawn_x + 2 - g_ow.window_x0);
   }
+  if (script >= 180 && script <= 182) {  // Ticket 087f: a pool of lava, and an ember cloak for everyone but the second player.
+    for (int i = -12; i <= 32; i++)
+      for (int j = 4; j < 22; j++)
+        OwStoreSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, j < 16 ? kMatAir : i >= 5 && i <= 20 && j < 19 ? kMatLava : kMatStone);
+    for (int p = 0; p < 4; p++)
+      if (p != 1) g_ow.inv[p].acc[0] = kOwItemEmberCloak;
+  }
   if (script >= 145 && script <= 147) {  // Ticket 087d, for a wide glove: things people made, ores and stone to the right, soils to the left. 146: at the world's top, 147: at its bottom.
     static const uint8_t kWall[3][7] = {  // The last three rows above the floor, columns -4 to -2 and 2 to 4.
       {kMatFurnace, kMatSand, kMatGlass, 0, kMatChest, kMatStone, kMatNova},
@@ -1223,7 +1230,7 @@ void OwPlayerInput(int p) {
   if (blow)
     OwPlayerHurt(blow);
   // Lava bypasses armor and burns twice a second.
-  if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + 28) >> 4) == kOwLava && !timer_player_hurt) {
+  if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + 28) >> 4) == kOwLava && !timer_player_hurt && !OwWears(&g_ow.inv[p], kOwItemEmberCloak)) {
     OwPlayerBurnt(2);
     if (timer_player_hurt)
       timer_player_hurt = 30;
@@ -1425,8 +1432,12 @@ void OwPlayerInput(int p) {
       if (in->cell && in->cell <= kOwSlots + kOwGearCells)  // The gear cells come after the slots.
         v->cursor = in->cell - 1;
       OwInvCursor(v, (press & 1) - (press >> 1 & 1), (press >> 2 & 1) - (press >> 3 & 1));
-      if (confirm)
+      if (confirm) {
+        bool cloak = OwWears(v, kOwItemEmberCloak);
         OwInvPick(v);
+        if (cloak && !OwWears(v, kOwItemEmberCloak) && OwOnLava(p))
+          timer_player_hurt = 127;  // Time to get out, or to put it on again.
+      }
     }
     if (io_controller_press2 & 0x80)
       v->open = 0, v->quiet = 1;
