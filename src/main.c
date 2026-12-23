@@ -1522,7 +1522,7 @@ static bool OwScriptPad(uint32 *pad) {
   bool mouse = getenv("SMW_OW_MOUSE") != NULL;  // Scripts 18 and 27: the lists by mouse.
   if (script == 34 || script == 35)  // SMW_OW_BOSS=1: win with stomps only; 35 loses the first fight on purpose.
     return OwBossScript(script, pad);
-  if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83) || (script >= 100 && script <= 106))  // SMW_OW_ARENA; see OwArenaScript.
+  if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83) || (script >= 100 && script <= 106) || script == 140)  // SMW_OW_ARENA; see OwArenaScript.
     return OwArenaScript(script, tick, pad);
   if (script == 167) {  // Drop one and later a stack. Local co-op sends the walk to controller two below.
     bool join = g_coop && CoopLocalPlayer(g_coop);

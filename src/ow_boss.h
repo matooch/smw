@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 enum { kOwBossSlots = 4, kOwBossShots = 8, kOwBossSpots = 8 };
-enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossKinds };
+enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossLarry, kOwBossKinds };
 
 enum {
   kBossCountdown, kBossWipe, kBossIntro, kBossWalk, kBossCrouch, kBossLeap, kBossLand, kBossStun, kBossTremble,
@@ -52,7 +52,7 @@ typedef struct OwBoss {
   OwBossBody body[2];
   int32_t px[4], py[4];    // Every player: centre and feet, px from the arena's left wall and floor.
   OwBossShot shot[kOwBossShots];
-  int16_t spot[kOwBossSpots];  // Wendy: 0 = frames into the tide, 1 = its length.
+  int16_t spot[kOwBossSpots];  // Wendy: 0 = frames into the tide, 1 = its length. Larry: see ow_arena.c.
   uint16_t timer, attacks;  // Frames into the state (counts up); attacks so far.
   uint16_t hp, hp_max;
   uint16_t bomb_wait;

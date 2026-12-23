@@ -28,6 +28,13 @@ bool OwArenaPlatform(int x, int y);
 bool OwArenaIggyClimbs(uint8_t k);  // He is climbing back: the game must not move him.
 bool OwArenaIggyThrows(uint8_t k);  // Counts up to his next throw.
 void OwArenaIggy(uint8_t k, int x, int y);  // After his move: the edge and the players. Takes the place of the game's own check.
+// Larry's drawbridge (084h): Iggy's room and code, with a tilt of its own after his first fall.
+bool OwArenaTilt(void);        // Each frame. False: the game's own tilt.
+int OwArenaHop(void);          // How high he is in the jump before his stomp.
+bool OwArenaTwoBalls(void);
+bool OwArenaBridge(void);      // Drawing: it is his room.
+int OwArenaBroken(int *fall);  // Drawing: the side whose chain has snapped, -1, 1 or 0; how far its lower end has dropped, 0 = gone.
+int OwArenaHolds(int *x);      // Drawing: the balls over his head; x on the level bridge.
 // Morton's hall (084e), also Roy's and Ludwig's kind of room. k is his sprite slot. The game's own code walks, falls and dies.
 bool OwArenaHallHolds(uint8_t k);     // Morton, Roy: stands still or shakes, or a move the stock code doesn't have. True: skip it.
 bool OwArenaHallDrops(uint8_t k);     // On the ceiling: someone is below, so the warning starts.

@@ -8920,6 +8920,8 @@ void Spr029_KoopaKid_IggyLarry(uint8 k) {  // 01faf5
     spr_table1602[k] = kSpr029_KoopaKid_IggyLarry_WalkingAnimationFrames[(spr_table1570[k] >> 2) & 0xF];
   }
   pt = Spr029_KoopaKid_IggyLarry_01FD50(k);
+  if (g_ow.arena)
+    pt.y -= OwArenaHop();
 
   Spr029_KoopaKid_IggyLarry_01FC62(k, pt);
 LABEL_35:;
@@ -8943,7 +8945,7 @@ LABEL_35:;
     if (v6) {
       uint8 v7 = spr_decrementing_table1564[k];
       spr_table1602[k] = kSpr029_KoopaKid_IggyLarry_ThrowingAnimationFrames[v6 >> 3];
-      if (v7 == 40 && !flag_sprites_locked)
+      if ((v7 == 40 || (g_ow.arena && v7 == 10 && OwArenaTwoBalls())) && !flag_sprites_locked)
         Spr029_KoopaKid_IggyLarry_ThrowBall(k, pt);
     }
     Spr029_KoopaKid_IggyLarry_Draw(k, pt);
