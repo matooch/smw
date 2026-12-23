@@ -25,6 +25,7 @@
 #include "ow_map.h"
 #include "ow_story.h"
 #include "ow_boss.h"
+#include "ow_yoshi.h"
 
 typedef struct OwSwing {
   uint8_t item, left;  // Latch the starting tool through hotbar changes.
@@ -93,6 +94,7 @@ typedef struct OwState {
   OwWellMenu well_menu[4];
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).
+  OwYoshis yoshis;          // Every Yoshi: eggs, babies, the grown and the dead (ticket 171a). Shared by the zones.
   OwRaider raider[12];
   int32_t raid_left;
   OwTown town;              // Residents of the village intersecting this zone.

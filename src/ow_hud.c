@@ -18,10 +18,12 @@
 #include "ow_inv.h"
 #include "ow_input.h"
 #include "ow_trade.h"
+#include "ow_egg.h"
 #include "ow_items.h"
 #include "ow_rng.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_yoshi_game.h"
 #include "ow_zones.h"
 #include "common_rtl.h"
 #include "snes/ppu.h"
@@ -80,6 +82,7 @@ static void Number(const Canvas *c, int x, int y, int n, uint32_t color) {
 }
 
 static uint32_t DimColor(uint32_t col);
+static void Emote(const Canvas *c, int x, int y, int emote);
 
 // Original silver chevron, shared between the icon and the spinning projectile.
 static void Boomerang(const Canvas *c, int x, int y, int phase) {
@@ -439,13 +442,15 @@ static void DialogueBox(const Canvas *c, int player, int y) {
     if (fort == OwFortCount() || !OwFortHoused(fort)) line = kOwUnbuiltLine, fort = 0;
   }
   const OwFortSite *site = OwFortSiteAt(g_ow.seed, fort);
-  int way = site->stump - (town->left + npc->x / 16);
+  int way = site->stump - (town->left + npc->x / 16), egg_x, egg_y;
+  bool egg = line == kOwEggLine && OwEggChest(g_ow.seed, &egg_x, &egg_y);
+  if (egg) way = egg_x - (town->left + npc->x / 16);
   OwTalkFill(text, sizeof(text), OwTalkText(line), &(OwTalkWords){
     place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], OwItem(who.likes)->name, OwItem(who.dislikes)->name,
-    line == kOwFortLine ? IntMax((abs(way) + 25) / 50 * 50, 50)
+    line == kOwFortLine || egg ? IntMax((abs(way) + 25) / 50 * 50, 50)
                         : OwFine(&g_ow.folks, player, town->left, __builtin_popcount(g_ow.story.keys[player])),
     line == kOwUnbuiltLine ? planned[number] : OwFortName(OwFortDefAt(fort)->number), way < 0 ? "left" : "right",
-    site->y < site->ground ? "in the sky" : site->top < 230 ? "near the top" : site->top < 340 ? "halfway down" : "very deep"});
+    egg ? egg_y < 160 ? "not very deep" : "down deep" : site->y < site->ground ? "in the sky" : site->top < 230 ? "near the top" : site->top < 340 ? "halfway down" : "very deep"});
   char label[] = "P1";
   label[1] += player;
   Text(c, 29, y + 6, label, 0xffffd23f);
@@ -1107,6 +1112,30 @@ void OwMapDraw(uint8_t *pixels, int pitch, int width, int scale, int local, int 
   }
 }
 
+// Ticket 171a: what a Yoshi feels, and the berry a hungry one thinks of while someone is near.
+static void DrawYoshiMoods(const Canvas *c) {
+  if (g_ow.arena || misc_game_mode != 20) return;
+  for (int i = 0; i < kYoshiMax; i++) {
+    const OwYoshi *a = &g_ow.yoshis.rec[i];
+    if (!OwYoshiAlive(a) || a->stage == kYoshiEgg || a->place == kYoshiRidden) continue;
+    int64_t wx = (int64_t)a->x - (int64_t)g_ow.window_x0 * 16;
+    int x = (int)wx - (int16)mirror_current_layer1_xpos;
+    int y = a->y - g_ow.window_y0 * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y) - (a->stage == kYoshiBaby ? 16 : 32);
+    if (wx < 0 || wx >= kOwWindowW * 16 || x < -200 || x > 456 || y < -32 || y > 256) continue;
+    bool near = false;
+    for (int p = 0; p < OwZoneSlots(); p++)
+      near |= abs((int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 - (int)wx) < 100;
+    if (a->emote_left) {
+      Emote(c, x - 3, y - 11 - (a->emote_left >> 3 & 1), a->emote);
+    } else if (near && OwYoshiWantsFood(a, g_ow.clock)) {
+      Fill(c, x - 8, y - 21, 16, 18, 0xff10141c), Fill(c, x - 9, y - 20, 18, 16, 0xff10141c);
+      Fill(c, x - 8, y - 20, 16, 16, 0xfff4ecd8);
+      Fill(c, x - 1, y - 4, 3, 2, 0xfff4ecd8);
+      Icon(c, x - 8, y - 20, 110, false);
+    }
+  }
+}
+
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
   DrawWells(&world);
@@ -1117,6 +1146,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   DrawBuried(&world);
   DrawBombs(&world);
   DrawSumoFire(&world);
+  DrawYoshiMoods(&world);
   if (count > 4)
     count = 4;
   g_hud_width = width, g_hud_first = first, g_hud_count = count;
@@ -1173,6 +1203,9 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     if (!g_ow_zones || OwZonePlayer(i) == OwZoneLocalPlayer()) {
       BossHud(&c, OwBossShown(OwZonePlayer(i)));
       FortHud(&c, OwZonePlayer(i));
+      uint32_t color;
+      const char *note = OwYoshiNoteText(OwZonePlayer(i), &color);
+      if (note) Banner(&c, 30, note, color);
       break;
     }
   for (int k = 0; k < 12; k++) {

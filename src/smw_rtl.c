@@ -9,6 +9,7 @@
 #include "variables.h"
 #include <limits.h>
 #include "ow_arena.h"
+#include "ow_yoshi_game.h"
 #include <time.h>
 #include "common_cpu_infra.h"
 #include "consts.h"
@@ -565,7 +566,7 @@ static void SmwBubblePlayer(int p, bool keep) {
                      .bubble_x = x * kLocalActorScale, .bubble_feet = feet * kLocalActorScale};
   // The slot is claimed each frame (stray flag = last frame's claim), so either may be the current one.
   uint8 yoshi = CTX8(p, sprites_yoshi_slot_index) ? CTX8(p, sprites_yoshi_slot_index) : CTX8(p, yoshi_stray_yoshi_flag);
-  if (keep && CTX8(p, player_riding_yoshi_flag) && yoshi) {
+  if (keep && !g_ow.active && CTX8(p, player_riding_yoshi_flag) && yoshi) {  // In the open world it waits where it is.
     // Yoshi waits with the rider and comes back with them.
     cp->had_yoshi = true;
     cp->yoshi_color = spr_table15f6[yoshi - 1];
@@ -1823,6 +1824,7 @@ static void SmwDrawCoopActorsLine(Ppu *ppu, int y, uint8 *dest, const CoopSprite
   uint32 *line = (uint32 *)dest + ppu->renderOrigin;
   if (g_ow.active) SmwDrawTownLine(ppu, line, y);
   if (g_ow.active) OwBossDrawLine(ppu, line, y);
+  if (g_ow.active) OwYoshiDrawLine(ppu, line, y);
   for (int i = 0; i < count; ++i) {
     const CoopSprite *s = &sprites[i];
     if (s->bubble)
@@ -2164,7 +2166,7 @@ void SmwDrawPpuFrame(void) {
   bool wide_smasher = wide_level && misc_level_tileset_setting == 1 && misc_level_layer3_settings == 2;
   CoopSprite coop_sprites[kSmwMaxPlayers];
   int coop_count = !g_ppu_skip_draw && SmwLocalCoopRoom() ? SmwPrepareCoopSprites(coop_sprites) : 0;
-  bool draw_actors = coop_count || (!g_ppu_skip_draw && g_ow.active && (g_ow.town.count || OwBossDrawn()));
+  bool draw_actors = coop_count || (!g_ppu_skip_draw && g_ow.active && (g_ow.town.count || OwBossDrawn() || g_ow.yoshis.last_id));
   for (int i = 0; i <= 224; i++) {
     if (wide_tide) {
       // The HUD uses Layer 3 with scroll zero. The level IRQ switches to the tide,

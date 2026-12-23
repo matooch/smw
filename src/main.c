@@ -44,6 +44,7 @@
 #include "ow_clock.h"
 #include "ow_gen2.h"
 #include "ow_tint.h"
+#include "ow_yoshi_game.h"
 #include "variables.h"
 #include "util.h"
 #include "smw_spc_player.h"
@@ -1561,11 +1562,15 @@ static bool OwScriptPad(uint32 *pad) {
     return OwBossScript(script, pad);
   if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83) || (script >= 100 && script <= 106) || script == 140)  // SMW_OW_ARENA; see OwArenaScript.
     return OwArenaScript(script, tick, pad);
-  if (script == 172) {  // Map, pan east, pin, zoom twice, close and continue walking.
+  if (script == 185) {  // Map, pan east, pin, zoom twice, close and continue walking.
     unsigned t = tick % 900;
     *pad = t == 320 || t == 510 ? kPadMap : t >= 335 && t < 353 ? 0x80 :
            t == 355 ? 1 : t == 380 || t == 440 ? kPadSlot :
            t >= 520 || (tick > 900 && t < 310) ? 0x82 | (t % 55 < 16) : 0;
+    return true;
+  }
+  if (script >= 170 && script <= 179) {
+    OwYoshiScript(script, pad);
     return true;
   }
   if (script == 167) {  // Drop one and later a stack. Local co-op sends the walk to controller two below.
@@ -2658,7 +2663,7 @@ error_reading:;
       if (g_simultaneous_coop && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 167)
         inputs <<= 12;
       ow[0] = OwScriptRecord(script_pad);
-      if (g_simultaneous_coop && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 172) {
+      if (g_simultaneous_coop && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 185) {
         // Walk apart after closing, so the second opening exercises separate zones.
         uint32 other = (inputs & 2) ? (inputs & ~0x80u) | 0x40 : inputs;
         inputs |= other << 12;

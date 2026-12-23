@@ -236,6 +236,7 @@ static int BlockRun(OwTerrainCellFn cell, int id, int wx, int wy, int n, uint32_
     [kMatBed] = kBlockBed, [kMatChest] = kBlockChest, [kMatVillageBench] = kBlockBench,
     [kMatStoneBrick] = kBlockStoneBrick, [kMatFence] = kBlockFence, [kMatLamp] = kBlockLamp, [kMatSign] = kBlockSign,
     [kMatRope] = kBlockRope, [kMatAnvil] = kBlockAnvil, [kMatPot] = kBlockPot, [kMatCharmTable] = kBlockCharmTable,
+    [kMatTrough] = kBlockTrough, [kMatNest] = kBlockNest,
   };
   if ((unsigned)id >= sizeof(art) || !art[id])
     return 0;
