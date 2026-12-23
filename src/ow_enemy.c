@@ -112,6 +112,7 @@ static void OwEnemyToolHit(uint8_t k, int damage, int player) {
   if (!g_ow.active || k >= kNormalSlots || spr_current_status[k] != 8 || !OwEnemyBySprite(spr_spriteid[k]))
     return;
   uint8_t id = spr_spriteid[k];
+  if (player >= 0 && OwGhost(id) && OwWears(&g_ow.inv[player], kOwItemGhostLamp)) damage *= 2;
   int hp = g_ow.spr_hp[k] ? g_ow.spr_hp[k] : OwEnemyHpFor(id);
   int left = hp > damage ? hp - damage : 0;
   g_ow.spr_hp[k] = left || player < 0 ? left : 1;  // OwFolkStep sees the last one as a player's kill; OwEnemyHpStep then clears it.

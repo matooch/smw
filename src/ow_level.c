@@ -14,6 +14,8 @@
 #include "ow_rebasey.h"
 #include "ow_saveio.h"
 #include "ow_store.h"
+#include "ow_tint.h"
+#include "ow_zones.h"
 #include "ow_world.h"
 #include "ow_village.h"
 #include <stdio.h>
@@ -374,6 +376,16 @@ uint8_t OwLightAt(int wx, int y) {
   uint8_t tile;
   if (!OwStoreFind(&g_ow.edits, wx, g_ow.window_y0 + y, &tile)) return 0;
   return tile == kOwTorch || tile == kMatLamp ? tile : 0;
+}
+
+int OwGhostLight(int x, int y) {
+  int most = 0;
+  for (int slot = 0; slot < (g_simultaneous_coop ? OwZoneSlots() : 1); slot++)
+    if (OwWears(&g_ow.inv[slot], kOwItemGhostLamp)) {
+      int dx = x - (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) - 8, dy = y - (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) - 20;
+      most = IntMax(most, OwLightFalloff(dx, dy, 16 * kOwLampRadius));
+    }
+  return most;
 }
 
 bool OwTorchAt(int wx, int y) {

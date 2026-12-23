@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ow_tint.h"
 #include "ow_hud.h"
 #include "ow_edit.h"
 #include "ow_cam.h"
@@ -183,6 +184,26 @@ static void DrawRings(const Canvas *c) {
         for (int j = 0; j < 256; j++) {
           uint16_t v = OwBooPixel(j & 15, j >> 4, left);
           if (v) Fill(c, x + (j & 15), y + (j >> 4), 1, 1, Argb(v));
+        }
+      }
+  }
+}
+
+// A ghost lamp shows what lies buried around its wearer: a glint on chests and coin blocks under the ground.
+static void DrawBuried(const Canvas *c) {
+  int left = (int16)mirror_current_layer1_xpos, top = (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+  uint32_t color = g_ow.clock & 16 ? 0xffffd23f : 0xffa8f0ff;
+  for (int slot = 0; OwWorldOn() && slot < (g_simultaneous_coop ? OwZoneSlots() : 1); slot++) {
+    if (!OwWears(&g_ow.inv[slot], kOwItemGhostLamp)) continue;
+    int px = ((int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8) >> 4, py = ((int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 20) >> 4;
+    for (int y = py - kOwLampRadius; y <= py + kOwLampRadius; y++)
+      for (int x = px - kOwLampRadius; x <= px + kOwLampRadius; x++) {
+        if (!OwGhostLight(x * 16 + 8, y * 16 + 8) || g_ow.window_y0 + y <= OwSurface2(g_ow.seed, g_ow.window_x0 + x)) continue;
+        int tile = OwTileAt(g_ow.window_x0 + x, y);
+        for (int i = 0; (tile == kOwChest || tile == kMatCoinBlock) && i < 4; i++) {  // Four corners.
+          int cx = x * 16 - left + (i & 1 ? 12 : 0), cy = y * 16 - top + (i & 2 ? 15 : 0);
+          Fill(c, cx, cy, 4, 1, color);
+          Fill(c, x * 16 - left + (i & 1 ? 15 : 0), y * 16 - top + (i & 2 ? 12 : 0), 1, 4, color);
         }
       }
   }
@@ -853,7 +874,8 @@ static void FortHud(const Canvas *c, int player) {
   static const char *const gifts[] = {NULL, "Heavy boots: stomps hit twice\nas hard. Down in the air: BAM!",
                                       "Bounce cap: put it down with place,\nland on it, hold jump to go high.",
                                       "Tide charm: swim twice as\nfast while you wear it.",
-                                      "Cloud jar: throw a bridge over a gap\nwith place. It lasts 8 seconds."};
+                                      "Cloud jar: throw a bridge over a gap\nwith place. It lasts 8 seconds.",
+                                      "Ghost lamp: shows what is hidden.\nGhosts take double damage."};
   for (int n = 1; n < countof(gifts); n++)
     if (s->rewards[player] & ~seen[player].rewards & OwStoryBit(n) && seen[player].fort >= 0) seen[player].gift = 300, seen[player].gift_of = n;
   seen[player].rewards = s->rewards[player];
@@ -935,6 +957,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   DrawCaps(&world);
   DrawJars(&world);
   DrawRings(&world);
+  DrawBuried(&world);
   DrawBombs(&world);
   DrawSumoFire(&world);
   if (count > 4)

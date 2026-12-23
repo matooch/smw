@@ -156,7 +156,7 @@ static void Manor(void) {
   const OwFortSite *s = OwFortSiteAt(seed, 4);
   const OwFortDef *d = OwFortDefAt(4);
   int distance = s->left + 40 - 16, sx, sy, depth;
-  CHECK(d->number == 5 && d->w == 60 && d->h == 30 && d->rooms == 8);
+  CHECK(d->number == 5 && d->w == 60 && d->h == 30 && d->rooms == 9);
   CHECK((distance >= 800 && distance <= 1300) || (distance <= -800 && distance >= -1300));
   for (int f = 0; f < 3; f++) {
     const OwFortSite *a = OwFortSiteAt(seed, f);
@@ -575,12 +575,37 @@ static void Lamps(void) {
   while (OwFortMove(&s, 4, 7, 0, 0, 1, false)) {}
   CHECK(s.use[0].push[0][0] == key->x && s.use[0].push[0][1] == 28);
   CHECK(!OwFortCell(&s, 4, key->x, 28) && OwFortPartAt(&s, 4, key->x, 28, &x) == key && OwFortPartAt(&s, 4, key->x, key->y, &x) != key);
-  // It is saved where it lies. No Ludwig, no open gate.
+  // It is saved where it lies.
   static OwForts back;
   static uint8_t buf[kFortSaveBytes];
   OwFortPut(&s, buf);
   CHECK(OwFortGet(&back, buf) && !memcmp(&back.use[0].push, &s.use[0].push, sizeof(s.use[0].push)));
-  CHECK(OwFortArenaGate(4, 8) && !OwFortHoused(4));
+  CHECK(OwFortArenaGate(4, 8) && OwFortHoused(4) && Part(4, 9, kFortChest)->a == kFortChestReward && Part(4, 9, kFortPipe));
+}
+
+// Whatever was done to a room of the manor, whoever comes back to it finds it as it was.
+static void Again(void) {
+  static OwForts s, used;
+  for (int room = 1; room <= 7; room++) {
+    Enter(&s, room);
+    OwFortUse fresh = s.use[0];
+    const OwFortRoom *r = &OwFortDefAt(4)->room[room - 1];
+    int x, y;
+    for (const OwFortPart *p = OwFortDefAt(4)->parts + r->first, *end = p + r->count; p < end; p++) {
+      OwFortToggle(&s, 4, room, p);
+      if (p->kind == kFortOrder && p->c == 1) CHECK(OwFortEnter(&s, 4, room, p, &x, &y));
+    }
+    while (OwFortMove(&s, 4, room, 0, 0, 1, false)) {}
+    for (int i = 0; i < 100; i++) OwFortTick(&s, 1);
+    used = s;
+    CHECK(used.use[0].channels && used.use[0].clock != fresh.clock && (room != 7 || used.use[0].push[0][1] != fresh.push[0][1]));
+    s.man[0].room = 0;
+    for (int i = 0; i <= kFortEmptyFrames; i++) OwFortTick(&s, 1), Settled(&s);
+    CHECK(!OwFortUseOf(&s, 4, room));
+    s.man[0].room = room;
+    OwFortTick(&s, 1), Settled(&s);
+    CHECK(!memcmp(&s.use[0], &fresh, sizeof(fresh)));
+  }
 }
 
 int main(void) {
@@ -592,6 +617,7 @@ int main(void) {
   Water();
   Clouds();
   Lamps();
+  Again();
   if (g_fail) { printf("%d failed\n", g_fail); return 1; }
   puts("ok");
   return 0;
