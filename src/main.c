@@ -1137,7 +1137,7 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
 // 155 and 156 (ticket 087f) go on from 150 and 151: Wendy, the vault and out by the pipe. 157, with SMW_OW_EQUIP=138: 155, but in every
 // room an ember cloak first carries the player up the lava, and from there on towards the exit, as far as it lets them.
 // 180, at the pool of ow_mode.c: over the lava and back, with a rest, a jump and a duck on it. 181 takes the cloak off in the middle and
-// walks on, 182 stays there.
+// walks on, 182 stays there. 183 rides over it on a Yoshi (SMW_OW_SPAWN=53,2342,240).
 // 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
 static uint32 OwShaftScript(void) {
   static int stage, t, dir = 1;
@@ -1593,16 +1593,17 @@ static bool OwScriptPad(uint32 *pad) {
            (!g_coop || join) && tick >= walk && tick < walk + 32 ? 0x80 : 0;
     return true;
   }
-  if (script >= 180 && script <= 182) {
+  if (script >= 180 && script <= 183) {
     *pad = 0;
     if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;
-    if (tick >= 150 && tick < 270) *pad = 0x80;
+    if (script == 183) *pad = tick >= 340 && tick < 370 ? 0x81 : tick >= 420 && tick < 520 ? 0x80 : tick >= 560 && tick < 600 ? 0x20 : tick >= 620 && tick < 640 ? 1 : tick >= 700 && tick < 850 ? 0x80 : tick >= 900 && tick < 1200 ? 0x40 : 0;
+    else if (tick >= 150 && tick < 270) *pad = 0x80;
     else if (script == 180) *pad = tick >= 300 && tick < 320 ? 1 : tick >= 380 && tick < 420 ? 0x20 : tick >= 430 && tick < 640 ? 0x80 : tick >= 700 && tick < 1000 ? 0x40 : 0;
     else if (tick == 330 || tick == 370) *pad = kPadInv;
     else if (tick == 350) *pad = kPadBreak, g_script_aim.cell = kOwSlots + 4;
     else if (tick > 390 && script == 181) *pad = 0x80;
     const int16 *px = (int16 *)&player_xpos, *py = (int16 *)&player_ypos;
-    if (tick % 20 == 0) printf("ow pool t%u: %d,%d hp %d air %d held %d acc %d state %d\n", tick, *px, *py, g_ow.hp[0].hp, player_in_air_flag, g_ow.inv[0].hitem, g_ow.inv[0].acc[0], player_current_state), fflush(stdout);
+    if (tick % 20 == 0) printf("ow pool t%u: %d,%d hp %d air %d rides %d held %d acc %d state %d\n", tick, *px, *py, g_ow.hp[0].hp, player_in_air_flag, player_riding_yoshi_flag, g_ow.inv[0].hitem, g_ow.inv[0].acc[0], player_current_state), fflush(stdout);
     return true;
   }
   if (script == 113 || script == 133 || script == 154) {

@@ -391,7 +391,7 @@ void OwBoot(void) {
     g_ow.window_y0 = OwStartY0(g_ow.seed, g_ow.spawn_x);
     printf("ow village: left edge %d, column %d in the window\n", g_ow.spawn_x + 2, g_ow.spawn_x + 2 - g_ow.window_x0);
   }
-  if (script >= 180 && script <= 182) {  // Ticket 087f: a pool of lava, and an ember cloak for everyone but the second player.
+  if (script >= 180 && script <= 183) {  // Ticket 087f: a pool of lava, and an ember cloak for everyone but the second player.
     for (int i = -12; i <= 32; i++)
       for (int j = 4; j < 22; j++)
         OwStoreSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, j < 16 ? kMatAir : i >= 5 && i <= 20 && j < 19 ? kMatLava : kMatStone);
