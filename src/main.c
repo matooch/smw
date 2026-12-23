@@ -1676,8 +1676,8 @@ static uint32 OwFortScript(int script) {
     lost = true, at = 1, t = 0;
     return 0;
   }
-  if (steps == halls && done && s.op == 'R' && s.n == 5 && (use->channels & 1 || g_ow.forts.save[m->fort - 1].finished >> 4 & 1))
-    at += 5;  // The valve is turned already.
+  if (steps == halls && done && s.op == 'R' && s.n == 5 && (!use || use->channels & 1))
+    at += 5;  // The valve is turned already, or the room finished.
   if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && t == (script == 135 || script == 157 || script == 184 || script == 202 ? 3000 : 900) && ++stuck)) {
     printf("ow fort script f%u step %u (%c %d) %s: room %d, %d.%d,%d\n", g_ow.clock, at, s.op, s.n, done ? "done" : "STUCK", m->room, m->x >> 4, m->x & 15, (m->y + 31) >> 4);
     fflush(stdout);
