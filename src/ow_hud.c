@@ -19,6 +19,7 @@
 #include "ow_hp.h"
 #include "ow_inv.h"
 #include "ow_input.h"
+#include "config.h"
 #include "ow_trade.h"
 #include "ow_egg.h"
 #include "ow_items.h"
@@ -363,6 +364,13 @@ static const char *const kNpcRoleWords[kNpcRoles] = {"TRADER", "SMITH", "GUIDE",
 
 // The same rectangles drive paint and the next mouse sample. Only the
 // keyboard/mouse seat publishes hit targets.
+// The button to press, by its name on the player's controller, and what it does.
+static const char *Prompt(char out[16], int player, int button, const char *key, const char *action) {
+  bool pad = OwPromptOnPad(player);
+  snprintf(out, 16, "%s%s%s", pad ? OwPadName(player, button) : key, pad || *key ? " " : "", action);
+  return out;
+}
+
 static int KitButton(const Canvas *c, int player, int id, OwHudRect r, const char *label, bool active) {
   bool mouse = player == mouse_player;
   if (mouse) kit_hits[id] = r;
@@ -662,11 +670,12 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   Fill(c, x, y - 2, b.w - 12, 1, Rim);
   if (action) {
     char text[24];
-    snprintf(text, sizeof(text), "%s%s", pad ? "A " : small ? "" : "SPACE ", action);
+    snprintf(text, sizeof(text), "%s%s%s", pad ? OwPadName(player, kGamepadBtn_B) : small ? "" : "SPACE", pad || !small ? " " : "", action);
     KitButton(c, player, kPackMove, (OwHudRect){x, y, small ? 63 : 120, 15}, text, false);
   }
   int w = small ? 48 : 80;
-  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, pad ? "B CLOSE" : "E CLOSE", false);
+  char close[16];
+  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, Prompt(close, player, kGamepadBtn_A, "E", "CLOSE"), false);
 }
 
 // Original stone ring and floating star, drawn in world pixels. Only the pool
@@ -957,11 +966,12 @@ static void KitHeader(const Canvas *c, int player, OwHudRect b, int page) {
   seat[1] += player;
   Text(c, x, y + (small ? 1 : 4), seat, Milk);
   x += small ? 14 : 22;
+  char back[16];
   const char *names[] = {"PACK", "CRAFT", "MAP"};
   for (int i = 0; i < 3; i++)
     x = KitButton(c, player, kPackTab + i, (OwHudRect){x, y, small ? Measure(names[i]) + 3 : 50, small ? 10 : 15}, names[i], page == i);
   KitButton(c, player, kPackClose, (OwHudRect){x, y, small ? 15 : 54, small ? 10 : 15},
-            small ? "X" : OwPromptOnPad(player) ? "B BACK" : "CLOSE", false);
+            small ? "X" : Prompt(back, player, kGamepadBtn_A, "", OwPromptOnPad(player) ? "BACK" : "CLOSE"), false);
 }
 
 enum MapMark { You, Friend, Bed, Town, Well, Fort, Won, Bag, Pin, Pipes, Marks };
@@ -1088,10 +1098,10 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
   }
   int x = b.x + (compact ? 4 : 8), y = b.y + b.h - (compact ? 17 : 24);
   int w = compact ? 28 : 62, h = compact ? 13 : 16;
-  bool pad = OwPromptOnPad(p);
-  x = KitButton(c, p, kPackPrev, (OwHudRect){x,y,w,h}, compact ? "OUT" : pad ? "LT OUT" : "PGUP OUT", false);
-  x = KitButton(c, p, kPackNext, (OwHudRect){x,y,w,h}, compact ? "IN" : pad ? "RT IN" : "PGDN IN", false);
-  KitButton(c, p, kPackMove, (OwHudRect){x,y,compact ? 60 : 104,h}, compact ? "PIN" : pad ? "A PIN" : "ENTER PIN", false);
+  char out[16], in[16], pin[16];
+  x = KitButton(c, p, kPackPrev, (OwHudRect){x,y,w,h}, compact ? "OUT" : Prompt(out, p, kGamepadBtn_L2, "PGUP", "OUT"), false);
+  x = KitButton(c, p, kPackNext, (OwHudRect){x,y,w,h}, compact ? "IN" : Prompt(in, p, kGamepadBtn_R2, "PGDN", "IN"), false);
+  KitButton(c, p, kPackMove, (OwHudRect){x,y,compact ? 60 : 104,h}, compact ? "PIN" : Prompt(pin, p, kGamepadBtn_B, "ENTER", "PIN"), false);
 }
 
 void OwMapDraw(uint8_t *pixels, int pitch, int width, int scale, int local, int players) {
@@ -1223,7 +1233,8 @@ static void Belt(const Canvas *c, int slot, int n, int seat) {
     }
     if (n == 1 && !g_ow.arena) {
       bool pad = OwPromptOnPad(player);
-      const char *labels[] = {pad ? "X PACK" : "E PACK", "C CRAFT"};
+      char pack[16];
+      const char *labels[] = {Prompt(pack, player, kGamepadBtn_Y, "E", "PACK"), "C CRAFT"};
       for (int i = 0; i < (pad ? 1 : 2); i++) {
         int bw = Measure(labels[i]) + 10;
         int bx = i ? 254 + c->offset - bw : 2 - c->offset;
@@ -1417,7 +1428,8 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
       bool near = a == speaker && !(tagged & (1u << k));
       if (!near && !a->emote && a->hp == a->hp_max) continue;
       char tag[40];
-      snprintf(tag, sizeof(tag), "%s - %s  %s", kNpcNames[a->who % 32], kNpcRoleWords[a->role % kNpcRoles], OwPromptOnPad(player) ? "LT TALK" : "V TALK");
+      char talk[16];
+      snprintf(tag, sizeof(tag), "%s - %s  %s", kNpcNames[a->who % 32], kNpcRoleWords[a->role % kNpcRoles], Prompt(talk, player, kGamepadBtn_L2, "V", "TALK"));
       const OwFolk *f = OwFolkFind(&g_ow.folks, town->left, k);
       const OwStanding *s = OwStandingFind(&g_ow.folks, town->left);
       bool ouch = f && s && f->wound && g_ow.clock - f->hurt < 150 && g_ow.clock + 1 - s->warned[player] < 150 && !s->debt[player];
@@ -1549,7 +1561,8 @@ static uint32_t DimColor(uint32_t col) {
 
 static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
   OwInv view = g_ow.inv[slot];
-  bool small = b.w == 128, pad = OwPromptOnPad(player);
+  bool small = b.w == 128;
+  char prev[16], next[16], make[16];
   int x = b.x + (small ? 4 : 8), y = b.y + (small ? 16 : 27);
   int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8) / 16;
   int ty = (*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 16) / 16;
@@ -1610,9 +1623,9 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
   }
   y = b.y + b.h - (small ? 17 : 24);
   int w = small ? 32 : 68, h = small ? 13 : 16;
-  x = KitButton(c, player, small ? kPackUp : kPackPrev, (OwHudRect){x,y,w,h}, small ? "<" : pad ? "LT PREV" : "PGUP PREV", false);
-  x = KitButton(c, player, small ? kPackDown : kPackNext, (OwHudRect){x,y,w,h}, small ? ">" : pad ? "RT NEXT" : "PGDN NEXT", false);
-  KitButton(c, player, kPackMove, (OwHudRect){x,y,small ? 52 : 92,h}, small ? "MAKE" : pad ? "A MAKE" : "ENTER MAKE", false);
+  x = KitButton(c, player, small ? kPackUp : kPackPrev, (OwHudRect){x,y,w,h}, small ? "<" : Prompt(prev, player, kGamepadBtn_L2, "PGUP", "PREV"), false);
+  x = KitButton(c, player, small ? kPackDown : kPackNext, (OwHudRect){x,y,w,h}, small ? ">" : Prompt(next, player, kGamepadBtn_R2, "PGDN", "NEXT"), false);
+  KitButton(c, player, kPackMove, (OwHudRect){x,y,small ? 52 : 92,h}, small ? "MAKE" : Prompt(make, player, kGamepadBtn_B, "ENTER", "MAKE"), false);
 }
 
 void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int scale, int p) {
@@ -1674,7 +1687,7 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int scale, int p) {
     snprintf(text, sizeof(text), "%s %d %s", pack->splitting ? "SPLIT" : "MOVE", pack->amount, compact ? "" : OwItem(pack->item)->name);
     Text(c, x, y + (compact ? 10 : 37), text, Mint);
   }
-  bool pad = OwPromptOnPad(player);
+  char move[16], split[16], quick[16];
   y = b.y + b.h - (compact ? 17 : 24);
   int h = compact ? 13 : 16;
   if (pack->splitting) {
@@ -1684,9 +1697,9 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int scale, int p) {
                     (OwHudRect){x,y,compact ? (i < 2 ? 15 : 27) : 44,h}, names[i], false);
   } else {
     int w = compact ? 38 : 76;
-    x = KitButton(c, player, kPackMove, (OwHudRect){x,y,w,h}, compact ? "MOVE" : pad ? "A MOVE" : "ENTER MOVE", false);
-    x = KitButton(c, player, kPackSplit, (OwHudRect){x,y,w,h}, compact ? "SPLIT" : "X SPLIT", false);
-    KitButton(c, player, kPackQuick, (OwHudRect){x,y,w,h}, compact ? "QUICK" : pad ? "Y QUICK" : "Q QUICK", false);
+    x = KitButton(c, player, kPackMove, (OwHudRect){x,y,w,h}, compact ? "MOVE" : Prompt(move, player, kGamepadBtn_B, "ENTER", "MOVE"), false);
+    x = KitButton(c, player, kPackSplit, (OwHudRect){x,y,w,h}, compact ? "SPLIT" : Prompt(split, player, kGamepadBtn_Y, "X", "SPLIT"), false);
+    KitButton(c, player, kPackQuick, (OwHudRect){x,y,w,h}, compact ? "QUICK" : Prompt(quick, player, kGamepadBtn_X, "Q", "QUICK"), false);
   }
 }
 

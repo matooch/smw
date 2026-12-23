@@ -116,12 +116,9 @@ static int PadBinding(const GameMenu *m, int row) {
   return m->pad_bindings[row] ? m->pad_bindings[row] - 1 : GetGamepadBinding(kKeys_Controls + row);
 }
 
-static const char *PadName(int button) {
-  static const char *const kNames[kGamepadBtn_Count] = {
-    "A", "B", "X", "Y", "Back", "Guide", "Start", "L3", "R3", "LB", "RB",
-    "D-Up", "D-Down", "D-Left", "D-Right", "LT", "RT",
-  };
-  return button >= 0 && button < kGamepadBtn_Count ? kNames[button] : "None";
+// What to call a control in a hint: the button of the controller used last, or `key` after the keyboard.
+static const char *Hint(const GameMenu *m, int row, const char *key) {
+  return GamepadLast() < 0 ? key : GamepadButtonName(GamepadFamily(GamepadLast()), PadBinding(m, row));
 }
 
 static int RowCount(const GameMenu *m, const GameMenuInfo *info) {
@@ -310,9 +307,9 @@ bool GameMenuEvent(GameMenu *m, const GameMenuInfo *info, const SDL_Event *event
       case SDL_CONTROLLER_BUTTON_DPAD_DOWN: key = SDLK_DOWN; break;
       case SDL_CONTROLLER_BUTTON_DPAD_LEFT: key = SDLK_LEFT; break;
       case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: key = SDLK_RIGHT; break;
-      case SDL_CONTROLLER_BUTTON_A: key = SDLK_RETURN; break;
+      case SDL_CONTROLLER_BUTTON_B: key = SDLK_RETURN; break;  // By position, as on a Nintendo pad: right is yes, bottom is back.
       case SDL_CONTROLLER_BUTTON_START:
-      case SDL_CONTROLLER_BUTTON_B: key = SDLK_ESCAPE; break;
+      case SDL_CONTROLLER_BUTTON_A: key = SDLK_ESCAPE; break;
       case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: SetTab(m, m->tab - 1); break;
       case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: SetTab(m, m->tab + 1); break;
       }
@@ -463,7 +460,12 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
   Plate(&c, 4, 5, 248, 214, false);
   UiText(&c, 12, 14, info->online ? "MENU / ONLINE" : "MENU", 22, 1, Gold);
   Fill(&c, 162, 10, 84, 14, Ink);
-  UiText(&c, 168, 14, "ESC / RESUME", 12, 1, Mint);
+  int pad = GamepadLast(), family = pad < 0 ? 0 : GamepadFamily(pad);
+  char resume[16], select[48];
+  snprintf(resume, sizeof(resume), "%s RESUME", pad < 0 ? "ESC /" : GamepadButtonName(family, kGamepadBtn_A));
+  snprintf(select, sizeof(select), "%s %s pages   %s select", GamepadButtonName(family, kGamepadBtn_L1),
+           GamepadButtonName(family, kGamepadBtn_R1), GamepadButtonName(family, kGamepadBtn_B));
+  UiText(&c, 168, 14, resume, 12, 1, Mint);
   for (int i = 0; i < kTabCount; i++) {
     int x = 10 + i * 48;
     Fill(&c, x, 26, 46, 14, Ink);
@@ -483,7 +485,7 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
     int max_chars = (m->tab == kControls && m->edit != row ? 175 : 241) - x;
     max_chars /= 6;
     if (m->tab == kControls && m->edit != row)
-      UiText(&c, 181, y + 3, PadName(PadBinding(m, row)), 10, 1, chosen ? Ink : Fog);
+      UiText(&c, 181, y + 3, GamepadButtonName(GamepadFamily(IntMax(GamepadLast(), 0)), PadBinding(m, row)), 10, 1, chosen ? Ink : Fog);
     size_t len = strlen(value);
     if (m->tab == kOnline && !info->online && m->edit == row && len > (size_t)max_chars)
       value += len - max_chars;
@@ -503,14 +505,15 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
   const char *hint = completed ? "Checkpoint saved to both players" : m->notice[0] ? m->notice : m->edit >= 0 ?
       (m->tab == kOnline ? "Enter done / Ctrl-Backspace clear" : "Esc cancel") :
       m->tab == kDisplay ? "Native view with level background" :
+      pad >= 0 ? select :
       m->tab == kControls ? "Keyboard and pad / Enter to change" :
       "Tab pages / Arrows / Enter select";
   UiText(&c, 14, 206, hint, 38, 1, m->notice[0] ? Gold : Fog);
 }
 
-void GameMenuDrawPauseHint(uint8 *pixels, int pitch, int width, int pixel_scale, bool can_leave) {
+void GameMenuDrawPauseHint(const GameMenu *m, uint8 *pixels, int pitch, int width, int pixel_scale, bool can_leave) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
-  static const char *const kHints[3][2] = {{"Start", " to play"}, {"Select", " to leave level"}, {"X", " to open menu"}};
+  const char *const kHints[3][2] = {{Hint(m, 5, "Start"), " to play"}, {Hint(m, 4, "Select"), " to leave level"}, {Hint(m, 8, "X"), " to open menu"}};
   // One line when Select can't leave the level; otherwise Start and Select, then X below.
   int lines = can_leave ? 2 : 1, top = 224 - 4 - lines * 10;
   Fill(&c, 0, top, 256, 224 - top, Plum);
@@ -535,7 +538,7 @@ void GameMenuDrawPauseHint(uint8 *pixels, int pitch, int width, int pixel_scale,
 }
 
 // The online lobby: each player's place, filled as they join. The game starts by itself when all are in.
-void GameMenuDrawLobby(uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby) {
+void GameMenuDrawLobby(const GameMenu *m, uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   int joined = 0;
   for (int p = 0; p < 4; p++)
@@ -561,18 +564,20 @@ void GameMenuDrawLobby(uint8 *pixels, int pitch, int width, int pixel_scale, con
     UiText(&c, 216 - 6 * (int)strlen(state), y, state, 10, 1, p == lobby->local_player ? 0xffffcc73 : in ? 0xff8fd18a : 0xff7d8590);
   }
   static const char kLeave[] = " TO LEAVE";
-  int x = 128 - 3 * (int)(1 + strlen(kLeave));
-  UiText(&c, x, top + h - 12, "B", 1, 1, 0xffffcc73);
-  UiText(&c, x + 6, top + h - 12, kLeave, 20, 1, 0xff7d8590);
+  const char *leave = Hint(m, 7, "B");
+  int x = 128 - 3 * (int)(strlen(leave) + strlen(kLeave));
+  UiText(&c, x, top + h - 12, leave, 10, 1, 0xffffcc73);
+  UiText(&c, x + 6 * (int)strlen(leave), top + h - 12, kLeave, 20, 1, 0xff7d8590);
 }
 
-void GameMenuDrawJoinHint(uint8 *pixels, int pitch, int width, int pixel_scale, const char *host) {
+void GameMenuDrawJoinHint(const GameMenu *m, uint8 *pixels, int pitch, int width, int pixel_scale, const char *host) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   char text[48];
   snprintf(text, sizeof(text), " to join %.32s", host);
-  int top = 224 - 14, x = (256 - 6 * (1 + (int)strlen(text))) / 2;
+  const char *join = Hint(m, 8, "X");
+  int top = 224 - 14, x = (256 - 6 * (int)(strlen(join) + strlen(text))) / 2;
   Fill(&c, 0, top, 256, 14, 0xff111c2b);
   Fill(&c, 0, top, 256, 1, 0xffffcc73);
-  UiText(&c, x, top + 4, "X", 1, 1, 0xffffcc73);
-  UiText(&c, x + 6, top + 4, text, 42, 1, 0xfff3ebd9);
+  UiText(&c, x, top + 4, join, 10, 1, 0xffffcc73);
+  UiText(&c, x + 6 * (int)strlen(join), top + 4, text, 42, 1, 0xfff3ebd9);
 }

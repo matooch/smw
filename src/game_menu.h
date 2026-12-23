@@ -43,7 +43,7 @@ bool GameMenuEvent(GameMenu *menu, const GameMenuInfo *info, const SDL_Event *ev
 void GameMenuDraw(const GameMenu *menu, const GameMenuInfo *info, uint8 *pixels,
                   int pitch, int width, int pixel_scale);
 // The bar shown at the bottom while a level is paused: what Start, Select and X do.
-void GameMenuDrawPauseHint(uint8 *pixels, int pitch, int width, int pixel_scale, bool can_leave);
+void GameMenuDrawPauseHint(const GameMenu *menu, uint8 *pixels, int pitch, int width, int pixel_scale, bool can_leave);
 // The bar shown on the title and file screens while a co-op game is found on the network.
-void GameMenuDrawLobby(uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby);
-void GameMenuDrawJoinHint(uint8 *pixels, int pitch, int width, int pixel_scale, const char *host);
+void GameMenuDrawLobby(const GameMenu *menu, uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby);
+void GameMenuDrawJoinHint(const GameMenu *menu, uint8 *pixels, int pitch, int width, int pixel_scale, const char *host);

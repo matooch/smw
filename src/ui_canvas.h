@@ -45,8 +45,33 @@ static void Plate(const Canvas *c, int x, int y, int w, int h, bool focus) {
 }
 
 const uint8_t *GameMenuGlyph(unsigned char ch);
+// A controller's face button, 9x9. Codes 020 to 033: bottom, right, left and top one of an Xbox, a Nintendo and a PlayStation pad.
+static void PadBadge(const Canvas *c, int x, int y, int code, int scale) {
+  static const struct { char letter; uint32_t disc, ink; } kBadges[] = {
+    {'A', 0xff5fc04a, 0xff211928}, {'B', 0xffe4544c, 0xffffffff}, {'X', 0xff3f86e8, 0xffffffff}, {'Y', 0xfff4c03a, 0xff211928},
+    {'B', 0xfff4f0ea, 0xff211928}, {'A', 0xfff4f0ea, 0xff211928}, {'Y', 0xfff4f0ea, 0xff211928}, {'X', 0xfff4f0ea, 0xff211928},
+    {0, 0xff4a5078, 0xff8fb4ff}, {1, 0xff4a5078, 0xffff7a78}, {2, 0xff4a5078, 0xfff29ae0}, {3, 0xff4a5078, 0xff5fe0b4},
+  };
+  static const uint8_t kShapes[4][5] = {  // Cross, circle, square, triangle.
+    {0x22,0x14,0x08,0x14,0x22}, {0x1c,0x22,0x22,0x22,0x1c}, {0x3e,0x22,0x22,0x22,0x3e}, {0x20,0x38,0x26,0x38,0x20},
+  };
+  static const uint8_t kInset[9] = {2, 1, 0, 0, 0, 0, 0, 1, 2};
+  int letter = kBadges[code].letter;
+  for (int row = 0; row < 9; row++)
+    Fill(c, x + kInset[row] * scale, y + (row - 1) * scale, (9 - 2 * kInset[row]) * scale, scale, kBadges[code].disc);
+  const uint8_t *glyph = letter < 4 ? kShapes[letter] : GameMenuGlyph(letter);
+  for (int col = 0; col < 5; col++)
+    for (int row = 0; row < 7; row++)
+      if (glyph[col] & (1 << row))
+        Fill(c, x + (col + 2) * scale, y + row * scale, scale, scale, kBadges[code].ink);
+}
+
 static void UiText(const Canvas *c, int x, int y, const char *text, int count, int scale, uint32_t color) {
   for (; *text && count > 0; --count, ++text, x += 6 * scale) {
+    if (*text >= 020 && *text <= 037) {
+      if (*text <= 033) PadBadge(c, x, y, *text - 020, scale);
+      continue;  // 037 fills up a badge's second place.
+    }
     const uint8_t *glyph = GameMenuGlyph((unsigned char)*text);
     for (int col = 0; col < 5; col++)
       for (int row = 0; row < 7; row++)

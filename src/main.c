@@ -67,6 +67,7 @@ typedef struct GamepadInfo {
   uint8 axis_buttons;
   uint16 last_cmd[kGamepadBtn_Count];
   Sint16 last_axis_x, last_axis_y;
+  uint8 family;  // kPad*.
 } GamepadInfo;
 
 
@@ -128,6 +129,7 @@ static bool g_coop_enabled, g_allow_stretched_original;
 static ByteArray g_offline_state;
 
 static GamepadInfo g_gamepad[kMaxLocalPlayers];
+static int g_last_gamepad = -1;
 
 extern Snes *g_snes;
 
@@ -542,11 +544,11 @@ static void DrawPpuFrameWithPerf(bool redraw) {
     GameMenuInfo info = GetGameMenuInfo();
     GameMenuDraw(&g_menu, &info, pixel_buffer, pitch, g_snes_width, render_scale);
   } else if (g_coop && CoopLobby(g_coop, &lobby)) {
-    GameMenuDrawLobby(pixel_buffer, pitch, g_snes_width, render_scale, &lobby);
+    GameMenuDrawLobby(&g_menu, pixel_buffer, pitch, g_snes_width, render_scale, &lobby);
   } else if (SmwLevelPauseState()) {
-    GameMenuDrawPauseHint(pixel_buffer, pitch, g_snes_width, render_scale, SmwLevelPauseState() == 2);
+    GameMenuDrawPauseHint(&g_menu, pixel_buffer, pitch, g_snes_width, render_scale, SmwLevelPauseState() == 2);
   } else if (g_found_name && !g_coop && SmwAtTitleScreens()) {
-    GameMenuDrawJoinHint(pixel_buffer, pitch, g_snes_width, render_scale, g_found_name);
+    GameMenuDrawJoinHint(&g_menu, pixel_buffer, pitch, g_snes_width, render_scale, g_found_name);
   }
   // Frame dump (ticket 013): after the port overlays, so it shows what the player sees.
   if (FrameDumpOnDraw(pixel_buffer, (size_t)pitch, g_snes_width, g_snes_height, render_scale)) {
@@ -904,7 +906,7 @@ static void OwCarryScript(unsigned tick, bool pad) {
   }
   if (tick == 380) {
     if (pad) {
-      HandleGamepadInput(gi, kGamepadBtn_Y, true);
+      HandleGamepadInput(gi, kGamepadBtn_X, true);
       HandleGamepadAxisInput(gi, SDL_CONTROLLER_AXIS_LEFTX, 30000);
     } else {
       PushKey(SDLK_LSHIFT, true), PushKey(SDLK_d, true);
@@ -915,7 +917,7 @@ static void OwCarryScript(unsigned tick, bool pad) {
   if (carried && tick == carried + 30u) {
     printf("ow carry t%u: status %d, letting go\n", tick, spr_current_status[k]);
     if (pad)
-      HandleGamepadInput(gi, kGamepadBtn_Y, false);
+      HandleGamepadInput(gi, kGamepadBtn_X, false);
     else
       PushKey(SDLK_LSHIFT, false);
   }
@@ -939,7 +941,7 @@ static void OwCarryScript(unsigned tick, bool pad) {
       printf("ow pad t%u: aimed %d at %d,%d tile %d, slot 1 %dx%d\n", tick, g_ow.acts[0].aimed, g_ow.acts[0].wx - g_ow.window_x0 - ((player_xpos + 8) >> 4),
              g_ow.acts[0].wy - g_ow.window_y0 - ((player_ypos + 24) >> 4), OwTileAt(g_ow.window_x0 + ((player_xpos + 8) >> 4) + 2, ((player_ypos + 24) >> 4) + 1), g_ow.inv[0].item[0], g_ow.inv[0].count[0]);
     static const struct { uint16 tick; uint8 button; } kTaps[] = {  // Next slot; inventory, right, crafting tab, down; close.
-      {270, kGamepadBtn_R1}, {285, kGamepadBtn_X}, {290, kGamepadBtn_DpadRight}, {296, kGamepadBtn_R1}, {300, kGamepadBtn_DpadDown}, {308, kGamepadBtn_B} };
+      {270, kGamepadBtn_R1}, {285, kGamepadBtn_Y}, {290, kGamepadBtn_DpadRight}, {296, kGamepadBtn_R1}, {300, kGamepadBtn_DpadDown}, {308, kGamepadBtn_A} };
     for (size_t i = 0; i < sizeof(kTaps) / sizeof(kTaps[0]); i++)
       if (kTaps[i].tick == tick || kTaps[i].tick + 2 == tick)
         HandleGamepadInput(gi, kTaps[i].button, kTaps[i].tick == tick);
@@ -991,11 +993,11 @@ static void PackScript(unsigned tick, bool mouse) {
     }
   } else {
     static const int buttons[] = {
-      kGamepadBtn_X, kGamepadBtn_A, kGamepadBtn_DpadRight, kGamepadBtn_DpadRight, kGamepadBtn_A,
-      kGamepadBtn_X, kGamepadBtn_A, kGamepadBtn_DpadRight, kGamepadBtn_A, kGamepadBtn_Y,
+      kGamepadBtn_Y, kGamepadBtn_B, kGamepadBtn_DpadRight, kGamepadBtn_DpadRight, kGamepadBtn_B,
+      kGamepadBtn_Y, kGamepadBtn_B, kGamepadBtn_DpadRight, kGamepadBtn_B, kGamepadBtn_X,
       kGamepadBtn_DpadLeft, kGamepadBtn_DpadLeft, kGamepadBtn_DpadLeft, kGamepadBtn_DpadDown,
-      kGamepadBtn_A, kGamepadBtn_DpadDown, kGamepadBtn_DpadDown, kGamepadBtn_DpadDown, kGamepadBtn_A,
-      kGamepadBtn_R1, kGamepadBtn_A, kGamepadBtn_R1, kGamepadBtn_A, kGamepadBtn_B
+      kGamepadBtn_B, kGamepadBtn_DpadDown, kGamepadBtn_DpadDown, kGamepadBtn_DpadDown, kGamepadBtn_B,
+      kGamepadBtn_R1, kGamepadBtn_B, kGamepadBtn_R1, kGamepadBtn_B, kGamepadBtn_A
     };
     unsigned i = (tick - 260) / 10;
     if (i < sizeof(buttons) / sizeof(*buttons) && tick % 10 <= 1)
@@ -1859,7 +1861,7 @@ static bool OwScriptPad(uint32 *pad) {
     } else if (place || confirm) {
       for (int down = 1; down >= 0; down--) {
         if (tick < 450) PushKey(place ? SDLK_v : SDLK_SPACE, down);
-        else HandleGamepadInput(&g_gamepad[0], place ? kGamepadBtn_L2 : kGamepadBtn_A, down);
+        else HandleGamepadInput(&g_gamepad[0], place ? kGamepadBtn_L2 : kGamepadBtn_B, down);
       }
     }
     return false;
@@ -2684,6 +2686,10 @@ error_reading:;
       if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) && event.key.keysym.sym == SDLK_AC_BACK)
         event.key.keysym.sym = SDLK_ESCAPE, event.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
 #endif
+      if (event.type == SDL_KEYDOWN)
+        g_last_gamepad = -1;
+      else if (event.type == SDL_CONTROLLERBUTTONDOWN && GetGamepadInfo(event.cbutton.which))
+        g_last_gamepad = GetGamepadInfo(event.cbutton.which)->index;
       GameMenuInfo info = GetGameMenuInfo();
       GameMenuAction action;
       bool was_open = g_menu.open;
@@ -3243,6 +3249,24 @@ static uint32 GetActiveControllers() {
   return ctrl << 30;
 }
 
+static uint8 PadFamily(SDL_GameControllerType type) {
+  switch (type) {
+  case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+  case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+  case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+  case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+#endif
+    return kPadSwitch;
+  case SDL_CONTROLLER_TYPE_PS3:
+  case SDL_CONTROLLER_TYPE_PS4: return kPadPs4;
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+  case SDL_CONTROLLER_TYPE_PS5: return kPadPs5;
+#endif
+  default: return kPadXbox;
+  }
+}
+
 static void OpenOneGamepad(int i) {
 #ifdef SMW_MOBILE
   if (!TouchPadIsUsable(i))
@@ -3276,6 +3300,7 @@ static void OpenOneGamepad(int i) {
       memset(gi, 0, sizeof(GamepadInfo));
       gi->index = found_idx;
       gi->joystick_id = joystick_id;
+      gi->family = PadFamily(SDL_GameControllerGetType(controller));
     }
   }
 }
@@ -3283,6 +3308,17 @@ static void OpenOneGamepad(int i) {
 bool GamepadConnected(int player) {
   return g_gamepad[player].joystick_id != -1;
 }
+
+int GamepadFamily(int player) {
+  static int debug = -2;  // SMW_PAD_FAMILY=0..3: shows another controller's buttons.
+  if (debug == -2) {
+    const char *env = getenv("SMW_PAD_FAMILY");
+    debug = env ? atoi(env) & 3 : -1;
+  }
+  return debug >= 0 ? debug : g_gamepad[player].family;
+}
+
+int GamepadLast(void) { return g_last_gamepad; }
 
 int RemapSdlButton(int button) {
   switch (button) {

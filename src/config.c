@@ -231,6 +231,17 @@ int GetGamepadBinding(int command) {
   return -1;
 }
 
+// Buttons go by position, named as on an Xbox pad: A is the bottom one everywhere.
+const char *GamepadButtonName(int family, int button) {
+  static const char *const kNames[kPadFamilies][kGamepadBtn_Count] = {
+    {"\020\037", "\021\037", "\022\037", "\023\037", "VIEW", "GUIDE", "MENU", "LS", "RS", "LB", "RB", "D-Up", "D-Down", "D-Left", "D-Right", "LT", "RT"},
+    {"\024\037", "\025\037", "\026\037", "\027\037", "-", "HOME", "+", "LS", "RS", "L", "R", "D-Up", "D-Down", "D-Left", "D-Right", "ZL", "ZR"},
+    {"\030\037", "\031\037", "\032\037", "\033\037", "CREATE", "PS", "OPTIONS", "L3", "R3", "L1", "R1", "D-Up", "D-Down", "D-Left", "D-Right", "L2", "R2"},
+    {"\030\037", "\031\037", "\032\037", "\033\037", "SHARE", "PS", "OPTIONS", "L3", "R3", "L1", "R1", "D-Up", "D-Down", "D-Left", "D-Right", "L2", "R2"},
+  };
+  return button >= 0 && button < kGamepadBtn_Count ? kNames[family][button] : "None";
+}
+
 static int ParseGamepadButtonName(const char **value) {
   const char *s = *value;
   // Longest substring first

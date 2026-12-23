@@ -106,7 +106,7 @@ int SmwPlayerSetupStep(void) {
   int horizontal = (press & 0x02 ? -1 : 0) + (press & 0x01 ? 1 : 0);
   ++counter_blinking_cursor_frame;
   if (g_setup.screen == kSetupJoin) {
-    if (back) {
+    if (back || (press & 0x80)) {  // B too, as the screen says.
       g_setup.screen = kSetupCount;
       io_sound_ch3 = 6;
     }
@@ -346,7 +346,8 @@ void SmwPlayerSetupDraw(void) {
     int dots = counter_blinking_cursor_frame / 16 % 4, x = kPanelX + (kPanelW - 21 * 8) / 2;
     SmwDrawMenuText(x, kPanelY + 18, kText, kWhite);
     SmwDrawMenuText(x + 18 * 8, kPanelY + 18, &"..."[3 - dots], kWhite);
-    SmwDrawMenuText(kPanelX + (kPanelW - 6 * 8) / 2, kPanelY + 38, "B BACK", kDim);
+    static const char *const kBack[kPadFamilies] = {"A BACK", "B BACK", "X BACK", "X BACK"};  // The bottom button; X is the cross.
+    SmwDrawMenuText(kPanelX + (kPanelW - 6 * 8) / 2, kPanelY + 38, kBack[GamepadLast() < 0 ? kPadSwitch : GamepadFamily(GamepadLast())], kDim);
     return;
   }
   if (g_setup.screen == kSetupCount) {

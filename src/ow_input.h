@@ -17,6 +17,7 @@ void OwInputPadAxis(int pad, int axis, int value, int dpad);  // dpad: the left 
 void OwInputClear(void);
 bool OwInputOnPad(void);  // Drawing only: name controller buttons, not keys.
 bool OwPromptOnPad(int player);
+const char *OwPadName(int player, int button);  // What the player's controller calls it (kGamepadBtn_*).
 void OwInputExtent(OwPad *pad);
 bool OwInputBack(void);  // Esc: closes the first player's screen. False without one.
 int OwInputHover(void);

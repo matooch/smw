@@ -23,6 +23,7 @@ typedef struct Device {
   uint8_t dirs;        // Left stick.
   bool run;            // Left stick click.
   int rx, ry;
+  uint32_t yes, back;  // What the right and the bottom button did when they went down: a screen gives them other jobs.
 } Device;
 
 static Device g_keys, g_pads[kMaxLocalPlayers];
@@ -52,7 +53,7 @@ bool OwInputBack(void) {
   return true;
 }
 static bool g_row_gap;      // A frame without a direction between two wheel rows, so each is a new press.
-static int g_players = 1;
+static int g_players = 1, g_last_pad;
 
 static const struct { SDL_Keycode key; uint32_t bit; } kKeys[] = {
   {SDLK_m, kPadMap}, {SDLK_UP, kUp}, {SDLK_DOWN, kDown}, {SDLK_LEFT, kLeft}, {SDLK_RIGHT, kRight},
@@ -61,8 +62,9 @@ static const struct { SDL_Keycode key; uint32_t bit; } kKeys[] = {
   {SDLK_e, kPadInv}, {SDLK_c, kPadCraft}, {SDLK_q, kDrop}, {SDLK_z, kZoom}, {SDLK_v, kPadPlace},
 };
 
+// Buttons go by position, as on a Nintendo pad whatever the controller's own letters: kGamepadBtn_A bottom, B right, X left, Y top.
 static const uint32_t kPadBits[kGamepadBtn_Count] = {
-  [kGamepadBtn_DpadRight] = kPadMap, [kGamepadBtn_A] = kJump, [kGamepadBtn_B] = kSpin, [kGamepadBtn_X] = kPadInv, [kGamepadBtn_Y] = kRun,
+  [kGamepadBtn_DpadRight] = kPadMap, [kGamepadBtn_A] = kJump, [kGamepadBtn_B] = kSpin, [kGamepadBtn_X] = kRun, [kGamepadBtn_Y] = kPadInv,
   [kGamepadBtn_L3] = kRunToggle, [kGamepadBtn_R3] = kPadPower, [kGamepadBtn_L1] = kPrevSlot, [kGamepadBtn_R1] = kNextSlot,
   [kGamepadBtn_L2] = kPadPlace, [kGamepadBtn_R2] = kPadBreak, [kGamepadBtn_DpadUp] = kZoom, [kGamepadBtn_DpadDown] = kDrop,
 };
@@ -200,14 +202,14 @@ void OwInputPadButton(int pad, int button, bool pressed) {
   Device *d = &g_pads[pad];
   int p = PadPlayer(pad);
   if (p == 0 && pressed)
-    g_mouse = false, g_on_pad = true;
+    g_mouse = false, g_on_pad = true, g_last_pad = pad;
   if (pressed && p < kMaxLocalPlayers && g_pack[p]) {
     if (button == kGamepadBtn_L2 || button == kGamepadBtn_R2) {
       d->cell = button == kGamepadBtn_L2 ? kPackPrev : kPackNext;
       return;
     }
     if (!g_map[p] && (button == kGamepadBtn_X || button == kGamepadBtn_Y)) {
-      d->cell = button == kGamepadBtn_X ? kPackSplit : kPackQuick;
+      d->cell = button == kGamepadBtn_Y ? kPackSplit : kPackQuick;
       return;
     }
   }
@@ -220,6 +222,12 @@ void OwInputPadButton(int pad, int button, bool pressed) {
     }
   }
   uint32_t bit = kPadBits[button];
+  if (button == kGamepadBtn_A || button == kGamepadBtn_B) {  // On a screen the right one says yes and the bottom one goes back.
+    uint32_t *did = button == kGamepadBtn_A ? &d->back : &d->yes;
+    if (pressed)
+      *did = p < kMaxLocalPlayers && g_screen[p] ? bit ^ kJump ^ kSpin : bit;
+    bit = *did;
+  }
   if (pressed && (bit & (kPrevSlot | kNextSlot)) && p < kMaxLocalPlayers && g_screen[p])
     d->tabs += bit & kNextSlot ? 1 : -1;
   else
@@ -234,7 +242,7 @@ void OwInputPadAxis(int pad, int axis, int value, int dpad) {
     d->ry = value;
   d->dirs = dpad;
   if ((value > 12000 || value < -12000) && PadPlayer(pad) == 0)
-    g_mouse = false, g_on_pad = true;
+    g_mouse = false, g_on_pad = true, g_last_pad = pad;
 }
 
 void OwInputClear(void) {  // Everything held; a toggled run stays.
@@ -250,6 +258,14 @@ bool OwInputOnPad(void) { return g_on_pad; }
 
 // Additional local players have only controllers. Online, our sole local player can have any index.
 bool OwPromptOnPad(int player) { return g_on_pad || (g_players > 1 && player != 0); }
+
+const char *OwPadName(int player, int button) {
+  int pad = g_last_pad;
+  for (int i = 0; g_players > 1 && player && i < kMaxLocalPlayers; i++)
+    if (PadPlayer(i) == player)
+      pad = i;
+  return GamepadButtonName(GamepadFamily(pad), button);
+}
 
 bool OwInputZoom(void) {
   bool z = g_zoom;
