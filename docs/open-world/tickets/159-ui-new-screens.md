@@ -1,6 +1,6 @@
 # 159 — The start screen: continue, new world, delete, host, join
 
-Phase: UI · Depends on: 158, 089d · Branch: ow/159-ui-new-screens (from ow/int-1222, 9a014f0 or later) · Status: Codex running · Owner: Codex (Astra)
+Phase: UI · Depends on: 158, 089d · Branch: ow/159-ui-new-screens (from ow/int-1222, 9a014f0 or later) · Status: done, merged · Owner: Codex (Astra)
 
 Follow `UI.md` (System rows, "A, bottom belt" look) and [CONTROLS.md](../CONTROLS.md) step A2. Today a world only starts from the command line
 (`--open-world SEED`), or in the separate `biome` program (161), which silently continues the newest world.
@@ -23,8 +23,8 @@ drawing helpers in `src/ui_canvas.h` and `src/ow_hud.c`, `tools/biome.c`'s choic
 6. **Online:** hosting a world and joining use the existing co-op code and lobby. When a connection is lost or refused, say so and lead back
    to the start screen; the host's world is saved first.
 7. **Save and quit** in the open world returns to the start screen when it was started from there.
-8. Mouse, keyboard and controller all work on every page. Nintendo layout by position on every controller (B, bottom: accept; A, right:
-   back), with that controller's own button names. Original art and text only; no Nintendo pictures.
+8. Mouse, keyboard and controller all work on every page. Nintendo layout by position on every controller (A, right: accept; B, bottom:
+   back, as in the game menu), with that controller's own button names. Original art and text only; no Nintendo pictures.
 
 Not in this ticket: new settings, difficulty rules, character looks, music.
 
@@ -36,3 +36,8 @@ Not in this ticket: new settings, difficulty rules, character looks, music.
 - [ ] Host and join from the screen: online to 3,600 frames, 0 diverged. Lost connection on each side leads back; the world loads after.
 - [ ] `--open-world SEED`, the original game and its menu behave as before.
 - [ ] Test only with worlds you make in a temporary data folder. Never touch `~/Library/Application Support/SMW`.
+
+## Result
+`src/start_screen.c`, `src/ow_worlds.c`; names in `saves/ow_SEED/name.txt`, deleted worlds in `saves/trash/`. World file 35 and protocol 70
+unchanged. Changed in review: right button accepts (this ticket had it the wrong way round), a new world is saved at once, the display forgets
+the last world's news. Not checked: a real controller, two real computers, Windows.

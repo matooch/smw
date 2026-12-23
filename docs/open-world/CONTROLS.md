@@ -74,7 +74,7 @@ This replaces the X and Y rules in QUESTIONS G1, G1a and G1b, and ticket 043.
 | Step | Work |
 |---|---|
 | A1 | Second build target with its own name and data folder. Existing worlds are copied over, never moved |
-| A2 | Start screen: continue, new world (name, seed, difficulty), delete with a confirmation, host, join, settings, quit |
+| A2 (built, 159: `--open-world` without a number) | Start screen: continue, new world (name, seed, difficulty), delete with a confirmation, host, join, settings, quit |
 | A3 | In-game UI made for PC: mouse-driven inventory, crafting and trading, larger text, tooltips |
 | A4 | Windows and macOS packages, including `ow_terrain.dat` (093) |
 

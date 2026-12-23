@@ -213,7 +213,7 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 158a | [UI rebuild 1: vitals, belt, selector](158a-ui-belt.md) | 157, 172 | Done, e4b29ff |
 | 158b | [UI rebuild 2: pack, crafting, map](158b-ui-pack.md) | 158a | done |
 | 158c | [UI rebuild 3: chests, trade, smith, dialogue](158c-ui-people.md) | 158b | done |
-| 159 | [The start screen: continue, new world, delete, host, join](159-ui-new-screens.md) | 158, 089d | Codex running |
+| 159 | [The start screen: continue, new world, delete, host, join](159-ui-new-screens.md) | 158, 089d | done, merged |
 | 160 | [Villagers: personality, relationships, permanent death (R1-R3)](160-villager-lives.md) | 145, 146 | accepted, merged |
 | 161 | [Super Mario Biome as its own app (A1)](161-standalone-app.md) | 143, 145 | accepted, merged |
 | 162 | [Eating, planting and harvest (F1, F2, F4, F5)](162-farming-and-food.md) | 155 | accepted, merged |
