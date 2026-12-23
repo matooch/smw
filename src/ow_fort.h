@@ -51,12 +51,13 @@ typedef struct OwFortRoom {
   uint8_t rate, start, left, right;
 } OwFortRoom;
 typedef struct OwFortDef {
-  uint8_t number, w, h, entry, rooms;  // number: 1-7 as in OwStoryFind. entry: the row players stand in to come in.
+  uint8_t number, w, h, entry, rooms;  // number: 1-7 as in OwStoryFind, 8 is the castle (kOwCastle). entry: the row players stand in to come in.
   const char *const *map;  // '#' castle stone, 'o' a coin, '?' a coin block, else air.
   const OwFortPart *parts;
   const OwFortRoom *room;
 } OwFortDef;
 
+enum { kFortCastle = 7, kFortCastlePipe = -7 };  // Bowser's castle: its index, and the left column of the travel pipe on its apron.
 enum { kFortMax = 8, kFortUses = 8, kFortPushes = 8, kFortChannels = 4, kFortApron = 8, kFortEmptyFrames = 60, kFortBlink = 90 };
 
 // Rooms are numbered from 1 here, as in the room files. Room 0 is the apron.
@@ -85,7 +86,7 @@ typedef struct OwFortUse {
 
 // Where a global player is, noted by the zone that runs them each frame.
 typedef struct OwFortMan { uint8_t fort, room, alive, big; int16_t x, y; } OwFortMan;  // fort: index + 1. x, y: pixels from the sheet's corner.
-typedef struct OwFortWarp { uint8_t fort; int8_t x, y; } OwFortWarp;  // Where a player is being sent; fort 0 = nowhere.
+typedef struct OwFortWarp { int16_t fort, x, y; } OwFortWarp;  // Where a player is being sent, as a sheet cell; fort 0 = nowhere.
 
 typedef struct OwFortSlip { uint8_t wait, x, y; } OwFortSlip;  // A player on the way through a hatch: frames left, and the sheet cell. Not saved.
 
@@ -108,7 +109,7 @@ const char *OwFortNews(int number);  // What its key brings back.
 // Placement and generation: pure functions of the seed.
 typedef struct OwFortSite {
   int x, y;            // World cell of the sheet's top left corner.
-  int left, top;       // The 80 x 60 rectangle of the forced biome.
+  int left, top;       // The 80 x 60 rectangle of the forced biome; the castle's own corner.
   OwBiomeId biome;
   int stump, ground;   // Middle column of the hollow stump and its shaft, or of the apron without one; the ground row there.
 } OwFortSite;
@@ -118,7 +119,7 @@ const OwFortSite *OwFortSiteAt(uint64_t seed, int f);
 int OwFortChoose(uint64_t seed, int f, int (*edits)(int x0, int y0, int x1, int y1));
 // The world's places, for every function here that takes a seed. True if they changed: what the generator made is stale.
 bool OwFortSetPlaces(const uint16_t place[kFortMax]);
-// The forced biome's rectangle at (x, y), or NULL.
+// The forced biome's rectangle at (x, y), or NULL. The tower and the castle have none.
 const OwFortSite *OwFortRect(uint64_t seed, int x, int y);
 // Index + 1 of the stronghold whose sheet or apron holds world cell (x, y), and the sheet cell; 0 outside.
 int OwFortAt(uint64_t seed, int x, int y, int *sx, int *sy);
@@ -129,7 +130,7 @@ int OwFortBeanstalk(uint64_t seed, int x, int y);
 void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);  // Writes the strongholds over a finished chunk.
 
 // State.
-int OwFortRoomAt(int f, int sx, int sy);  // Room number, 0 on the apron, -1 outside.
+int OwFortRoomAt(int f, int sx, int sy);  // Room number, 0 on the apron, -1 outside and in the castle's solid parts.
 static inline bool OwFortDone(const OwForts *s, int f, int room) { return room && s->save[f].finished >> (room - 1) & 1; }
 const OwFortUse *OwFortUseOf(const OwForts *s, int f, int room);
 // The part whose cells include (sx, sy) as things stand; NULL for enemies, the boss and bare cells. *push is its index

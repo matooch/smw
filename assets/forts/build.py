@@ -84,7 +84,7 @@ def parse(text, name):
             if not m or fort:
                 raise Bad(where + 'expected one "fort N name WxH"')
             fort = Fort()
-            fort.n, fort.name, fort.w, fort.h, fort.rooms = int(m[1]), m[2], int(m[3]), int(m[4]), []
+            fort.n, fort.name, fort.w, fort.h, fort.rooms, fort.shut = int(m[1]), m[2], int(m[3]), int(m[4]), [], []
         elif words[0] == 'room':
             m = re.match(r'\s*room (\d+) at (\d+),(\d+) (\d+)x(\d+) "(.*)"', line)
             if not m or not fort:
@@ -93,6 +93,12 @@ def parse(text, name):
             if room.n != len(fort.rooms) + 1:
                 raise Bad(where + 'rooms are numbered 1, 2, 3 in the order they are played')
             fort.rooms.append(room)
+        elif words[0] == 'shut':  # Solid castle without a number: rooms can take its place later, and saved worlds stay as they are.
+            m = re.fullmatch(r'\s*shut "(.*)" at (\d+),(\d+) (\d+)x(\d+)\s*', line)
+            if not m or not fort:
+                raise Bad(where + 'expected "shut "Name" at X,Y WxH"')
+            fort.shut.append(Room(0, *map(int, m.groups()[1:]), m[1]))
+            room = None
         elif words[0] == 'water' and room:  # water CHANNEL OFF ON END: rows of the room, END is "off" or "on".
             m = re.fullmatch(r'water ([0-3]) (\d+) (\d+) (off|on)', ' '.join(words))
             if not m or room.water or not all(3 <= int(m[i]) <= room.h for i in (2, 3)):
@@ -411,6 +417,11 @@ def layout(fort, name):
         ways(fort, room, where)
         dark(room, where)
         presses(fort, room, where)
+    for block in fort.shut:
+        for x, y in block.cells():
+            if x >= fort.w or y >= fort.h or (x, y) in fort.owner:
+                raise Bad('%s: "%s" overlaps a room or leaves the sheet' % (name, block.name))
+            fort.owner[x, y], fort.grid[y][x] = block, '#'
     if len(fort.owner) != fort.w * fort.h:
         raise Bad(name + ': the rooms leave a gap in the sheet')
     fort.parts = [p for room in fort.rooms for p in room.parts]

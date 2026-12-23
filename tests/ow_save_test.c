@@ -107,10 +107,11 @@ int main(void) {
 	a.yoshis.rec[3] = (OwYoshi){.id = 9, .home_x = -84, .home_y = 104, .stage = kYoshiDead, .wound = kYoshiHp};
 	OwYoshis yoshis = {.rec = {a.yoshis.rec[0], a.yoshis.rec[2], a.yoshis.rec[3]}, .last_id = 9};
 	a.yoshis.rec[2].emote = 3, a.yoshis.rec[2].stepped = 77;  // The moment is not saved.
+	a.light_day[1] = 1, a.light_day[3] = 0x12345678;
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 33);
-	CHECK(n == kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 34);
+	CHECK(n == kOwLightBytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(!memcmp(&a.explored, &b.explored, sizeof(a.explored)));
@@ -124,6 +125,7 @@ int main(void) {
 	CHECK(OwMaskHas(&b.no_build, -1, 0) && OwMaskHas(&b.no_build, 32, 511));
 	CHECK(!OwMaskHas(&b.no_build, -32, 0) && !OwMaskHas(&b.no_build, 12, 1));
 	CHECK(b.inv[2].acc[1] == kOwItemHeavyBoots && !b.inv[2].acc[0] && b.key_clock == 777 && b.last_key == 3);
+	CHECK(!b.pipe_x && !b.light_day[0] && b.light_day[1] == 1 && b.light_day[3] == 0x12345678);
 	CHECK(b.minis == 0x201 && b.rewards[2] == 0x41 && !b.rewards[0] && !b.gate_open && !b.bowser_beaten);
 	CHECK(b.found == 0x57 && b.beaten == 0x55 && !b.castle_open);
 	for (int p = 0; p < 4; p++) CHECK(b.player[p].keys == 0x55);
@@ -159,6 +161,26 @@ int main(void) {
 	static uint8_t v24[sizeof(buf)], v16[sizeof(buf)];
 	size_t n24 = n;
 	memcpy(v24, buf, n);
+	// Ticket 089a: the gate as the last boss, his reward and the travel pipe, which nobody has before the seventh key.
+	for (int bad = 0; bad < 3; bad++) {
+		OwSaveData open = a;
+		open.found = open.beaten = kOwAllKeys, open.castle_open = 1, open.gate_open = bad != 1, open.last_key = kOwCastle, open.pipe_x = -2131, open.rewards[0] = 0xff;
+		if (bad == 2) open.beaten = 0x3f, open.castle_open = open.gate_open = 0, open.last_key = 1, open.rewards[0] = 0;
+		for (int i = 0; i < 4; i++) open.player[i].keys = open.beaten;
+		CHECK(OwSaveSerialise(&open, again, sizeof(again)) == n);
+		const char *why = OwSaveParse(again, n, 1234, &b);
+		CHECK((why == NULL) == !bad);
+		if (!bad) CHECK(b.gate_open && b.last_key == kOwCastle && b.pipe_x == -2131 && b.rewards[0] == 0xff);
+		if (!bad) OwSaveFree(&b);
+	}
+	// v33 lacks the travel pipe and the days of the last light.
+	memmove(buf + n - tail - kOwLightBytes, buf + n - tail, tail);
+	n -= kOwLightBytes;
+	buf[5] = 33;
+	SetChecksum(buf, n);
+	CHECK(!OwSaveParse(buf, n, 1234, &b));
+	CHECK(!b.pipe_x && !b.light_day[1] && !memcmp(&yoshis, &b.yoshis, sizeof(yoshis)) && b.nregions == 2);
+	OwSaveFree(&b);
 	// Two of one Yoshi, a stage that does not exist and a dead one that came back are refused.
 	for (int bad = 0; bad < 3; bad++) {
 		memcpy(again, buf, n);

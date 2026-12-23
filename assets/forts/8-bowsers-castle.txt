@@ -1,0 +1,53 @@
+# Bowser's castle, design: docs/open-world/STRONGHOLDS.md section 8. Three sections of 60x30: I Halls (rooms 1-4), II Machines (5-8),
+# III Climb (9-11). It lies straight below the first village. Built so far: the great gate and the first room behind it.
+# "shut "Name" at X,Y WxH": solid castle that is no room yet. Nothing in a saved world depends on it, so rooms can take its place.
+fort 8 bowsers_castle 180x30
+
+room 1 at 0,0 20x15 "The great gate"
+  P lantern
+  C chest supply
+  e exit
+  Z gate                   # 7 cells wide and 8 high to look at (ow_fort_draw.c), and nobody is stopped by it: to Larry; after him, on to room 2
+map
+####################
+####################
+#..................#
+#..................#
+#..................#
+#..................#
+#..................#
+#..................#
+#..................#
+...................#
+...................#
+...................#
+.............Z.....#
+..e.C..P.....Z.....#
+####################
+end
+
+room 2 at 20,0 20x15 "Behind the gate"
+  S chest reward
+  H pipe
+map
+####################
+####################
+####################
+####################
+#..................#
+#..................#
+#..................#
+#..................#
+#..................#
+#..................#
+#..................#
+#..................#
+#..................#
+#..H..S............#
+####################
+end
+
+shut "I Halls" at 40,0 20x15
+shut "I Halls, below" at 0,15 60x15
+shut "II Machines" at 60,0 60x30
+shut "III Climb" at 120,0 60x30

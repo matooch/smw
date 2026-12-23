@@ -48,7 +48,7 @@ static OwFortMan *Note(int slot) {
   y += rides ? 16 : 0;  // The feet that count are Yoshi's.
   int sx, sy, f = OwFortAt(g_ow.seed, g_ow.window_x0 + ((x + 8) >> 4), g_ow.window_y0 + ((y + 24) >> 4), &sx, &sy);
   *m = (OwFortMan){.alive = 1};
-  if (f) {
+  if (f && OwFortRoomAt(f - 1, sx, sy) >= 0) {
     const OwFortSite *s = OwFortSiteAt(g_ow.seed, f - 1);
     m->fort = f, m->room = OwFortRoomAt(f - 1, sx, sy);
     m->big = rides || *SmwPlayerCtxByte(slot, &player_current_power_up);
@@ -97,7 +97,7 @@ static bool BossGate(int f, const OwFortRoom *den) {
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
   const OwFortRoom *lobby = away ? den : den - 1;
   int in = 0, out = 0, lantern = 0;
-  if (OwStoryBossBeaten(d->number) || !OwFortHoused(f))
+  if (OwStoryBossBeaten(d->number) || !OwFortHoused(f) || (d->number == kOwCastle && !OwStoryCastleOpen()))
     return false;
   for (int i = lobby->first; i < den->first + den->count; i++) {
     if (d->parts[i].kind == kFortGate)
@@ -281,8 +281,61 @@ static bool Host(const OwFortUse *u) {
   return OwPrimaryZone();
 }
 
+int OwFortGateTime(void) {
+  for (int i = 0; i < kOwBossSlots; i++)
+    if (g_ow.bosses[i].kind == kOwBossLarry && g_ow.bosses[i].state == kBossCountdown)
+      return g_ow.bosses[i].timer;
+  return 0;
+}
+
+// Column x can carry half the pipe: natural ground at row y that nobody has touched, and air over it.
+static bool PipeFits(int x, int y) {
+  int left;
+  if (OwVillageSite(g_ow.seed, x, &left) || !OwWellClear(x) || OwWellHere(x))
+    return false;
+  for (int j = 0; j <= kOwPipeHigh; j++) {
+    int tile = OwWorldTile(&g_ow.edits, g_ow.seed, x, y - j);
+    if (OwFortShaft(g_ow.seed, x, y - j) || (j ? tile != kMatAir : tile < kMatGrass || tile > kMatIce))
+      return false;
+  }
+  return true;
+}
+
+// The travel pipe's left column: the first level place beside the first village. Chosen once a world.
+static int PipeSpot(void) {
+  OwVillage v = OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, 16));
+  for (int d = 6; d < 4000; d++) {  // Left of it first: the castle's apron is there.
+    int x = d & 1 ? v.right + d / 2 : v.left - d / 2, y = OwSurface2(g_ow.seed, x);
+    if (x && y == OwSurface2(g_ow.seed, x + 1) && PipeFits(x, y) && PipeFits(x + 1, y))
+      return x;
+  }
+  return v.left - 3;  // Nobody builds over that much.
+}
+
+// What the great gate does for everyone, wherever they are.
+static void Castle(void) {
+  OwStory *s = &g_ow.story;
+  if (OwPrimaryZone() && s->castle_open && !s->pipe_x) {
+    s->pipe_x = PipeSpot();
+    if (Log())
+      printf("ow castle f%u the travel pipe rises at %d\n", g_ow.clock, s->pipe_x), fflush(stdout);
+  }
+  if (s->last_key == kOwCastle && g_ow.clock - s->key_clock < 4)  // BOSSES 4: full HP for everyone.
+    for (int slot = 0; slot < Slots(); slot++)
+      if (SmwCoopPlayerAlive(slot) && g_ow.hp[slot].hp)
+        OwHpFill(&g_ow.hp[slot]);
+  int t = OwFortGateTime();
+  if (!t || g_ow.arena || g_ow.forts.man[OwZonePlayer(0)].fort != kFortCastle + 1)
+    return;
+  if (t >= kGateFirst && (t - kGateFirst) % kGateTurn == 0 && t < kGateFirst + kOwKeyCount * kGateTurn)
+    io_sound_ch1 = 11;
+  if (t == kGateFalls)
+    io_sound_ch3 = 9, timer_shake_layer1 = 40;
+}
+
 void OwFortStep(void) {
   OwForts *s = &g_ow.forts;
+  Castle();
   for (int slot = 0; slot < Slots(); slot++) {
     OwFortMan *m = Note(slot);
     if (m->alive && m->fort && m->room && s->rode[OwZonePlayer(slot)])
@@ -354,14 +407,38 @@ static void Go(int player) {
     OwReturnHome(player);
 }
 
+// The travel pipe between the first village and the castle's apron.
+static bool Travel(int slot, int player, const OwFortMan *m) {
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, kFortCastle);
+  const OwActs *a = &g_ow.acts[slot];
+  int left = g_ow.story.pipe_x, floor = OwSurface2(g_ow.seed, left), feet = g_ow.window_y0 * 16 + (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32);
+  bool below = m->fort == kFortCastle + 1 && !m->room;
+  if (!left || player_in_air_flag || (m->fort && !below))
+    return false;
+  int x = below ? s->x + kFortCastlePipe : left, row = below ? s->y + OwFortDefAt(kFortCastle)->entry + 1 : floor;
+  if (abs((x - g_ow.window_x0) * 16 + 8 - (int16)player_xpos) > 20 || abs(feet - row * 16) > 16 ||
+      (a->aimed && ((unsigned)(a->wx - x) >= 2 || (unsigned)(row - 1 - a->wy) >= kOwPipeHigh)))
+    return false;
+  if (!below && OwWellBlocked(g_ow.bosses, &g_ow.raids, g_ow.clock)) {
+    io_sound_ch3 = 42;  // Nobody leaves the others alone with a raid, as with the wells.
+    return true;
+  }
+  g_ow.forts.warp[player] = below ? (OwFortWarp){kFortCastle + 1, left - s->x, floor - 1 - s->y}
+                                  : (OwFortWarp){kFortCastle + 1, kFortCastlePipe + 1, OwFortDefAt(kFortCastle)->entry};
+  if (Log())
+    printf("ow castle f%u p%d takes the pipe %s\n", g_ow.clock, player, below ? "up" : "down"), fflush(stdout);
+  Go(player);
+  return true;
+}
+
 // The boss's reward, once for each player: into the bag, or worn at once if there is a free place for it.
 static bool TakeReward(int slot, int player, int number) {
-  static const uint8_t kReward[kOwKeyCount + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove, [7] = kOwItemEmberCloak};  // BALANCE 6.
+  static const uint8_t kReward[kOwCastle + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove, [7] = kOwItemEmberCloak, [kOwCastle] = kOwItemLastLight};  // BALANCE 6.
   uint16_t *taken = &g_ow.story.rewards[player];
-  if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryBit(number) ||
+  if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryReward(number) ||
       !(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&g_ow.inv[slot], kReward[number]))
     return false;
-  *taken |= OwStoryBit(number);
+  *taken |= OwStoryReward(number);
   io_sound_ch1 = 15;
   if (Log())
     printf("ow fort f%u p%d takes the reward, item %d\n", g_ow.clock, player, kReward[number]), fflush(stdout);
@@ -373,6 +450,8 @@ bool OwFortInteract(int slot, uint8_t press) {
   const OwFortMan *m = Note(slot);
   const OwActs *a = &g_ow.acts[slot];
   int player = OwZonePlayer(slot), f = m->fort - 1;
+  if (press & kOwActPlace && Travel(slot, player, m))
+    return true;
   if (f < 0 || s->rode[player])  // Nobody plays a room from its lava.
     return false;
   const OwFortSite *site = OwFortSiteAt(g_ow.seed, f);
@@ -393,7 +472,8 @@ bool OwFortInteract(int slot, uint8_t press) {
       const uint8_t *at = OwFortUseOf(s, f, m->room)->push[0];
       dx = at[0] * 16 - m->x, dy = m->y + 32 - at[1] * 16;
     }
-    if (abs(dx) > 24 || (a->aimed && (a->wx != site->x + p->x || a->wy > site->y + p->y || a->wy < site->y + p->y - two)))
+    int wide = f == kFortCastle && p->kind == kFortGate ? 3 : 0;  // The great gate, and how far its picture goes to either side.
+    if (abs(dx) > 24 + 16 * wide || (a->aimed && (abs(a->wx - site->x - p->x) > wide || a->wy > site->y + p->y || a->wy < site->y + p->y - two - 2 * wide)))
       continue;
     if (p->kind == kFortPortrait && !p->a && abs(dx) <= 12 && dy >= 0 && dy <= 36) {
       io_sound_ch3 = 42;  // Only paint.
@@ -722,7 +802,7 @@ void OwFortBoot(void) {
       OwFortBossBeaten(&g_ow.forts, f);
     for (int y = 0; y < d->h; y++)
       for (int x = -kFortApron; x < d->w; x++) {
-        if (OwFortRoomAt(f, x, y) < 0)
+        if (x < 0 && OwFortRoomAt(f, x, y) < 0)
           continue;
         uint8_t gen = OwGenTile(g_ow.seed, s->x + x, s->y + y), now = OwWorldTile(&g_ow.edits, g_ow.seed, s->x + x, s->y + y);
         uint8_t want = OwFortTile(&g_ow.forts, f, x, y);

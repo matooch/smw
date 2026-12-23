@@ -121,10 +121,17 @@ static inline bool OwStructSetNoBuild(int x, int y, bool on) {
   return OwMaskSet(&g_ow.no_build, x, y, on);
 }
 
+// The travel pipe to the castle: two columns wide, three rows high. True on it and on the ground under it.
+enum { kOwPipeHigh = 3 };
+static inline bool OwPipeAt(int x, int y) {
+  int left = g_ow.story.pipe_x;
+  return left && (unsigned)(x - left) < 2 && (unsigned)(OwSurface2(g_ow.seed, left) - y) <= kOwPipeHigh;
+}
+
 static inline bool OwIsNoBuild(int x, int y) {
   int sx, sy;
   return g_ow.arena || OwMaskHas(&g_ow.no_build, x, y) || OwFortAt(g_ow.seed, x, y, &sx, &sy) ||
-         OwFortBeanstalk(g_ow.seed, x, y);
+         OwFortBeanstalk(g_ow.seed, x, y) || OwPipeAt(x, y);
 }
 
 // Public story API. Players are global 0..3, strongholds and keys are 1..7.
@@ -133,7 +140,7 @@ static inline void OwStoryFind(int n) {
 }
 
 static inline bool OwStoryBossBeaten(int n) {
-  return (g_ow.story.beaten & OwStoryBit(n)) != 0;
+  return n == kOwCastle ? g_ow.story.gate_open : (g_ow.story.beaten & OwStoryBit(n)) != 0;
 }
 
 static inline bool OwStoryHasKey(int player, int n) {
@@ -147,6 +154,11 @@ static inline bool OwStoryCastleOpen(void) {
 // A boss awards its key once, even when revisited by a different player.
 static inline bool OwStoryGiveKey(int player, int n) {
   uint8_t bit = OwStoryBit(n);
+  if (n == kOwCastle && OwStoryCastleOpen() && !g_ow.story.gate_open) {  // Larry has no key: the gate stays open, for everyone.
+    g_ow.story.gate_open = 1;
+    g_ow.story.last_key = n, g_ow.story.key_clock = g_ow.clock + 1;
+    return true;
+  }
   if ((unsigned)player >= 4 || !bit || OwStoryBossBeaten(n))
     return false;
   OwStoryFind(n);
@@ -170,8 +182,10 @@ static inline uint8_t OwMergeMask(uint8_t m) { return g_ow.active ? m & ~0x40 : 
 void OwPlayerInput(int p);
 enum { kWellClick = 16, kWellRows = 6 };
 bool OwWellHere(int x);
+bool OwWellClear(int x);  // The ground and the two cells over it are as the generator made them.
 int OwWellList(int origin, int start, int *out, int capacity);
 void OwReturnHome(int player);
+bool OwLastLight(int slot);       // HP of this player has just run out: true if a last light keeps them alive.
 void OwPlayerBurnt(int damage);   // Lava: armor doesn't help, frost food halves it.
 void OwPlayerHurt(int damage);    // Open-world hit (ticket 026): with the hit player loaded, takes damage HP or calls the stock kill.
 void OwRespawn(void);       // Open-world death (ticket 027): with the dying player loaded, puts it back at the spawn point, full HP and invulnerable.

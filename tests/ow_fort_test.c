@@ -252,9 +252,40 @@ static void Citadel(void) {
   CHECK(g_reach[s->y + d->entry - y0][s->x - 5 - x0]);  // And in again.
 }
 
+// Bowser's castle: 180 x 30 at rows 468-497, straight below the first village, with an apron open to the cavern.
+static void Castle(void) {
+  const OwFortSite *s = OwFortSiteAt(seed, kFortCastle);
+  const OwFortDef *d = OwFortDefAt(kFortCastle);
+  OwVillage v = OwVillageAt(seed, OwNearestVillageStart(seed, 16));
+  int sx, sy, solid = 0;
+  CHECK(d->number == 8 && d->w == 180 && d->h == 30 && s->y == 468 && OwFortArenaGate(kFortCastle, 1));
+  CHECK(abs(s->x - v.left) <= 16);
+  OwForts fresh = {0};
+  for (int y = 0; y < d->h; y++)
+    for (int x = -kFortApron; x < d->w; x++) {
+      int room = OwFortRoomAt(kFortCastle, x, y), t = Tile(s->x + x, s->y + y);
+      if (x >= 0 && room < 0) solid += t == kMatCastleStone;  // Not built yet.
+      if (room < 0) continue;
+      CHECK(OwFortAt(seed, s->x + x, s->y + y, &sx, &sy) == 8 && sx == x && sy == y);
+      CHECK(t == OwFortTile(&fresh, kFortCastle, x, y));
+    }
+  CHECK(solid == 180 * 30 - 2 * 20 * 15);
+  for (int y = -7; y < d->entry; y++)  // The whole yard over the apron is air.
+    for (int x = -kFortApron; x < 0; x++) CHECK(OwPassable(Tile(s->x + x, s->y + y)));
+  for (int f = 0; f < kFortCastle; f++) CHECK(OwFortSiteAt(seed, f)->y + 30 < s->y - 7);
+}
+
 static void Old(void) {
   uint16_t place[kFortMax] = {0};
   OwFortSite first = *OwFortSiteAt(seed, 1);
+  // Someone has dug below the village: the castle moves over, and the others stay.
+  OwFortSite castle = *OwFortSiteAt(seed, kFortCastle);
+  g_dug_x = castle.x + 90, g_dug_y = castle.y + 20;
+  place[kFortCastle] = OwFortChoose(seed, kFortCastle, Dug);
+  CHECK(OwFortSetPlaces(place));
+  OwWorldForget();
+  CHECK(OwFortSiteAt(seed, kFortCastle)->x != castle.x && OwFortSiteAt(seed, 1)->x == first.x);
+  CHECK(!Dug(OwFortSiteAt(seed, kFortCastle)->x - 8, castle.y - 7, OwFortSiteAt(seed, kFortCastle)->x + 179, castle.y + 29));
   g_dug_x = first.x + 30, g_dug_y = first.y + 15;
   place[0] = OwFortChoose(seed, 0, Dug);
   CHECK(place[0] == OwFortChoose(seed, 0, NULL));
@@ -843,9 +874,9 @@ static void Again(void) {
 }
 
 int main(void) {
-  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Citadel(), Old();
+  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Citadel(), Castle(), Old();
   seed = 1234;
-  Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Citadel();
+  Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Citadel(), Castle();
   Rooms();
   Caps();
   Water();
