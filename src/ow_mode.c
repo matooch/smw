@@ -267,6 +267,11 @@ void OwBoot(void) {
         *(OwItem(atoi(equip))->kind == kKindAccessory ? &g_ow.inv[p].acc[0] : &g_ow.inv[p].equip) = (uint8_t)atoi(equip);
     }
   }
+  // SMW_OW_ARMOR=n (debug, ticket 173): player p wears helm and vest n + p, 1 copper to 5 nova and round again.
+  for (int p = 0; getenv("SMW_OW_ARMOR") && p < 4; p++) {
+    int tier = (atoi(getenv("SMW_OW_ARMOR")) + p + 4) % 5;
+    g_ow.inv[p].helm = 76 + tier, g_ow.inv[p].vest = 81 + tier;
+  }
   // SMW_OW_SPAM=n (debug, offline): n stone edits in far columns (ticket 107), made through the journal like a window flush;
   // the self-check then shows the snapshot size does not grow with the number of edits.
   if (getenv("SMW_OW_SPAM"))
