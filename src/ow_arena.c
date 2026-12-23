@@ -431,15 +431,16 @@ static void Stomp(OwBoss *b, int side) {  // The bridge goes down on that side a
 static void LarryStomps(OwBoss *b) {
   int16_t *s = b->spot;
   int k = Koopaling();
-  if (k < 0 || !s[kBroken] || b->step || spr_decrementing_table1564[k] || spr_decrementing_table154c[k]) return;
+  if (k < 0 || !s[kBroken] || b->step) return;
   if (s[kHop]) {
     spr_table157c[k] = s[kHopSide] < 0;
     if (!--s[kHop]) Stomp(b, s[kHopSide]);
-  } else if (++s[kIdle] >= kStompWait) {  // Towards the player he looks at.
+  } else if (++s[kIdle] >= kStompWait && !spr_decrementing_table1564[k] && !spr_decrementing_table154c[k]) {  // Hits don't put it off. Towards the player he looks at.
     s[kIdle] = 0;
     s[kHop] = kHopFrames;
     s[kHopSide] = spr_table157c[k] ? -1 : 1;
     io_sound_ch3 = 37;
+    if (getenv("SMW_OW_LOG")) printf("ow arena f%u he jumps, side %d\n", g_ow.clock, s[kHopSide]), fflush(stdout);
   }
 }
 
@@ -484,7 +485,7 @@ static void LarryClimbs(int k) {
   spr_table1602[k] = t < kChainHang || (t >= top && t < run) ? 3 : t >> 2 & 1;
   if (t == top) io_sound_ch1 = 37;
   if (t == top && b->phase == 2) b->spot[kBroken] = side, io_sound_ch3 = 7;
-  if (t == run && b->phase == 2) Stomp(b, side);
+  if (t == run && b->phase == 2) Stomp(b, side), b->spot[kIdle] = kStompWait - kClimbRun;  // The first one comes soon.
   PointU16 pt = Spr029_KoopaKid_IggyLarry_01FD50(k);
   pt.y -= up;
   Spr029_KoopaKid_IggyLarry_Draw(k, pt);
@@ -526,13 +527,12 @@ bool OwArenaIggyClimbs(uint8_t k) {
 static void Pushed(int k, int slot, bool stomp) {
   OwBoss *b = Fight();
   int player = OwZonePlayer(slot), frames = OwBossPush(b, stomp);
-  if (b->state != kBossWalk || b->step || b->hit_wait[player]) return;
+  if (b->state != kBossWalk || b->step || b->hit_wait[player] || OwArenaHop()) return;  // Nothing to push against in the air.
   b->hit_wait[player] = kBossHitWait;
   b->flash = 8;
   b->target = player;
   if (spr_decrementing_table154c[k] < frames) spr_decrementing_table154c[k] = frames;
   spr_decrementing_table1564[k] = 0;
-  if (Larry()) b->spot[kHop] = b->spot[kIdle] = 0;  // Out of his jump, too.
   io_sound_ch3 = 40;
   if (getenv("SMW_OW_LOG"))
     printf("ow arena f%u p%d pushes for %d frames at %d, rotation %d\n", g_ow.clock, player, frames, spr_xpos_lo[k], misc_m7_rotation), fflush(stdout);
@@ -842,6 +842,15 @@ static uint32_t IggyPad(int slot, int x, int y, bool air, unsigned tick, bool bl
       jump = air ? (int8)*SmwPlayerCtxByte(slot, &player_yspeed) < 0 : abs(x - to) < 10;
     }
   }
+  if (Larry() && k >= 0) {
+    const int16_t *s = Fight()->spot;
+    int bx = spr_xpos_lo[k] + 8, by;
+    if (!Fight()->step) IggyAt(k, &bx, &by);
+    if (Fight()->step || bx + high * 28 < 48 || bx + high * 28 > 208)  // No room above him: wait for the bridge to turn.
+      to = bx < 128 ? IntMax(bx + 70, 150) : IntMin(bx - 70, 106), jump = false, pad = 0;
+    if (s[kHop]) to = 128 - s[kHopSide] * 50, jump = !air || held, pad = 0;  // To the side that will be up.
+    to = IntMax(50, IntMin(206, to));
+  }
   for (int i = 0; i < 12; i++) {
     int d = GetSprXPos(i) + 8 - x;
     if (spr_current_status[i] == 8 && spr_spriteid[i] == kIggyBall && abs(d) < 44) jump = !air || held;
@@ -1011,6 +1020,11 @@ static uint32_t WendyPad(int slot, int x, int y, bool air, unsigned tick, int re
   return pad;
 }
 
+static bool Hungry(int slot, int player) {
+  const OwMeal *meal = &g_ow.farm.meals[player];
+  return g_ow.hp[slot].hp <= kOwMaxHp / 2 && OwFoodHeal(g_ow.inv[slot].item[1]) && !meal->eating && !meal->wait;
+}
+
 bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   enum { kRight = 0x80, kLeft = 0x40, kRun = 2, kJump = 1 };
   static int fights, was = -1;
@@ -1064,14 +1078,15 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
       int item = g_ow.inv[slot].item[hand];
       blade = OwItem(item)->tool.kind == kToolMelee && (blade || mixed);
       *pad = WendyPad(slot, x, y, air, tick, item == kOwItemHammer || item == kOwItemBoomerang ? 62 : style && (blade || power) ? 28 : 0, power, camps);
-      const OwMeal *meal = &g_ow.farm.meals[player];
-      bool hungry = !camps && g_ow.hp[slot].hp <= kOwMaxHp / 2 && OwFoodHeal(g_ow.inv[slot].item[1]) && !meal->eating && !meal->wait;
-      if (hungry) *pad |= g_ow.inv[slot].selected == 1 ? tick & 1 ? kPadPlace : 0 : 2 * kPadSlot;
+      if (!camps && Hungry(slot, player)) *pad |= g_ow.inv[slot].selected == 1 ? tick & 1 ? kPadPlace : 0 : 2 * kPadSlot;
       else if (g_ow.inv[slot].selected != hand) *pad = (*pad & ~kPadBreak) | (hand + 1) * kPadSlot;
       return true;
     }
     if (OwArenaTilts()) {
+      if (Larry() && Fight()->state == kBossWalk && Fight()->timer < g_ow.seed % 5 * 30) return true;  // Nothing else differs between worlds.
       *pad = IggyPad(slot, x, y, air, tick, blade, power);
+      if (Larry() && Hungry(slot, player)) *pad = (*pad & ~kPadBreak) | (g_ow.inv[slot].selected == 1 ? tick & 1 ? kPadPlace : 0 : 2 * kPadSlot);
+      else if (Larry() && g_ow.inv[slot].selected) *pad = (*pad & ~kPadBreak) | kPadSlot;
       return true;
     }
     int k = 0;
