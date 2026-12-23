@@ -736,6 +736,31 @@ static void WellBox(const Canvas *c, const OwWellMenu *m, int top, int rows) {
   Text(c, 20, top + 17 + shown * 16, "JUMP TO TRAVEL    SPIN TO CLOSE", 0xffffffff);
 }
 
+static void PipeBox(const Canvas *c, const OwWellMenu *m, int top, int rows) {
+  int cursor = m->cursor, first = ListStart(cursor, rows), n = IntMax(0, (int)g_ow.wells.pipes - 1);
+  int shown = IntMax(1, IntMin(n - first, rows));
+  Fill(c, 12, top, 232, 29 + shown * 16, 0xff10141c);
+  Fill(c, 14, top + 2, kTabW, 11, Gold);
+  Text(c, 47, top + 4, "PIPES", 0xff10141c);
+  char line[40];
+  snprintf(line, sizeof(line), "%d/%d", n ? cursor + 1 : 0, n);
+  Text(c, 180, top + 4, line, Mint);
+  if (!n) Text(c, 22, top + 18, "BUILD ANOTHER PIPE TO TRAVEL TO", 0xffffffff);
+  for (int i = first; i < first + rows && i < n; i++) {
+    const OwPipe *to = &g_ow.wells.pipe[OwPipeNth(m, i)];
+    int y = top + 14 + (i - first) * 16, left, dx = to->x - m->origin, dy = to->y - m->origin_y;
+    char name[kOwVillageNameSize];
+    OwVillageName(g_ow.seed, OwVillageSite(g_ow.seed, to->x, &left) && abs(to->y - OwSurface2(g_ow.seed, to->x)) < 16 ? left : to->x + to->y * 7919, name);
+    Fill(c, 14, y, 228, 15, i == cursor ? 0xff3a516c : 0xff222936);
+    Text(c, 20, y + 4, name, i == cursor ? Gold : 0xffffffff);
+    int at = snprintf(line, sizeof(line), "%d %s", abs(dx), dx < 0 ? "WEST" : "EAST");
+    if (dy) snprintf(line + at, sizeof(line) - at, " %d %s", abs(dy), dy < 0 ? "UP" : "DOWN");
+    bool open = OwPipeOpen(to, 2);
+    Text(c, 112, y + 4, open ? line : "BLOCKED", open ? Mint : Rose);
+  }
+  Text(c, 20, top + 17 + shown * 16, "JUMP TO TRAVEL    SPIN TO CLOSE", 0xffffffff);
+}
+
 // The boxes of the players who talk, trade or have a chest open, from the top down: the top of slot `slot`'s box and the
 // rows each list shows. -1: no box.
 static int BoxTop(int first, int count, int slot, int *rows) {
@@ -783,6 +808,10 @@ int OwHudCell(int x, int y) {
   const OwTalk *talk = &g_ow.dialogue.player[player];
   const OwChestMenu *m = &g_ow.chests.menu[player];
   const OwWellMenu *well = &g_ow.well_menu[player];
+  if (well->open && well->pipe) {
+    int row = Row(x, y, 14, 228, top + 14, ListStart(well->cursor, rows), rows, (int)g_ow.wells.pipes - 1);
+    return row < 0 ? 0 : kWellClick + row - well->cursor;
+  }
   if (well->open) {
     int wells[kWellRows], cursor = well->cursor, first = ListStart(cursor, rows);
     int n = OwWellList(well->origin, first, wells, rows);
@@ -991,11 +1020,11 @@ static void DrawSatchels(const Canvas *world, const Canvas *hud, int first, int 
 
 
 // Ticket 172. Each open local map gets a horizontal strip on the shared display.
-enum { kMapWidth = 232, kMapLeft = 12, kMapCentre = 128, kMapHeader = 14, kMapFooter = 24 };
-enum MapMark { You, Friend, Bed, Town, Well, Fort, Won, Bag, Pin, Marks };
-static const char *const kMapNames[Marks] = {"YOU","PAL","BED","TOWN","WELL","FORT","WON","BAG","PIN"};
+enum { kMapWidth = 232, kMapLeft = 12, kMapCentre = 128, kMapHeader = 14, kMapFooter = 32 };
+enum MapMark { You, Friend, Bed, Town, Well, Fort, Won, Bag, Pin, Pipes, Marks };
+static const char *const kMapNames[Marks] = {"YOU","PAL","BED","TOWN","WELL","FORT","WON","BAG","PIN","PIPE"};
 static const uint32_t kMapInk[Marks] = {
-  0xffffffff, 0xff70ecff, 0xffff99db, 0xff93ef69, 0xffac94ff, 0xffff5544, 0xffffae53, 0xffcd9054, Gold
+  0xffffffff, 0xff70ecff, 0xffff99db, 0xff93ef69, 0xffac94ff, 0xffff5544, 0xffffae53, 0xffcd9054, Gold, 0xffff7f8f
 };
 
 typedef struct {
@@ -1009,6 +1038,7 @@ static void MapDot(const Canvas *c, int x, int y, int mark) {
   if (mark == Pin) letter[0] = '!';
   if (mark == Bag) letter[0] = 'S';
   if (mark == Won) letter[0] = 'X';
+  if (mark == Pipes) letter[0] = 'U';
   Text(c, x - 2, y - 3, letter, kMapInk[mark]);
 }
 
@@ -1076,6 +1106,8 @@ static void MapPanel(const Canvas *c, int p, int top, int height, int *budget) {
     if (llabs((int64_t)x - v.x) < kMapWidth)
       MapMarkAt(&v, x, OwSurface2(g_ow.seed, x), Well);
   }
+  for (unsigned i = 0; i < g_ow.wells.pipes; i++)
+    MapMarkAt(&v, g_ow.wells.pipe[i].x, g_ow.wells.pipe[i].y, Pipes);
   for (int i = 0; i < OwFortCount(); i++) {
     int bit = OwStoryBit(OwFortDefAt(i)->number);
     if (!(g_ow.story.found & bit)) continue;
@@ -1103,7 +1135,7 @@ static void MapPanel(const Canvas *c, int p, int top, int height, int *budget) {
     Fill(c, kMapCentre + 5 * d, v.mid - 2, 1, 5, kMapInk[Pin]);
     Fill(c, kMapCentre - 2, v.mid + 5 * d, 5, 1, kMapInk[Pin]);
   }
-  Text(c, 192, footer + 12, pad ? "LB RB" : "ESC", Mint);
+  Text(c, 192, footer + 21, pad ? "LB RB" : "ESC", Mint);
   for (int i = 0; i < Marks; i++) {
     int x = kMapLeft + 5 + i % 5 * 45, y = footer + 5 + i / 5 * 10;
     MapDot(c, x, y, i);
@@ -1358,7 +1390,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     int player = OwZonePlayer(i), rows, top = BoxTop(first, count, i, &rows);
     if (top < 0) continue;
     if (g_ow.well_menu[player].open)
-      WellBox(&c, &g_ow.well_menu[player], top, rows);
+      (g_ow.well_menu[player].pipe ? PipeBox : WellBox)(&c, &g_ow.well_menu[player], top, rows);
     else if (g_ow.chests.menu[player].index)
       ChestBox(&c, player, i, top, rows);
     else if (OwShopOpen(g_ow.dialogue.player[player].line))

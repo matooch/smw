@@ -125,8 +125,19 @@ static void FellTile(int player, int wx, int wy, int tile) {
     OwInvAdd(&g_ow.inv[player], OwMineAs(tile));
 }
 
+// A travel pipe goes as a whole.
+static bool BreakPipe(int i) {
+  OwPipe at = g_ow.wells.pipe[i];
+  OwPipeDrop(&g_ow.wells, i);
+  for (int k = 0; k < 4; k++)
+    ClearTile(at.x + (k & 1) - g_ow.window_x0, at.y + (k >> 1) - g_ow.window_y0);
+  return true;
+}
+
 static bool BreakTile(int player, int x, int y) {
   int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
+  int pipe = OwPipeAt(&g_ow.wells, wx, wy);
+  if (pipe >= 0) return player >= 0 && BreakPipe(pipe);  // Raiders and bombs can't cut a way home.
   uint8_t tile = OwTileAt(wx, y);
   if (!ClearTile(x, y)) return false;
   OwUproot(&g_ow.farm, wx, wy);
@@ -174,12 +185,37 @@ static bool AimSolid(int o) {
          !OwAirLike(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8));
 }
 
+static uint8_t AimedTile(int o) { return OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8); }
+
 static bool BlockSupport(int x, int y) {
   int o = AimTile(x, y);
   return AimSolid(o) && !OwTorchAt(g_ow.window_x0 + x, y);
 }
 
+// It is too wide to find a bare spot for in a meadow.
+static bool PipeOverPlant(int item, int o) { return item == kOwItemPipe && OwFoliage(AimedTile(o)); }
+
+int OwPipeSpot(int tx, int ty) {
+  for (int left = tx; left >= tx - 1; left--) {
+    bool fits = true;
+    for (int y = ty - 2; y <= ty + 1 && fits; y++)
+      for (int x = left - 1; x <= left + 2 && fits; x++) {
+        int o = AimTile(x, y);
+        if (x < left || x > left + 1 || y == ty - 2)
+          fits = o >= 0 && OwTileAt(g_ow.window_x0 + x, y) != kMatPipe;  // Two in a row would look like one.
+        else if (y == ty + 1)
+          fits = AimSolid(o) && (!OwPassable(AimedTile(o)) || OwOneWay(AimedTile(o))) && AimedTile(o) != kMatPipe;
+        else
+          fits = o >= 0 && (!AimSolid(o) || PipeOverPlant(kOwItemPipe, o)) && !BodyInTile(x, y) && !OwIsNoBuild(g_ow.window_x0 + x, g_ow.window_y0 + y) &&
+                 !OwPlotAt(&g_ow.farm, g_ow.window_x0 + x, g_ow.window_y0 + y + 1);
+      }
+    if (fits) return left;
+  }
+  return -1;
+}
+
 bool OwPlaceSupported(int x, int y, uint8_t item) {
+  if (item == kOwItemPipe) return OwPipeSpot(x, y) >= 0;
   if (item == kOwItemTorch) return TorchSupport(g_ow.window_x0 + x, y);
   return OwHasSolidNeighbour(BlockSupport(x - 1, y), BlockSupport(x + 1, y),
                              BlockSupport(x, y - 1), BlockSupport(x, y + 1));
@@ -230,8 +266,6 @@ int OwMineFrames(uint8_t tile, uint8_t tool) {
   return OwDigFrames(tile == kOwVillageBench ? kOwDirt : OwMineAs(tile), tool);
 }
 
-static uint8_t AimedTile(int o) { return OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8); }
-
 // What people made stays: containers, doors, beds, benches, glass, and a field someone tends.
 int OwMineCells(int slot, int tx, int ty, int most, int *slowest) {
   const OwInv *v = &g_ow.inv[slot];
@@ -240,7 +274,7 @@ int OwMineCells(int slot, int tx, int ty, int most, int *slowest) {
   int cells = 1 << 4, mid = AimTile(tx, ty);
   *slowest = 0;
   if (mid < 0 || !OwWears(v, kOwItemWideGlove) || (tool->dig_kind != kDigPick && tool->dig_kind != kDigShovel) ||
-      OwCraftedBlock(AimedTile(mid)) || AimedTile(mid) == kOwTorch)
+      OwCraftedBlock(AimedTile(mid)) || AimedTile(mid) == kOwTorch || OwPipeAt(&g_ow.wells, g_ow.window_x0 + tx, g_ow.window_y0 + ty) >= 0)
     return cells;
   for (int i = 0; i < 9; i++) {
     int x = tx + i % 3 - 1, y = ty + i / 3 - 1, o = AimTile(x, y);
@@ -248,7 +282,7 @@ int OwMineCells(int slot, int tx, int ty, int most, int *slowest) {
     uint8_t tile = AimedTile(o);
     int frames = OwMineFrames(tile, item);
     if (frames < 0 || frames > most || frames > OwItem(OwMineAs(tile))->hardness || OwCraftedBlock(tile) || !(OwItem(OwMineAs(tile))->dig_groups & tool->fast_groups) ||
-        OwPlotAt(&g_ow.farm, g_ow.window_x0 + x, g_ow.window_y0 + y)) continue;
+        OwPlotAt(&g_ow.farm, g_ow.window_x0 + x, g_ow.window_y0 + y) || OwPipeAt(&g_ow.wells, g_ow.window_x0 + x, g_ow.window_y0 + y) >= 0) continue;
     cells |= 1 << i, *slowest = IntMax(*slowest, frames);
   }
   return cells;
@@ -316,13 +350,13 @@ static void OwMineContinue(int player, int tx, int ty) {
   for (int i = 4; i < 13; i++) {  // The one aimed at comes first.
     int x = tx + i % 9 % 3 - 1, y = ty + i % 9 / 3 - 1;
     if (!(cells >> i % 9 & 1) || !AimSolid(o = AimTile(x, y))) continue;
-    uint8_t tile = AimedTile(o);
+    uint8_t tile = AimedTile(o), drop = OwPipeAt(&g_ow.wells, g_ow.window_x0 + x, g_ow.window_y0 + y) >= 0 ? kOwItemPipe : OwMineAs(tile);
     if (!BreakTile(player, x, y)) continue;
     g_ow.dig_cooldown[player] = kOwMineGapFrames;
     if (OwMineLog())
       printf("ow mine break p%d x %d tile %d,%d item %d\n", player, player_xpos, x, y, tile), fflush(stdout);
-    if (OwItem(OwMineAs(tile))->max_stack)
-      OwInvAdd(&g_ow.inv[player], OwMineAs(tile));  // Full: the block is lost.
+    if (OwItem(drop)->max_stack)
+      OwInvAdd(&g_ow.inv[player], drop);  // Full: the block is lost.
   }
 }
 
@@ -337,7 +371,7 @@ bool OwPlaceTarget(int p, int *tx, int *ty) {
     if (!AimSolid(AimTile(*tx, *ty)) && !OwPlaceSupported(*tx, *ty, item) && !(*SmwPlayerCtxByte(p, &io_controller_hold1) & 12) &&
         AimTile(*tx, *ty + 1) >= 0 && !AimSolid(AimTile(*tx, *ty + 1)) && OwPlaceSupported(*tx, *ty + 1, item))
       ++*ty;
-  } else if (AimSolid(AimTile(*tx, *ty)) && (a->press & kOwActPlace)) {  // On a block: against its near side.
+  } else if (AimSolid(AimTile(*tx, *ty)) && (a->press & kOwActPlace) && !PipeOverPlant(item, AimTile(*tx, *ty))) {  // On a block: against its near side.
     int px = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8, py = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 24;
     int dx = *tx * 16 + 8 - px, dy = *ty * 16 + 8 - py, n = IntMax(abs(dx), abs(dy));
     int x = px >> 4, y = py >> 4;
@@ -359,7 +393,7 @@ static void OwPlace(int player, int tx, int ty) {
   if (o < 0 || g_ow.dig_cooldown[player] || !OwEditAllowed(player, tx, ty))
     return;
   OwInv *inv = &g_ow.inv[player];
-  if (AimSolid(o) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029).
+  if ((AimSolid(o) && !PipeOverPlant(OwInvSelectedItem(inv), o)) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029).
     return;
   if (OwPlotAt(&g_ow.farm, g_ow.window_x0 + tx, g_ow.window_y0 + ty + 1)) return;
   if (OwInvSelectedItem(inv) == kOwItemTorch ? OwMaskHas(&g_ow.no_build, g_ow.window_x0 + tx, g_ow.window_y0 + ty)
@@ -380,6 +414,18 @@ static void OwPlace(int player, int tx, int ty) {
   }
   if (getenv("SMW_OW_TRACE"))
     printf("ow place p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
+  if (OwInvSelectedItem(inv) == kOwItemPipe) {
+    int left = OwPipeSpot(tx, ty);
+    for (int i = 0; i < 4; i++)
+      if (!OwEditAllowed(player, left + (i & 1), ty - (i >> 1))) return;
+    if (!OwPipeAdd(&g_ow.wells, g_ow.window_x0 + left, g_ow.window_y0 + ty - 1)) return;
+    for (int i = 0; i < 4; i++) OwSetTile(left + (i & 1), ty - (i >> 1), OwTileToMap16(kMatPipe));
+    OwInvTakeSelected(inv);
+    g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
+    if (OwMineLog())
+      printf("ow pipe built at %d,%d\n", g_ow.window_x0 + left, g_ow.window_y0 + ty - 1), fflush(stdout);
+    return;
+  }
   bool chest = OwInvSelectedItem(inv) == kOwChest;
   OwChestTable *table = &g_ow.chests.table;
   if (chest && !OwChestPlace(table, g_ow.window_x0 + tx, g_ow.window_y0 + ty)) return;

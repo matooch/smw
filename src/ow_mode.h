@@ -170,6 +170,8 @@ static inline uint8_t OwMergeMask(uint8_t m) { return g_ow.active ? m & ~0x40 : 
 void OwPlayerInput(int p);
 enum { kWellClick = 16, kWellRows = 6 };
 bool OwWellHere(int x);
+bool OwPipeOpen(const OwPipe *at, int rows);  // Room for a player to stand on it.
+int OwPipeNth(const OwWellMenu *m, int n);     // The nth destination from there, or -1.
 int OwWellList(int origin, int start, int *out, int capacity);
 void OwReturnHome(int player);
 void OwPlayerBurnt(int damage);   // Lava: armor doesn't help, frost food halves it.

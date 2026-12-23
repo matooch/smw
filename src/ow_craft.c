@@ -96,6 +96,7 @@ const OwRecipe kOwRecipes[] = {
   { 72, 1, kStationAnvil, { 71, 39 }, { 4, 1 } },  // NOVA SWORD
   { 28, 1, kStationAnvil, { 33 }, { 2 } },  // HAMMER
   { 29, 1, kStationAnvil, { 34 }, { 2 } },  // BOOMERANG
+  { kOwItemPipe, 2, kStationAnvil, { 33, 32 }, { 6, 4 } },  // PIPE: a way there and back.
   { 77, 1, kStationAnvil, { 33, 90, 76 }, { 4, 2, 1 } },  // IRON HELM
   { 82, 1, kStationAnvil, { 33, 90, 81 }, { 6, 4, 1 } },  // IRON VEST
   { 78, 1, kStationAnvil, { 34, 90, 77 }, { 4, 2, 1 } },  // SILVER HELM

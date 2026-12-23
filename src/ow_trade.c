@@ -123,6 +123,7 @@ int OwPrice(uint8_t item, bool sell, int off) {
     [130] = { 60, 30 },  // REED MASK
     [131] = { 330, 165 },  // FROST CHARM
     [kOwItemWoodPick] = { 6, 0 },
+    [kOwItemPipe] = { 150, 50 },
   };
   int buy = prices[item].buy;
   return sell ? prices[item].sell : (buy * (100 - off) + 50) / 100;

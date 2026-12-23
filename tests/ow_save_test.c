@@ -90,6 +90,9 @@ int main(void) {
 	a.satchels.used = 1;
 	a.satchels.bag[0] = (OwSatchel){.x = -91, .y = 120, .owner = 2, .death = 1, .born = 24000, .item = {2}, .count = {99}};
 	CHECK(OwWellWake(&a.wells, -1234) && OwWellWake(&a.wells, 0));
+	CHECK(OwPipeAdd(&a.wells, -700, 300) && OwPipeAdd(&a.wells, 44, 101));
+	OwWells wells = a.wells;
+	size_t pipe_bytes = 1 + 2 * kPipeBytes;
 	a.farm.plots[255] = (OwPlot){-84, 100, 200, 105, 110, kTilled | kWet};
 	a.farm.meals[3] = (OwMeal){0, 120, 45, 37, 115, 32};
 	OwMapReveal(&a.explored, -1, 15);
@@ -107,10 +110,20 @@ int main(void) {
 	a.yoshis.rec[3] = (OwYoshi){.id = 9, .home_x = -84, .home_y = 104, .stage = kYoshiDead, .wound = kYoshiHp};
 	OwYoshis yoshis = {.rec = {a.yoshis.rec[0], a.yoshis.rec[2], a.yoshis.rec[3]}, .last_id = 9};
 	a.yoshis.rec[2].emote = 3, a.yoshis.rec[2].stepped = 77;  // The moment is not saved.
+	// Whatever can be placed must come back: one refused tile loses the whole world.
+	for (int id = 1; id <= kOwItemIdMax; id++) {
+		if (OwItem(id)->kind != kKindBlock) continue;
+		OwEdit put = {3, 4, id == kOwItemPipe ? kMatPipe : id}, got[4];
+		uint8_t region[64];
+		int rx, ry;
+		uint32_t count;
+		size_t size = OwRegionSerialise(1234, 0, 0, &put, 1, region, sizeof(region));
+		CHECK(size && !OwRegionParse(region, size, 1234, &rx, &ry, got, &count) && count == 1 && got[0].tile == put.tile);
+	}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 33);
-	CHECK(n == kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 34);
+	CHECK(n == pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(!memcmp(&a.explored, &b.explored, sizeof(a.explored)));
@@ -128,7 +141,7 @@ int main(void) {
 	CHECK(b.found == 0x57 && b.beaten == 0x55 && !b.castle_open);
 	for (int p = 0; p < 4; p++) CHECK(b.player[p].keys == 0x55);
 	CHECK(!memcmp(&a.satchels, &b.satchels, sizeof(a.satchels)));
-	CHECK(!memcmp(&a.wells, &b.wells, sizeof(a.wells)));
+	CHECK(!memcmp(&wells, &b.wells, sizeof(wells)));
 	CHECK(!memcmp(&a.farm, &b.farm, sizeof(a.farm)));
 	CHECK(!memcmp(&a.raids, &b.raids, sizeof(a.raids)));
 	CHECK(!memcmp(&a.claims, &b.claims, sizeof(a.claims)));
@@ -159,6 +172,19 @@ int main(void) {
 	static uint8_t v24[sizeof(buf)], v16[sizeof(buf)];
 	size_t n24 = n;
 	memcpy(v24, buf, n);
+	// v33 lacks the travel pipes; two in one place are refused.
+	memcpy(again, buf, n);
+	memcpy(again + n - tail - kPipeBytes, again + n - tail - 2 * kPipeBytes, kPipeBytes);
+	SetChecksum(again, n);
+	CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
+	memmove(buf + n - tail - pipe_bytes, buf + n - tail, tail);
+	n -= pipe_bytes;
+	buf[5] = 33;
+	SetChecksum(buf, n);
+	CHECK(!OwSaveParse(buf, n, 1234, &b));
+	CHECK(!b.wells.pipes && b.wells.count == 2 && !memcmp(&yoshis, &b.yoshis, sizeof(yoshis)));
+	OwSaveFree(&b);
+	memset(a.wells.pipe, 0, sizeof(a.wells.pipe)), a.wells.pipes = 0;  // For the older versions below.
 	// Two of one Yoshi, a stage that does not exist and a dead one that came back are refused.
 	for (int bad = 0; bad < 3; bad++) {
 		memcpy(again, buf, n);

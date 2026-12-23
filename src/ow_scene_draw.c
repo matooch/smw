@@ -247,10 +247,11 @@ static uint16_t Leaves(int style, int wx, int wy, const bool open[4] /* up, righ
 
 static uint16_t Pipe(int style, int p, int y, bool rim)
 {
-	static const uint16_t colors[4][4] = {  // Outline, dark, mid, light.
+	static const uint16_t colors[5][4] = {  // Outline, dark, mid, light.
 		{RGB(1, 6, 2), RGB(2, 14, 4), RGB(5, 23, 6), RGB(22, 31, 16)}, {RGB(3, 5, 12), RGB(6, 11, 22), RGB(12, 19, 30), RGB(27, 30, 31)},
-		{RGB(6, 2, 9), RGB(13, 5, 18), RGB(21, 11, 27), RGB(31, 24, 31)}, {RGB(10, 5, 2), RGB(20, 11, 3), RGB(29, 20, 5), RGB(31, 30, 18)}};
-	const uint16_t *c = colors[style == kStyleSnow ? 1 : style == kStyleNight ? 2 : style == kStyleDesert ? 3 : 0];
+		{RGB(6, 2, 9), RGB(13, 5, 18), RGB(21, 11, 27), RGB(31, 24, 31)}, {RGB(10, 5, 2), RGB(20, 11, 3), RGB(29, 20, 5), RGB(31, 30, 18)},
+		{RGB(10, 1, 4), RGB(18, 3, 6), RGB(28, 8, 8), RGB(31, 25, 20)}};  // The last: built for travel.
+	const uint16_t *c = colors[style == kStyleCount ? 4 : style == kStyleSnow ? 1 : style == kStyleNight ? 2 : style == kStyleDesert ? 3 : 0];
 	bool collar = rim && y < 13;
 	int in = collar ? p : p - 2, last = collar ? 31 : 27;
 	if (in < 0 || in > last) return 0;
