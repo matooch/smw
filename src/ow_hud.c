@@ -165,6 +165,29 @@ static void DrawJars(const Canvas *c) {
   }
 }
 
+// The Boos of a ring (ticket 087a) go through walls, so they are in front of all.
+static void DrawRings(const Canvas *c) {
+  for (int i = 0; OwWorldOn() && i < kFortUses; i++) {
+    const OwFortUse *u = &g_ow.forts.use[i];
+    if (!u->fort) continue;
+    const OwFortDef *d = OwFortDefAt(u->fort - 1);
+    const OwFortSite *s = OwFortSiteAt(g_ow.seed, u->fort - 1);
+    const OwFortRoom *r = &d->room[u->room - 1];
+    if (abs(s->x - g_ow.window_x0) > 1024) continue;
+    for (int k = r->first; k < r->first + r->count; k++)
+      for (int n = 0, x, y; d->parts[k].kind == kFortRing && n < kFortRingSize; n++) {
+        if (!OwFortRingBoo(&g_ow.forts, u->fort - 1, u->room, &d->parts[k], n, &x, &y)) continue;
+        bool left = y > (d->parts[k].y + 1) * 16;  // They look where they go.
+        x += (s->x - g_ow.window_x0) * 16 - (int16)mirror_current_layer1_xpos - 8;
+        y += (s->y - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y) - 8;
+        for (int j = 0; j < 256; j++) {
+          uint16_t v = OwBooPixel(j & 15, j >> 4, left);
+          if (v) Fill(c, x + (j & 15), y + (j >> 4), 1, 1, Argb(v));
+        }
+      }
+  }
+}
+
 static void DrawBombs(const Canvas *c) {
   for (int p = 0; p < (g_simultaneous_coop ? OwZoneSlots() : 1); p++)
     for (int i = 0; i < kBombSlots; i++) {
@@ -736,6 +759,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
   DrawCaps(&world);
   DrawJars(&world);
+  DrawRings(&world);
   DrawBombs(&world);
   DrawSumoFire(&world);
   if (count > 4)

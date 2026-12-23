@@ -9,7 +9,9 @@ void OwFortBoot(void);  // After the saved world is in: the strongholds' tiles f
 void OwFortStep(void);  // Every in-level frame of every zone, after the window moved.
 bool OwFortInteract(int slot, uint8_t press);  // press: kOwActBreak, kOwActPlace. True if a part or fixture took it.
 void OwFortPush(int slot);     // The loaded player walks against push blocks.
-void OwFortBounce(int slot);   // The loaded player stands on a mushroom cap.
+void OwFortBounce(int slot);
+void OwFortHaunt(int slot);    // The loaded player goes through a door, or meets a ring of Boos.
+bool OwFortLampAt(int x, int y);  // A lamp burns at this world cell. For the picture only: the rules ask OwFortLit.   // The loaded player stands on a mushroom cap.
 void OwCapLaunch(void);        // Throws the loaded player up.
 bool OwFortNoSprint(void);     // The loaded player is inside: running is the top speed, and there is no take-off.
 bool OwFortRespawn(int slot);  // A death inside: marks the lantern or the apron as the way back.

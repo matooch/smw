@@ -171,7 +171,11 @@ static void CheckHabitat(void) {
       int depth;
       int biome = OwDeepBiomeAt(g_ow.seed, wx, g_ow.window_y0 + row, &depth);
       if (fish ? biome == kBiomeIdFloodedMaze && (unsigned)row < kOwWindowH && OwTileAt(wx, row) == kMatWater
-               : biome == kBiomeIdGhostCellar) continue;
+               : biome == kBiomeIdGhostCellar) {
+        // Ghosts go through walls, but the rooms of a stronghold have only their own.
+        int sx, sy, f = fish ? 0 : OwFortAt(g_ow.seed, wx, g_ow.window_y0 + row, &sx, &sy), room = f ? OwFortRoomAt(f - 1, sx, sy) : 0;
+        if (!room || OwFortHaunted(f - 1, room)) continue;
+      }
     }
     spr_current_status[k] = 0;
   }

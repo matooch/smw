@@ -4,6 +4,8 @@
 // Stronghold 2 (ticket 086a) has walls and a backdrop of its own, and mushroom caps: pink ones bounce, grey ones sleep.
 // Stronghold 3 (ticket 086b) has blue walls, and water and a raft drawn to the pixel, between the rows they count in.
 // Stronghold 4 (ticket 086c) is of pink and white brick, with clouds behind its windows. Blocks with a note come and go on a beat.
+// Stronghold 5 (ticket 087a) is of boards and purple brick, and so dark that only the outlines of its parts show; the light of a
+// lamp ends where the rules say it ends. Blocks with shut eyes are solid in the dark, those with a flame in the light.
 #include "ow_fort_draw.h"
 #include "ow_mode.h"
 #include "ow_level.h"
@@ -14,7 +16,8 @@
 #include "util.h"
 
 enum { kArtNone, kArtSwitch, kArtDoor, kArtLock, kArtBlock, kArtTimed, kArtCrate, kArtChest, kArtLantern, kArtWayOut, kArtPipe, kArtGate,
-       kArtCap, kArtStalk, kArtCoin, kArtWall, kArtValve, kArtRoom, kArtBeat, kArtBean };
+       kArtCap, kArtStalk, kArtCoin, kArtWall, kArtValve, kArtRoom, kArtBeat, kArtBean,
+       kArtLamp, kArtShy, kArtGhost, kArtHatch, kArtPortrait };
 
 #define RGB(r, g, b) (uint16_t)(0x8000 | (r) | (g) << 5 | (b) << 10)
 
@@ -108,6 +111,47 @@ static const char *const kCrate[16] = {
   "oToTTTOooOTTToTo", "oToTTTTOOTTTToTo", "oTooOTTTTTTOooTo", "oToooOTTTTOoooTo",
   "oToooOTTTTOoooTo", "oTooOTTTTTTOooTo", "oToTTTTOOTTTToTo", "oToTTTOooOTTToTo",
   "oTooTTooooTTooTo", "oTOoooooooooooTo", "oTTTTTTTTTTTTTTo", "oooooooooooooooo",
+};
+static const char *const kShy[16] = {
+  ".kkkkkkkkkkkkkk.", "kVVVVVVVVVVVVVvk", "kVWVVVVVVVVVVVvk", "kVVVVVVVVVVVVVvk",
+  "kVVVVVVVVVVVVVvk", "kVVVVVVVVVVVVVvk", "kVkVVVkVkVVVkVvk", "kVVkkkVVVkkkVVvk",
+  "kVVVVVVVVVVVVVvk", "kVVVVVVVVVVVVVvk", "kVVVVVkkkVVVVVvk", "kVVVVVVVVVVVVVvk",
+  "kVVVVVVVVVVVVVvk", "kVVVVVVVVVVVVVvk", "kvvvvvvvvvvvvvvk", ".kkkkkkkkkkkkkk.",
+};
+static const char *const kGhostBlock[16] = {
+  ".kkkkkkkkkkkkkk.", "kLLLLLLLLLLLLLYk", "kLWLLLLLLLLLLLYk", "kLLLLLLAALLLLLYk",
+  "kLLLLLLAALLLLLYk", "kLLLLLAARALLLLYk", "kLLLLLARRALLLLYk", "kLLLLAARRAALLLYk",
+  "kLLLLARRRRALLLYk", "kLLLLARYYRALLLYk", "kLLLLARYYRALLLYk", "kLLLLLARRALLLLYk",
+  "kLLLLLLLLLLLLLYk", "kLLLLLLLLLLLLLYk", "kYYYYYYYYYYYYYyk", ".kkkkkkkkkkkkkk.",
+};
+static const char *const kLamp[16] = {  // F: the flame's glass.
+  ".......kk.......", "......kYYk......", ".....kYYYYk.....", "....kkkkkkkk....",
+  "...kFFFFFFFFk...", "...kFFFLLFFFk...", "...kFFLLLLFFk...", "...kFFLLLLFFk...",
+  "...kFFLLLLFFk...", "...kFFFLLFFFk...", "....kFFFFFFk....", "....kkkkkkkk....",
+  ".....kyyyyk.....", "......kYYk......", ".....kyYYyk.....", ".....kkkkkk.....",
+};
+static const char *const kHatch[2][16] = {{  // Lower, upper; q, Q: its frame.
+  "qQkOooOooOooOkQq", "qQkOooOooOooOkQq", "qQkOooOooOooOkQq", "qQkOooOooOooOkQq",
+  "qQkOooOooOoYYkQq", "qQkOooOooOoYYkQq", "qQkOooOooOooOkQq", "qQkOooOooOooOkQq",
+  "qQkkkkkkkkkkkkQq", "qQkOooOooOooOkQq", "qQkOooOooOooOkQq", "qQkOooOooOooOkQq",
+  "qQkOooOooOooOkQq", "qQkOooOooOooOkQq", "qQkOooOooOooOkQq", "qQkkkkkkkkkkkkQq",
+}, {
+  "....qqqqqqqq....", "..qqQQQQQQQQqq..", ".qQQQkkkkkkQQQq.", ".qQkkOooOookkQq.",
+  "qQQkooOooOoOkQQq", "qQkOooOooOooOkQq", "qQkkkkkkkkkkkkQq", "qQkOooOooOooOkQq",
+  "qQkOooOooOooOkQq", "qQkOooOooOooOkQq", "qQkOooOooOooOkQq", "qQkOooOooOooOkQq",
+  "qQkOooOooOooOkQq", "qQkOooOooOooOkQq", "qQkOooOooOooOkQq", "qQkOooOooOooOkQq",
+}};
+static const char *const kPortrait[16] = {  // q, Q: its frame. e: its eyes.
+  "qqqqqqqqqqqqqqqq", "qQQQQQQQQQQQQQQq", "qQkkkkkkkkkkkkQq", "qQkbbbOOOObbbkQq",
+  "qQkbbOOOOOObbkQq", "qQkbOTTTTTTObkQq", "qQkbOTeTTeTObkQq", "qQkbOTeTTeTObkQq",
+  "qQkbbTTTTTTbbkQq", "qQkbbTkkkkTbbkQq", "qQkbbbTTTTbbbkQq", "qQkbvvvTTvvvbkQq",
+  "qQkvvvvvvvvvvkQq", "qQkkkkkkkkkkkkQq", "qQQQQQQQQQQQQQQq", "qqqqqqqqqqqqqqqq",
+};
+static const char *const kBoo[16] = {
+  "................", ".....kkkkkk.....", "...kkWWWWWWkk...", "..kWWWWWWWWWWk..",
+  "..kWWWWWWWWWWWk.", ".kWWWkkWWkkWWWk.", ".kWWWkkWWkkWWWk.", "kSWWWkkWWkkWWWWk",
+  "kSWWWWWWWWWWWWWk", "kSWWrrrrrrrWWWWk", ".kSWrWrWrWrWWWk.", ".kSWWrRRRrWWWWk.",
+  "..kSWWrrrWWWWk..", "...kSSWWWWWkk...", "....kkSSSkk.....", "......kkk.......",
 };
 static const char *const kChest[2][16] = {{  // Shut, open.
   "................", "................", "................", "..kkkkkkkkkkkk..",
@@ -317,6 +361,44 @@ static uint16_t CloudBackdrop(int x, int y, uint32_t clock) {
   return (y & 127) < 64 ? RGB(9, 14, 26) : ((x ^ y) & 1) && (y & 127) > 119 ? RGB(9, 14, 26) : RGB(10, 15, 27);
 }
 
+// ---- Stronghold 5.
+
+static uint16_t Dim(uint16_t c) { return RGB((c & 31) * 2 / 5, (c >> 5 & 31) * 2 / 5, IntMin((c >> 10 & 31) * 3 / 5 + 1, 31)); }
+
+static bool Bright(OwFortLook look, int x, int y) {
+  int dx = (x & 15) - look.lamp_x, dy = (y & 15) - look.lamp_y;
+  return look.light == 2 || (look.light && dx * dx + dy * dy <= 86 * 86);
+}
+
+// Purple bricks behind boards, with a beam along every ledge.
+static uint16_t ManorPixel(int mask, int x, int y) {
+  int u = x & 15, v = y & 15, bx = (x + (y >> 3 & 1) * 8) & 15, by = y & 7;
+  if (mask & 1 && v < 5)
+    return v == 0 ? RGB(28, 20, 13) : v == 4 ? RGB(6, 3, 5) : (x & 31) == 31 ? RGB(9, 5, 4) : v == 1 ? RGB(24, 16, 9) : RGB(19, 12, 7);
+  if ((mask & 4 && u < 3) || (mask & 8 && u > 12))
+    return u == 0 || u == 15 ? RGB(24, 16, 10) : u == 2 || u == 13 ? RGB(6, 3, 5) : RGB(17, 10, 7);
+  if (mask & 2 && v > 13)
+    return v == 15 ? RGB(6, 3, 5) : RGB(18, 11, 7);
+  int k = by == 7 || bx == 15 ? -4 : by == 0 || bx == 0 ? 2 : (int)(OwHash3(96, (x + (y >> 3 & 1) * 8) >> 4, y >> 3) % 3) - 1;
+  return mask ? RGB(14 + k, 9 + k, 18 + k) : RGB(6 + k / 2, 4 + k / 2, 9 + k / 2);
+}
+
+// Striped paper over a dado, and windows with a moon that cannot be there.
+static uint16_t ManorBackdrop(int x, int y) {
+  int px = x & 127, py = y % 160, wx = px - 64, wy = py - 60;
+  if (wx >= -14 && wx < 14 && wy >= -(abs(wx * 2 + 1) > 18 ? 22 - (abs(wx) - 9) * 2 : 24) && wy < 22) {
+    if (wx == -14 || wx == 13 || wy == 21 || wx == 0 || wx == -1 || wy == -2)
+      return RGB(9, 6, 8);
+    int mx = wx - 5, my = wy + 11;
+    return mx * mx + my * my < 18 ? RGB(27, 27, 22) : RGB(8, 10, 20);
+  }
+  if (py > 143)
+    return py == 144 ? RGB(15, 10, 9) : (x & 15) == 0 ? RGB(5, 3, 5) : RGB(10, 7, 8);
+  return (x & 31) < 2 ? RGB(13, 9, 15) : (x & 31) < 16 ? RGB(10, 7, 13) : RGB(9, 6, 12);
+}
+
+uint16_t OwBooPixel(int x, int y, bool left) { return (unsigned)x < 16 && (unsigned)y < 16 ? Color(kBoo[y][left ? x : 15 - x]) : 0; }
+
 static uint16_t BeanPixel(int part, int x, int y) {
   int u = x & 15, v = y & 15;
   if (part == 1) {  // The stem winds, with a lighter side.
@@ -339,6 +421,8 @@ uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
     return CloudBackdrop(x, y, clock);
   if (look.number == 3)
     return Water(look, x, y, clock, SunkenBackdrop(x, y));
+  if (look.number == 5)
+    return Bright(look, x, y) ? ManorBackdrop(x, y) : Dim(ManorBackdrop(x, y));
   if (look.number != 2)
     return OwPocketBackdrop(kBiomeIdCastleRuins, x, y);
   // Spores rise and sway.
@@ -382,6 +466,17 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   int number = OwFortDefAt(f)->number, entry = OwFortDefAt(f)->entry;
   look->number = number;
   look->water = look->raft = kFortDry;
+  int in = number == 5 ? OwFortRoomAt(f, sx, sy) : 0;
+  for (int i = 0; in > 0 && i < OwFortDefAt(f)->room[in - 1].count; i++) {  // The nearest lamp that burns.
+    const OwFortPart *lamp = &OwFortDefAt(f)->parts[OwFortDefAt(f)->room[in - 1].first + i];
+    int dx = (lamp->x - sx) * 16 + 8, dy = (lamp->y - sy) * 16 + 8;
+    if (lamp->kind != kFortLamp || !OwFortOn(s, f, in, lamp->channel) ||
+        (look->light && dx * dx + dy * dy >= look->lamp_x * look->lamp_x + look->lamp_y * look->lamp_y))
+      continue;
+    look->light = 1, look->lamp_x = dx, look->lamp_y = dy;
+  }
+  if (in > 0 && OwFortDone(s, f, in))
+    look->light = 2;
   if (number > 1 && !Open(f, sx, sy)) {
     look->art = kArtWall;
     look->state = Open(f, sx, sy - 1) | Open(f, sx, sy + 1) << 1 | Open(f, sx - 1, sy) << 2 | Open(f, sx + 1, sy) << 3;
@@ -458,6 +553,20 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
       look->state = 1;
     break;
   }
+  case kFortLamp:
+    look->art = kArtLamp, look->state = done || OwFortOn(s, f, room, p->channel);
+    if (!done && look->state && u && u->timer[p->channel] < kFortBlink && u->timer[p->channel] & 8)
+      look->state = 0;
+    break;
+  case kFortShy: look->art = kArtShy; break;
+  case kFortGhost: look->art = kArtGhost; break;
+  case kFortHatch: case kFortOrder:  // state: 0 dark, 1 real, 2 only paint. Order doors: 4 + candles, 8 more once they burn.
+    look->art = kArtHatch;
+    look->state = !OwFortLit(s, f, room, p->x, p->y) ? 0 : p->c ? 1 : 2;
+    if (p->kind == kFortOrder)
+      look->state = 4 + p->c + (done || OwFortOn(s, f, room, p->c - 1) ? 8 : 0);
+    break;
+  case kFortPortrait: look->art = kArtPortrait, look->row = p->a, look->state = OwFortLit(s, f, room, p->x, p->y); break;
   case kFortPush: look->art = kArtCrate, look->state = 0; break;
   case kFortChest:
     look->art = kArtChest;
@@ -528,10 +637,33 @@ static uint16_t Shape(OwFortLook look, int x, int y, uint32_t clock) {
     }
     break;
   case kArtPipe: c = kPipe[v][u]; break;
+  case kArtLamp:
+    c = kLamp[v][u];
+    if (c == 'F' || c == 'L')
+      c = !look.state ? (c == 'L' ? 'S' : 's') : c == 'L' ? 'W' : (clock / 6 + v) % 4 ? 'L' : 'Y';
+    break;
+  case kArtShy: c = !look.state ? kShy[v][u] : edge && (u + v) % 5 < 3 ? 'V' : '.'; break;
+  case kArtGhost: c = !look.state ? kGhostBlock[v][u] : edge && (u + v) % 5 < 3 ? 'Y' : '.'; break;
+  case kArtHatch:
+    if (look.state == 2)
+      return 0;  // Bare wall.
+    c = kHatch[look.row][v][u];
+    if (look.state > 4 && look.row && v >= 7 && v < 15) {  // Its candles, a burning one when its turn is over.
+      int n = (look.state - 4) & 7, k = u - 8 + 2 * n;
+      if (k >= 0 && k < 4 * n && (k & 3) < 3)
+        c = v < 10 ? ((k & 3) != 1 ? c : look.state > 12 ? (v == 7 ? 'A' : 'L') : v == 9 ? 'k' : c) : (k & 3) == 2 ? 'S' : 'W';
+    }
+    if (c == 'q' || c == 'Q')
+      c = look.state == 1 ? (c == 'Q' ? 'Y' : 'y') : c == 'Q' ? 'v' : 'k';
+    break;
+  case kArtPortrait:  // The one that is a switch has a silver frame, and looks at whoever brings light.
+    c = kPortrait[v][u];
+    c = c == 'e' ? (look.row && look.state ? 'R' : 'k') : c == 'Q' ? (look.row ? 'W' : 'Y') : c == 'q' ? (look.row ? 'S' : 'y') : c;
+    break;
   case kArtCap: return OwCapPixel(look.row * 16 + u, v, look.state, look.state == 3 ? 3 : 0);
   case kArtStalk: return StalkPixel(look.state == 1 ? u - 16 : u, y);
   case kArtCoin: return CoinPixel(u, v, clock);
-  case kArtWall: return look.number == 4 ? CloudBrickPixel(look.state, x, y) : look.number == 3 ? CrystalPixel(look.state, x, y) : WallPixel(look.state, x, y);
+  case kArtWall: return look.number == 5 ? (Bright(look, x, y) ? ManorPixel(look.state, x, y) : Dim(ManorPixel(look.state, x, y))) : look.number == 4 ? CloudBrickPixel(look.state, x, y) : look.number == 3 ? CrystalPixel(look.state, x, y) : WallPixel(look.state, x, y);
   }
   return Color(c);
 }

@@ -39,6 +39,7 @@ static const struct { OwBiomeId biome; int min, max, top, side; bool stump, well
   [2] = {kBiomeIdMushroomGrotto, 300, 600, 215, -1, false, false, false, "Spore keep", "Spore key: comfort returns."},
   [3] = {kBiomeIdFloodedMaze, 500, 900, 265, 1, false, true, false, "Sunken fort", "Tide key: the water settles."},
   [4] = {kBiomeIdSky, 700, 0, 0, -1, false, false, true, "Cloud tower", "Sky key: the wind is back."},
+  [5] = {kBiomeIdGhostCellar, 800, 1300, 330, 1, false, false, false, "Haunted manor", "Lantern key: kinder nights."},
 };
 
 enum { kTowerGap = 12, kTowerTries = 10, kStalkLeft = 13 };  // Air under the tower; candidates in one region; the beanstalk's left edge.
@@ -185,6 +186,8 @@ static int ApronTile(const OwFortDef *d, int sx, int sy) {
       return kMatCastleStone;
     return sy == d->entry - 2 && sx <= -6 ? kMatLedge : kMatAir;
   }
+  if (kPlace[d->number].biome == kBiomeIdGhostCellar && ((sy == d->entry - 5 && sx <= -4) || (sy == d->entry - 2 && sx <= -6)))
+    return kMatLedge;  // A trapdoor to the cellar above, and a step up to it.
   return sy == d->entry - 5 && !kPlace[d->number].tower ? kMatCastleStone : kMatAir;
 }
 
@@ -300,7 +303,7 @@ void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
             const OwFortPart *p = &d->parts[i];
             bool two = p->kind == kFortDoor || p->kind == kFortLock;
             two |= p->kind == kFortGate && ShutGate(f, OwFortRoomAt(f, p->x, p->y));
-            bool solid = two || p->kind == kFortSwitch || p->kind == kFortPush || p->kind == kFortCap || (p->kind == kFortBeat && p->c % p->a < p->b);
+            bool solid = two || p->kind == kFortSwitch || p->kind == kFortPush || p->kind == kFortCap || p->kind == kFortShy || (p->kind == kFortBeat && p->c % p->a < p->b);
             if (solid && p->x == sx && (p->y == sy || (two && p->y == sy + 1)))
               t = kMatCastleStone;
           }
@@ -348,7 +351,7 @@ static OwFortUse *Use(OwForts *s, int f, int room) {
 const OwFortUse *OwFortUseOf(const OwForts *s, int f, int room) { return Use((OwForts *)s, f, room); }
 
 static int PartHeight(const OwFortPart *p) {
-  return p->kind == kFortDoor || p->kind == kFortLock || p->kind == kFortGate ? 2 : 1;
+  return p->kind == kFortDoor || p->kind == kFortLock || p->kind == kFortGate || p->kind == kFortHatch || p->kind == kFortOrder ? 2 : 1;
 }
 
 const OwFortPart *OwFortPartAt(const OwForts *s, int f, int sx, int sy, int *push) {
@@ -361,9 +364,12 @@ const OwFortPart *OwFortPartAt(const OwForts *s, int f, int sx, int sy, int *pus
   for (int i = r->first; i < r->first + r->count; i++) {
     const OwFortPart *p = &kOwForts[f].parts[i];
     int x = p->x, y = p->y;
-    if (p->kind == kFortEnemy || p->kind == kFortBoss || p->kind == kFortLift)
+    if (p->kind == kFortEnemy || p->kind == kFortBoss || p->kind == kFortLift || p->kind == kFortStart || p->kind == kFortRing)
       continue;
-    if (p->kind == kFortPush) {
+    if (p->kind == kFortChest && p->c) {
+      if (sx == (u && !u->closing ? u->push[0][0] : x) && sy == (u && !u->closing ? u->push[0][1] : y))
+        found = p;
+    } else if (p->kind == kFortPush) {
       if (OwFortDone(s, f, room))
         x = p->a, y = p->b;
       else if (u)
@@ -392,7 +398,9 @@ bool OwFortPartSolid(const OwForts *s, int f, int room, const OwFortPart *p) {
   bool done = OwFortDone(s, f, room), on = OwFortOn(s, f, room, p->channel);
   switch (p->kind) {
   case kFortSwitch: case kFortPush: case kFortCap: return true;
-  case kFortDoor: return !done && !on;
+  case kFortDoor: return !done && !(on && (!p->b || OwFortOn(s, f, room, p->b - 1)));
+  case kFortShy: return done ? p->a : !OwFortLit(s, f, room, p->x, p->y);
+  case kFortGhost: return done ? p->a : OwFortLit(s, f, room, p->x, p->y);
   case kFortBlock: return done ? p->a : on;
   case kFortTimed: return done || on;
   case kFortBeat: return done || OwFortBeatLeft(s, f, room, p);
@@ -414,6 +422,66 @@ int OwFortTile(const OwForts *s, int f, int sx, int sy) {
   int push, room = OwFortRoomAt(f, sx, sy);
   const OwFortPart *p = OwFortPartAt(s, f, sx, sy, &push);
   return p && OwFortPartSolid(s, f, room, p) ? kMatCastleStone : sy >= OwFortLevelRow(OwFortLevel(s, f, room)) ? kMatWater : kMatAir;
+}
+
+// ---- Light, doors and ghosts.
+
+bool OwFortLit(const OwForts *s, int f, int room, int sx, int sy) {
+  if (OwFortDone(s, f, room))
+    return true;
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  for (int i = r->first; i < r->first + r->count; i++) {
+    const OwFortPart *p = &kOwForts[f].parts[i];
+    int dx = p->x - sx, dy = p->y - sy;
+    if (p->kind == kFortLamp && dx * dx + dy * dy <= kFortLight && OwFortOn(s, f, room, p->channel))
+      return true;
+  }
+  return false;
+}
+
+bool OwFortEnter(OwForts *s, int f, int room, const OwFortPart *p, int *x, int *y) {
+  OwFortUse *u = Use(s, f, room);
+  bool done = OwFortDone(s, f, room);
+  *x = p->a, *y = p->b;
+  if (p->kind == kFortHatch)
+    return p->c || !done;
+  if (p->kind != kFortOrder || (!done && (!u || u->closing)))
+    return false;
+  bool turn = done || u->channels == (1 << (p->c - 1)) - 1;
+  if (!done)
+    u->channels = turn ? u->channels | 1 << (p->c - 1) : 0;
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  for (int i = r->first; i < r->first + r->count; i++) {
+    const OwFortPart *t = &kOwForts[f].parts[i];
+    if (done && t->kind == kFortOrder && t->c == 4)
+      *x = t->a, *y = t->b;
+    if (!turn && t->kind == kFortStart)
+      *x = t->x, *y = t->y;
+  }
+  return true;
+}
+
+static int Sine(int angle) {  // 256 to the circle, -127..127.
+  static const uint8_t quarter[17] = {0, 12, 25, 37, 49, 60, 71, 81, 90, 98, 106, 112, 117, 122, 125, 126, 127};
+  int a = angle & 127, b = a > 64 ? 128 - a : a, v = b == 64 ? 127 : (quarter[b / 4] * (4 - b % 4) + quarter[b / 4 + 1] * (b % 4)) / 4;
+  return angle & 128 ? -v : v;
+}
+
+bool OwFortRingBoo(const OwForts *s, int f, int room, const OwFortPart *p, int i, int *x, int *y) {
+  const OwFortUse *u = OwFortUseOf(s, f, room);
+  if (i >= kFortRingSize - p->b || !u || u->closing || OwFortDone(s, f, room))
+    return false;
+  int angle = (u->clock % (4 * p->c)) * 256 / (4 * p->c) + i * 256 / kFortRingSize;
+  *x = (p->x + 1) * 16 + p->a * 16 * Sine(angle + 64) / 127, *y = (p->y + 1) * 16 + p->a * 16 * Sine(angle) / 127;
+  return true;
+}
+
+bool OwFortHaunted(int f, int room) {
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  for (int i = r->first; i < r->first + r->count; i++)
+    if (kOwForts[f].parts[i].kind == kFortEnemy && kOwForts[f].parts[i].a == 0x37)
+      return true;
+  return false;
 }
 
 // ---- Beats and lifts.
@@ -586,15 +654,17 @@ int OwFortStalk(int f, int sx, int sy) {
 
 bool OwFortToggle(OwForts *s, int f, int room, const OwFortPart *p) {
   OwFortUse *u = Use(s, f, room);
-  if (!u || u->closing || p->kind != kFortSwitch)
+  if (!u || u->closing || (p->kind != kFortSwitch && p->kind != kFortLamp && !(p->kind == kFortPortrait && p->a)))
     return false;
+  if (p->kind == kFortLamp)
+    u->channels &= ~(1u << p->channel);  // Hit while it burns, it starts over.
   u->channels ^= 1u << p->channel;
   u->timer[p->channel] = 0;
   u->dirty = 1;
   const OwFortRoom *r = &kOwForts[f].room[room - 1];
   for (int i = r->first; i < r->first + r->count; i++) {
     const OwFortPart *t = &kOwForts[f].parts[i];
-    int seconds = t->kind == kFortTimed || t->kind == kFortDoor ? t->a : t->kind == kFortLift ? t->c : 0;
+    int seconds = t->kind == kFortTimed || t->kind == kFortDoor || t->kind == kFortLamp ? t->a : t->kind == kFortLift ? t->c : 0;
     if (seconds && t->channel == p->channel && u->channels >> p->channel & 1)
       u->timer[p->channel] = 60 * seconds;
   }
@@ -630,8 +700,9 @@ bool OwFortMove(OwForts *s, int f, int room, int i, int dx, int dy, bool blocked
   if (!u || u->closing || blocked || OwFortDone(s, f, room))
     return false;
   int x = u->push[i][0] + dx, y = u->push[i][1] + dy, push;
-  // A block stays in its room and never rests in another part's cell, solid or not.
-  if (OwFortRoomAt(f, x, y) != room || kOwForts[f].map[y][x] == '?' || OwFortCell(s, f, x, y) || OwFortPartAt(s, f, x, y, &push))
+  // A block stays in its room and never rests in another part's cell, solid or not. A key does fall through what the light took away.
+  const OwFortPart *in = kOwForts[f].map[y][x] == '#' ? NULL : OwFortPartAt(s, f, x, y, &push);
+  if (OwFortRoomAt(f, x, y) != room || kOwForts[f].map[y][x] == '?' || OwFortCell(s, f, x, y) || (in && in->kind != kFortShy && in->kind != kFortGhost))
     return false;
   u->push[i][0] = x, u->push[i][1] = y;
   u->dirty = 1;
@@ -645,7 +716,7 @@ static void Fresh(OwFortUse *u, int f, int room) {
   int push = 0, enemies = 0;
   for (int i = r->first; i < r->first + r->count; i++) {
     const OwFortPart *p = &kOwForts[f].parts[i];
-    if (p->kind == kFortPush)
+    if (OwFortFalls(p))
       u->push[push][0] = p->x, u->push[push++][1] = p->y;
     enemies += p->kind == kFortEnemy;
   }
@@ -777,7 +848,7 @@ bool OwFortGet(OwForts *s, const uint8_t *p) {
       return false;
     u->level = 16 * p[31];
     for (int k = r->first; k < r->first + r->count; k++)
-      pushes += kOwForts[f].parts[k].kind == kFortPush;
+      pushes += OwFortFalls(&kOwForts[f].parts[k]);
     for (int k = 0; k < pushes && !OwFortDone(s, f, room); k++) {
       int x = p[12 + 2 * k], y = p[13 + 2 * k];
       if (OwFortRoomAt(f, x, y) != room || kOwForts[f].map[y][x] == '#')
