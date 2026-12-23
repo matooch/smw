@@ -1,6 +1,6 @@
-# 173 — Found your own town: banner, valid houses, moving in
+# 190 — Found your own town: banner, valid houses, moving in
 
-Phase: villages · Depends on: 159 · Branch: ow/173-player-towns (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: villages · Depends on: 159 · Branch: ow/190-player-towns (from ow/int-1222) · Status: Opus running · Owner: Opus
 
 Design: [RELATIONSHIPS.md](../RELATIONSHIPS.md) section 6, steps R5 and R6; prices and recipes in [BALANCE.md](../BALANCE.md). The owner asked
 for it: "Found towns yes". Door, bed, chest, lamp, roof and back wall can be crafted and placed already; check each, and only fill gaps.
