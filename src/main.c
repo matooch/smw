@@ -1015,9 +1015,9 @@ static void OwDeviceScript(unsigned tick) {
     {260, kPoint, 7, 2}, {262, kDown, SDL_BUTTON_LEFT}, {295, kUp, SDL_BUTTON_LEFT}, {296, kShow},      // Out of reach.
     {300, kPoint, 0, 4}, {302, kDown, SDL_BUTTON_LEFT}, {335, kUp, SDL_BUTTON_LEFT}, {336, kShow},      // Buried.
     {340, kWheel, -1}, {345, kShow}, {350, kKeyDown, SDLK_5}, {351, kKeyUp, SDLK_5}, {355, kShow},      // Slots 2 and 5.
-    {360, kKeyDown, SDLK_e}, {362, kKeyUp, SDLK_e}, {370, kClickAt, 72 + 7, 40 + 7}, {375, kShow},      // Takes slot 1.
-    {380, kClickAt, 72 + 14 * 2 + 7, 40 + 14 + 3 + 7}, {385, kShow}, {390, kKeyDown, SDLK_c}, {392, kKeyUp, SDLK_c},
-    {400, kClickAt, 128, 26 + 7}, {405, kShow}, {410, kWheel, -1}, {414, kWheel, -1}, {420, kShow},                        // Bench; two rows down.
+    {360, kKeyDown, SDLK_e}, {362, kKeyUp, SDLK_e}, {370, kClickAt, 20, 45}, {375, kShow},      // Takes slot 1.
+    {380, kClickAt, 64, 67}, {385, kShow}, {390, kKeyDown, SDLK_c}, {392, kKeyUp, SDLK_c},
+    {400, kClickAt, 160, 61}, {405, kShow}, {410, kWheel, -1}, {414, kWheel, -1}, {420, kShow},                        // Bench; two rows down.
     {430, kKeyDown, SDLK_c}, {432, kKeyUp, SDLK_c}, {440, kShow},
     {450, kKeyDown, SDLK_LSHIFT}, {450, kKeyDown, SDLK_d}, {490, kShow}, {500, kKeyUp, SDLK_d}, {500, kKeyUp, SDLK_LSHIFT},
     {520, kKeyDown, SDLK_SPACE}, {530, kShow}, {532, kKeyUp, SDLK_SPACE},
@@ -1640,8 +1640,9 @@ static uint32 OwGateScript(int script) {
     if (!since || t - since > 100) return 0;
     if (t - since == 95)
       printf("ow light script f%u p%d wears it again: %d\n", g_ow.clock, player, OwWears(&g_ow.inv[slot], kOwItemLastLight)), fflush(stdout);
-    if (t - since == 40 || t - since == 60) g_script_aim.cell = kOwSlots + 4;
-    return t - since == 20 || t - since == 80 ? kPadInv : t - since == 40 || t - since == 60 ? kPadBreak : 0;
+    bool click = t - since >= 40 && t - since <= 70 && (t - since) % 10 == 0;  // Off into the last slot, and back.
+    if (click) g_script_aim.cell = t - since == 40 || t - since == 70 ? kOwSlots + 4 : kOwSlots;
+    return t - since == 20 || t - since == 80 ? kPadInv : click ? kPadBreak : 0;
   }
   uint32 pad = 0;
   const OwFortMan *m = &g_ow.forts.man[player];
@@ -1668,7 +1669,7 @@ static uint32 OwGateScript(int script) {
 }
 
 // SMW_OW_SCRIPT=29: hold aims from SMW_OW_AIM; 30: synthetic mouse, wheel and keys; 31, 32: carry and throw with keys or
-//   with controller 1; 33: bridge a gap. SMW_OW_MOUSE=1: scripts 18 (shop) and 27 (chest) click their lists.
+//   with controller 1; 33: bridge a gap. SMW_OW_MOUSE=1: scripts 18 (shop), 27 (chest) and 187 (pipes) click their lists.
 static bool OwScriptPad(uint32 *pad) {
   static int script = -1;
   if (script < 0)
@@ -1729,6 +1730,11 @@ static bool OwScriptPad(uint32 *pad) {
     if (tick >= 200 && tick < 390) *pad = (goal > x + 2 ? 0x80 : goal < x - 2 ? 0x40 : 0) | (tick < 240);
     if (tick == 400 || tick == 700 || tick == 740 || tick == 1000 || tick == 1030) *pad = 0x20;  // In, in, one down the list, in.
     if (tick == 460 || tick == 780 || tick == 1060) *pad = 1;
+    if (mouse && tick >= 420 && tick < 1200) {  // The same trips by a click on the row.
+      if (tick == 740 || tick == 1030 || *pad == 1) *pad = 0;
+      if (tick == 460 || tick == 780 || tick == 1060) ClickAt(60, tick == 780 ? 55 : 37);
+      if (!*pad && tick % 50) return false;
+    }
     if (tick >= 1250 && tick < 1800) *pad = kPadBreak, OwPadAim(&g_script_aim, 0, 1, 0, 0);
     if (tick % 50 == 0)
       printf("ow pipes t%u: at %d,%d air %d menu %d pipes %u held %d\n", tick, (x + 8) >> 4, g_ow.window_y0 + (((int16)player_ypos + 32) >> 4), player_in_air_flag,
@@ -1742,7 +1748,7 @@ static bool OwScriptPad(uint32 *pad) {
     else if (tick >= 150 && tick < 270) *pad = 0x80;
     else if (script == 180) *pad = tick >= 300 && tick < 320 ? 1 : tick >= 380 && tick < 420 ? 0x20 : tick >= 430 && tick < 640 ? 0x80 : tick >= 700 && tick < 1000 ? 0x40 : 0;
     else if (tick == 330 || tick == 370) *pad = kPadInv;
-    else if (tick == 350) *pad = kPadBreak, g_script_aim.cell = kOwSlots + 4;
+    else if (tick == 350 || tick == 360) *pad = kPadBreak, g_script_aim.cell = tick == 350 ? kOwSlots + 4 : kOwSlots;  // Into the last slot.
     else if (tick > 390 && script == 181) *pad = 0x80;
     const int16 *px = (int16 *)&player_xpos, *py = (int16 *)&player_ypos;
     if (tick % 20 == 0) printf("ow pool t%u: %d,%d hp %d air %d rides %d held %d acc %d state %d\n", tick, *px, *py, g_ow.hp[0].hp, player_in_air_flag, player_riding_yoshi_flag, g_ow.inv[0].hitem, g_ow.inv[0].acc[0], player_current_state), fflush(stdout);
@@ -1962,6 +1968,8 @@ static bool OwScriptPad(uint32 *pad) {
       } else if (tick - utick > 700) {
         exit(0);  // Stayed on for the self-check (frame 300 plus its 60 replay frames); done.
       }
+    } else if (tick - utick == 20) {
+      *pad = 1;  // Confirm sleep.
     } else if (tick - utick > 600) {
       printf("ow sleep t%u: FAIL using the bed did not skip the night (clock %u, sleeping %d)\n", tick,
              g_ow.clock, g_ow.sleeping[0]);
