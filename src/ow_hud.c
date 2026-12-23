@@ -855,8 +855,8 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
   const char *name = kOwBossDefs[b->kind].name;
   char text[48];
   if (b->state == kBossCountdown) {
-    snprintf(text, sizeof(text), "GATE CLOSES IN %d", (kBossCountdownFrames - b->timer + 59) / 60);
-    Banner(c, 34, text, Gold);
+    snprintf(text, sizeof(text), b->kind == kOwBossLarry ? "THE LOCKS TURN: %d" : "GATE CLOSES IN %d", (kBossCountdownFrames - b->timer + 59) / 60);
+    Banner(c, b->kind == kOwBossLarry ? 150 : 34, text, Gold);  // Under the floor: his gate is something to look at.
     return;
   }
   // One row, name and bar: it hides as little of the boss as it can.
@@ -880,6 +880,33 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
     Banner(c, 30, b->state == kBossBeaten ? kOwBossDefs[b->kind].after : kOwBossDefs[b->kind].before, 0xffffffff);
 }
 
+// The clock when a last light saved the player, as this picture has seen it; one from before the world was loaded does not count.
+static uint32_t LightSaved(int player) {
+  static struct { uint32_t day, clock; bool known; } seen[4];
+  uint32_t day = g_ow.story.light_day[player];
+  if (seen[player].known && day > seen[player].day) seen[player].clock = g_ow.clock;
+  if (!seen[player].known) seen[player].clock = g_ow.clock - 600;
+  seen[player].day = day, seen[player].known = true;
+  return seen[player].clock;
+}
+
+// A ring of light goes out from whoever it saved.
+static void DrawLastLight(const Canvas *c, int first, int count) {
+  for (int p = first; p < first + count && p < 4; p++) {
+    uint32_t t = g_ow.clock - LightSaved(OwZonePlayer(p));
+    if (t >= 48) continue;
+    int x = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
+    int y = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 20 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    int r = 6 + (int)t * 2, in = r - 9 + (int)t / 6;
+    for (int j = -r; j <= r; j++)
+      for (int i = -r; i <= r; i++) {
+        int d = i * i + j * j;
+        if (d <= r * r && d >= in * in && (t < 20 || ((i + j) & 1)))
+          Fill(c, x + i, y + j, 1, 1, d >= (r - 2) * (r - 2) ? 0xffffb354 : d >= (r - 4) * (r - 4) ? 0xffffe784 : 0xfffffbd6);
+      }
+  }
+}
+
 // Ticket 085. A new key, for everyone wherever they are, once the boss has had his last word; the name of the stronghold
 // this player walked into; and what was in the reward chest. The last two are kept here and are only a picture.
 static void FortHud(const Canvas *c, int player) {
@@ -888,7 +915,9 @@ static void FortHud(const Canvas *c, int player) {
   const OwFortMan *m = &g_ow.forts.man[player];
   uint32_t since = g_ow.clock + 1 - s->key_clock;
   char text[64];
-  if (OwFortName(s->last_key) && since >= 150 && since < 630) {
+  if (s->last_key == kOwCastle) {
+    if (since >= 150 && since < 630) Banner(c, 58, "The great gate is open!\nBowser stopped snoring.", Gold);
+  } else if (OwFortName(s->last_key) && since >= 150 && since < 630) {
     snprintf(text, sizeof(text), "%s has fallen!\n%d keys to go.", OwFortName(s->last_key), kOwKeyCount - __builtin_popcount(s->beaten));
     Banner(c, 58, since < 390 ? text : OwFortNews(s->last_key), Gold);
   }
@@ -899,20 +928,33 @@ static void FortHud(const Canvas *c, int player) {
                                       "Cloud jar: throw a bridge over a gap\nwith place. It lasts 8 seconds.",
                                       "Ghost lamp: shows what is hidden.\nGhosts take double damage.",
                                       "Wide glove: picks and shovels dig\n3 by 3, at the slowest one's pace.",
-                                      "Ember cloak: lava can't burn you.\nWalk on it like on ground."};
+                                      "Ember cloak: lava can't burn you.\nWalk on it like on ground.",
+                                      "Last light: once a day, a hit that\nwould end you leaves you at 6 HP."};
   for (int n = 1; n < countof(gifts); n++)
-    if (s->rewards[player] & ~seen[player].rewards & OwStoryBit(n) && seen[player].fort >= 0) seen[player].gift = 300, seen[player].gift_of = n;
+    if (s->rewards[player] & ~seen[player].rewards & OwStoryReward(n) && seen[player].fort >= 0) seen[player].gift = 300, seen[player].gift_of = n;
   seen[player].rewards = s->rewards[player];
   if (seen[player].gift && seen[player].gift--) Banner(c, 30, gifts[seen[player].gift_of], Gold);
+  if (g_ow.clock - LightSaved(player) < 240) Banner(c, 30, "Your last light saved you!\nIt burns again tomorrow.", Gold);
+  // The gate and the room behind it speak for themselves. Nobody has to press anything for it.
+  int gate = (m->x + 8 - 13 * 16) / 16;
+  if (m->alive && m->fort == kFortCastle + 1 && !g_ow.arena && !seen[player].gift) {
+    if (m->room == 1 && !s->castle_open && abs(gate) < 6) {
+      snprintf(text, sizeof(text), "Seven locks, %d still dark.\nBehind it, something snores.", kOwKeyCount - __builtin_popcount(s->beaten));
+      Banner(c, 150, text, 0xffffffff);
+    } else if (m->room == 2 && m->x > 29 * 16) {
+      Banner(c, 150, "The castle goes on behind this door,\nbut its halls are not built yet.", 0xffffffff);
+    }
+  }
   static struct { unsigned beaten, frames; } goal[4];
-  if (goal[player].beaten != s->beaten || g_ow.clock == 1) {
-    goal[player].beaten = s->beaten;
+  unsigned won = s->beaten | s->gate_open << 8;
+  if (goal[player].beaten != won || g_ow.clock == 1) {
+    goal[player].beaten = won;
     goal[player].frames = 300;
   }
   if (goal[player].frames && goal[player].frames-- && !s->bowser_beaten && !fort && !g_ow.arena) {
     int next = OwStoryNextFort(s->beaten);
     const char *place = OwFortName(next);
-    snprintf(text, sizeof(text), "GOAL: FIND %s", place ? place : next ? "A STRONGHOLD" : "THE GREAT GATE");
+    snprintf(text, sizeof(text), !next ? s->gate_open ? "GOAL: FACE BOWSER" : "GOAL: OPEN THE GREAT GATE" : "GOAL: FIND %s", place ? place : "A STRONGHOLD");
     for (char *p = text; *p; p++)
       if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
     Banner(c, 18, text, Mint);
@@ -1078,6 +1120,8 @@ static void MapPanel(const Canvas *c, int p, int top, int height, int *budget) {
   }
   for (int i = 0; i < OwFortCount(); i++) {
     int bit = OwStoryBit(OwFortDefAt(i)->number);
+    if (i == kFortCastle && g_ow.story.pipe_x)
+      MapMarkAt(&v, g_ow.story.pipe_x, OwSurface2(g_ow.seed, g_ow.story.pipe_x), g_ow.story.gate_open ? Won : Fort);
     if (!(g_ow.story.found & bit)) continue;
     const OwFortSite *site = OwFortSiteAt(g_ow.seed, i);
     MapMarkAt(&v, site->stump, site->ground, g_ow.story.beaten & bit ? Won : Fort);
@@ -1298,6 +1342,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   DrawBombs(&world);
   DrawSumoFire(&world);
   DrawYoshiMoods(&world);
+  DrawLastLight(&world, first, count);
   DrawFood(&world);
   if (count > 4)
     count = 4;
