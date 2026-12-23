@@ -15,7 +15,9 @@ const struct OwSaveData *OwSavedPlayers(void);
 void OwSaveBoot(void);                             // In OwBoot, before the level loads: applies the save, if any.
 void OwSaveBootDone(void);                         // In OwBoot, after the level loaded.
 bool OwSaveSpawn(uint16_t *x, uint16_t *y);        // In OwSpawnPlayer: the saved position, during OwBoot only.
-void OwSaveWrite(void);                            // Writes the file now (no-op unless in a level and not a joiner).
+void OwSaveReset(void);                            // Forgets the loaded world, before another one starts.
+bool OwSaveReady(void);                            // OwSaveWrite would write now.
+bool OwSaveWrite(void);                            // Writes the file now (no-op unless in a level and not a joiner). False: not saved.
 bool OwCheckChestSave(void);  // Script 27: reload world.dat and check the emptied chest.
 void OwSaveTick(void);                             // Once per main loop pass: OwSaveWrite every 5 minutes.
 

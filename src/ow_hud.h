@@ -7,6 +7,7 @@
 
 struct OwInv;
 void OwHudLoss(int player, uint32_t coins, const struct OwInv *before, const struct OwInv *after);
+void OwHudReset(void);
 void OwMapDraw(uint8_t *pixels, int pitch, int width, int scale, int local, int players);
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count, int local);
 

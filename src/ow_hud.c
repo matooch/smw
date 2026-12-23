@@ -846,13 +846,13 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
 }
 
 // The clock when a last light saved the player, as this picture has seen it; one from before the world was loaded does not count.
+static struct { uint32_t day, clock; bool known; } light_seen[4];
 static uint32_t LightSaved(int player) {
-  static struct { uint32_t day, clock; bool known; } seen[4];
   uint32_t day = g_ow.story.light_day[player];
-  if (seen[player].known && day > seen[player].day) seen[player].clock = g_ow.clock;
-  if (!seen[player].known) seen[player].clock = g_ow.clock - 600;
-  seen[player].day = day, seen[player].known = true;
-  return seen[player].clock;
+  if (light_seen[player].known && day > light_seen[player].day) light_seen[player].clock = g_ow.clock;
+  if (!light_seen[player].known) light_seen[player].clock = g_ow.clock - 600;
+  light_seen[player].day = day, light_seen[player].known = true;
+  return light_seen[player].clock;
 }
 
 // A ring of light goes out from whoever it saved.
@@ -921,10 +921,11 @@ static void HomeHud(const Canvas *c, int player) {
   Text(c, 128 - Measure(sign + split + 1) / 2, 52, sign + split + 1, Milk);
 }
 
+static struct { int fort, frames, gift, gift_of, news; unsigned rewards, free; } seen[4] = {{-1}, {-1}, {-1}, {-1}};
+
 // Ticket 085. A new key, for everyone wherever they are, once the boss has had his last word; the name of the stronghold
 // this player walked into; and what was in the reward chest. The last two are kept here and are only a picture.
 static void FortHud(const Canvas *c, int player) {
-  static struct { int fort, frames, gift, gift_of, news; unsigned rewards, free; } seen[4] = {{-1}, {-1}, {-1}, {-1}};
   const OwStory *s = &g_ow.story;
   const OwFortMan *m = &g_ow.forts.man[player];
   uint32_t since = g_ow.clock + 1 - s->key_clock;
@@ -1006,6 +1007,14 @@ void OwHudLoss(int player, uint32_t coins, const OwInv *before, const OwInv *aft
       n->item[n->stacks] = before->item[i], n->count[n->stacks++] = before->count[i];
   if (before->hcount && !after->hcount)
     n->item[n->stacks] = before->hitem, n->count[n->stacks++] = before->hcount;
+}
+
+// Another world starts: what these pictures remember of the last one would show as news.
+void OwHudReset(void) {
+  memset(light_seen, 0, sizeof(light_seen));
+  memset(notices, 0, sizeof(notices));
+  memset(seen, 0, sizeof(seen));
+  for (int p = 0; p < 4; p++) seen[p].fort = -1;
 }
 
 static void DrawLoss(const Canvas *c, int player, int row) {

@@ -172,7 +172,7 @@ static bool CopyWorld(const char *old, const char *name) {
   bool ok = true;
   while (ok && (entry = readdir(dir))) {
     const char *file = entry->d_name;
-    if (strcmp(file, "world.bak") && (strncmp(file, "r_", 2) ||
+    if (strcmp(file, "name.txt") && strcmp(file, "world.bak") && (strncmp(file, "r_", 2) ||
         strlen(file) < 6 || strcmp(file + strlen(file) - 4, ".dat")))
       continue;
     Path(src, from, file);

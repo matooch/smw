@@ -26,6 +26,7 @@
 #include "coop.h"
 #include "frame_dump.h"
 #include "game_menu.h"
+#include "start_screen.h"
 #include "ow_fort_game.h"
 #include "ow_cam.h"
 #include "ow_mode.h"
@@ -541,14 +542,16 @@ static void DrawPpuFrameWithPerf(bool redraw) {
     OwMapDraw(pixel_buffer, pitch, g_snes_width, render_scale, local, g_coop ? 4 : g_simultaneous_coop ? g_simultaneous_players : 1);
   }
   CoopLobbyInfo lobby;
+  if (g_start.visible)
+    StartDraw(pixel_buffer, pitch, g_snes_width, render_scale, &g_menu, g_found_name);
   if (g_menu.open) {
     GameMenuInfo info = GetGameMenuInfo();
     GameMenuDraw(&g_menu, &info, pixel_buffer, pitch, g_snes_width, render_scale);
   } else if (g_coop && CoopLobby(g_coop, &lobby)) {
     GameMenuDrawLobby(&g_menu, pixel_buffer, pitch, g_snes_width, render_scale, &lobby);
-  } else if (SmwLevelPauseState()) {
+  } else if (!g_start.visible && SmwLevelPauseState()) {
     GameMenuDrawPauseHint(&g_menu, pixel_buffer, pitch, g_snes_width, render_scale, SmwLevelPauseState() == 2);
-  } else if (g_found_name && !g_coop && SmwAtTitleScreens()) {
+  } else if (!g_start.visible && g_found_name && !g_coop && SmwAtTitleScreens()) {
     GameMenuDrawJoinHint(&g_menu, pixel_buffer, pitch, g_snes_width, render_scale, g_found_name);
   }
   OwConsoleDraw(pixel_buffer, pitch, g_snes_width, render_scale);
@@ -745,6 +748,76 @@ static void LeaveMenuCoop(void) {
   SDL_SetWindowTitle(g_window, kWindowTitle);
 }
 
+static void ReturnToStart(const char *message) {
+  if (!g_start.joining && g_ow.booted && !OwSaveWrite()) {
+    if (!message) {
+      strcpy(g_menu.notice, "COULD NOT SAVE - TRY AGAIN");
+      return;
+    }
+    message = "CONNECTION LOST - SAVE FAILED";
+  }
+  CoopClose(g_coop);
+  g_coop = NULL;
+  if (g_coop_enabled) SetCoopPacing(false);
+  g_coop_enabled = g_simultaneous_coop = g_paused = false;
+  OwZonesReset();
+  OwSaveReset();
+  OwStoreFree(&g_ow.edits);
+  memset(&g_ow, 0, sizeof(g_ow));
+  OwHudReset();
+  GameMenuClose(&g_menu);
+  g_menu.at_start = true;
+  g_menu.tab = g_menu.row = 0;
+  g_menu.notice[0] = 0;
+  ClearInputState();
+  SDL_SetWindowTitle(g_window, kWindowTitle);
+  StartShow(message);
+}
+
+static void BeginWorld(StartAction action) {
+  bool online = action == StartHost || action == StartJoin;
+  bool joining = action == StartJoin;
+  if (online && !GetGameMenuInfo().can_connect) {
+    StartShow("CO-OP UNAVAILABLE");
+    return;
+  }
+  if (joining && !*g_menu.address && !g_found_name) {
+    StartShow("NO HOST FOUND - ENTER ADDRESS");
+    return;
+  }
+  // Use the same layout as the boot checkpoint, before enabling the world or its zones.
+  g_simultaneous_coop = true;
+  bool restored = RtlLoadCoopCheckpoint(g_offline_state.data, g_offline_state.size);
+  g_simultaneous_coop = false;
+  if (!restored) {
+    StartShow("CANNOT RESET SESSION");
+    return;
+  }
+  g_start.visible = g_menu.at_start = false;
+  g_start.joining = joining;
+  g_start.fresh = action == StartCreate;
+  g_ow.active = !joining;
+  g_ow.seed = joining ? 0 : g_start.seed;
+  g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;
+  g_ow.folks.spare = g_config.spare_villagers;
+  OwSaveSetJoiner(joining);
+  ClearInputState();
+  RtlReset(0);
+  if (online) {
+    SmwPlayerSetupDefaults(2, true);
+    bool auto_join = joining && !*g_menu.address;
+    g_coop = CoopOpen(!joining, auto_join ? g_found_address : joining ? g_menu.address : "",
+                      auto_join ? g_found_port : g_menu.port, NULL);
+    if (!g_coop) {
+      ReturnToStart("CANNOT OPEN CO-OP");
+      return;
+    }
+    g_coop_enabled = true;
+    g_snes->disableRender = false;
+    SetCoopPacing(true);
+  }
+}
+
 static void ApplyGameMenuAction(GameMenuAction action) {
   switch (action) {
   case kMenuWindowChanged:
@@ -806,7 +879,14 @@ static void ApplyGameMenuAction(GameMenuAction action) {
   }
 #endif
     break;
+  case kMenuReturn:
+    ReturnToStart(NULL);
+    break;
   case kMenuDisconnect:
+    if (g_start.enabled) {
+      ReturnToStart(NULL);
+      break;
+    }
     LeaveMenuCoop();
     g_menu.row = 0;
     strcpy(g_menu.notice, "DISCONNECTED");
@@ -2468,7 +2548,10 @@ int main(int argc, char** argv) {
   // Open-world mode (ticket 004): boot straight into a level. The seed is stored for
   // later tickets; the level is fixed. OwBoot runs from the first game frame via the
   // hook in InitAndMainLoop_ProcessGameMode (src/smw_00.c), once the game is initialized.
-  if (argc >= 2 && strcmp(argv[0], "--open-world") == 0) {
+  if (argc == 1 && !strcmp(argv[0], "--open-world")) {
+    g_start.enabled = true;
+    argc--, argv++;
+  } else if (argc >= 2 && strcmp(argv[0], "--open-world") == 0) {
     g_ow.active = true;
     g_ow.seed = strtoull(argv[1], NULL, 10);
     argc -= 2, argv += 2;
@@ -2529,8 +2612,12 @@ int main(int argc, char** argv) {
     Die("Missing or invalid ow_terrain.dat. Restore the terrain pack beside the program or reinstall the app.");
   BiomeStorage();
   if (!coop_join && !g_ow.active) {
-    g_ow.active = true;
-    g_ow.seed = BiomeDefaultSeed();
+    if (coop_host) {  // Preserve the explicit command-line host shortcut.
+      g_ow.active = true;
+      g_ow.seed = BiomeDefaultSeed();
+    } else {
+      g_start.enabled = true;
+    }
   }
   if (!config_file)
     config_file = "biome.ini";
@@ -2713,9 +2800,17 @@ error_reading:;
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
 
-  if (!g_coop && g_config.autosave)
+  if (!g_start.enabled && !g_coop && g_config.autosave)
     HandleCommand(kKeys_Load + 0, true);
 
+  if (g_start.enabled) {
+    // Retain the pristine player contexts too. RtlReset alone only resets the emulated machine.
+    g_simultaneous_coop = true;
+    RtlSaveCoopCheckpoint(&g_offline_state);
+    g_simultaneous_coop = false;
+    g_menu.from_start = g_menu.at_start = true;
+    StartShow(NULL);
+  }
   bool running = true;
   uint32 lastTick = SDL_GetTicks();
   uint32 curTick = 0;
@@ -2787,6 +2882,36 @@ error_reading:;
       if (g_ow.active && !was_open && event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_START)
         event.cbutton.button = SDL_CONTROLLER_BUTTON_GUIDE;  // The Menu button opens the menu, like Esc.
       int mouse_x = -1, mouse_y = -1;
+      if (g_start.visible && !was_open && event.type != SDL_QUIT &&
+          event.type != SDL_CONTROLLERDEVICEADDED && event.type != SDL_CONTROLLERDEVICEREMOVED) {
+        if (event.type == SDL_MOUSEMOTION)
+          MenuMousePosition(event.motion.x, event.motion.y, &mouse_x, &mouse_y);
+        if (event.type == SDL_MOUSEBUTTONDOWN)
+          MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
+        StartAction choice = StartEvent(&event, mouse_x, mouse_y, &g_menu);
+        if (choice == StartQuit) running = false;
+        else if (choice == StartSettings) g_menu.open = true;
+        else if (choice != StartNone) {
+          BeginWorld(choice);
+          last_coop_status[0] = 0;
+          coop_due = 0;
+          script_stepped = false;
+          lastTick = SDL_GetTicks();
+        }
+        continue;
+      }
+      CoopLobbyInfo lobby;
+      if (g_start.enabled && g_coop && !was_open && CoopLobby(g_coop, &lobby) &&
+          event.type != SDL_QUIT && event.type != SDL_CONTROLLERDEVICEADDED && event.type != SDL_CONTROLLERDEVICEREMOVED) {
+        if (event.type == SDL_MOUSEBUTTONDOWN)
+          MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
+        int bottom = 112 + 26 + 6 * lobby.players;
+        if ((mouse_x >= 24 && mouse_x < 232 && mouse_y >= bottom - 16 && mouse_y < bottom) ||
+            (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
+            (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_A))
+          ReturnToStart(NULL);
+        continue;
+      }
       if ((was_open || g_ow.active) && event.type == SDL_MOUSEBUTTONDOWN) {
         MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
         if (!was_open && event.button.button == SDL_BUTTON_LEFT && OwHudMenuHit(mouse_x, mouse_y)) {
@@ -2894,9 +3019,20 @@ error_reading:;
 
     if (!running)
       break;
+    if (g_start.visible) {
+      if (!audiopaused) SDL_PauseAudioDevice(g_audio_device, 1);
+      audiopaused = true;
+      DrawPpuFrameWithPerf(false);
+      SDL_Delay(16);
+      continue;
+    }
     if (OwInputZoom())
       GameMenuCycleZoom(&g_menu);
     if (g_ow.active)
+      if (g_start.fresh && OwSaveReady()) {  // At once, or a crash leaves an empty folder, listed as damaged.
+        g_start.fresh = false;
+        OwSaveWrite();
+      }
       OwSaveTick();  // Every 5 minutes; the quit save is after the loop.
 
     if (g_coop) {
@@ -2965,6 +3101,10 @@ error_reading:;
       }
       if (stepped)
         CoopPoll(g_coop);
+      if (g_start.enabled && CoopFailed(g_coop)) {
+        ReturnToStart(g_ow.booted ? "CONNECTION LOST" : "CONNECTION FAILED OR REFUSED");
+        continue;
+      }
       const char *status = CoopStatus(g_coop);
       if (strcmp(status, last_coop_status)) {
         char title[96];
@@ -3105,7 +3245,7 @@ error_reading:;
     }
   }
 
-  if (!g_coop && g_config.autosave)
+  if (!g_start.enabled && !g_coop && g_config.autosave)
     HandleCommand(kKeys_Save + 0, true);
   OwSaveWrite();
   CoopClose(g_coop);
@@ -3187,7 +3327,7 @@ static void HandleCommand(uint32 j, bool pressed) {
   // In the online lobby B leaves, back to where the game was (the player select), and X opens the menu.
   bool b_button = j == kKeys_Controls + 7 || j == kKeys_ControlsP2 + 7 || j == kKeys_ControlsP3 + 7 || j == kKeys_ControlsP4 + 7;
   CoopLobbyInfo lobby;
-  if (pressed && !g_menu.open && b_button && g_coop && CoopLobby(g_coop, &lobby)) {
+  if (!g_start.enabled && pressed && !g_menu.open && b_button && g_coop && CoopLobby(g_coop, &lobby)) {
     LeaveMenuCoop();
     return;
   }

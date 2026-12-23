@@ -194,9 +194,23 @@ bool OwSaveSpawn(uint16_t *x, uint16_t *y) {
   return true;
 }
 
-void OwSaveWrite(void) {
-  if (g_joiner || !g_ow.active || !g_ow.booted || (misc_game_mode != 20 && !(g_ow_zones && OwZonesReady())))
-    return;
+void OwSaveReset(void) {
+  if (g_have) OwSaveFree(&g_loaded);
+  OwStoreFree(&g_loaded_store);
+  free(g_blob);
+  g_blob = NULL;
+  g_blob_size = g_nprev = 0;
+  memset(&g_disk, 0, sizeof(g_disk));
+  g_joiner = g_tried = g_have = g_spawn = g_installed = false;
+}
+
+bool OwSaveReady(void) {
+  return !g_joiner && g_ow.active && g_ow.booted && (misc_game_mode == 20 || (g_ow_zones && OwZonesReady()));
+}
+
+bool OwSaveWrite(void) {
+  if (!OwSaveReady())
+    return false;
   static OwSaveData d;
   static OwPend pend[kOwMaxPend];
   memset(&d, 0, sizeof(d));
@@ -256,7 +270,7 @@ void OwSaveWrite(void) {
   int32_t (*reg)[2] = malloc((size_t)cap * sizeof(*reg));
   if (!reg) {
     Warning("Could not save the world. Out of memory.");
-    return;
+    return false;
   }
   uint32_t nr = OwStoreDirtyRegions(&g_ow.edits, reg, cap);
   for (int i = 0; np < kOwMaxPend && OwBossGateTile(i, &bx, &by); i++)
@@ -281,7 +295,7 @@ void OwSaveWrite(void) {
   if (!OwDiskSave(&g_disk, &d, &g_ow.edits, pend, np, reg, nr)) {
     free(reg);
     Warning("Could not save the world. Check the save folder, permissions and free space.");
-    return;
+    return false;
   }
   for (uint32_t i = 0; i < nr; i++)
     OwStoreClearDirty(&g_ow.edits, reg[i][0], reg[i][1]);
@@ -290,6 +304,7 @@ void OwSaveWrite(void) {
   fprintf(stderr, "Open world: saved %llu stored edits + %u in the window (%u regions written, %u have files) to %s/, window %d,%d, pos %d,%d, p0 slots %dx%d %dx%d\n", (unsigned long long)g_ow.edits.count, (unsigned)np, (unsigned)(rebuilding ? d.nregions : nr), (unsigned)d.nregions, g_disk.dir,
           d.window_x0, d.window_y0, d.xpos, d.ypos,
           d.inv[0].item[0], d.inv[0].count[0], d.inv[0].item[1], d.inv[0].count[1]);
+  return true;
 }
 
 bool OwCheckChestSave(void) {

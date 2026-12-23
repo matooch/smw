@@ -384,6 +384,14 @@ static void Topology(void) {
     }
 }
 
+void OwZonesReset(void) {
+  memset(&M, 0, sizeof(M));
+  g_live = g_running = -1;
+  g_ow_zones = false;
+  for (int i = 0; i < kMaxZones; i++)
+    g_blob[i].size = 0;
+}
+
 bool OwZonesReady(void) { return M.restored; }
 
 int OwZoneLives(int slot) { return M.lives[OwZonePlayer(slot)]; }

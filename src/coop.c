@@ -1772,6 +1772,8 @@ bool CoopPaused(const CoopSession *s) {
   return s->phase == kPlaying ? s->menu_open : s->phase == kWatching && s->peer_paused;
 }
 
+bool CoopFailed(const CoopSession *s) { return s->phase == kFailed; }
+
 bool CoopIsReconnecting(const CoopSession *s) {
   return s->reconnecting && s->phase != kFailed;
 }

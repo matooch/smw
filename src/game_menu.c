@@ -125,8 +125,8 @@ static int RowCount(const GameMenu *m, const GameMenuInfo *info) {
   switch (m->tab) {
   case kDisplay: return 6;
   case kControls: return kGameMenuButtons;
-  case kPlay: return info->online ? 2 : 4;
-  case kOnline: return info->online ? 2 : 5;
+  case kPlay: return m->from_start ? (m->at_start ? 1 : 2) : info->online ? 2 : 4;
+  case kOnline: return m->from_start && !info->online ? 0 : info->online ? 2 : 5;
   default: return 0;
   }
 }
@@ -180,6 +180,7 @@ static GameMenuAction Select(GameMenu *m, const GameMenuInfo *info, int step, bo
   if (m->tab == kControls && accept) {
     m->edit = m->row;
   } else if (m->tab == kPlay) {
+    if (m->from_start && m->row == 1) return accept ? kMenuReturn : kMenuNone;
     if (info->online)
       return accept && m->row == 1 ? kMenuCheckpoint : kMenuNone;
     if (m->row == 0) {
@@ -419,7 +420,7 @@ static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row
   case kPlay:
     if (row == 0)
       return info->online ? "1x" : (const char *const[]){"50%", "100%", "200%"}[m->speed];
-    if (!info->online && row == 1) {
+    if (!m->from_start && !info->online && row == 1) {
       snprintf(buf, size, "%d", m->slot + 1);
       return buf;
     }
@@ -448,7 +449,7 @@ static const char *RowLabel(const GameMenu *m, const GameMenuInfo *info, int row
   switch (m->tab) {
   case kDisplay: return display[row];
   case kControls: return kButtons[row];
-  case kPlay: return info->online && row == 1 ? "Make checkpoint" : play[row];
+  case kPlay: return m->from_start && row == 1 ? "Save and quit" : info->online && row == 1 ? "Make checkpoint" : play[row];
   case kOnline: return info->online ? (row == 0 ? "Status" : "Disconnect") : online[row];
   default: return "";
   }
@@ -462,7 +463,7 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
   Fill(&c, 162, 10, 84, 14, Ink);
   int pad = GamepadLast(), family = pad < 0 ? 0 : GamepadFamily(pad);
   char resume[16], select[48];
-  snprintf(resume, sizeof(resume), "%s RESUME", pad < 0 ? "ESC /" : GamepadButtonName(family, kGamepadBtn_A));
+  snprintf(resume, sizeof(resume), "%s %s", pad < 0 ? "ESC /" : GamepadButtonName(family, kGamepadBtn_A), m->at_start ? "BACK" : "RESUME");
   snprintf(select, sizeof(select), "%s %s pages   %s select", GamepadButtonName(family, kGamepadBtn_L1),
            GamepadButtonName(family, kGamepadBtn_R1), GamepadButtonName(family, kGamepadBtn_B));
   UiText(&c, 168, 14, resume, 12, 1, Mint);
@@ -491,7 +492,9 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
       value += len - max_chars;
     UiText(&c, x, y + 3, value, max_chars, 1, chosen ? Ink : Fog);
   }
-  if (m->tab == kAbout) {
+  if (m->from_start && m->tab == kOnline && !info->online) {
+    UiText(&c, 17, 49, "Host or join from the start screen", 37, 1, Milk);
+  } else if (m->tab == kAbout) {
     char value[40];
     UiText(&c, 17, 49, "Build " SMW_BUILD_VERSION, 37, 1, Milk);
     snprintf(value, sizeof(value), "Co-op protocol %u", info->protocol);
@@ -543,10 +546,16 @@ void GameMenuDrawLobby(const GameMenu *m, uint8 *pixels, int pitch, int width, i
   int joined = 0;
   for (int p = 0; p < 4; p++)
     joined += lobby->joined >> p & 1;
+  if (m->from_start)
+    Fill(&c, -c.offset, 0, width, 224, Ink);
   int h = 52 + 12 * lobby->players, top = (224 - h) / 2;
-  Fill(&c, 24, top, 208, h, 0xf0111c2b);
-  Fill(&c, 24, top, 208, 1, 0xffffcc73);
-  Fill(&c, 24, top + h - 1, 208, 1, 0xffffcc73);
+  if (m->from_start) {
+    Plate(&c, 24, top, 208, h, false);
+  } else {
+    Fill(&c, 24, top, 208, h, 0xf0111c2b);
+    Fill(&c, 24, top, 208, 1, 0xffffcc73);
+    Fill(&c, 24, top + h - 1, 208, 1, 0xffffcc73);
+  }
   const char *title = lobby->host ? "HOSTING ONLINE GAME" : "ONLINE GAME";
   UiText(&c, 128 - 3 * (int)strlen(title), top + 8, title, 32, 1, 0xffffcc73);
   char line[40];
@@ -564,7 +573,8 @@ void GameMenuDrawLobby(const GameMenu *m, uint8 *pixels, int pitch, int width, i
     UiText(&c, 216 - 6 * (int)strlen(state), y, state, 10, 1, p == lobby->local_player ? 0xffffcc73 : in ? 0xff8fd18a : 0xff7d8590);
   }
   static const char kLeave[] = " TO LEAVE";
-  const char *leave = Hint(m, 7, "B");
+  const char *leave = !m->from_start ? Hint(m, 7, "B") : GamepadLast() < 0 ? "ESC" :
+      GamepadButtonName(GamepadFamily(GamepadLast()), kGamepadBtn_A);
   int x = 128 - 3 * (int)(strlen(leave) + strlen(kLeave));
   UiText(&c, x, top + h - 12, leave, 10, 1, 0xffffcc73);
   UiText(&c, x + 6 * (int)strlen(leave), top + h - 12, kLeave, 20, 1, 0xff7d8590);

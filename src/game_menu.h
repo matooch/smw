@@ -8,10 +8,11 @@ enum { kGameMenuButtons = 12, kGameMenuMaxWidth = 524 };
 
 typedef enum GameMenuAction {
   kMenuNone, kMenuWindowChanged, kMenuHudChanged, kMenuFullscreen, kMenuSave, kMenuLoad,
-  kMenuHost, kMenuJoin, kMenuDisconnect, kMenuCheckpoint,
+  kMenuHost, kMenuJoin, kMenuDisconnect, kMenuCheckpoint, kMenuReturn,
 } GameMenuAction;
 
 typedef struct GameMenu {
+  bool from_start, at_start;
   bool open, checkpoint_waiting, hud_edges;
   unsigned checkpoint_after;
   int tab, row, edit;
