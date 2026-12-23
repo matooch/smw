@@ -324,6 +324,12 @@ void OwBoot(void) {
     biome_row = s->y + OwFortDefAt(fort - 1)->entry + 1;
     printf("ow fort %d: at %d,%d, stump column %d, ground row %d\n", fort, s->x, s->y, s->stump, s->ground);
   }
+  int egg_x, egg_y;
+  if (script == 178 && OwEggChest(g_ow.seed, &egg_x, &egg_y)) {  // Ticket 171a: beside the first egg.
+    g_ow.spawn_x = egg_x - 1;
+    g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+    biome_row = egg_y + 1;
+  }
   if (outpost.count) {
     g_ow.spawn_x = outpost.houses[0].left + 2;
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
@@ -1152,10 +1158,10 @@ static const OwNpc *VillagerAt(int p, int ahead) {
   return OwNpcTalkTarget(&g_ow.town, g_ow.window_x0, g_ow.window_y0, x, feet);
 }
 
-// The chest with the world's first egg, near this village, has not been opened or dug up.
-static bool OwEggWaits(int from) {
+// The chest with the world's first egg has not been opened or dug up.
+static bool EggWaits(void) {
   int x, y;
-  if (!OwEggChest(g_ow.seed, &x, &y) || abs(x - from) > 3 * kEggNear || OwWorldTile(&g_ow.edits, g_ow.seed, x, y) != kMatChest) return false;
+  if (!OwEggChest(g_ow.seed, &x, &y) || OwWorldTile(&g_ow.edits, g_ow.seed, x, y) != kMatChest) return false;
   for (uint32_t i = 0; i < g_ow.chests.table.used; i++)
     if (g_ow.chests.table.entries[i].x == x && g_ow.chests.table.entries[i].y == y) return false;
   return true;
@@ -1326,7 +1332,7 @@ void OwPlayerInput(int p) {
       else {
         bool told = talk->line == kOwEggLine;
         OwTalkAdvance(talk, OwTownFind(&g_ow.town, talk->npc)->role, OwStoryNextFort(g_ow.story.beaten));
-        if (talk->line == kOwLiveLine && !told && OwEggWaits(g_ow.town.left)) talk->line = kOwEggLine;
+        if (talk->line == kOwLiveLine && !told && EggWaits()) talk->line = kOwEggLine;
       }
       v->quiet = !talk->line;
     }

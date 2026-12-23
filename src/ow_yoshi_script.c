@@ -3,6 +3,7 @@
 //   g walk to that column from the start   a walk up to the Yoshi with that id (0: his own away or grown one)   s hotbar slot
 //   p place button   t tongue   w wait n*10 frames   r, l hold that way n*10 frames   R, L the same with jumps   u jump n*10 frames
 //   d hop off   m jump onto his own Yoshi (n: for n*10 frames at most)   f feed it   F fill every sprite slot (offline)   x until the Yoshi with that id is grown   k be killed by a debug hit
+//   i walk up to the innkeeper
 //   z until both players are in one zone (0) or in two (1)   c until that clock day
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,8 @@ static const char *const kPlays[10] = {
   [5] = "w20 m0 L40 t1 z1 d0 w10 m0 g0 z0 w20 t1 d0 w10 m0 w40 | w20 m0 R60 t1 z1 d0 w10 m0 g4 z0 w20 t1 d0 w10 m0 w40",
   // Among enemies, and with SMW_OW_RAISE=6 through a pond: tongues, hits, falls, apart and together. A deadlier 175.
   [6] = "w20 m0 t1 R30 t1 t1 L60 t1 z1 R20 t1 u2 L20 g0 m300 g0 z0 t1 d0 m300 t1 R40 L40 m300 w10 | w20 m0 t1 R40 t1 t1 R40 t1 z1 L20 t1 u2 R30 t1 m300 g3 z0 t1 d0 m300 t1 R40 L40 m300 w10",
+  [7] = "w10 i0 p1 w8 p1 w8 p1 w8",  // SMW_OW_FINDVILLAGE=1: what the innkeeper says about the first egg.
+  [8] = "w10 p1 w20",  // Beside the chest with that egg.
 };
 
 static int Slot(void) {
@@ -117,6 +120,11 @@ void OwYoshiScript(int script, uint32_t *pad) {
       *pad = t % 40 < 4 ? kPadPlace : 0;
     break;
   case 'k': *pad = 0, done = t > 10; break;
+  case 'i':
+    done = !g_ow.town.count;
+    for (int k = 0; k < g_ow.town.count; k++)
+      if (g_ow.town.actors[k].role == kNpcInnkeeper) done = Walk(p, g_ow.town.left * 16 + g_ow.town.actors[k].x + 8, pad);
+    break;
   case 'z': done = (OwZoneSlots() == 1) == (n == 1); break;
   case 'c': done = OwYoshiDay(g_ow.clock) >= (unsigned)n; break;
   default: done = true;
