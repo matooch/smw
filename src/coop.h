@@ -21,6 +21,7 @@ void CoopClose(CoopSession *session);
 void CoopPoll(CoopSession *session);
 CoopFrameMode CoopNextFrame(CoopSession *session, RtlCoopInput *input, bool local_due);
 void CoopFinishFrame(CoopSession *session, CoopFrameMode mode, const RtlCoopInput *input, bool changed);
+bool CoopFailed(const CoopSession *s);
 bool CoopIsReconnecting(const CoopSession *session);
 // The local game menu is open. On the playing machine this pauses the game for both machines.
 void CoopSetMenuOpen(CoopSession *session, bool open);

@@ -1,0 +1,17 @@
+#pragma once
+#include "game_menu.h"
+
+typedef enum StartAction {
+  StartNone, StartPlay, StartCreate, StartHost, StartJoin, StartSettings, StartQuit
+} StartAction;
+
+typedef struct StartScreen {
+  bool enabled, visible, joining;
+  uint64_t seed;
+  unsigned difficulty;
+} StartScreen;
+
+extern StartScreen g_start;
+void StartShow(const char *message);
+void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *menu, const char *found);
+StartAction StartEvent(const SDL_Event *event, int x, int y, GameMenu *menu);
