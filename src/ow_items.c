@@ -149,7 +149,7 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [kOwItemBounceCap] = { "BOUNCE CAP", kKindTool, 1, 0, 0, 0, 0, 0xffda9564u, 0xff463653u, .tool = { .kind = kToolCap } },
   [kOwItemTideCharm] = { "TIDE CHARM", kKindAccessory, 1, 0, 0, 0, 0, 0xffa4db75u, 0xff463653u },
   [kOwItemCloudJar] = { "CLOUD JAR", kKindTool, 1, 0, 0, 0, 0, 0xfff9c354u, 0xff463653u, .tool = { .kind = kToolCap } },
-  [136] = { "GHOST LAMP", kKindMaterial, 1, 0, 0, 0, 0, 0xff75c8eau, 0xff463653u },
+  [kOwItemGhostLamp] = { "GHOST LAMP", kKindAccessory, 1, 0, 0, 0, 0, 0xff75c8eau, 0xff463653u },
   [137] = { "WIDE GLOVE", kKindMaterial, 1, 0, 0, 0, 0, 0xffee8595u, 0xff463653u },
   [138] = { "EMBER CLOAK", kKindMaterial, 1, 0, 0, 0, 0, 0xffc08affu, 0xff463653u },
   [139] = { "LAST LIGHT", kKindMaterial, 1, 0, 0, 0, 0, 0xffe1d3acu, 0xff463653u },

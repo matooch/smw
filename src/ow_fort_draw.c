@@ -475,7 +475,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
       continue;
     look->light = 1, look->lamp_x = dx, look->lamp_y = dy;
   }
-  if (in > 0 && OwFortDone(s, f, in))
+  if (in > 0 && (OwFortDone(s, f, in) || (OwStoryBossBeaten(number) && OwFortArenaGate(f, IntMin(in, OwFortDefAt(f)->rooms - 1)))))  // Ludwig's own two rooms once he is gone.
     look->light = 2;
   if (number > 1 && !Open(f, sx, sy)) {
     look->art = kArtWall;
@@ -531,6 +531,8 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   }
   bool solid = OwTileAt(x, y - g_ow.window_y0) == kMatCastleStone, done = OwFortDone(s, f, room);
   const OwFortUse *u = OwFortUseOf(s, f, room);
+  // A ghost lamp shows what a door or a portrait is, as a lamp of the room does. It is no light to the rules.
+  bool shown = OwFortLit(s, f, room, p->x, p->y) || OwGhostLight((x - g_ow.window_x0) * 16 + 8, (y - g_ow.window_y0) * 16 + 8);
   look->row = p->kind != kFortPush && sy < p->y;
   look->state = !solid;
   switch (p->kind) {
@@ -562,11 +564,11 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   case kFortGhost: look->art = kArtGhost; break;
   case kFortHatch: case kFortOrder:  // state: 0 dark, 1 real, 2 only paint. Order doors: 4 + candles, 8 more once they burn.
     look->art = kArtHatch;
-    look->state = !OwFortLit(s, f, room, p->x, p->y) ? 0 : p->c ? 1 : 2;
+    look->state = !shown ? 0 : p->c ? 1 : 2;
     if (p->kind == kFortOrder)
       look->state = 4 + p->c + (done || OwFortOn(s, f, room, p->c - 1) ? 8 : 0);
     break;
-  case kFortPortrait: look->art = kArtPortrait, look->row = p->a, look->state = OwFortLit(s, f, room, p->x, p->y); break;
+  case kFortPortrait: look->art = kArtPortrait, look->row = p->a, look->state = shown; break;
   case kFortPush: look->art = kArtCrate, look->state = 0; break;
   case kFortChest:
     look->art = kArtChest;

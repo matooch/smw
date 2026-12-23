@@ -34,6 +34,7 @@ void OwFillLevelTable(void);        // OwLoadWindow(g_ow.window_x0), at level lo
 bool OwFlushWindow(void);           // Stores the table's differences from generation; false (nothing stored) if the store would overflow.
 uint32_t OwWindowPending(OwPend *out);  // The window's edits not flushed yet (OwStoreDiff); g_ow is untouched. Room for kOwMaxPend.
 uint8_t OwLightAt(int wx, int y);
+int OwGhostLight(int x, int y);  // 0..256 at window pixel (x, y) from the ghost lamps worn in this zone. For the picture only: no puzzle and no spawn asks.
 bool OwTorchAt(int wx, int y);  // Same coordinates as OwTileAt.
 uint8_t OwTileAt(int wx, int y);     // The OwTile at world column wx, window row y (world row y + window_y0), from the table or the world.
 uint16_t OwBeyondMap16(int wx, int y); // Ticket 104 (render side): the look Map16 of the world tile outside the window, with a small cache; nothing is stored.
