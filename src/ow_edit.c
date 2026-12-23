@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_edit.h"
+#include "ow_plants.h"
 #include "ow_rng.h"
 #include "ow_folk_game.h"
 #include "ow_enemy.h"
@@ -407,7 +408,7 @@ OwToolRect OwToolHitBox(int player) {
   return (OwToolRect){right ? x + 14 : x + 2 - reach, center - 8, reach, 16};
 }
 
-// Cut plants yield two fiber. Use the same window and journal path as mining.
+// Cut a wild plant once. Use the same window and journal path as mining.
 static void CutFoliage(int player, OwToolRect box) {
   for (int y = box.y >> 4; y <= (box.y + box.h - 1) >> 4; y++)
     for (int x = box.x >> 4; x <= (box.x + box.w - 1) >> 4; x++) {
@@ -415,18 +416,12 @@ static void CutFoliage(int player, OwToolRect box) {
         continue;
       int wx = g_ow.window_x0 + x;
       int tile = OwTileAt(wx, y);
-      if (!OwFoliage(tile) || !OwEditAllowed(player, x, y) || !OwSetTile(x, y, kMap16Blank)) continue;
-      int wy = g_ow.window_y0 + y;
-      OwBiomeId biome = OwBiomeAt(g_ow.seed, wx, wy, OwSurface2(g_ow.seed, wx));
-      int seed = tile == kOwBush ? 110 : biome == kBiomeIdPlains || biome == kBiomeIdKingdom ? 112 : 0;
-      if (biome == kBiomeIdMushroomGrotto) seed = 123;
-      else if (biome == kBiomeIdLavaCave) seed = 124;
-      else if (wy > OwSurface2(g_ow.seed, wx) + 30) seed = 113;
-      if (seed) OwInvAdd(&g_ow.inv[player], seed);
-      if (tile != kOwBush) {
-        OwInvAdd(&g_ow.inv[player], 90);
-        OwInvAdd(&g_ow.inv[player], 90);
-      }
+      if (!OwFoliage(tile) || !OwEditAllowed(player, x, y)) continue;
+      int item = OwPlantDrop(OwPlantAt(g_ow.seed, wx, g_ow.window_y0 + y, tile));
+      OwInv next = g_ow.inv[player];
+      if (!item || !OwInvAdd(&next, item) || (item == 90 && !OwInvAdd(&next, item))) continue;
+      if (!OwSetTile(x, y, kMap16Blank)) continue;
+      g_ow.inv[player] = next;
       if (OwMineLog())
         printf("ow cut f%u at %d,%d\n", g_ow.clock, wx, g_ow.window_y0 + y);
     }

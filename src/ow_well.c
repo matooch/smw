@@ -70,9 +70,7 @@ static int Generate(uint64_t seed, int region) {
       if (OwFortAt(seed, x, y - j, &sx, &sy) || OwFortShaft(seed, x, y - j) ||
           OwFortBeanstalk(seed, x, y - j)) break;
     if (j <= 2) continue;
-    int floor = OwGenTile(seed, x, y);
-    if (floor >= kMatGrass && floor <= kMatIce &&
-        OwGenTile(seed, x, y - 1) == kMatAir && OwGenTile(seed, x, y - 2) == kMatAir)
+    if (OwWellBaseClear(seed, x, y))
       return x;
   }
   return kWellNone;
