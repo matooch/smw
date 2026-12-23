@@ -1,6 +1,6 @@
 # 084i — Bowser on the roof
 
-Phase: 7 · Depends on: 084h · Branch: ow/084i-bowser (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 084h · Branch: ow/084i-bowser (from ow/int-1222) · Status: done, merged as 61c9725 · Owner: Opus
 
 Design: [BOSSES.md](../BOSSES.md) sections 1 and 10, [SCRIPT.md](../SCRIPT.md) section 9 (his lines; the ending itself is a later ticket),
 [S12](../spikes/S12-bosses.md) (what goes wrong with the stock battle outside its own level).

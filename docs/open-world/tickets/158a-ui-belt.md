@@ -1,6 +1,6 @@
 # 158a — UI rebuild 1: vitals, belt and selector
 
-Phase: UI · Depends on: 157, 172 · Branch: ow/158a-ui-belt (from ow/int-1222) · Status: Codex queue · Owner: Codex (Astra)
+Phase: UI · Depends on: 157, 172 · Branch: ow/158a-ui-belt (from ow/int-1222) · Status: done, merged as e4b29ff · Owner: Codex (Astra)
 
 Design: [UI.md](../UI.md). **The owner picked direction A on 2026-12-23**: the horizontal belt with the spatial pack, and B's category list only
 for browsing recipes. Mock-ups: `/private/tmp/ow157-ui-design-pass/v3/*.png` (local; never commit). Where they differ, these win:

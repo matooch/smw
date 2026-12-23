@@ -167,7 +167,7 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 084f | [Ludwig and Roy in their halls](084f-ludwig-and-roy.md) | 084e | accepted, merged |
 | 084g | [Wendy in her lava room](084g-wendy.md) | 084f | accepted, merged |
 | 084h | [Larry on the drawbridge](084h-larry.md) | 084g | accepted, merged |
-| 084i | [Bowser on the roof](084i-bowser.md) | 084h | Opus running |
+| 084i | [Bowser on the roof](084i-bowser.md) | 084h | Done, 61c9725 |
 | 086a | [Stronghold 2, Spore keep: rooms 1-7](086a-spore-keep.md) | 085 | accepted, merged |
 | 086b | [Stronghold 3, Sunken fort: rooms 1-7](086b-sunken-fort.md) | 086a, 144 | accepted, merged |
 | 086c | [Stronghold 4, Cloud tower: floors 1-7](086c-cloud-tower.md) | 086b | accepted, merged |
@@ -206,7 +206,7 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 149 | [Art for crops and tilled soil](149-crop-art.md) | 147, 162 | accepted, merged |
 | 157 | [UI pass 1: audit, style, mock-ups of every screen](157-ui-design-pass.md) | 146 | done; owner picks a direction |
 | 158 | [UI pass 2: rebuild today's UI](158-ui-rebuild.md) | 157 approved, 145, 155 | split into a, b, c |
-| 158a | [UI rebuild 1: vitals, belt, selector](158a-ui-belt.md) | 157, 172 | Codex queue |
+| 158a | [UI rebuild 1: vitals, belt, selector](158a-ui-belt.md) | 157, 172 | Done, e4b29ff |
 | 158b | [UI rebuild 2: pack, crafting, map](158b-ui-pack.md) | 158a | Codex queue |
 | 158c | [UI rebuild 3: chests, trade, smith, dialogue](158c-ui-people.md) | 158b | Codex queue |
 | 159 | [UI pass 3: start screen, pause, settings, rebinding](159-ui-new-screens.md) | 158 | waiting |
