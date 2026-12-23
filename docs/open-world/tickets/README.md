@@ -182,7 +182,8 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 087 | Strongholds 5-7 (haunted manor, ruined fortress, magma citadel) | 086 | content — to write |
 | 088 | Ghost houses and side strongholds (optional, puzzle-first, rewards) | 083, 084 | content — to write |
 | 089a | [Bowser's castle: the way down, the great gate, Larry](089a-great-gate.md) | 087f, 084i | done |
-| 089b-d | Bowser's castle: halls, machines, climb; then the roof and the ending | 089a | content — to write |
+| 089b | [Bowser's castle, section I: Halls](089b-castle-halls.md) | 089a | Opus running |
+| 089c-d | Bowser's castle: machines, climb; then the roof and the ending | 089b | content — to write |
 | 090 | Art requests: castle stone, puzzle blocks, doors, key icons | — | art (TILESET_PIPELINE §9) — to write |
 
 ## World gaps and PC controls (2026-12-22)
