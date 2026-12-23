@@ -593,7 +593,7 @@ static void BridgeLine(const Line *l) {
   int px, balls = OwArenaHolds(&px);
   for (int i = 0; i < balls; i++) {
     int x = 128 + (int)((px - 128) * c + 32 * s), y = 80 + (int)((px - 128) * s - 32 * c);
-    Iron(l, x - 5 + (2 * i - balls + 1) * 6, y - 52 + (g_ow.clock >> 3 & 1), kShot, 10);
+    Iron(l, x - 5 + (2 * i - balls + 1) * 6, y - 41 + (g_ow.clock >> 3 & 1), kShot, 10);
   }
 }
 
