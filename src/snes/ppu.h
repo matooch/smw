@@ -140,6 +140,10 @@ struct Ppu {
   // Terrain path B. Fills colors[0..n) for n pixels of layer 1 starting at screen_x: 0 = transparent, else 0x8000 |
   // BGR555. Returns true if the chunk is extended terrain (the native tile is then not drawn). NULL = off.
   bool (*extTerrainRun)(int screen_x, int scroll, int y, int n, uint16_t *colors, bool *in_front);
+  // Night sky. Fills rgb for columns [left, right) of a layer 1 row; it covers the background layer and the backdrop
+  // by skyWeight / 256, which stays in the pixels' top byte. NULL = off.
+  void (*extSky)(int left, int right, int y, uint32_t *rgb);
+  uint8_t skyWeight;
   uint16_t extColor[2][kPpuBufferWidth];  // Direct colour of z-buffer pixels marked with low 12 bits 0x0ff.
   // When set, the status bar and the hudSpriteIndex OAM entry are drawn here
   // ([kPpuHudLines][kPpuXPixels], 0 = transparent) instead of into the frame.

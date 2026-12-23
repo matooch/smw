@@ -15,5 +15,7 @@ int OwDayPhase(uint32_t clock);
 // True from frame 0.6*kOwDayFrames to the end of the day, i.e. while the phase is 60..99;
 // the rest of the day (phase 0..59) is day.
 bool OwIsNight(uint32_t clock);
+// How far the stars are out: 0 by day, rising through dusk, 255 all night, back to 0 before the end of dawn.
+int OwStarlight(uint32_t clock);
 
 #endif

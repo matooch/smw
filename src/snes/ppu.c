@@ -902,6 +902,10 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest) {
     }
   }
 
+  uint32 sky[kPpuBufferWidth];
+  if (ppu->extSky)
+    ppu->extSky(-ppu->extraLeftRight, kPpuXPixels + ppu->extraLeftRight, y + ppu->vScroll[0], sky);
+
   // Color window affects the drawing mode in each region
   PpuWindows cwin;
   PpuWindows_Calc(&cwin, ppu, 5);
@@ -965,6 +969,17 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest) {
         }
         dst[0] = color_map[b] | color_map[g] << 8 | color_map[r] << 16;
       } while (dst++, ++i < right);
+    }
+    if (clip_color_mask && ppu->extSky) {
+      int w = ppu->skyWeight, sw = w * ppu->brightnessMult[31] / 255;
+      for (int x = span_left; x < span_right; x++) {
+        int layer = ppu->bgBuffers[0].data[x + kPpuExtraLeftRight] >> 8 & 15;
+        if (layer != 1 && layer != 5) continue;
+        uint32 a = span_start[x - span_left], b = sky[x + ppu->extraLeftRight];
+        span_start[x - span_left] = (uint32)w << 24 |
+          (((a & 0xff00ff) * (256 - w) + (b & 0xff00ff) * sw) >> 8 & 0xff00ff) |
+          (((a & 0x00ff00) * (256 - w) + (b & 0x00ff00) * sw) >> 8 & 0x00ff00);
+      }
     }
     if (clip_color_mask && ppu->overworldBackdrop && PPU_mode(ppu) == 1 && ppu->bgXsc[2] == 0x53)
       PpuDrawOverworldBackdrop(ppu, span_start, span_left, span_right, y);

@@ -11,3 +11,11 @@ bool OwIsNight(uint32_t clock) {
   // which is an integer (21600 of 36000).
   return OwDayPhase(clock) >= 60;
 }
+
+int OwStarlight(uint32_t clock) {
+  enum { kTenth = kOwDayFrames / 10, kFade = kTenth * 9 / 10 };
+  int t = clock % kOwDayFrames;
+  int in = t - 5 * kTenth, out = 9 * kTenth + kFade - t;  // Dusk and dawn as in ow_tint.c.
+  int n = in < out ? in : out;
+  return n <= 0 ? 0 : n >= kFade ? 255 : n * 255 / kFade;
+}

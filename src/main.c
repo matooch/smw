@@ -279,7 +279,8 @@ static void UpdateNativeViewport(void) {
 
 static uint32 LerpPixel(uint32 a, uint32 b, int w) {  // w in 0..256
   return (((a & 0xff00ff) * (256 - w) + (b & 0xff00ff) * w) >> 8 & 0xff00ff) |
-         (((a & 0x00ff00) * (256 - w) + (b & 0x00ff00) * w) >> 8 & 0x00ff00);
+         (((a & 0x00ff00) * (256 - w) + (b & 0x00ff00) * w) >> 8 & 0x00ff00) |
+         ((a >> 24) * (256 - w) + (b >> 24) * w) >> 8 << 24;  // How much of it is night sky.
 }
 
 // Sharp bilinear: source pixels stay solid blocks and only their edges blend, so a
@@ -454,7 +455,8 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
       for (; x < end; x++, value += delta * step) {
         OwTint local = palette[value >> 12];
         uint32 c = out[x];
-        out[x] = (c & 0xff000000) | (uint32)((c >> 16 & 0xff) * local.r >> 8) << 16 |
+        if (c >> 24) local = OwLitTint(local, c >> 24);  // The night sky has its own colours.
+        out[x] = (uint32)((c >> 16 & 0xff) * local.r >> 8) << 16 |
                  (uint32)((c >> 8 & 0xff) * local.g >> 8) << 8 | (uint32)((c & 0xff) * local.b >> 8);
       }
     }

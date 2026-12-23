@@ -33,4 +33,11 @@ TEST_MAIN(
 	}
 	// A uint32_t clock near its maximum still takes the phase of its position in the day.
 	CHECK(OwDayPhase(UINT32_MAX) == OwDayPhase(UINT32_MAX % kOwDayFrames));
+	// Stars: none by day, all out through the night, and no jump in between.
+	CHECK(!OwStarlight(0) && !OwStarlight(18000) && OwStarlight(21600) == 255 && OwStarlight(32399) == 255);
+	CHECK(!OwStarlight(kOwDayFrames - 360) && !OwStarlight(kOwDayFrames - 1));
+	for (uint32_t i = 0; i < kOwDayFrames; i++) {
+		int step = OwStarlight(i + 1) - OwStarlight(i);
+		CHECK(step >= -1 && step <= 1);
+	}
 )

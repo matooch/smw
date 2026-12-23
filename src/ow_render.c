@@ -8,6 +8,8 @@
 #include "ow_fort_draw.h"
 #include "ow_gen2.h"
 #include "ow_world.h"
+#include "ow_rng.h"
+#include "ow_clock.h"
 #include "snes/ppu.h"
 #include "common_cpu_infra.h"
 #include "funcs.h"
@@ -159,8 +161,35 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   return true;
 }
 
+// The night sky of Star World: nearly black, with small coloured stars that twinkle. It moves at an eighth of the
+// camera's speed. The stars hang on the world, so they never repeat.
+static void SkyRun(int left, int right, int y, uint32_t *rgb) {
+  static const uint32_t ink[] = {0xf8f8f8, 0xf8f8f8, 0xf8e070, 0x78d8f8, 0xf898c0, 0x98a0f8};
+  enum { kCell = 16 };
+  int camera_x = (int16_t)mirror_current_layer1_xpos, camera_y = (int16_t)mirror_current_layer1_ypos;
+  int row = ((y - camera_y + 256) & 511) - 256;  // From the top of the view; the margins too.
+  int wx = left + ((camera_x + 16 * g_ow.window_x0) >> 3), wy = row + ((camera_y + 16 * g_ow.window_y0) >> 3);
+  int n = right - left;
+  for (int i = 0; i < n; i++) rgb[i] = 0x080818;
+  int cy = wy >> 4;
+  for (int cx = wx >> 4; cx * kCell < wx + n; cx++) {
+    uint32_t h = OwHash3(0x57a25, cx, cy);
+    if (h & 4) continue;
+    int sx = cx * kCell + 2 + (h >> 3) % (kCell - 4) - wx, dy = abs(cy * kCell + 2 + (int)((h >> 9) % (kCell - 4)) - wy);
+    int size = (h >> 15 & 15) == 0 ? 2 : (h >> 15 & 15) < 5 ? 1 : 0;
+    int beat = ((g_ow.clock >> 3) + (h >> 19)) & 31;  // Now and then it dims, or its rays go in.
+    if (beat < 4 && size) size--;
+    if (dy > size) continue;
+    uint32_t c = ink[(h >> 24) % 6];
+    if (beat < 4 || size == 0) c = c >> 1 & 0x7f7f7f;
+    for (int dx = dy ? 0 : -size; dx <= (dy ? 0 : size); dx++)
+      if ((unsigned)(sx + dx) < (unsigned)n) rgb[sx + dx] = abs(dx) + dy == 2 ? c >> 1 & 0x7f7f7f : c;
+  }
+}
+
 bool OwRenderConfigure(Ppu *ppu) {
   ppu->extTerrainRun = NULL;
+  ppu->extSky = NULL;
   if (!OwWorldOn() || !ppu->drawStatusBar)
     return false;
   const char *setting = getenv("SMW_OW_TERRAIN");
@@ -180,6 +209,8 @@ bool OwRenderConfigure(Ppu *ppu) {
   if (ppu->vScroll[1] & 0x200)  // So high up that the backdrop would come round to its blank rows: it stays at its top.
     ppu->vScroll[1] = 0;
   ppu->extTerrainRun = TerrainRun;
+  ppu->skyWeight = OwStarlight(g_ow.clock);
+  if (ppu->skyWeight) ppu->extSky = SkyRun;
   ppu->fullWorldForeground = true;
   return true;
 }
