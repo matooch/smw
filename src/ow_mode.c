@@ -14,6 +14,7 @@
 #include "ow_mode.h"
 #include "ow_hud.h"
 #include "ow_craft.h"
+#include "ow_egg.h"
 #include "ow_trade.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
@@ -1151,6 +1152,15 @@ static const OwNpc *VillagerAt(int p, int ahead) {
   return OwNpcTalkTarget(&g_ow.town, g_ow.window_x0, g_ow.window_y0, x, feet);
 }
 
+// The chest with the world's first egg, near this village, has not been opened or dug up.
+static bool OwEggWaits(int from) {
+  int x, y;
+  if (!OwEggChest(g_ow.seed, &x, &y) || abs(x - from) > 3 * kEggNear || OwWorldTile(&g_ow.edits, g_ow.seed, x, y) != kMatChest) return false;
+  for (uint32_t i = 0; i < g_ow.chests.table.used; i++)
+    if (g_ow.chests.table.entries[i].x == x && g_ow.chests.table.entries[i].y == y) return false;
+  return true;
+}
+
 void OwPlayerInput(int p) {
   // Ticket 145: move and jump are SNES buttons (Y only runs), the rest comes in the player's OwPad.
   OwActs *a = &g_ow.acts[p];
@@ -1313,8 +1323,11 @@ void OwPlayerInput(int p) {
     } else if (click || back) {
       if ((talk->line == kOwTradeLine || talk->line == kOwUpgradeLine) && back)
         *talk = (OwTalk){0};
-      else
+      else {
+        bool told = talk->line == kOwEggLine;
         OwTalkAdvance(talk, OwTownFind(&g_ow.town, talk->npc)->role, OwStoryNextFort(g_ow.story.beaten));
+        if (talk->line == kOwLiveLine && !told && OwEggWaits(g_ow.town.left)) talk->line = kOwEggLine;
+      }
       v->quiet = !talk->line;
     }
     if (talk->line || v->quiet) {

@@ -18,6 +18,7 @@
 #include "ow_inv.h"
 #include "ow_input.h"
 #include "ow_trade.h"
+#include "ow_egg.h"
 #include "ow_items.h"
 #include "ow_rng.h"
 #include "ow_level.h"
@@ -441,13 +442,15 @@ static void DialogueBox(const Canvas *c, int player, int y) {
     if (fort == OwFortCount() || !OwFortHoused(fort)) line = kOwUnbuiltLine, fort = 0;
   }
   const OwFortSite *site = OwFortSiteAt(g_ow.seed, fort);
-  int way = site->stump - (town->left + npc->x / 16);
+  int way = site->stump - (town->left + npc->x / 16), egg_x, egg_y;
+  bool egg = line == kOwEggLine && OwEggChest(g_ow.seed, &egg_x, &egg_y);
+  if (egg) way = egg_x - (town->left + npc->x / 16);
   OwTalkFill(text, sizeof(text), OwTalkText(line), &(OwTalkWords){
     place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], OwItem(who.likes)->name, OwItem(who.dislikes)->name,
-    line == kOwFortLine ? IntMax((abs(way) + 25) / 50 * 50, 50)
+    line == kOwFortLine || egg ? IntMax((abs(way) + 25) / 50 * 50, 50)
                         : OwFine(&g_ow.folks, player, town->left, __builtin_popcount(g_ow.story.keys[player])),
     line == kOwUnbuiltLine ? planned[number] : OwFortName(OwFortDefAt(fort)->number), way < 0 ? "left" : "right",
-    site->y < site->ground ? "in the sky" : site->top < 230 ? "near the top" : site->top < 340 ? "halfway down" : "very deep"});
+    egg ? egg_y < 160 ? "not very deep" : "down deep" : site->y < site->ground ? "in the sky" : site->top < 230 ? "near the top" : site->top < 340 ? "halfway down" : "very deep"});
   char label[] = "P1";
   label[1] += player;
   Text(c, 29, y + 6, label, 0xffffd23f);
