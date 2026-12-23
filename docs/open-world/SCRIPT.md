@@ -459,7 +459,7 @@ Guide: Here, your share of the | rewards. Go and catch up!
 |---|---|
 | T1 Line table with speaker, step, trait and pages; tokens; length test | 113 |
 | T2 Goal line, arrow, choosing a goal | T1, 080 |
-| T3 Start beside a village, 3 berries: done (538d921). No fixed copper vein: the nearest shaft had copper in all 200 worlds measured | — |
+| T3 Start beside a village, 3 berries: done (538d921). No fixed copper vein: over 200 worlds the nearest copper beside the start is 17 rows down (median; 90% within 26, worst 47), and the nearest shaft is 188 columns away (median; worst 728) | — |
 | T4 Lessons (§3) with prompts | T1-T3, 142, placeable bench and furnace |
 | T5 Banner queue; key and raid banners | 138 |
 | T6 Village gifts per key (§1) | 080, raids, farming |
