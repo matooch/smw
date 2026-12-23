@@ -199,4 +199,4 @@ phase, **P2** can wait. Answers are recorded under each question as **Answer (da
 - **B4, boss rewards.** Two accessory slots, so you choose which rewards to wear. **Confirmed (owner, 2026-12-22).**
 - **C1, strongholds.** No building, sprinting or cape flight inside, so puzzles can't be skipped. Default: yes.
 - **C2, story.** Bowser hoards the world's warmth; the princess isn't in it. Default: yes.
-- **C3, start.** You begin beside a village with 3 berries, and there are no raids on the first two nights. Default: yes.
+- **C3, start.** You begin beside a village with 3 berries, and there are no raids on the first two nights. **Built (538d921).**
