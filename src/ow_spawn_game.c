@@ -259,7 +259,69 @@ static unsigned PlayersInVillage(OwVillage v) {
   return mask;
 }
 
-static void RaidDamage(int k, OwRaider *a, const OwVillage *v) {
+static bool Breakable(const OwVillage *v, int wx, int wy, uint8_t tile) {
+  // Zones journal placements immediately. Offline edits may still be in the window.
+  uint8_t edit;
+  return (!g_ow_zones || OwStoreFind(&g_ow.edits, wx, wy, &edit)) &&
+         OwRaidTarget(v, wx, wy, tile, OwGenTile(g_ow.seed, wx, wy));
+}
+
+// Called after stock contact and terrain collision, before horizontal movement.
+// Keep stock gravity and drawing, but never let the captain use the vanilla
+// charge (or its unguarded two-block smash).
+bool OwRaidChuck(int k) {
+  OwRaider *a = &g_ow.raider[k];
+  if (a->member != 1 || a->sprite != kOwSprCharginChuck) return false;
+  OwRaid *r = OwRaidFind(&g_ow.raids, g_ow.raid_left, g_ow.clock / kOwDayFrames + 1);
+  if (!r || spr_current_status[k] != 8) return false;
+  int x = (int16)GetSprXPos(k), y = (int16)GetSprYPos(k);
+  if (a->timer) a->timer--;
+  if (a->state == kRaidWalk) {
+    a->facing_left = (int16)player_xpos < x;
+    if (r->keys >= 6 && !a->timer) {
+      a->state = kRaidWarning;
+      a->timer = 45;
+    }
+  } else if (!a->timer) {
+    if (a->state == kRaidWarning) {
+      a->state = kRaidCharge;
+      a->timer = 71;  // 71 * 36/16 px, just under ten tiles.
+    } else {
+      a->state = kRaidWalk;
+      a->timer = 120;
+    }
+  }
+  int dir = a->facing_left ? -1 : 1;
+  if (a->state == kRaidCharge) {
+    int col = (x + 8 + dir * 10) >> 4;
+    int wx = g_ow.window_x0 + col;
+    bool wall = (spr_table1588[k] & 3) != 0;
+    for (int row = (y - 1) >> 4; row <= (y + 13) >> 4; row++) {
+      if ((unsigned)col >= kOwWindowW || (unsigned)row >= kOwWindowH) continue;
+      uint8_t tile = OwTileAt(wx, row);
+      if (OwPassable(tile)) continue;
+      OwVillage v = OwVillageAt(g_ow.seed, r->left);
+      if (Breakable(&v, wx, g_ow.window_y0 + row, tile))
+        OwSetTile(col, row, kMap16Blank);
+      else
+        wall = true;
+    }
+    if (wall) {
+      a->state = kRaidOpening;
+      a->timer = 70;
+    }
+  }
+  spr_table00c2[k] = 0;
+  spr_table157c[k] = a->facing_left;
+  spr_table151c[k] = a->facing_left ? 4 : 0;
+  spr_table1602[k] = a->state == kRaidOpening ? 10 : a->state == kRaidWarning ? 3 :
+                     18 + ((counter_global_frames >> 2) & 1);
+  spr_xspeed[k] = dir * (a->state == kRaidCharge ? 36 : a->state == kRaidWalk ? 8 : 0);
+  if (spr_xspeed[k] && !(spr_table1588[k] & 3)) UpdateNormalSpritePosition_X(k);
+  return true;
+}
+
+static void RaidDamage(int k, OwRaider *a, const OwVillage *v, int captain) {
   int x = ((int16)GetSprXPos(k) + 8) >> 4;
   int y = ((int16)GetSprYPos(k) + 8) >> 4;
   static const int dx[] = {-1, 1, 0, 0}, dy[] = {0, 0, -1, 1};
@@ -270,18 +332,21 @@ static void RaidDamage(int k, OwRaider *a, const OwVillage *v) {
     uint8_t tile = OwTileAt(wx, row);
     OwPlot *plot = OwPlotAt(&g_ow.farm, wx, wy);
     if (plot && plot->seed) OwUproot(&g_ow.farm, wx, wy);
-    // Zones journal placements immediately. Without zones the live
-    // window itself holds pending edits until the next flush.
-    uint8_t edit;
-    if (g_ow_zones && !OwStoreFind(&g_ow.edits, wx, wy, &edit)) continue;
-    if (!OwRaidTarget(v, wx, wy, tile, OwGenTile(g_ow.seed, wx, wy))) continue;
+    if (!Breakable(v, wx, wy, tile)) continue;
     if (a->x != wx || a->y != wy || a->tile != tile) {
       a->x = wx;
       a->y = wy;
       a->tile = tile;
       a->ticks = 0;
     }
-    if (++a->ticks == 45) {
+    int speed = 3;
+    if (captain >= 0 && g_ow.raider[captain].banner) {
+      int dx = (int16)(GetSprXPos(k) - GetSprXPos(captain));
+      int dy = (int16)(GetSprYPos(k) - GetSprYPos(captain));
+      if (abs(dx) <= 128 && abs(dy) <= 128 && dx * dx + dy * dy <= 128 * 128) speed = 4;
+    }
+    a->ticks += speed;
+    if (a->ticks >= 45 * 3) {
       OwSetTile(col, row, kMap16Blank);
       a->ticks = 0;
     }
@@ -290,11 +355,9 @@ static void RaidDamage(int k, OwRaider *a, const OwVillage *v) {
   a->ticks = 0;
 }
 
-// Keep the green Koopa leader and the two Kingdom walkers.
+// Bits 12-15 queue horn arrivals when all twelve slots are occupied.
 static void SendRaiders(OwRaid *r, OwVillage v, unsigned missing) {
-  int count;
-  const OwSpawnEntry *defs = OwEnemyTable(kBiomeIdKingdom, &count);
-  for (int i = 0; i < 9; i++) {
+  for (int i = 0; i < 16; i++) {
     if (!(missing & (1u << i))) continue;
     int k = 11;
     while (k >= 0 && spr_current_status[k]) k--;
@@ -304,15 +367,16 @@ static void SendRaiders(OwRaid *r, OwVillage v, unsigned missing) {
     if ((unsigned)col >= kOwWindowW || (unsigned)row >= kOwWindowH) continue;
     while (row >= 0 && !OwPassable(OwTileAt(wx, row))) row--;
     if (row < 0 || OwSpawnNearTorch(wx, row, OwTorchAt)) continue;
-    const OwEnemyDef *def = OwEnemyBySprite(defs[i ? OwHash3(g_ow.seed + i, v.left, r->night) % count : 1].sprite);
+    const OwEnemyDef *def = OwEnemyBySprite(OwRaidSprite(r->keys, i, OwHash3(g_ow.seed + i, v.left, r->night)));
     SetSprXYPos(k, col * 16, row * 16);
     spr_current_status[k] = 1;
     spr_spriteid[k] = def->sprite;
     InitializeNormalSpriteRAMTables(k);
     spr_load_status_table_index[k] = 0xff;
     spr_property_bits167a[k] |= 4;  // Keep the far edge alive outside the camera.
-    g_ow.spr_hp[k] = i ? 0 : def->hp + 3;
-    g_ow.raider[k] = (OwRaider){.member = i + 1, .sprite = def->sprite};
+    g_ow.spr_hp[k] = i ? def->hp : OwRaidCaptainHp(r->keys);
+    g_ow.raider[k] = (OwRaider){.member = i + 1, .sprite = def->sprite,
+        .banner = !i && r->keys >= 2, .timer = 120};
     g_ow.spawns++;
     if (SpawnLog())
       printf("ow raid f%u member %d slot %d x %d hp %d\n", g_ow.clock, i, k, wx, i ? def->hp : g_ow.spr_hp[k]), fflush(stdout);
@@ -325,15 +389,20 @@ void OwRaidStep(void) {
   uint32_t day = g_ow.clock / kOwDayFrames, night = day + (phase != 0);
   OwRaid *local = OwRaidFind(&g_ow.raids, g_ow.raid_left, night);
   unsigned present = 0;
+  bool defeated = false;
+  int captain = -1;
   for (int k = 0; k < kNormalSlots; k++) {
     OwRaider *a = &g_ow.raider[k];
     if (!a->member) continue;
     unsigned bit = 1u << (a->member - 1);
     int status = spr_current_status[k];
-    if (!local || !(local->survivors & bit) || spr_spriteid[k] != a->sprite || (status != 1 && status != 8)) {
+    if (!local || spr_spriteid[k] != a->sprite || (status != 1 && status != 8)) {
       // A room reload can clear the entire slot table. Only a defeat
       // (death animation, shell or conversion) removes a member.
-      if (local && status && status != 1) local->survivors &= ~bit;
+      if (local && status && status != 1 && (local->survivors & bit)) {
+        local->survivors &= ~bit;
+        if (bit == 1) defeated = true;
+      }
       *a = (OwRaider){0};
     } else if (!phase || !g_ow.town.count || g_ow.town.left != local->left) {
       // Unloading the village is not a kill. Recreate survivors on return.
@@ -341,6 +410,21 @@ void OwRaidStep(void) {
       *a = (OwRaider){0};
     } else {
       present |= bit;
+      if (bit == 1) captain = k;
+    }
+  }
+  if (defeated) {
+    for (int i = 1; i < 16; i++)
+      if (OwHash3(g_ow.seed, night, i) & 1) local->survivors &= ~(1u << i);
+  }
+  // Also retire members routed by a different zone.
+  if (local) {
+    for (int k = 0; k < kNormalSlots; k++) {
+      int m = g_ow.raider[k].member;
+      if (m && !(local->survivors & (1u << (m - 1)))) {
+        spr_current_status[k] = g_ow.spr_hp[k] = 0;
+        g_ow.raider[k] = (OwRaider){0};
+      }
     }
   }
   if (!g_ow.town.count || g_ow.town.floor > 200) return;
@@ -353,9 +437,10 @@ void OwRaidStep(void) {
     if (SpawnLog())
       printf("ow raid dawn village %d survivors %u players %u\n", left, r->survivors, players), fflush(stdout);
     if (!r->survivors) {
-      int reward = 20;
+      int residents = 0;
       for (int p = 0; p < 4; p++)
-        if (OwIsResident(p, left)) reward += 10;
+        if (OwIsResident(p, left)) residents++;
+      int reward = OwRaidReward(r->keys, residents);
       for (int p = 0; p < 4; p++)
         if (players & (1u << p)) g_ow.coins[p] += reward, OwFolkRaidWon(p);
     }
@@ -365,22 +450,33 @@ void OwRaidStep(void) {
     const char *force = getenv("SMW_OW_RAID");
     if (force && atoi(force) && !g_ow.raids.forced)
       g_ow.raids.forced = 1;
-    else if (!OwRaidDue(g_ow.seed, left, day))
+    else if (!OwRaidDue(g_ow.seed, left, day) || (g_ow.story.bowser_beaten && OwHash3(g_ow.seed, left, day) % 10))
       return;
     for (int i = 0; i < kRaidSites; i++) {
       if (g_ow.raids.sites[i].night == night) continue;
       r = &g_ow.raids.sites[i];
       int total = 5 + OwHash3(g_ow.seed + 115, left, day) % 5;
-      *r = (OwRaid){left, night, (1u << total) - 1};
+      total = OwRaidCount(total, players);
+      *r = (OwRaid){left, night, (1u << total) - 1, __builtin_popcount(g_ow.story.beaten), 0};
+      if (g_ow.story.bowser_beaten) r->survivors &= ~1u;
       break;
     }
   }
   if (!r || !r->survivors) return;
+  if (captain >= 0 && (r->survivors & 1)) {
+    if (g_ow.spr_hp[captain] * 2 < OwRaidCaptainHp(r->keys))
+      g_ow.raider[captain].banner = 0;
+    if (r->keys >= 4 && r->horns < 2 && phase >= kRaidDusk + 300 * (r->horns + 1)) {
+      r->survivors |= 3u << (12 + 2 * r->horns++);
+      io_sound_ch3 = 40;
+      if (SpawnLog()) printf("ow raid horn %d at %u\n", r->horns, g_ow.clock);
+    }
+  }
   if (players) {
     g_ow.raid_left = left;
     SendRaiders(r, v, r->survivors & ~present);
   }
   for (int k = 0; k < kNormalSlots; k++)
-    if (g_ow.raider[k].member && spr_current_status[k] == 8)
-      RaidDamage(k, &g_ow.raider[k], &v);
+    if (g_ow.raider[k].member && spr_current_status[k] == 8 && g_ow.raider[k].state == kRaidWalk)
+      RaidDamage(k, &g_ow.raider[k], &v, captain);
 }

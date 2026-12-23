@@ -8,7 +8,9 @@ enum { kRaidDusk = kOwDayFrames * 60 / 100, kRaidSites = 4 };
 // following day. At dawn the survivor mask freezes (zero means victory).
 typedef struct {
   int32_t left;
-  uint32_t night, survivors;  // One-based night. Bit zero is the captain.
+  uint32_t night;
+  uint16_t survivors;  // One-based night. Bit zero is the captain.
+  uint8_t keys, horns;  // Dusk tier and calls already made, even after unloading.
 } OwRaid;
 
 typedef struct {
@@ -19,7 +21,15 @@ typedef struct {
 typedef struct {
   int32_t x, y;
   uint8_t member, sprite, tile, ticks;
+  uint8_t state, timer, facing_left, banner;
 } OwRaider;
+
+enum { kRaidWalk, kRaidWarning, kRaidCharge, kRaidOpening };
+uint8_t OwRaidSprite(int keys, int member, uint32_t roll);
+int OwRaidReward(int keys, int residents);
+int OwRaidCount(int base, unsigned players);
+int OwRaidCaptainHp(int keys);
+bool OwRaidChuck(int k);
 
 bool OwRaidDue(uint64_t seed, int32_t left, uint32_t day);
 bool OwRaidTarget(const OwVillage *v, int x, int y, uint8_t current, uint8_t generated);

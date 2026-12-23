@@ -18,7 +18,7 @@ static void SetChecksum(uint8_t *data, size_t len) {
 
 int main(void) {
 	static int32_t regs[2][2] = { { -3, 1 }, { 3900, 0 } };
-	a.raids.sites[1] = (OwRaid){-320, 4, 257};
+	a.raids.sites[1] = (OwRaid){-320, 4, 0xffff, 7, 2};
 	a.seed = 1234, a.window_x0 = -1000000 + 64 * 0 - 1000000 % 128 * 0, a.window_y0 = 105, a.xpos = 300, a.ypos = 0x1c0;
 	a.window_x0 = -999936;  // A multiple of 128, far to the left.
 	a.inv[0].item[0] = 2, a.inv[0].count[0] = 99, a.inv[0].selected = 3, a.inv[3].item[31] = 1, a.inv[3].count[31] = 7;

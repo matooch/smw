@@ -3,9 +3,30 @@
 #include "ow_inv.h"
 #include "ow_world.h"
 #include "ow_rng.h"
+#include "ow_spawn.h"
+
+uint8_t OwRaidSprite(int keys, int member, uint32_t roll) {
+  static const uint8_t pool[] = {kOwSprGoomba, kOwSprKoopaGreen, kOwSprKoopaRed, kOwSprRex,
+                                 kOwSprSpiny, kOwSprBobOmb, kOwSprCharginChuck};
+  if (!member) return keys < 2 ? kOwSprKoopaGreen : kOwSprCharginChuck;
+  return pool[roll % (keys >= 6 ? 7 : keys >= 4 ? 6 : keys >= 2 ? 4 : 2)];
+}
+
+int OwRaidCaptainHp(int keys) {
+  return OwEnemyBySprite(OwRaidSprite(keys, 0, 0))->hp + 3 + (keys >= 2 ? 3 * keys : 0);
+}
+
+int OwRaidReward(int keys, int residents) {
+  return 30 + 15 * keys + 10 * residents;
+}
+
+int OwRaidCount(int base, unsigned players) {
+  int n = base + __builtin_popcount(players) - 1;
+  return n > 12 ? 12 : n;
+}
 
 bool OwRaidDue(uint64_t seed, int32_t left, uint32_t day) {
-  return OwHash3(seed, left, day) % 5 == 0;
+  return day >= 2 && OwHash3(seed, left, day) % 5 == 0;
 }
 
 // Same difference as OwStoreDiff, including placements still pending in
