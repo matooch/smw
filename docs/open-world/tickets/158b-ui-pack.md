@@ -1,6 +1,6 @@
 # 158b — UI rebuild 2: pack, crafting and map tabs
 
-Phase: UI · Depends on: 158a · Branch: ow/158b-ui-pack (from 158a) · Status: Codex queue · Owner: Codex (Astra)
+Phase: UI · Depends on: 158a · Branch: ow/158b-ui-pack (from 158a) · Status: done, merged as 9a8fd88 · Owner: Codex (Astra)
 
 Design: [UI.md](../UI.md). **The owner picked direction A on 2026-12-23**: the horizontal belt with the spatial pack, and B's category list only
 for browsing recipes. Mock-ups: `/private/tmp/ow157-ui-design-pass/v3/*.png` (local; never commit). Where they differ, these win:

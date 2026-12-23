@@ -208,8 +208,8 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 157 | [UI pass 1: audit, style, mock-ups of every screen](157-ui-design-pass.md) | 146 | done; owner picks a direction |
 | 158 | [UI pass 2: rebuild today's UI](158-ui-rebuild.md) | 157 approved, 145, 155 | split into a, b, c |
 | 158a | [UI rebuild 1: vitals, belt, selector](158a-ui-belt.md) | 157, 172 | Done, e4b29ff |
-| 158b | [UI rebuild 2: pack, crafting, map](158b-ui-pack.md) | 158a | Codex queue |
-| 158c | [UI rebuild 3: chests, trade, smith, dialogue](158c-ui-people.md) | 158b | Codex queue |
+| 158b | [UI rebuild 2: pack, crafting, map](158b-ui-pack.md) | 158a | done |
+| 158c | [UI rebuild 3: chests, trade, smith, dialogue](158c-ui-people.md) | 158b | done |
 | 159 | [UI pass 3: start screen, pause, settings, rebinding](159-ui-new-screens.md) | 158 | waiting |
 | 160 | [Villagers: personality, relationships, permanent death (R1-R3)](160-villager-lives.md) | 145, 146 | accepted, merged |
 | 161 | [Super Mario Biome as its own app (A1)](161-standalone-app.md) | 143, 145 | accepted, merged |

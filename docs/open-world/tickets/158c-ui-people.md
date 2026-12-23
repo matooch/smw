@@ -1,6 +1,6 @@
 # 158c — UI rebuild 3: chests, trade, smith, dialogue
 
-Phase: UI · Depends on: 158b · Branch: ow/158c-ui-people (from 158b) · Status: Codex queue · Owner: Codex (Astra)
+Phase: UI · Depends on: 158b · Branch: ow/158c-ui-people (from 158b) · Status: done, merged as 9a8fd88 · Owner: Codex (Astra)
 
 Design: [UI.md](../UI.md). **The owner picked direction A on 2026-12-23**: the horizontal belt with the spatial pack, and B's category list only
 for browsing recipes. Mock-ups: `/private/tmp/ow157-ui-design-pass/v3/*.png` (local; never commit). Where they differ, these win:
