@@ -443,6 +443,8 @@ Model: dig straight to the nearest vein through a 2-high tunnel, 4 ore per vein,
 
 **Since 2026-12-22 (owner):** rock and ore take 24 times longer by hand (stone 8 s, copper 12 s). The WOOD PICK is the first tool
 and mines stone in 20 frames, so read "by hand" below as "with the wood pick".
+**Since 2026-12-23 (owner):** nothing is refused for lack of a tool. A weapon, or a pick below the ore's tier, takes
+`hardness x 24 x (1 + missing tiers)` frames: iron by hand 32 s, gem with a copper pick 128 s. No text labels at the pointer.
 
 | Ore, with the pick you have then | Tunnel to next vein | Frames per vein | Ore per minute | Planned (half) |
 |---|---|---|---|---|
