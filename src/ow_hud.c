@@ -1598,7 +1598,7 @@ static void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel
     if (ty >= 192 && o.count) {
       left = o.left;
       outpost = true;
-    } else if (v.count)
+    } else if (v.count && ty < 192)  // Not in the castle under it.
       left = v.left;
     if (left != kVillageBanner[player].last_left) {
       kVillageBanner[player].last_left = left;
