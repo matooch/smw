@@ -1,6 +1,6 @@
 # 089a — Bowser's castle: the way down, the great gate and Larry
 
-Phase: 7 · Depends on: 087f, 084i · Branch: ow/089a-great-gate (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 087f, 084i · Branch: ow/089a-great-gate (from ow/int-1222) · Status: done, merged as 5d0132f · Owner: Opus
 
 Design: [STRONGHOLDS.md](../STRONGHOLDS.md) sections 1-4 and 8, [SCRIPT.md](../SCRIPT.md) sections 5 and 8, [BOSSES.md](../BOSSES.md)
 section 9, [BALANCE.md](../BALANCE.md) section 6 (last light). Pattern: [087f](087f-magma-citadel-end.md). Next: 089b-d, one per section

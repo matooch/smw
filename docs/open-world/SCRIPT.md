@@ -161,7 +161,7 @@ Guide: Cloud tower. Wait, count, | jump. Don't look down.
 Guide: Haunted manor. Half the | doors there are liars.
 Guide: The old fortress has teeth | in the ceiling. Look up.
 Guide: Magma citadel. Know your | way out before you go in.
-Guide: That's all seven! The great | gate is right below us.
+Guide: That's all seven! Look for | a pipe with a keyhole.
 ```
 **Landmark text:**
 ```say
@@ -194,7 +194,7 @@ danger. In this table `/` divides the two lines.
 
 **Key banner,** for every player in the world, wherever they are:
 ```banner
-{fort} has fallen! | {k} keys to go.
+{fort} has fallen! | {k} keys to go. (After the seventh: A pipe rose by the first village.)
 Root key: things grow again.
 Spore key: comfort returns.
 Tide key: the springs run.
