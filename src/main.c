@@ -1124,6 +1124,9 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
 // from there: Ludwig, the vault and out by the pipe.
 // 116 fights the Boo of room 3; with SMW_OW_EQUIP=136 every hit counts twice.
 // 112, with SMW_OW_EQUIP=20 (a torch): what light may not do, and a room that starts over.
+// 130 (ticket 087c), with SMW_OW_FINDFORT=6: rooms 1-6 of stronghold 6 alone, up to the shut gate. 131 is a partner who follows.
+// 132 stands under a crusher and rides one up, 134 comes back to a room 2 that starts over. 135 is late with the key and gets it again.
+// 133 goes off its apron, up to the hall above, and back in. X: wait until the crusher over the column has just gone up.
 // 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
 static uint32 OwShaftScript(void) {
   static int stage, t, dir = 1;
@@ -1194,11 +1197,13 @@ static uint32 OwJarScript(bool second) {
 }
 
 // SMW_OW_SCRIPT=113 (with SMW_OW_FINDFORT=5): off the manor's apron, up to the cellar, along the roof, and back in.
-static uint32 OwManorScript(void) {
-  static const signed char way[][2] = {{-4, 5}, {-4, 2}, {-5, 0}, {-2, 0}, {2, -1}, {12, -1}, {-1, 8}, {3, 8}};
+static uint32 OwManorScript(bool ruin) {
+  static const signed char manor[][2] = {{-4, 5}, {-4, 2}, {-5, 0}, {-2, 0}, {2, -1}, {12, -1}, {-1, 8}, {3, 8}};
+  static const signed char hall[][2] = {{-4, 5}, {-4, 2}, {-2, 2}, {1, -1}, {4, -4}, {7, -7}, {3, -4}, {1, -1}, {-2, 5}, {-1, 8}, {2, 8}};
+  const signed char (*way)[2] = ruin ? hall : manor;
   static unsigned t, at;
-  if (!g_ow.booted || misc_game_mode != 20 || g_ow.clock < 100 || at == countof(way)) return 0;
-  const OwFortSite *f = OwFortSiteAt(g_ow.seed, 4);
+  if (!g_ow.booted || misc_game_mode != 20 || g_ow.clock < 100 || at == (ruin ? countof(hall) : countof(manor))) return 0;
+  const OwFortSite *f = OwFortSiteAt(g_ow.seed, ruin ? 5 : 4);
   int x = (g_ow.window_x0 - f->x) * 16 + (int16)player_xpos, row = g_ow.window_y0 - f->y + ((int16)player_ypos + 31) / 16;
   int to = way[at][0] * 16, dx = to - x;
   t++;
@@ -1313,14 +1318,35 @@ static uint32 OwFortScript(int script) {
     {'w', 3}, {'p', 0}, {'t', 4}, {'w', 9}, {'p', 0}, {'t', 4}, {'w', 14}, {'j', 16}, {'j', 14}, {'j', 17}, {'w', 20}, {'T', 0}, {'w', 23}, {'t', 3}, {'k', 26}, {'b', 0}, {'w', 26}, {'t', 60}, {'k', -26},
     {'w', 27}, {'t', 1}, {'k', 26}, {'w', 32}, {'b', 0}, {'t', 6}, {'w', 31}, {'p', 0}, {'t', 4}, {'w', 23}, {'b', 0}, {'k', -26}, {'w', 18}, {'t', 12}, {'w', 21}, {'k', 26}, {'t', 60},
   };
+  static const Step ruin[] = {
+    {'w', 2}, {'R', 1}, {'X', 4}, {'w', 7}, {'X', 9}, {'w', 12}, {'X', 14}, {'w', 13}, {'j', 16}, {'w', 21},
+    {'R', 2}, {'w', 27}, {'w', 32}, {'j', 34}, {'w', 38}, {'w', 41},
+    {'R', 3}, {'w', 44}, {'w', 46}, {'j', 48}, {'w', 53}, {'w', 48}, {'j', 50}, {'w', 57},
+    {'R', 4}, {'w', 54}, {'p', 0}, {'w', 46}, {'X', 43}, {'w', 36}, {'X', 34}, {'w', 35}, {'X', 34}, {'j', 33}, {'w', 29},
+    {'R', 5}, {'w', 21}, {'j', 18}, {'w', 13}, {'j', 10}, {'w', 8}, {'j', 5}, {'D', 0}, {'j', 4}, {'w', 1},
+    {'R', 6}, {'w', 3}, {'w', 10}, {'j', 13}, {'w', 18}, {'j', 21}, {'w', 27}, {'p', 0}, {'w', 22}, {'j', 19}, {'w', 14}, {'j', 11}, {'w', 3}, {'j', 1}, {'j', 4},
+    {'w', 9}, {'X', 10}, {'w', 19}, {'X', 20}, {'w', 28}, {'p', 0}, {'w', 32}, {'w', 36}, {'w', 38}, {'p', 0}, {'w', 42}, {'p', 0}, {'w', 47}, {'R', 7}, {'t', 12},
+  };
+  static const Step ruin_partner[] = {
+    {'w', 2}, {'r', 2}, {'X', 4}, {'w', 7}, {'X', 9}, {'w', 12}, {'X', 14}, {'w', 13}, {'j', 16}, {'w', 21},
+    {'r', 3}, {'w', 27}, {'w', 32}, {'j', 34}, {'w', 41}, {'r', 4}, {'w', 48}, {'j', 50}, {'w', 57},
+    {'r', 5}, {'w', 46}, {'X', 43}, {'w', 36}, {'X', 34}, {'w', 35}, {'j', 33}, {'w', 29},
+    {'r', 6}, {'w', 21}, {'j', 18}, {'w', 13}, {'j', 10}, {'w', 8}, {'j', 5}, {'j', 4}, {'w', 1},
+    {'r', 7}, {'w', 3}, {'j', 1}, {'j', 4}, {'w', 9}, {'X', 10}, {'w', 19}, {'X', 20}, {'w', 32}, {'w', 40}, {'t', 60},
+  };
+  static const Step ruin_crush[] = {{'w', 4}, {'t', 60}, {'w', 7}, {'w', 9}, {'t', 60}, {'w', 14}, {'t', 60}, {'w', 12}, {'q', 2}, {'j', 14}, {'t', 20}};
+  static const Step ruin_again[] = {
+    {'X', 4}, {'w', 7}, {'X', 9}, {'w', 12}, {'X', 14}, {'w', 13}, {'j', 16}, {'w', 21}, {'w', 27}, {'w', 30}, {'j', 26}, {'j', 24}, {'w', 18}, {'t', 12},
+    {'w', 21}, {'w', 27}, {'w', 32}, {'j', 34}, {'w', 41}, {'t', 60},
+  };
   static unsigned at, t;
   static int stuck;
   static bool was_fast;
   bool fast;
   static int row, wet, longest, from_y, rests;
   static bool seen;
-  const Step *steps = script == 110 || script == 114 ? manor : script == 111 || script == 115 ? manor_partner : script == 116 ? manor_ghost : script == 112 ? manor_dark : script == 90 || script == 92 || script == 95 || script == 99 ? tower : script == 91 || script == 96 ? tower_partner : script == 63 || script == 84 ? sunken : script == 64 || script == 85 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
-  unsigned count = script == 110 || script == 114 ? countof(manor) : script == 111 || script == 115 ? countof(manor_partner) : script == 116 ? countof(manor_ghost) : script == 112 ? countof(manor_dark) : script == 90 || script == 92 || script == 95 || script == 99 ? countof(tower) : script == 91 || script == 96 ? countof(tower_partner) : script == 63 || script == 84 ? countof(sunken) : script == 64 || script == 85 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
+  const Step *steps = script == 130 || script == 135 ? ruin : script == 131 ? ruin_partner : script == 132 ? ruin_crush : script == 134 ? ruin_again : script == 110 || script == 114 ? manor : script == 111 || script == 115 ? manor_partner : script == 116 ? manor_ghost : script == 112 ? manor_dark : script == 90 || script == 92 || script == 95 || script == 99 ? tower : script == 91 || script == 96 ? tower_partner : script == 63 || script == 84 ? sunken : script == 64 || script == 85 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
+  unsigned count = script == 130 || script == 135 ? countof(ruin) : script == 131 ? countof(ruin_partner) : script == 132 ? countof(ruin_crush) : script == 134 ? countof(ruin_again) : script == 110 || script == 114 ? countof(manor) : script == 111 || script == 115 ? countof(manor_partner) : script == 116 ? countof(manor_ghost) : script == 112 ? countof(manor_dark) : script == 90 || script == 92 || script == 95 || script == 99 ? countof(tower) : script == 91 || script == 96 ? countof(tower_partner) : script == 63 || script == 84 ? countof(sunken) : script == 64 || script == 85 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
   unsigned first = script == 45 ? 0 : script == 43 ? count - 4 : count;  // 40 ends by looking into the boss's room.
   if (script >= 43 && script <= 45)
     count = first + countof(ending);
@@ -1382,6 +1408,20 @@ static uint32 OwFortScript(int script) {
     pad = 0, rests = lift ? rests + 1 : 0, seen |= !lift;
     done = lift && (seen || rests > kFortLiftWait);
     break;
+  case 'X': {
+    pad = 0, done = true;
+    const OwFortRoom *r = &OwFortDefAt(m->fort - 1)->room[m->room ? m->room - 1 : 0];
+    OwForts later = g_ow.forts;
+    for (int i = 0; use && i < 70; i += 10) {
+      for (int k = r->first, act; k < r->first + r->count; k++) {
+        const OwFortPart *p = &OwFortDefAt(m->fort - 1)->parts[k];
+        if (p->kind == kFortCrusher && p->x == s.n)
+          done &= OwFortCrusherAt(&later, m->fort - 1, m->room, p, &act) == (p->y + 1) * 16 && act == kFortCrushUp;
+      }
+      for (int j = 0; j < kFortUses; j++) later.use[j].clock += 10;
+    }
+    break;
+  }
   case 'D': pad = 0, done = !use || !(use->channels >> s.n & 1); break;
   case 'T': pad = t == 5 ? kPadPlace : 0, done = t > 30; break;  // Whatever is in the hand.
   case 'k': {  // The wall in this column is there, or with a minus gone.
@@ -1436,6 +1476,13 @@ static uint32 OwFortScript(int script) {
   case 'b': case 'p':
     pad = t == 5 ? s.op == 'b' ? kPadBreak : kPadPlace : 0;
     done = t > 12;
+    if (script == 135) {  // Wait until the key is gone, then take it again.
+      static bool had, late;
+      bool key = g_ow.forts.key[player < 0 ? 0 : player] != 0;
+      had |= key;
+      if (had && !late && (done = !key))
+        late = true, at--;
+    }
     break;
   case 't': pad = 0, done = t >= s.n * 10u; break;
   case 'r': pad = 0, done = g_ow.forts.man[0].room >= s.n; break;
@@ -1454,7 +1501,7 @@ static uint32 OwFortScript(int script) {
     break;
   }
   if (script == 99 && air && t % 16 == 0 && s.op != 'p' && m->room != 4) pad |= kPadPlace;
-  if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && t == 900 && ++stuck)) {
+  if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && t == (script == 135 ? 2100 : 900) && ++stuck)) {
     printf("ow fort script f%u step %u (%c %d) %s: room %d, %d.%d,%d\n", g_ow.clock, at, s.op, s.n, done ? "done" : "STUCK", m->room, m->x >> 4, m->x & 15, (m->y + 31) >> 4);
     fflush(stdout);
     at++, t = 0, rests = 0, seen = false;
@@ -1485,8 +1532,8 @@ static bool OwScriptPad(uint32 *pad) {
            (!g_coop || join) && tick >= walk && tick < walk + 32 ? 0x80 : 0;
     return true;
   }
-  if (script == 113) {
-    *pad = OwManorScript();
+  if (script == 113 || script == 133) {
+    *pad = OwManorScript(script == 133);
     return true;
   }
   if (script == 97 || script == 98) {
@@ -1565,7 +1612,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = tick < 200 ? 0 : tick % 120 < 20 ? 1 : tick % 120 == 26 ? 0x20 : 0;
     return true;
   }
-  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 65) || script == 74 || script == 75 || script == 84 || script == 85 || (script >= 90 && script <= 92) || script == 95 || script == 96 || script == 99 || (script >= 110 && script <= 112) || (script >= 114 && script <= 116)) {
+  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 65) || script == 74 || script == 75 || script == 84 || script == 85 || (script >= 90 && script <= 92) || script == 95 || script == 96 || script == 99 || (script >= 110 && script <= 112) || (script >= 114 && script <= 116) || (script >= 130 && script <= 135 && script != 133)) {
     *pad = script == 42 ? OwShaftScript() : OwFortScript(script);
     return true;
   }
