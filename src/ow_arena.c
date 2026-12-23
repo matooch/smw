@@ -205,7 +205,10 @@ void OwCarryInput(int slot) {
   if (!OwArenaCarries()) return;
   if (a->carry) {
     bool up = io_controller_hold1 & 8 || (a->aimed && (a->wy - g_ow.window_y0) * 16 < (int16)player_ypos);
-    if (a->press & kOwActBreak) a->carry |= up ? kOwCarryUp : kOwCarryThrow;
+    if (a->press & kOwActBreak) {
+      if (a->aimed && !up) player_facing_direction = (a->wx - g_ow.window_x0) * 16 > (int16)player_xpos;  // Toward the pointer.
+      a->carry |= up ? kOwCarryUp : kOwCarryThrow;
+    }
   } else {
     int best = -1, near = kCarryReach + 1;
     if (!(a->press & kOwActPlace) || player_riding_yoshi_flag) return;
