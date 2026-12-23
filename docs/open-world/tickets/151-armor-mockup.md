@@ -18,7 +18,7 @@ The owner wants to see armor on the character before deciding. Read [ART.md](../
 - [ ] Only the original text pixel maps are in the worktree. Nothing ROM-derived.
 
 ## Decided 2026-12-23: helm and vest (A), refitted
-The owner picked A but the fixed helm did not fit the heads. Refit, waiting for the owner's OK (private picture and script:
+The owner picked A but the fixed helm did not fit the heads. Refit, approved the same day, built as 173 (private picture and script:
 `/private/tmp/ow151b/armor-refined.png`, `fit.py`):
 - The helm replaces the hat. At run time the hat's or cap's own pixels in the player's local graphics are recolored to the metal,
   shaded from the upper left, so it fits every pose and nothing ROM-derived is stored. `plates.txt` is not used for the shapes.

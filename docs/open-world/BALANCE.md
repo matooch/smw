@@ -301,7 +301,7 @@ dyes. Add one only when something needs it.
 | Gold | 2 | 3 | 5 | 1 / 2 / 5 |
 | Nova | 3 | 4 | 7 | 1 / 1 / 3 |
 
-No set bonuses. Drawing armor on the character waits for the owner's mock-up; the numbers don't depend on it.
+No set bonuses. Armor shows on the character (ticket 173); the numbers don't depend on it.
 
 ### 4.3 Weapons
 | Weapon | Damage (today) | Notes |

@@ -201,7 +201,7 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 155 | [The full item list and recipe table](155-items-and-recipes.md) | 154 | accepted, merged |
 | 156 | [Each biome's own enemies](156-biome-enemy-tables.md) | 144, 153, 155 | accepted, merged |
 | 147 | [Item icons](147-item-icons.md) | 146, 155 | accepted, merged |
-| 151 | [Armor mock-up for the owner](151-armor-mockup.md) | 146 | done; owner picks a look |
+| 151 | [Armor mock-up for the owner](151-armor-mockup.md) | 146 | done; owner picked helm and vest |
 | 148 | [Art for stations, furniture and doors](148-station-art.md) | 146, 147, 154 | accepted, merged |
 | 149 | [Art for crops and tilled soil](149-crop-art.md) | 147, 162 | accepted, merged |
 | 157 | [UI pass 1: audit, style, mock-ups of every screen](157-ui-design-pass.md) | 146 | done; owner picks a direction |
@@ -222,5 +222,6 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 169 | [Villagers know the story](169-villagers-know-the-story.md) | 160, 166 | accepted, merged |
 | 170 | [Friends fight beside you in raids](170-friends-in-raids.md) | 160, 166 | accepted, merged |
 | 171a | [Raise a Yoshi and ride it](171a-yoshi-raise-and-ride.md) | 160, 162, 163 | accepted, merged |
+| 173 | [Helm and vest on the player](173-armor-look.md) | 151 | accepted, merged |
 | 172 | [The world map](172-world-map.md) | 145, 168 | accepted, merged |
 | 150 | [Plants for every biome](150-biome-plants.md) | 144, 147, 162 | accepted, merged |
