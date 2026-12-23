@@ -425,7 +425,7 @@ bool OwYoshiUse(int p) {
 
 // SMW_OW_RAISE=n (debug, both peers alike): each player has a grown Yoshi beside the start, and there are a bed, a trough, a free
 // nest, an egg and food. 2: they are hungry. 3: six of them share the first player's fenced pen. 4: lava
-// to the right, which no save takes. 5: badly hurt.
+// to the right, which no save takes. 5: badly hurt. 6: a pond there.
 void OwYoshiBoot(void) {
   int raise = getenv("SMW_OW_RAISE") ? atoi(getenv("SMW_OW_RAISE")) : 0;
   OwYoshis *t = &g_ow.yoshis;
@@ -456,8 +456,9 @@ void OwYoshiBoot(void) {
     a->fed = raise == 2 ? 0 : OwYoshiDay(g_ow.clock) + kYoshiFullDays;
     OwStoreSet(&g_ow.edits, x, floor - 1, kMatNest);
   }
-  for (int x = x0 + 18; raise == 4 && x < x0 + 24; x++)
-    for (int y = floor - 8; y < floor + 3; y++) OwStoreSet(&g_ow.edits, x, y, y < floor ? kMatAir : y < floor + 2 ? kMatLava : kMatStone);
+  for (int x = x0 + 18; (raise == 4 || raise == 6) && x < x0 + (raise == 6 ? 30 : 24); x++)
+    for (int y = floor - 8; y < floor + 5; y++)
+      OwStoreSet(&g_ow.edits, x, y, y < floor ? kMatAir : raise == 6 && y < floor + 4 ? kMatWater : raise == 4 && y < floor + 2 ? kMatLava : kMatStone);
   for (int p = 0; p < 4; p++) {
     g_ow.inv[p].item[0] = kYoshiSpottedEgg, g_ow.inv[p].count[0] = 1;
     g_ow.inv[p].item[1] = 110, g_ow.inv[p].count[1] = 20;

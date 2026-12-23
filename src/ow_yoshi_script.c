@@ -23,6 +23,10 @@ static const char *const kPlays[10] = {
   [2] = "w20 m20 w5 s2 f0 m0 r10 d0 w20",  // SMW_OW_RAISE=2: a hungry one refuses until it is fed.
   [3] = "w20 m0 r90 w60",  // SMW_OW_RAISE=4: into the lava. With SMW_OW_SPAWN=4,x,y: into a Koopa.
   [4] = "w5 p1 m0 w50 p1 w5 p1 w5 u1 w30 r20 d0 w20",  // Star wells: woken, then twice there and back on a Yoshi.
+  // Two players, online: each rides off, gets off and on again alone, and they meet again.
+  [5] = "w20 m0 L40 t1 z1 d0 w10 m0 g0 z0 w20 t1 d0 w10 m0 w40 | w20 m0 R60 t1 z1 d0 w10 m0 g4 z0 w20 t1 d0 w10 m0 w40",
+  // Among enemies, and with SMW_OW_RAISE=6 through a pond: tongues, hits, falls, apart and together. A deadlier 175.
+  [6] = "w20 m0 t1 R30 t1 t1 L60 t1 z1 R20 t1 u2 L20 g0 m300 g0 z0 t1 d0 m300 t1 R40 L40 m300 w10 | w20 m0 t1 R40 t1 t1 R40 t1 z1 L20 t1 u2 R30 t1 m300 g3 z0 t1 d0 m300 t1 R40 L40 m300 w10",
 };
 
 static int Slot(void) {
@@ -39,6 +43,7 @@ static bool Walk(int p, int x, uint32_t *pad) {
   int stop = speed * abs(speed) / 512;  // Where he slides to.
   if (abs(dx) <= 3 && !speed) return true;
   if (abs(dx - stop) > 2) *pad |= dx - stop > 0 ? kRight : kLeft;
+  if (abs(dx) > 24 && abs(speed) < 6 && snes_frame_counter % 48 < 24) *pad |= kJump;  // Up a step.
   return false;
 }
 
