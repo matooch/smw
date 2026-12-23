@@ -494,6 +494,8 @@ static const char *const kRing[] = {  // Hers.
   "#YY#......#yY#", "#YY#......#yY#", "#YYy#....#yyY#", ".#YY######yY#.", ".#YYYYYYyyyY#.", "..##YYYYYY##..", "....######....",
 };
 
+static const char *const kBubble[] = {".YY.", "YwoY", "YooY", ".YY."};
+
 static uint32_t LavaRgb(Ppu *ppu, int x, int y) {  // The room's own: block 4 is its top, 5 the rest.
   int t = Lm_GetMap16RomAddr(y < 16 ? 4 : 5)[(x & 8) >> 2 | (y & 8) >> 3], s = t & 0x4000 ? x & 7 : 7 - (x & 7);
   const uint16_t *c = &ppu->vram[(PPU_bgTileAdr(ppu, 0) + (t & 0x3ff) * 16 + (t & 0x8000 ? 7 - (y & 7) : y & 7)) & 0x7fff];
@@ -513,10 +515,11 @@ static void WendyLine(const Line *l) {
   if (ring) Art(l, x - 7, ring - 14, kRing, 14, 14, 1, g_ow.clock & 8);
   for (int i = 16; i < 240 && l->y >= lava && lava < 400; i++) {
     uint32_t rgb = LavaRgb(l->ppu, i, l->y - lava);
+    if (l->y >= 400) l->ppu->bgBuffers[0].data[i + kPpuExtraLeftRight] = 0;  // The room's own surface has priority.
     if (rgb) Dot(l, i, rgb & 0xffffff);
   }
   if (lava < 400)  // Bubbles.
-    for (int i = 0; i < 7; i++) Art(l, 24 + i * 31 + (i * 13 & 7), lava - (g_ow.clock / 2 + i * 9) % 24, kChip, 4, 4, 1, i & 1);
+    for (int i = 0; i < 7; i++) Art(l, 24 + i * 31 + (i * 13 & 7), lava - (g_ow.clock / 2 + i * 9) % 24, kBubble, 4, 4, 1, i & 1);
 }
 
 bool OwBossDrawn(void) {
