@@ -112,23 +112,29 @@ D.........s........#
 #################..#
 end
 
-room 7 at 0,0 10x13 "Lantern"
-  Z gate                   # shut until Lemmy moves in; the rock above is his vault's
+room 7 at 0,6 10x7 "Lantern"
+  Z gate                   # to Lemmy, in an arena of his own; after him, up to the vault
   P lantern
   C chest supply
   e exit
 map
-##########
-##########
-##########
-##########
-##########
-##########
 ##########
 #........#
 #........#
 #........#
 #Z........
 #Z.P.C.e..
+##########
+end
+
+room 8 at 0,0 10x6 "Vault"
+  S chest reward
+  H pipe
+map
+##########
+#........#
+#........#
+#........#
+#S...H...#
 ##########
 end

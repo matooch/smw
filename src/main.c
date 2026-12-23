@@ -1114,7 +1114,7 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
 // 63 (ticket 086b), with SMW_OW_FINDFORT=3: rooms 1-7 of stronghold 3 alone, up to the shut gate. 64 is a partner who is in the
 // water or on the raft while player 1 turns the valves, and then follows. 65 turns the first valve, leaves and comes back, twice.
 // y: the row of the next swim, s: swim to the column in that row, u: climb out of the water there.
-// 84 and 85 (ticket 084e) go on from 63 and 64: Morton, the vault and out by the pipe.
+// 84 and 85 (ticket 084e) go on from 63 and 64: Morton, the vault and out by the pipe. 95 and 96 (086d) from 90 and 91: Lemmy.
 // 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
 static uint32 OwShaftScript(void) {
   static int stage, t, dir = 1;
@@ -1161,6 +1161,27 @@ static uint32 OwBeanScript(bool below) {
   else if (phase == 1 && !below && !player_in_air_flag && row <= OwFortDefAt(3)->entry + 1)
     phase = 2, printf("ow bean script f%u at the top\n", g_ow.clock), fflush(stdout);
   return pad | (phase == 1 && g_ow.clock % 60 < 30 ? 1 : 0);
+}
+
+// SMW_OW_SCRIPT=97 (with SMW_OW_FINDFORT=4 SMW_OW_EQUIP=135): the jar is refused on the apron, makes a bridge off the beanstalk's
+// top, is refused again too early, and works again after 10 seconds. 98: a second player who follows onto the bridge.
+// 99 plays the tower as 95 does and tries the jar in every jump, also at Lemmy's.
+static uint32 OwJarScript(bool second) {
+  static unsigned t;
+  int slot = 0, player = g_coop ? CoopLocalPlayer(g_coop) : 0;
+  for (int s = 3; s >= 0; s--)
+    if (OwZonePlayer(s) == player) slot = s;
+  const OwJar *jar = &g_ow.jars[0];
+  int x = (g_ow.window_x0 - OwFortSiteAt(g_ow.seed, 3)->x) * 16 + (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), y = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos);
+  if (!g_ow.booted || misc_game_mode != 20 || g_ow.clock < 300) return 0;
+  if (++t % 60 == 0)
+    printf("ow jar script t%u p%d at %d.%d, row %d, air %d\n", t, player, x >> 4, x & 15, g_ow.window_y0 + (y + 31) / 16, *SmwPlayerCtxByte(slot, &player_in_air_flag)), fflush(stdout);
+  if (!second && t == 10) return kPadPlace;
+  int goal = (jar->until > g_ow.clock ? second ? -15 : -17 : second ? -11 : -13) * 16;
+  if (!second && (t == 200 || t == 500 || t == 865)) return kPadPlace;
+  if (!second && t >= 850 && t < 880) return 1;  // On the ground now: over the head of the grass.
+  if (t > 650) goal = x;  // Where they fell.
+  return x > goal + 2 ? 0x40 : x < goal - 2 ? 0x80 : 0;
 }
 
 static uint32 OwFortScript(int script) {
@@ -1249,8 +1270,8 @@ static uint32 OwFortScript(int script) {
   bool fast;
   static int row, wet, longest, from_y, rests;
   static bool seen;
-  const Step *steps = script == 90 || script == 92 ? tower : script == 91 ? tower_partner : script == 63 || script == 84 ? sunken : script == 64 || script == 85 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
-  unsigned count = script == 90 || script == 92 ? countof(tower) : script == 91 ? countof(tower_partner) : script == 63 || script == 84 ? countof(sunken) : script == 64 || script == 85 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
+  const Step *steps = script == 90 || script == 92 || script == 95 || script == 99 ? tower : script == 91 || script == 96 ? tower_partner : script == 63 || script == 84 ? sunken : script == 64 || script == 85 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
+  unsigned count = script == 90 || script == 92 || script == 95 || script == 99 ? countof(tower) : script == 91 || script == 96 ? countof(tower_partner) : script == 63 || script == 84 ? countof(sunken) : script == 64 || script == 85 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
   unsigned first = script == 45 ? 0 : script == 43 ? count - 4 : count;  // 40 ends by looking into the boss's room.
   if (script >= 43 && script <= 45)
     count = first + countof(ending);
@@ -1260,8 +1281,8 @@ static uint32 OwFortScript(int script) {
   }
   if (script == 74 || script == 75)  // Without the short way out, and the partner's wait.
     first -= script == 74 ? 3 : 1, count = first + countof(iggy);
-  if (script == 84 || script == 85)
-    first -= script - 84, count = first + countof(morton);
+  if (script == 84 || script == 85 || script >= 95)
+    first -= script == 85 || script == 96, count = first + countof(morton);
   if (script == 62) {
     for (first = 0; spore[first++].op != 'd'; ) {}
     count = first + countof(again);
@@ -1344,11 +1365,12 @@ static uint32 OwFortScript(int script) {
       OwBossScript(script, &pad);
     else if (g_ow.arena)
       OwArenaScript(script, t, &pad);
-    else if (!g_ow.bosses[0].kind && (script == 74 || script == 84) && t % 30 == 0)  // Also after a lost fight.
+    else if (!g_ow.bosses[0].kind && (script == 74 || script == 84 || script == 95 || script == 99) && t % 30 == 0)  // Also after a lost fight.
       pad = kPadPlace;
-    done = OwStoryBossBeaten(script < 74 ? 1 : script < 84 ? 2 : 3) && !g_ow.bosses[0].kind && !g_ow.arena;
+    done = OwStoryBossBeaten(script < 74 ? 1 : script < 84 ? 2 : script < 95 ? 3 : 4) && !g_ow.bosses[0].kind && !g_ow.arena;
     break;
   }
+  if (script == 99 && air && t % 16 == 0 && s.op != 'p' && m->room != 4) pad |= kPadPlace;
   if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && t == 900 && ++stuck)) {
     printf("ow fort script f%u step %u (%c %d) %s: room %d, %d.%d,%d\n", g_ow.clock, at, s.op, s.n, done ? "done" : "STUCK", m->room, m->x >> 4, m->x & 15, (m->y + 31) >> 4);
     fflush(stdout);
@@ -1373,6 +1395,10 @@ static bool OwScriptPad(uint32 *pad) {
     return OwBossScript(script, pad);
   if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83))  // SMW_OW_ARENA=lemmy, iggy or morton; see OwArenaScript.
     return OwArenaScript(script, tick, pad);
+  if (script == 97 || script == 98) {
+    *pad = OwJarScript(script == 98);
+    return true;
+  }
   if (script == 93 || script == 94) {
     *pad = OwBeanScript(script == 94);
     return true;
@@ -1426,7 +1452,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = tick < 200 ? 0 : tick % 120 < 20 ? 1 : tick % 120 == 26 ? 0x20 : 0;
     return true;
   }
-  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 65) || script == 74 || script == 75 || script == 84 || script == 85 || (script >= 90 && script <= 92)) {
+  if ((script >= 40 && script <= 45) || (script >= 60 && script <= 65) || script == 74 || script == 75 || script == 84 || script == 85 || (script >= 90 && script <= 92) || script == 95 || script == 96 || script == 99) {
     *pad = script == 42 ? OwShaftScript() : OwFortScript(script);
     return true;
   }

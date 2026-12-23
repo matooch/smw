@@ -662,7 +662,7 @@ void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, const OwPad ow[4]
 
 static size_t SharedBytes(void) {
   return sizeof(g_ow.chests) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) +
-         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.farm) + sizeof(g_ow.folks);
+         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.jars) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.farm) + sizeof(g_ow.folks);
 }
 
 void OwZonesSave(ByteArray *out) {
@@ -681,6 +681,7 @@ void OwZonesSave(ByteArray *out) {
   memcpy(p, &g_ow.story, sizeof(g_ow.story)); p += sizeof(g_ow.story);
   memcpy(p, &g_ow.bosses, sizeof(g_ow.bosses)); p += sizeof(g_ow.bosses);
   memcpy(p, &g_ow.caps, sizeof(g_ow.caps)); p += sizeof(g_ow.caps);
+  memcpy(p, &g_ow.jars, sizeof(g_ow.jars)); p += sizeof(g_ow.jars);
   memcpy(p, &g_ow.no_build, sizeof(g_ow.no_build)); p += sizeof(g_ow.no_build);
   memcpy(p, &g_ow.forts, sizeof(g_ow.forts)); p += sizeof(g_ow.forts);
   memcpy(p, &g_ow.refill, sizeof(g_ow.refill)); p += sizeof(g_ow.refill);
@@ -711,6 +712,7 @@ void OwZonesLoad(const ByteArray *in) {
   memcpy(&g_ow.story, p, sizeof(g_ow.story)); p += sizeof(g_ow.story);
   memcpy(&g_ow.bosses, p, sizeof(g_ow.bosses)); p += sizeof(g_ow.bosses);
   memcpy(&g_ow.caps, p, sizeof(g_ow.caps)); p += sizeof(g_ow.caps);
+  memcpy(&g_ow.jars, p, sizeof(g_ow.jars)); p += sizeof(g_ow.jars);
   memcpy(&g_ow.no_build, p, sizeof(g_ow.no_build)); p += sizeof(g_ow.no_build);
   memcpy(&g_ow.forts, p, sizeof(g_ow.forts)); p += sizeof(g_ow.forts);
   memcpy(&g_ow.refill, p, sizeof(g_ow.refill)); p += sizeof(g_ow.refill);
@@ -756,6 +758,7 @@ uint32_t OwZonesHash(void) {
   h = Fnv(h, &g_ow.story, sizeof(g_ow.story));
   h = Fnv(h, &g_ow.bosses, sizeof(g_ow.bosses));
   h = Fnv(h, &g_ow.caps, sizeof(g_ow.caps));
+  h = Fnv(h, &g_ow.jars, sizeof(g_ow.jars));
   h = Fnv(h, &g_ow.no_build, sizeof(g_ow.no_build));
   h = Fnv(h, &g_ow.forts, sizeof(g_ow.forts));
   h = Fnv(h, &g_ow.dialogue, sizeof(g_ow.dialogue));

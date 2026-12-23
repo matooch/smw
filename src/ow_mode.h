@@ -31,6 +31,7 @@ typedef struct OwSwing {
 } OwSwing;
 
 typedef struct OwCap { int32_t x, y; uint32_t until; } OwCap;  // World tile, and the clock when it is gone.
+typedef struct OwJar { int32_t x, y, n; uint32_t until; } OwJar;  // A bridge of n cloud tiles from (x, y) to the right (ticket 086d).
 
 // One player's open-world buttons this frame (ticket 145), from their OwPad.
 typedef struct OwActs {
@@ -76,6 +77,7 @@ typedef struct OwState {
   OwBeds beds;               // Per-player bed respawn point (ticket 133), set when sleeping, used when respawning without a claim.
   OwRaids raids;
   OwCap caps[4];            // Each global player's bounce cap (ticket 084d). Never saved to disk: it lasts 10 seconds.
+  OwJar jars[4];            // Each global player's cloud bridge, kept like the caps.
   OwForts forts;            // Stronghold rooms, keys and lanterns (ticket 082).
   OwFarm farm;
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.

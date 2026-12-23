@@ -153,6 +153,25 @@ static void HostRoom(OwFortUse *u) {
     Sync(u);
 }
 
+// The bridge of a cloud jar holds whoever comes down on it, as a raft does.
+static void Bridge(int slot) {
+  uint16 *y = (uint16 *)SmwPlayerCtxByte(slot, &player_ypos);
+  uint8 *yspeed = SmwPlayerCtxByte(slot, &player_yspeed);
+  int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), feet = (int16)*y + 32 + (*SmwPlayerCtxByte(slot, &player_riding_yoshi_flag) ? 16 : 0);
+  if ((int8)*yspeed < 0 || *SmwPlayerCtxByte(slot, &player_climbing_flag) || *SmwPlayerCtxByte(slot, &player_current_state))
+    return;
+  for (int i = 0; i < 4; i++) {
+    const OwJar *j = &g_ow.jars[i];
+    int left = (j->x - g_ow.window_x0) * 16, top = (j->y - g_ow.window_y0) * 16;
+    if (j->until <= g_ow.clock || x + 11 < left || x + 4 >= left + j->n * 16 || feet < top - 2 || feet >= top + 8)
+      continue;
+    *y += top + 1 - feet;
+    *yspeed = 16;
+    *SmwPlayerCtxByte(slot, &misc_player_on_solid_sprite) = 1;
+    return;
+  }
+}
+
 // A raft carries whoever comes down on it, as the game's own platforms do. Swimmers pass through it from below.
 static void Ride(int slot, OwFortMan *m) {
   int dx = 0, top = OwFortRaftUnder(&g_ow.forts, m->fort - 1, m->room, m->x, m->y + 32, &dx);
@@ -191,6 +210,8 @@ void OwFortStep(void) {
     OwFortMan *m = Note(slot);
     if (m->alive && m->fort && m->room)
       Ride(slot, m);
+    else if (m->alive && OwWorldOn())
+      Bridge(slot);
     if (!m->alive || !m->fort || !m->room || s->save[m->fort - 1].checkpoint >= m->room)
       continue;
     const OwFortRoom *r = &OwFortDefAt(m->fort - 1)->room[m->room - 1];
@@ -262,7 +283,7 @@ int OwFortNext(void) {
 
 // The boss's reward, once for each player: into the bag, or worn at once if there is a free place for it.
 static bool TakeReward(int slot, int player, int number) {
-  static const uint8_t kReward[kOwKeyCount + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm};  // BALANCE 6.
+  static const uint8_t kReward[kOwKeyCount + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar};  // BALANCE 6.
   uint16_t *taken = &g_ow.story.rewards[player];
   if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryBit(number) ||
       !(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&g_ow.inv[slot], kReward[number]))
