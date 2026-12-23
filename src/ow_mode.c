@@ -181,7 +181,7 @@ static void BossRoom(void) {
   OwBossTestRoom(kOwBossBramblebrow, &(OwArena){x + 10, x + 37, x + 9, x + 38, x - 3, x + 9, x, y, 8});
 }
 
-// SMW_OW_ARENA=lemmy, iggy or morton (debug, tickets 084b, 084d and 084e): a lantern room and a gate to that boss's room at the start, open to the world on the left.
+// SMW_OW_ARENA=lemmy, iggy, morton, ludwig or roy (debug, tickets 084b and 084d to 084f): a lantern room and a gate to that boss's room at the start, open to the world on the left.
 static void ArenaRoom(int kind) {
   int x = g_ow.spawn_x, y = OwStartY0(g_ow.seed, x) + 16;
   char spec[80];
@@ -380,7 +380,8 @@ void OwBoot(void) {
   if (box) CastleBox(box);
   if (getenv("SMW_OW_BOSS") && atoi(getenv("SMW_OW_BOSS"))) BossRoom();
   const char *arena = getenv("SMW_OW_ARENA");
-  if (arena) ArenaRoom(!strcmp(arena, "iggy") ? kOwBossIggy : !strcmp(arena, "morton") ? kOwBossMorton : kOwBossLemmy);
+  if (arena) ArenaRoom(!strcmp(arena, "iggy") ? kOwBossIggy : !strcmp(arena, "morton") ? kOwBossMorton :
+                       !strcmp(arena, "ludwig") ? kOwBossLudwig : !strcmp(arena, "roy") ? kOwBossRoy : kOwBossLemmy);
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);

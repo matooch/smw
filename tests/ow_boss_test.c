@@ -200,7 +200,8 @@ static void Push(void) {  // BOSSES 3: frames by the players who came in, not by
 	CHECK(OwBossPush(&b, true) == 24 && OwBossPush(&b, false) == 16);
 	b.players = 15, b.dead = 8;
 	CHECK(OwBossPush(&b, true) == 16 && OwBossPush(&b, false) == 11);
-	CHECK(OwBossBuilt(kOwBossIggy) && OwBossBuilt(kOwBossMorton) && !OwBossBuilt(5) && !OwBossBuilt(7) && kOwBossDefs[kOwBossIggy].falls == 2);
+	CHECK(OwBossHp(kOwBossDefs[kOwBossLudwig].hp, 4) == 246 && OwBossHp(kOwBossDefs[kOwBossRoy].hp, 4) == 403);
+	CHECK(OwBossBuilt(kOwBossIggy) && OwBossBuilt(kOwBossMorton) && OwBossBuilt(kOwBossRoy) && !OwBossBuilt(7) && !OwBossBuilt(8) && kOwBossDefs[kOwBossIggy].falls == 2);
 }
 
 TEST_MAIN(Push(); Leap(); Spots(); Hits(); Phases(); Charge(); Ends(); StockRoom())

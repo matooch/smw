@@ -40,6 +40,10 @@ const OwBossDef kOwBossDefs[kOwBossKinds] = {
     "I have a long speech.\nFirst I will land on you.", "As I was saying,\now, and also, ow.", 0x9a},
   [kOwBossLemmy] = {"LEMMY", 80, 8, 10, NULL, kRoomStates,
     "Pick a Lemmy, any Lemmy!\nTwo of us are lying.", "You guessed!\nAgain! Again! No?", 0x93},
+  [kOwBossLudwig] = {"LUDWIG", 88, 8, 11, NULL, kRoomStates,
+    "In three movements:\nfire, spin and silence.", "The critics\nare always so rough.", 0x98},
+  [kOwBossRoy] = {"ROY", 144, 9, 12, NULL, kRoomStates,
+    "Room's too big for you.\nLet me fix that.", "Fine. You hit like\na wall. Respect.", 0x99},
 };
 
 int OwBossHp(int base, int players) {  // BALANCE 4.4.
@@ -77,7 +81,7 @@ void OwBossBox(const OwBoss *b, int body, int *x0, int *y0, int *x1, int *y1) {
   *y0 = (o->y >> 4) - h + 8, *y1 = o->y >> 4;
 }
 
-static int NextPlayer(unsigned alive, int after) {
+int OwBossNextPlayer(unsigned alive, int after) {
   for (int i = 1; i <= 4; i++)
     if (alive >> ((after + i) & 3) & 1)
       return (after + i) & 3;
@@ -95,7 +99,7 @@ static void Enter(OwBoss *b, int state) {
 // The next attack comes from the phase's pattern. Phases change only here, between attacks.
 static void NextAttack(OwBoss *b) {
   b->attacks++;
-  b->target = NextPlayer(OwBossAlive(b), b->target);
+  b->target = OwBossNextPlayer(OwBossAlive(b), b->target);
   if (OwBossHalves(b)) {
     b->step ^= 1;
     Enter(b, kBossWalk);
@@ -204,7 +208,7 @@ static void StartFight(OwBoss *b) {
     return;
   }
   b->hp = b->hp_max = OwBossHp(kOwBossDefs[b->kind].hp, n);
-  b->target = NextPlayer(b->players, 3);
+  b->target = OwBossNextPlayer(b->players, 3);
   bool from_left = b->arena.gate_in < b->arena.x0;
   // Near enough to be on the screen of a player who has just come in.
   b->body[0] = (OwBossBody){OwBossWidth(b) * (from_left ? 6 : 10), -b->arena.height * 256, 0, from_left ? -1 : 1, 1};
@@ -266,7 +270,7 @@ void OwBossStep(OwBoss *b) {
       b->spots = 0;
       Enter(b, kBossWipe);
     } else if (!(OwBossAlive(b) >> b->target & 1)) {
-      b->target = NextPlayer(OwBossAlive(b), b->target);
+      b->target = OwBossNextPlayer(OwBossAlive(b), b->target);
     }
   }
   if (def->level && b->state >= kBossIntro) {
@@ -280,7 +284,7 @@ void OwBossStep(OwBoss *b) {
   static const uint8_t kSpeed[3] = {8, 12, 16};
   if (half && b->state >= kBossWalk && b->state <= kBossStun) {
     OwBossBody *idle = &b->body[!active];
-    int next = NextPlayer(OwBossAlive(b), b->target);
+    int next = OwBossNextPlayer(OwBossAlive(b), b->target);
     int gap = (o->x - idle->x) >> 4, way = b->px[next] - (idle->x >> 4);
     if (abs(gap) >= 40 || (gap < 0) != (way < 0))  // He doesn't walk into his other half: two warnings must not overlap.
       Walk(b, !active, next, 8);

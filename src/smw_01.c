@@ -6096,7 +6096,9 @@ void Spr029_KoopaKid_MortonRoyLudwig_01CE1E(uint8 k) {  // 01ce1e
     sprites_morton_and_roy_left_pillar_yposition = 0;
     ++flag_sprites_locked;
     ++spr_table151c[k];
-  } else if ((uint8)mirror_current_layer1_xpos >= 0x7E) {
+  } else if (g_ow.arena || (uint8)mirror_current_layer1_xpos >= 0x7E) {
+    if (g_ow.arena)
+      SetSprXPos(k, 200);  // In view of the players, who come in on the left.
     ++spr_table151c[k];
   }
 }
@@ -6116,6 +6118,8 @@ void Spr029_KoopaKid_MortonRoyLudwig_01CE3E(uint8 k) {  // 01ce3e
 }
 
 void Spr029_KoopaKid_MortonRoyLudwig_State02(uint8 k) {  // 01ce5f
+  if (g_ow.arena && OwArenaLudwig(k))
+    return;
   kSpr029_KoopaKid_MortonRoyLudwig_AttackRoutinePtrs[spr_table00c2[k]](k);
 }
 
@@ -6125,7 +6129,7 @@ void Spr029_KoopaKid_MortonRoyLudwig_ProcessLudwigsAttacks(uint8 k) {  // 01ce6b
   uint8 v1 = spr_table1528[k];
   if (v1) {
     if (v1 == 1) {
-      if (spr_decrementing_table1540[k] || (v5 = CheckPlayerPositionRelativeToSprite_Bank01_X(k), v5 != spr_xpos_hi[k])) {
+      if (spr_decrementing_table1540[k] || (v5 = CheckPlayerPositionRelativeToSprite_Bank01_X(k), v5 != spr_xpos_hi[k] && !g_ow.arena)) {
         uint8 v6 = CheckPlayerPositionRelativeToSprite_Bank01_X(k);
         if (spr_xspeed[k] != kSpr029_KoopaKid_MortonRoyLudwig_LudwigMaxXSpeed[v6])
           spr_xspeed[k] += kSprXXX_ParachutingEnemy_DATA_01D4E7[v6];
@@ -6294,7 +6298,7 @@ uint8 Spr029_KoopaKid_MortonRoyLudwig_01D0C0(uint8 k) {  // 01d0c0
 }
 
 void Spr029_KoopaKid_MortonRoyLudwig_ProcessRoysAttacks(uint8 k) {  // 01d116
-  if (g_ow.arena && OwArenaHallHolds())
+  if (g_ow.arena && OwArenaHallHolds(k))
     return;
   uint8 v1 = spr_table1528[k];
   if (v1) {
@@ -6320,7 +6324,7 @@ void Spr029_KoopaKid_MortonRoyLudwig_ProcessRoysAttacks(uint8 k) {  // 01d116
           if (!player_in_air_flag)
             timer_stun_player = 40;
           io_sound_ch3 = 9;
-          spr_decrementing_table1540[k] = g_ow.arena ? OwArenaHallLands() : 40;
+          spr_decrementing_table1540[k] = g_ow.arena ? OwArenaHallLands(k) : 40;
           misc_m7_rotation = 0;
         }
       }

@@ -741,13 +741,15 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   if (count > 4)
     count = 4;
   g_hud_width = width, g_hud_first = first, g_hud_count = count;
+  bool low = g_ow.arena && count > 2;  // Two rows below the floor of a boss room: only hearts and hotbar fit.
   for (int i = 0; i < count && first + i < 4; i++) {
     const OwInv *v = &g_ow.inv[first + i];
     // One bar is centred; two or more form a left/right column pair, filling rows upward.
     int x = count == 1 ? (256 - kBarW) / 2 : (i % 2) * kBarW;
     // Leave room for the lower player's day label and the two-pixel bar border.
-    int y = 224 - 4 - kCell - i / 2 * (kCell + 36);
-    Fill(&c, x, y - 2, kBarW, kCell + 4, 0xff10141c);
+    int y = low ? 224 - kCell - i / 2 * (kCell + kHeartH + 1) : 224 - 4 - kCell - i / 2 * (kCell + 36);
+    if (low) Hearts(&c, x, y - kHeartH - 1, g_ow.hp[first + i].hp);  // First: the bar covers the end of its plate.
+    else Fill(&c, x, y - 2, kBarW, kCell + 4, 0xff10141c);
     for (int s = 0; s < kOwHotbar; s++) {
       int sx = x + s * kCell;
       bool sel = s == v->selected;
@@ -755,6 +757,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
       Fill(&c, sx + 1, y + 1, kCell - 2, kCell - 2, sel ? 0xff4a4220 : 0xff1e222c);
       Stack(&c, sx, y, v->item[s], v->count[s]);
     }
+    if (low) continue;
     // Keep each balance under its own hearts, including shared-screen co-op.
     Coins(&c, x + 2, y - 12, g_ow.coins[first + i]);
     const OwMeal *meal = &g_ow.farm.meals[OwZonePlayer(first + i)];
