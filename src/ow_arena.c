@@ -1258,7 +1258,7 @@ static void CarStep(CarSim *c, int player_x) {
 // Does something thrown up from x after `wait` frames come down on his head? The body underneath swallows it.
 static bool ThrowHits(CarSim c, int x, int y, int vx, int wait) {
   for (int i = 0; i < wait; i++) CarStep(&c, x);
-  if (c.wait > 30) return false;
+  if (c.wait > 3) return false;
   int ix = x * 16, iy = y * 16, vy = -112;
   for (int i = 0; i < 110 && iy < y * 16 + 16; i++) {
     CarStep(&c, x);
@@ -1271,35 +1271,38 @@ static bool ThrowHits(CarSim c, int x, int y, int vx, int wait) {
 }
 
 // Frames until something hits a player who walks to a place, or jumps (speed -80) on the way. 99: nothing soon.
-static int RoofSafe(int k, int x, int y, int to, int speed, bool carries) {
+static int RoofSafe(int k, int x, int y, int to, int vx, int speed, int tall) {
   CarSim c = CarNow(k);
   bool fights = c.state >= kCarFights && !bowserbattle_var14b5;
-  for (int t = 0, py = y * 8; t <= (speed ? 56 : 36); t++) {
-    int px = to < x ? IntMax(to, x - t * 5 / 4) : IntMin(to, x + t * 5 / 4), feet;
+  for (int t = 0, py = y * 8, at = x * 32; t <= (speed ? 80 : 36); t++) {
+    int px = at / 32, feet, want = to < px - 3 ? -40 : to > px + 3 ? 40 : 0;  // Speeds here are in 1/32 px.
+    int gain = want * vx < 0 ? 8 : 3;
+    vx += IntMax(-gain, IntMin(gain, want - vx)), at += vx;
     if (speed) py = IntMin(192 * 8, py + speed / 2), speed += speed < 0 ? 3 : 6;
     feet = py / 8;
     CarStep(&c, px);
     int cx = c.x >> 4, cy = c.y >> 4;
-    if (fights && abs(cx - px) < 42 && feet > cy && feet - 26 < cy + 100) return t;
+    if (fights && feet > cy && feet - tall < cy + (abs(cx - px) < 24 ? 98 : abs(cx - px) < 36 ? 88 : 0)) return t;
     for (int i = 0; i < 12; i++) {
       int id = spr_spriteid[i], ex = (int16)GetSprXPos(i) + 8, ey = (int16)GetSprYPos(i) + 16, vx = (int8)spr_xspeed[i], vy = (int8)spr_yspeed[i];
       if (spr_current_status[i] != 8 || (id != kMechakoopa && id != kBall && id != kLavaBubble)) continue;
-      int half = id == kBall ? 26 : 17, high = id == kBall ? 30 : 16;
-      ex += vx * t / 16, ey = IntMin(192, ey + vy * t / 16);
+      int half = id == kBall ? 24 : id == kLavaBubble ? 15 : 16, high = id == kBall ? 42 : 16;
+      ex += vx * t / 16, ey = IntMin(192, ey + (vy * t + (id == kBall ? t * t * 3 / 2 : 0)) / 16);
       if (id == kBall && !vx && ey > 150 && abs(ex - px) < 60) half = 40;
-      if (abs(ex - px) < half && feet > ey - high && feet - 26 < ey) return t;
+      if (abs(ex - px) < half && feet > ey - high && feet - tall < ey) return t;
     }
   }
   return 99;
 }
 
 // Stuns a Mechakoopa, fetches it, and throws it from where it will come down on him.
-static uint32_t RoofPad(int slot, int x, int y, bool air, unsigned tick, bool blade, bool strikes_car) {
+static uint32_t RoofPad(int slot, int x, int y, bool air, unsigned tick, bool blade, bool strikes_car, bool keeps) {
   enum { kRight = 0x80, kLeft = 0x40, kUp = 0x10, kJump = 1 };
-  static int held;
-  int k = Car(), to = 128, speed = (int8)*SmwPlayerCtxByte(slot, &player_yspeed), xspeed = (int8)*SmwPlayerCtxByte(slot, &player_xspeed);
+  static int held, still;
+  int k = Car(), to = 100 + (int)(g_ow.seed % 5) * 14, speed = (int8)*SmwPlayerCtxByte(slot, &player_yspeed), xspeed = (int8)*SmwPlayerCtxByte(slot, &player_xspeed);
   uint32_t pad = 0;
   bool jump = false, carries = g_ow.acts[slot].carry;
+  int tall = *SmwPlayerCtxByte(slot, &player_current_power_up) ? 26 : 14;
   if (k < 0) return 0;
   CarSim car = CarNow(k);
   int cx = car.x >> 4, near = -1, best = 999;
@@ -1307,23 +1310,31 @@ static uint32_t RoofPad(int slot, int x, int y, bool air, unsigned tick, bool bl
     int d = abs((int16)GetSprXPos(j) + 8 - x) - (spr_current_status[j] == 9 ? 60 : 0);
     if (spr_spriteid[j] == kMechakoopa && (spr_current_status[j] == 8 || spr_current_status[j] == 9) && d < best) best = d, near = j;
   }
+  bool ball = spr_current_status[8] == 8 && spr_spriteid[8] == kBall, fights = car.state >= kCarFights;
   if (strikes_car) {
     to = cx;
     jump = air || abs(to - x) < 50;
     if (tick % 8 == 2) pad = kPadBreak;
+  } else if (carries && keeps) {
+    return 0;
+  } else if (carries && (!fights || spr_decrementing_table1540[(g_ow.acts[slot].carry & kOwCarrySlot) - 1] < 20)) {
+    return tick & 1 ? kPadBreak : 0;  // It wakes in his hands.
   } else if (carries) {
     best = 999;
-    for (int at = 24; at <= 232 && car.state >= kCarFights; at += 4) {
+    for (int at = 24; at <= 232; at += 4) {
       int wait = abs(at - x) * 4 / 5 + 4;
-      if (wait < best && ThrowHits(car, at, y - 19, 0, wait)) best = wait, to = at;
+      if (wait < best && ThrowHits(car, at < x ? at - 10 : at + 10, y - 19, 0, wait)) best = wait, to = at;
     }
     if (best == 999) to = cx < 128 ? 200 : 56;
-    if (!air && car.state >= kCarFights && ThrowHits(car, x, y - 19, xspeed / 2, 1)) return kUp | (tick & 1 ? kPadBreak : 0);
+    if (!air && ThrowHits(car, x + (*SmwPlayerCtxByte(slot, &player_facing_direction) ? 10 : -10), y - 19, xspeed / 2, 1)) {
+      still = 80;  // He follows the player: stay where the throw was planned for.
+      return kUp | (tick & 1 ? kPadBreak : 0);
+    }
   } else if (near >= 0) {
     int mx = (int16)GetSprXPos(near) + 8, my = (int16)GetSprYPos(near) + 16, side = x < mx ? -1 : 1;
     if (mx < 40) side = 1;
     if (mx > 216) side = -1;
-    if (spr_current_status[near] == 9) {
+    if (spr_current_status[near] == 9 && fights && spr_decrementing_table1540[near] > 60) {
       to = mx;
       if (abs(mx - x) < 18 && !air && my > y - 10) pad = tick & 1 ? kPadPlace : 0;
     } else if (blade) {
@@ -1333,19 +1344,22 @@ static uint32_t RoofPad(int slot, int x, int y, bool air, unsigned tick, bool bl
       to = air && y < my - 12 ? mx : mx + side * 34;
       jump = air ? speed < 0 : abs(to - x) < 10;
     }
-  } else if (car.state >= kCarFights) {
+  } else if (fights) {
     to = cx < 128 ? 200 : 56;  // Out from under him.
   }
+  if (still && still--) to = x, jump = false, pad = 0;
   to = IntMax(16, IntMin(240, to));
-  int safe = RoofSafe(k, x, y, to, air ? speed ? speed : 1 : jump ? -80 : 0, carries);
-  for (int i = 0; !strikes_car && i < 14 && safe < (air ? 99 : 24); i++) {
+  int safe = RoofSafe(k, x, y, to, xspeed * 2, air ? speed ? speed : 1 : jump ? -80 : 0, tall);
+  for (int i = 0; !strikes_car && i < 14 && safe < (air ? 99 : 30); i++) {  // A clean jump over the ball first: backing off ends in a corner.
+    bool leap = !air && ball == (i < 7);
     static const int16_t kSteer[7] = {0, -24, 24, -60, 60, -110, 110};
-    int end = IntMax(16, IntMin(240, x + kSteer[i % 7])), now = RoofSafe(k, x, y, end, air ? speed ? speed : 1 : i < 7 ? 0 : -80, carries);
-    if ((air && i >= 7) || now <= safe) continue;
+    int end = IntMax(16, IntMin(240, x + kSteer[i % 7])), now = RoofSafe(k, x, y, end, xspeed * 2, air ? speed ? speed : 1 : leap ? -80 : 0, tall);
+    if ((air ? i >= 7 : leap && now < 99) || now <= safe) continue;
     safe = now, to = end, pad &= ~(uint32_t)(kLeft | kRight);
-    if (!air) jump = i >= 7;
+    if (!air) jump = leap;
   }
   if (jump && !air && held > 3) jump = false;
+  if (air && speed < 0) jump = true;  // Full height.
   held = jump ? held + 1 : 0;
   if (!(pad & (kLeft | kRight))) pad |= to < x - 3 ? kLeft : to > x + 3 ? kRight : 0;
   return pad | (jump ? kJump : 0);
@@ -1360,11 +1374,11 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   enum { kRight = 0x80, kLeft = 0x40, kRun = 2, kJump = 1 };
   static int fights, was = -1;
   static unsigned in_room;
-  static bool held, won;  // Larry gives no key.
+  static bool held, won;  // Larry and Bowser give no key.
   *pad = 0;
   bool idle = script == 140 || script == 164;  // Stands still in every fight.
   if (idle) script = 71;
-  bool strikes_car = script == 165;
+  bool strikes_car = script == 165, keeps = script == 166;
   if (script >= 160) script = script > 163 ? 70 : script - 90;
   bool camps = script == 105, mixed = script == 106;  // Stays on its pipe; stomps, throws and strikes.
   if (camps || mixed) script = 70;
@@ -1395,15 +1409,16 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
     }
     if (script != 72 && !g_ow.bosses[0].kind && abs(x - to) < 10 && tick % 30 == 0) *pad = kPadPlace;
   } else {
-    if (Larry() && Fight()->state == kBossBeaten) won = true;
+    if ((Larry() || Bowser()) && Fight()->state == kBossBeaten) won = true;
     if (script == 73 && ++in_room > 600) {
       *pad = kPadInv;
       return true;
     }
     if (script == 71 && (fights == 1 || idle)) return true;
     if (Bowser()) {
-      *pad = RoofPad(slot, x, y, air, tick, blade, strikes_car);
-      if (Hungry(slot, player) && !g_ow.acts[slot].carry && !strikes_car) *pad = (*pad & ~(kPadBreak | kPadPlace)) | (g_ow.inv[slot].selected == 1 ? tick & 1 ? kPadPlace : 0 : 2 * kPadSlot);
+      *pad = RoofPad(slot, x, y, air, tick, blade, strikes_car, keeps);
+      bool loose = spr_current_status[0] == 9 || spr_current_status[1] == 9;  // Place would pick it up.
+      if (Hungry(slot, player) && !g_ow.acts[slot].carry && !strikes_car && !loose) *pad = (*pad & ~(kPadBreak | kPadPlace)) | (g_ow.inv[slot].selected == 1 ? tick & 1 ? kPadPlace : 0 : 2 * kPadSlot);
       else if (g_ow.inv[slot].selected) *pad = (*pad & ~kPadBreak) | kPadSlot;
       return true;
     }

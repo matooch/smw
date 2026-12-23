@@ -203,4 +203,18 @@ static void Run(void) {
   Moves();
   printf("villagers %zu x %d, villages %zu x %d, table %zu bytes\n", sizeof(OwFolk), kFolkMax, sizeof(OwStanding), kStandingMax, sizeof(OwFolks));
 }
-TEST_MAIN(Run())
+static void Best(void) {  // Ticket 084i: who comes up to the roof.
+  static OwFolks f;
+  int level;
+  CHECK(!OwFolkBest(&f, 15, &level) && level == kLevelStranger);
+  OwFolkWarm(OwFolkGet(&f, 100, 0), 0, 44);
+  CHECK(!OwFolkBest(&f, 15, &level));  // Not friends yet.
+  OwFolkWarm(OwFolkGet(&f, 100, 1), 0, 50);
+  OwFolkWarm(OwFolkGet(&f, 900, 2), 3, 95);
+  CHECK(OwFolkBest(&f, 1, &level) == OwFolkFind(&f, 100, 1) && level == kLevelFriend);  // Player 4 isn't in the fight.
+  CHECK(OwFolkBest(&f, 9, &level) == OwFolkFind(&f, 900, 2) && level == kLevelBest);
+  OwFolkFind(&f, 900, 2)->died = 1;
+  CHECK(OwFolkBest(&f, 9, &level) == OwFolkFind(&f, 100, 1));
+}
+
+TEST_MAIN(Run(); Best())
