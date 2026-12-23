@@ -46,7 +46,7 @@ typedef struct OwActs {
   int32_t entry_x;
   int16_t entry_y;
   uint8_t room, fort;
-  uint8_t drop_frames, drop_slot, drop_item, pad;
+  uint8_t drop_frames, drop_slot, drop_item, bed_question;  // Pending sleep confirmation, rechecked at the bed.
   int32_t wx, wy;       // World tile under the pointer, set before anything moves in the frame.
 } OwActs;
 

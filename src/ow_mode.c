@@ -744,6 +744,7 @@ void OwRespawn(void) {
   if (g_ow_zones) OwZoneChangeLives(p, -1);
   OwMineCancel(p);
   int player = OwZonePlayer(p);
+  g_ow.acts[p].bed_question = 0;
   g_ow.sleeping[player] = 0;  // Ticket 126: death ends the sleep.
   OwActs *a = &g_ow.acts[p];
   a->drop_frames = 0;
@@ -1341,7 +1342,7 @@ void OwPlayerInput(int p) {
     OwTakeInput(p);
     return;
   }
-  bool toggle = ((a->press & kOwActMap) || (tab == 2 && !map->open)) && !talk->line && !g_ow.chests.menu[player].index &&
+  bool toggle = !a->bed_question && ((a->press & kOwActMap) || (tab == 2 && !map->open)) && !talk->line && !g_ow.chests.menu[player].index &&
                 !g_ow.well_menu[player].open && !g_ow.sleeping[player] && misc_game_mode == 20 && !player_current_state;
   if (toggle && was) ClosePack(p);
   if (MapInput(player, in, toggle, spin || use || in->cell == kPackCancel, ((press & 0x80) && !spin) || in->cell == kPackMove)) {
@@ -1355,14 +1356,36 @@ void OwPlayerInput(int p) {
     OwTakeInput(p);
     return;
   }
+  // These controls share the existing cell byte. A receipt click confirms
+  // the current row without changing it. Tabs and focus clicks never spend.
+  int cell = in->cell;
+  if (cell == kPackClose) back = true;
+  if (cell == kPackMove || cell == kPackClose) cell = 0;
+  bool rest = false;
+  if (a->bed_question || (use && !was && !talk->line && !g_ow.sleeping[player] &&
+                          !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open && OwAimOn(p, kOwBed))) {
+    bool available = !player_current_state && misc_game_mode == 20 && OwIsNight(g_ow.clock) &&
+                     OwAtBed(&bed_col, &bed_row) &&
+                     !(g_ow.town.count && OwHostile(&g_ow.folks, player, g_ow.town.left));
+    if (available || a->bed_question) {
+      rest = available && a->bed_question && confirm && !back;
+      a->bed_question = available && !back && !rest;
+      if (!rest) {
+        player_xspeed = player_yspeed = 0;
+        OwTakeInput(p);
+        return;
+      }
+      use = false;
+    }
+  }
   if (WellInput(p, player, use && !was && !talk->line && !v->quiet && !g_ow.sleeping[player] &&
-                !g_ow.chests.menu[player].index, press, in->cell, confirm, back)) {
+                !g_ow.chests.menu[player].index, press, cell, confirm, back)) {
     player_xspeed = player_yspeed = 0;
     OwMineCancel(p);
     OwTakeInput(p);
     return;
   }
-  if (ChestInput(player, p, !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && use, press, in->cell, confirm, back)) {
+  if (ChestInput(player, p, !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && use, press, cell, confirm, back)) {
     player_xspeed = player_yspeed = 0;
     OwTakeInput(p);
     return;
@@ -1380,9 +1403,7 @@ void OwPlayerInput(int p) {
       OwTakeInput(p);
       return;
     }
-  } else if (!player_current_state && misc_game_mode == 20 && OwIsNight(g_ow.clock) &&
-             use && !was && OwAimOn(p, kOwBed) && OwAtBed(&bed_col, &bed_row) &&
-             !(g_ow.town.count && OwHostile(&g_ow.folks, player, g_ow.town.left))) {
+  } else if (rest) {
     // Ticket 133: the bed the player slept in becomes their bed respawn point (the innkeeper's bed
     // sets the respawn, VILLAGES.md §2). A claimed house still takes precedence on respawn (114).
     g_ow.beds.x[player] = bed_col, g_ow.beds.y[player] = bed_row, g_ow.beds.valid[player] = 1;
@@ -1405,7 +1426,7 @@ void OwPlayerInput(int p) {
     if (player_current_state == 9)
       *talk = (OwTalk){0};
   } else if (talk->line || (!was && !v->quiet && use)) {
-    bool click = confirm || (a->press & (kOwActBreak | kOwActPlace));  // A line of talk goes on with a click anywhere.
+    bool click = confirm || use;
     if (!talk->line) {
       const OwNpc *npc = VillagerAt(p, 0);
       if (npc)
@@ -1443,11 +1464,16 @@ void OwPlayerInput(int p) {
         *talk = (OwTalk){0};
         v->quiet = 1;
       } else if (!OwRaidClosed(&g_ow.raids, g_ow.town.left, g_ow.clock) && ((press & 15) || in->cell || confirm)) {
-        if (in->cell && talk->line == kOwUpgrade)
-          talk->cursor = in->cell - 1;
-        else if (in->cell)
-          talk->line = in->cell > kOwStockMax ? kOwSell : kOwBuy,
-          talk->cursor = in->cell - 1 - (in->cell > kOwStockMax ? kOwStockMax : 0);
+        if (cell == kPackTab || cell == kPackTab + 1) {
+          if (talk->line != kOwUpgrade) {
+            talk->line = cell == kPackTab ? kOwBuy : kOwSell;
+            talk->cursor = 0;
+          }
+          confirm = false;
+        } else if (cell) {
+          talk->cursor = cell - 1;
+          confirm = false;
+        }
         const OwNpc *npc = OwTownFind(&g_ow.town, talk->npc);
         uint32_t coins = g_ow.coins[p];
         OwTradeInput(talk, g_ow.seed, v, &g_ow.coins[p], (press & 1) - (press >> 1 & 1),
@@ -1458,7 +1484,7 @@ void OwPlayerInput(int p) {
           OwFolkTraded(p);
       }
     } else if (click || back) {
-      if ((talk->line == kOwTradeLine || talk->line == kOwUpgradeLine) && back)
+      if (back)
         *talk = (OwTalk){0};
       else
         OwTalkAdvance(talk, OwTownFind(&g_ow.town, talk->npc)->role, OwStoryNextFort(g_ow.story.beaten));

@@ -1619,7 +1619,7 @@ static bool OwScriptPad(uint32 *pad) {
     }
     // Exercise real input handlers offline. With Wind, click the first village.
     if (mouse && tick == 390) {
-      ClickAt(50, g_ow.story.beaten & OwStoryBit(4) ? 43 : 27);
+      ClickAt(50, g_ow.story.beaten & OwStoryBit(4) ? 54 : 36);
     } else if (place || confirm) {
       for (int down = 1; down >= 0; down--) {
         if (tick < 450) PushKey(place ? SDLK_v : SDLK_SPACE, down);
@@ -1636,6 +1636,7 @@ static bool OwScriptPad(uint32 *pad) {
       *pad = (tick / 100 - 1) * kPadSlot | kPadPlace;
     }
     if (tick == 600) *pad = kPadPlace;
+    if (tick == 620) *pad = 1;  // Confirm sleep.
     if (tick == 700) {
       OwPadAim(&g_script_aim, side, 1, 0, 0);
       *pad = kPadSlot | kPadPlace;
@@ -1707,15 +1708,15 @@ static bool OwScriptPad(uint32 *pad) {
              g_ow.chests.table.used, g_ow.chests.table.entries[0].count[0]);
       fflush(stdout);
     }
-    if (tick == 490 && !mouse) {
+    if (tick == 490 && !mouse && (!g_coop || !CoopLocalPlayer(g_coop))) {
       OwSaveWrite();
       printf("ow chest reload empty: %s\n", !g_ow.chests.menu[0].index && OwCheckChestSave() ? "ok" : "FAILED");
       fflush(stdout);
     }
-    if (mouse && tick >= 390) {  // Take the second row, put it back from the first inventory row, close with E.
-      if (tick == 400) ClickAt(60, 6 + 14 + 16 + 7);
-      if (tick == 420) ClickAt(180, 6 + 14 + 7);
-      if (tick == 440 || tick == 442) PushKey(SDLK_e, tick == 440);
+    if (mouse && tick >= 390) {  // Take the second row, put it back from the first inventory row, click Close.
+      if (tick == 400) ClickAt(60, 54);
+      if (tick == 420) ClickAt(180, 36);
+      if (tick == 440) ClickAt(200, 202);
       if (tick % 20 == 10 && tick < 460)
         printf("ow chest t%u open %u side %u row %u, chest row 2 %dx%d, slot 1 %dx%d\n", tick, g_ow.chests.menu[0].index, g_ow.chests.menu[0].side,
                g_ow.chests.menu[0].row, g_ow.chests.table.entries[0].item[1], g_ow.chests.table.entries[0].count[1], g_ow.inv[0].item[0], g_ow.inv[0].count[0]), fflush(stdout);
@@ -1823,6 +1824,12 @@ static bool OwScriptPad(uint32 *pad) {
     if (tick >= 100 && tick < 400 && g_ow.town.count > target) {
       int dx = (g_ow.town.left - g_ow.window_x0) * 16 + g_ow.town.actors[target].x - x;
       *pad = talk->line ? 0x80 : dx > 12 ? 0x80 : dx < -12 ? 0x40 : tick % 4 == 0 ? kPadPlace : 0;
+      if (script == 18 && *pad == kPadPlace) {
+        // Aim at the trader above the chest in the first house.
+        int cx, cy;
+        OwAimAnchor(x, y, &cx, &cy);
+        OwPadAim(&g_script_aim, OwTileOf(x + dx + 8), g_ow.town.floor - g_ow.window_y0 - 2, cx, cy);
+      }
     }
     if (script == 26) {
       if (tick == 410 || tick == 450 || tick == 680 || tick == 780) *pad = 1;
@@ -1832,10 +1839,11 @@ static bool OwScriptPad(uint32 *pad) {
                g_ow.inv[0].item[0], g_ow.inv[0].count[1]), fflush(stdout);
       return true;
     }
-    if (script == 18 && mouse && tick >= 500) {  // Buy the second row, sell it again, close with E.
-      if (tick == 550) ClickAt(60, 6 + 14 + 16 + 7);
-      if (tick == 680) ClickAt(180, 6 + 14 + 7);
-      if (tick == 740 || tick == 742) PushKey(SDLK_e, tick == 740);
+    if (script == 18 && mouse && tick >= 500) {  // Buy the second row, sell it again, click Close.
+      if (tick == 550) ClickAt(60, 54);
+      if (tick == 560 || tick == 680) ClickAt(60, 202);
+      if (tick == 600) ClickAt(90, 18);
+      if (tick == 740) ClickAt(200, 202);
       if (tick % 60 == 0)
         printf("ow trade t%u: line %u cursor %u coins %u slot0 %u x%u\n", tick, talk->line, talk->cursor, g_ow.coins[0],
                g_ow.inv[0].item[0], g_ow.inv[0].count[0]), fflush(stdout);
@@ -2440,8 +2448,14 @@ error_reading:;
       if (g_ow.active && !was_open && event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_START)
         event.cbutton.button = SDL_CONTROLLER_BUTTON_GUIDE;  // The Menu button opens the menu, like Esc.
       int mouse_x = -1, mouse_y = -1;
-      if (was_open && event.type == SDL_MOUSEBUTTONDOWN)
+      if ((was_open || g_ow.active) && event.type == SDL_MOUSEBUTTONDOWN) {
         MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
+        if (!was_open && event.button.button == SDL_BUTTON_LEFT && OwHudMenuHit(mouse_x, mouse_y)) {
+          g_menu.open = menu_dirty = true;
+          ClearInputState();
+          continue;
+        }
+      }
       if (GameMenuEvent(&g_menu, &info, &event, mouse_x, mouse_y, &action)) {
         menu_dirty |= g_menu.open || was_open;
         if (was_open != g_menu.open)

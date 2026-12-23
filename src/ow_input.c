@@ -127,6 +127,8 @@ void OwInputMouse(const SDL_Event *event, int x, int y) {
 #endif
     return;
   }
+  if (g_screen[0] && !g_pack[0] && event->type == SDL_MOUSEMOTION)
+    hover = OwHudCell(x, y);
   if (g_pack[0]) {
     int cell = OwHudCell(x, y);
     if (event->type == SDL_MOUSEMOTION) {
@@ -282,7 +284,7 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   int s = LocalSlot(player);
   if (s < 0 || misc_game_mode != 20)
     return all.held & 0xfff;
-  g_screen[local] = g_ow.inv[s].open || g_ow.dialogue.player[player].line || g_ow.chests.menu[player].index || g_ow.well_menu[player].open;
+  g_screen[local] = g_ow.acts[s].bed_question || g_ow.inv[s].open || g_ow.dialogue.player[player].line || g_ow.chests.menu[player].index || g_ow.well_menu[player].open;
   if (g_screen[local]) {
     pad->cell = all.cell;
     if (g_ow.inv[s].open) {
@@ -325,7 +327,7 @@ void OwInputDone(void) {
     g_drag_x = g_drag_y = 0;
   }
   if (!g_pack[0] || g_map[0] || crafting) dragging = release_pending = false;
-  if (!g_pack[0]) hover = 0;
+  if (!g_screen[0]) hover = 0;
   if (!g_keys.cell) release_pending = false;
   bool rows = false;
   for (int i = -1; i < kMaxLocalPlayers; i++) {
