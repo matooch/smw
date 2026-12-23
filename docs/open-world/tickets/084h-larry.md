@@ -1,6 +1,6 @@
 # 084h — Larry on the drawbridge
 
-Phase: 7 · Depends on: 084g · Branch: ow/084h-larry (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 084g · Branch: ow/084h-larry (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [BOSSES.md](../BOSSES.md) sections 1, 3 and 9, [SCRIPT.md](../SCRIPT.md) section 8 (his lines), [BALANCE.md](../BALANCE.md) (damage and
 the target time of the gate fight).
