@@ -457,8 +457,8 @@ void OwBoot(void) {
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);
-    for (int n = 1; n <= kOwKeyCount; n++)
-      if (mask & OwStoryBit(n))
+    for (int n = 1; n <= kOwCastle; n++)  // 0xff: the gate too.
+      if (mask >> (n - 1) & 1)
         OwStoryGiveKey(0, n);
   }
   // SMW_OW_WINY0=n puts the window at world row n (debug, ticket 102): look at the deep world before the vertical
@@ -637,6 +637,19 @@ void OwPlayerBurnt(int damage) {
   Hurt(g_ow.farm.meals[OwZonePlayer(SmwPlayerCtxLoaded())].frost ? damage / 2 : damage, true);
 }
 
+// Ticket 089a: once a day a deadly hit leaves whoever wears a last light at 6 HP. The day is the player's, not the item's:
+// taking it off, or a second one, brings nothing back. All damage counts, lava too: it burns twice a second, so there is time to get
+// out and no way to be stuck. Pits and being crushed kill outright (OwRespawn): there is no place left to stand.
+bool OwLastLight(int slot) {
+  uint32_t *day = &g_ow.story.light_day[OwZonePlayer(slot)], today = g_ow.clock / kOwDayFrames + 1;
+  if (*day == today || !OwWears(&g_ow.inv[slot], kOwItemLastLight)) return false;
+  *day = today;
+  g_ow.hp[slot].hp = 6;
+  if (OwHurtLog())
+    printf("ow last light f%u p%d saved\n", g_ow.clock, OwZonePlayer(slot)), fflush(stdout);
+  return true;
+}
+
 static void Hurt(int damage, bool lava) {
   if (player_current_state || timer_end_level || timer_star_power || timer_player_hurt)
     return;
@@ -645,7 +658,7 @@ static void Hurt(int damage, bool lava) {
     return;
   OwMineCancel(p);
   g_ow.hp[p].armor = lava ? 0 : OwArmor(&g_ow.inv[p]) + !!g_ow.farm.meals[OwZonePlayer(p)].armor;
-  bool dead = OwHpDamage(&g_ow.hp[p], damage);
+  bool dead = OwHpDamage(&g_ow.hp[p], damage) && !OwLastLight(p);
   if (OwHurtLog())
     printf("ow hurt p%d hp=%d\n", p, g_ow.hp[p].hp), fflush(stdout);
   if (dead) {
@@ -991,7 +1004,7 @@ static void OwTakeInput(int p) {
 
 // A well occupies the two air cells above its foundation. Check the live table
 // too: offline edits may not have reached the store yet.
-static bool OwWellClear(int x) {
+bool OwWellClear(int x) {
   int y = OwSurface2(g_ow.seed, x);
   if (!OwWellUnbuilt(&g_ow.edits, x, y) || OwPlotAt(&g_ow.farm, x, y)) return false;
   for (int j = 0; j <= 2; j++) {
@@ -1501,6 +1514,7 @@ void OwPlayerInput(int p) {
       else {
         bool told = talk->line == kOwEggLine;
         OwTalkAdvance(talk, OwTownFind(&g_ow.town, talk->npc)->role, OwStoryNextFort(g_ow.story.beaten));
+        if (talk->line == kOwGateLine && g_ow.story.gate_open) talk->line = kOwCastleLine;
         if (talk->line == kOwLiveLine && !told && EggWaits()) talk->line = kOwEggLine;
       }
       v->quiet = !talk->line;

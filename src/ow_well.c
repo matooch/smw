@@ -1,6 +1,7 @@
 #include "ow_well.h"
 #include "ow_fort.h"
 #include "ow_rng.h"
+#include "ow_story.h"
 #include "ow_village.h"
 #include "ow_store.h"
 #include <stdlib.h>
@@ -82,7 +83,7 @@ static int Generate(uint64_t seed, int region) {
     if (OwVillageWell(seed, x) != kWellNone || OwShaftNear(seed, x, 2)) continue;
     int f = 0;
     for (; f < OwFortCount(); f++)
-      if (abs(OwFortSiteAt(seed, f)->stump - x) <= 10) break;
+      if (OwFortDefAt(f)->number != kOwCastle && abs(OwFortSiteAt(seed, f)->stump - x) <= 10) break;  // The castle came later, and is far below.
     if (f < OwFortCount()) continue;
     int y = OwSurface2(seed, x), sx, sy;
     int j = 0;

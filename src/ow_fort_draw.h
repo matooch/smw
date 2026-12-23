@@ -11,7 +11,10 @@ typedef struct OwFortLook { uint8_t art, row, state, number, crate, raft_x; int1
   uint8_t press; int16_t floor;  // A crusher at lift_x, lift_y: what it does (kFortCrush...) + 1, and where it lands.
   int16_t lava, mark, next; uint8_t heat;  // Tops of the lava, of its last row and of its next one, below the top of the cell. heat: 1 it runs, 2 it is
                                            // about to rise, 4 the column that starts it.
-  uint8_t light; int16_t lamp_x, lamp_y; } OwFortLook;  // light: 0 dark, 1 in the circle of the lamp at (lamp_x, lamp_y), the same way, 2 everywhere.
+  uint8_t light; int16_t lamp_x, lamp_y;
+  uint8_t open; } OwFortLook;  // The great gate, 7 x 8 cells, at lift_x, lift_y: open: how far its leaves have gone apart, floor: frames into its countdown,
+                               // state: a bit for every lock that is lit. The travel pipe is there too, state: how deep it is still in the ground.
+                               // light: 0 dark, 1 in the circle of the lamp at (lamp_x, lamp_y), the same way, 2 everywhere.
 
 // True inside a stronghold or its apron, with the part at world cell (x, y) if there is one.
 bool OwFortLookAt(int x, int y, OwFortLook *look);

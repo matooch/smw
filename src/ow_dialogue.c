@@ -111,7 +111,7 @@ static const char *const kLines[kOwLineEnd] = {
   "Haunted manor. Half the\ndoors there are liars.",
   "The old fortress has teeth\nin the ceiling. Look up.",
   "Magma citadel. Know your\nway out before you go in.",
-  "That's all seven! Bowser's\ncastle can feel us coming.",
+  "That's all seven! The great\ngate is right below us.",
   [kOwCommonLine] = "My beans came up! All of\nthem! Overnight!",
   "The inn smells of bread.\nI'd forgotten that smell.",
   "The well is full again.\nI drank until I sloshed.",
@@ -124,6 +124,7 @@ static const char *const kLines[kOwLineEnd] = {
   "I slept. A whole night.\nWith the lamp off!",
   "I'm naming a price list\nafter you. Prices are up.",
   "World's saved.\nNap's back on, then.",
+  [kOwCastleLine] = "The gate is open! Bowser\nis awake, and very grumpy.",
   [kOwEggLine] = "A cave hides a spotted egg.\n{n} {way}, {deep}.",
 };
 

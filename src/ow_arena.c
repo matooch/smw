@@ -300,8 +300,8 @@ bool OwArenaFell(int slot) {
   OwHp *hp = &g_ow.hp[slot];
   if (!OwBossShield(slot) && (OwBossAlive(Fight()) >> OwZonePlayer(slot) & 1)) {
     int cost = OwWears(&g_ow.inv[slot], kOwItemEmberCloak) ? 0 : kFallHp;
-    if (hp->hp <= cost) return false;  // Also a death by damage: HP is 0 then.
-    hp->hp -= cost;
+    if (hp->hp > cost) hp->hp -= cost;
+    else if (!hp->hp || !OwLastLight(slot)) return false;  // 0: a death by damage.
   } else if (!hp->hp) {
     OwHpFill(hp);  // Hurt after the fight ended, on the way out.
   }
@@ -309,6 +309,7 @@ bool OwArenaFell(int slot) {
   player_xpos = player_current_xpos = g_ow.arena_px;
   player_ypos = player_current_ypos = g_ow.arena_py;
   player_xspeed = player_yspeed = player_current_state = 0;
+  player_in_air_flag = 36;  // Else a tilting floor puts him back where he stood on it, and he falls again at once.
   timer_player_hurt = 120;
   io_sound_ch1 = 4;
   return true;

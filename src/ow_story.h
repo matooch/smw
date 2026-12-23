@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+enum { kOwCastle = 8 };  // Bowser's castle, where a stronghold's number goes: its boss is Larry, his prize the open gate.
 enum { kOwKeyTalkDays = 3, kOwKeyCount = 7, kOwAllKeys = (1 << kOwKeyCount) - 1, kOwAllRewards = (1 << (kOwKeyCount + 2)) - 1 };
 
 // Bit n-1 describes stronghold n. Neither bit = unfound, found only =
@@ -12,14 +13,21 @@ typedef struct OwStory {
   uint8_t found, beaten, castle_open;
   uint8_t keys[4];  // Global players, independent of zone slot assignments.
   uint8_t gate_open, bowser_beaten;  // The guardian of Bowser's gate is beaten; so is Bowser.
-  uint8_t last_key;     // For the banner of a key: its number.
+  uint8_t last_key;     // For the banner of a key: its number; kOwCastle for the gate.
   uint16_t minis;       // A bit per beaten mini-boss.
   uint16_t rewards[4];  // Per player, a bit per boss reward taken: strongholds 1-7, the gate, Bowser.
   uint32_t key_clock;   // World clock + 1 when the last key was won, 0 = none yet. People talk about it for three days.
+  int32_t pipe_x;       // Left column of the travel pipe beside the first village, 0 = not risen yet.
+  uint32_t light_day[4];  // Per player: the day + 1 on which a last light saved them last.
 } OwStory;
 
 static inline uint8_t OwStoryBit(int n) {
   return n >= 1 && n <= kOwKeyCount ? 1u << (n - 1) : 0;
+}
+
+// The bit in OwStory.rewards: strongholds 1-7, the gate, Bowser.
+static inline uint16_t OwStoryReward(int n) {
+  return n >= 1 && n <= kOwKeyCount + 2 ? 1u << (n - 1) : 0;
 }
 
 // The guide knows planned strongholds too. Zero means the great gate.

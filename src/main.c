@@ -1568,6 +1568,55 @@ static uint32 OwFortScript(int script) {
   return pad;
 }
 
+// Ticket 089a. 190: from the first village (SMW_OW_FINDVILLAGE=1) or anywhere in the castle: the travel pipe, the great gate, Larry, the
+// room behind it, its chest, and back up to the village. 191 loses the first fight. 192 only stands before the gate and tries it, and with the gate open (SMW_OW_KEYS=0xff) stays at the door behind.
+// 193 follows, and leaves the gate to the others. 194, with SMW_OW_EQUIP=139 and SMW_OW_HURT_EVERY: once the last light has saved
+// its wearer, takes it off and puts it on again.
+static uint32 OwGateScript(int script) {
+  static unsigned t, came;
+  static int last = -1, home, tries;
+  if (!g_ow.booted || misc_game_mode != 20 || g_ow.clock < 200) return 0;
+  t++;
+  int player = g_coop ? CoopLocalPlayer(g_coop) : 0, slot = 0;
+  for (int s = 3; s >= 0; s--)
+    if (OwZonePlayer(s) == player) slot = s;
+  if (script == 194) {
+    static unsigned since;
+    static uint32_t day;
+    if (g_ow.story.light_day[player] != day) {
+      day = g_ow.story.light_day[player], since = t;
+      printf("ow light script f%u p%d used on day %u, hp %d\n", g_ow.clock, player, day, g_ow.hp[slot].hp), fflush(stdout);
+    }
+    if (!since || t - since > 100) return 0;
+    if (t - since == 95)
+      printf("ow light script f%u p%d wears it again: %d\n", g_ow.clock, player, OwWears(&g_ow.inv[slot], kOwItemLastLight)), fflush(stdout);
+    if (t - since == 40 || t - since == 60) g_script_aim.cell = kOwSlots + 4;
+    return t - since == 20 || t - since == 80 ? kPadInv : t - since == 40 || t - since == 60 ? kPadBreak : 0;
+  }
+  uint32 pad = 0;
+  const OwFortMan *m = &g_ow.forts.man[player];
+  bool won = OwStoryBossBeaten(kOwCastle), paid = g_ow.story.rewards[player] & OwStoryReward(kOwCastle), press = t % 30 == 0;
+  int now = g_ow.arena ? 9 : m->fort == kFortCastle + 1 ? 1 + m->room : 0;
+  if (now != last) {
+    printf("ow gate script f%u p%d %s, won %d, reward %d, hp %d\n", g_ow.clock, player, now == 9 ? "with Larry" : now == 3 ? "behind the gate" : now == 2 ? "at the gate" : now ? "on the apron" : "in the world", won, paid, g_ow.hp[slot].hp);
+    if (!now && paid && !home++)
+      printf("ow gate script finished\n");
+    fflush(stdout);
+    last = now, came = t, tries += now == 9;
+  }
+  if (now == 9) {
+    OwArenaScript(script == 191 ? 77 : 76, t - came + 400 + (tries - 1) * 11, &pad);  // In step as with SMW_OW_ARENA, and another way after a loss.
+    return pad;
+  }
+  int x = now ? m->x : (g_ow.window_x0 - g_ow.story.pipe_x) * 16 + (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), goal = 8;
+  if (!now && (paid || !g_ow.story.pipe_x)) return 0;
+  if (now == 1) goal = paid ? kFortCastlePipe * 16 + 8 : 48, press &= paid;
+  if (now == 2) goal = (won ? 13 : 11) * 16, press &= won || (script != 193 && !g_ow.bosses[0].kind);
+  if (now == 3) goal = (!paid ? 26 : script == 192 ? 33 : 23) * 16;
+  if (abs(x - goal) > 5) return (x < goal ? 0x80 : 0x40) | (!now && t % 60 < 25);
+  return press ? kPadPlace : 0;
+}
+
 // SMW_OW_SCRIPT=29: hold aims from SMW_OW_AIM; 30: synthetic mouse, wheel and keys; 31, 32: carry and throw with keys or
 //   with controller 1; 33: bridge a gap. SMW_OW_MOUSE=1: scripts 18 (shop) and 27 (chest) click their lists.
 static bool OwScriptPad(uint32 *pad) {
@@ -1643,6 +1692,10 @@ static bool OwScriptPad(uint32 *pad) {
     else if (tick > 390 && script == 181) *pad = 0x80;
     const int16 *px = (int16 *)&player_xpos, *py = (int16 *)&player_ypos;
     if (tick % 20 == 0) printf("ow pool t%u: %d,%d hp %d air %d rides %d held %d acc %d state %d\n", tick, *px, *py, g_ow.hp[0].hp, player_in_air_flag, player_riding_yoshi_flag, g_ow.inv[0].hitem, g_ow.inv[0].acc[0], player_current_state), fflush(stdout);
+    return true;
+  }
+  if (script >= 190 && script <= 194) {
+    *pad = OwGateScript(script);
     return true;
   }
   if (script == 113 || script == 133 || script == 154) {

@@ -13,6 +13,9 @@ void OwFortBounce(int slot);   // The loaded player stands on a mushroom cap.
 void OwFortHaunt(int slot);    // The loaded player goes through a door, or meets a ring of Boos.
 void OwFortCrush(int slot);    // The loaded player and the crushers.
 void OwFortBurn(int slot);     // The loaded player and the lava.
+// The great gate during its countdown: the first lock turns at kGateFirst, one more every kGateTurn frames, then the bridge comes down.
+enum { kGateFirst = 20, kGateTurn = 32, kGateFalls = 250 };
+int OwFortGateTime(void);      // Frames into it, or 0.
 bool OwOnLava(int slot);       // Their feet are on lava, or in it.
 bool OwFortLampAt(int x, int y);  // A lamp burns at this world cell. For the picture only: the rules ask OwFortLit.
 void OwCapLaunch(void);        // Throws the loaded player up.

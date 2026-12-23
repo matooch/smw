@@ -20,6 +20,8 @@ with open(os.path.join(ROOT, 'assets', 'forts', '6-ruined-fortress.txt')) as f:
     RUINS = f.read()
 with open(os.path.join(ROOT, 'assets', 'forts', '7-magma-citadel.txt')) as f:
     CITADEL = f.read()
+with open(os.path.join(ROOT, 'assets', 'forts', '8-bowsers-castle.txt')) as f:
+    CASTLE = f.read()
 
 # (what is wrong, text to replace, its replacement, the reason the checker must give)
 BROKEN = [
@@ -39,6 +41,11 @@ BROKEN_CAPS = [
     ('a cap that never wakes', '  a switch 0               # wakes the cap and shuts itself in\n', '  a switch 1\n', 'cannot get into room 4'),
     ('no gate', '  Z gate ', '  Z door 0 ', 'needs a boss, or a gate'),
     ('a vault without a way out', '  H pipe', '  H lantern', 'a vault with a chest and a pipe'),
+]
+BROKEN_CASTLE = [
+    ('solid castle over a room', 'shut "I Halls" at 40,0', 'shut "I Halls" at 39,0', '"I Halls" overlaps a room'),
+    ('solid castle outside', 'shut "III Climb" at 120,0', 'shut "III Climb" at 121,0', '"III Climb" overlaps a room or leaves the sheet'),
+    ('a section nobody mentions', 'shut "II Machines" at 60,0 60x30\n', '', 'leave a gap in the sheet'),
 ]
 BROKEN_WATER = [
     ('water that leaves its room', '  water 0 15 7 off\n', '  water 0 14 7 off\n', 'the water runs out at 17,14'),
@@ -109,8 +116,8 @@ def check(text):
 assert subprocess.run([sys.executable, BUILD, '--check']).returncode == 0
 for good, what, old, new, reason in [(GOOD,) + b for b in BROKEN] + [(CAPS,) + b for b in BROKEN_CAPS] + [(WATER,) + b for b in BROKEN_WATER] + \
         [(CLOUDS,) + b for b in BROKEN_CLOUDS] + [(MANOR,) + b for b in BROKEN_MANOR] + \
-        [(RUINS,) + b for b in BROKEN_RUINS] + [(CITADEL,) + b for b in BROKEN_CITADEL]:
+        [(RUINS,) + b for b in BROKEN_RUINS] + [(CITADEL,) + b for b in BROKEN_CITADEL] + [(CASTLE,) + b for b in BROKEN_CASTLE]:
     assert good.count(old) >= 1, what
     code, said = check(good.replace(old, new, 1))
     assert code and reason in said, '%s: %s' % (what, said)
-print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS + BROKEN_MANOR + BROKEN_RUINS + BROKEN_CITADEL))
+print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS + BROKEN_MANOR + BROKEN_RUINS + BROKEN_CITADEL + BROKEN_CASTLE))
