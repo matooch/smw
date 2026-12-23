@@ -4106,7 +4106,7 @@ void Spr029_KoopaKid_WendyLemmy(uint8 k) {  // 03cc09
 void Spr029_KoopaKid_WendyLemmy_Sub(uint8 k) {  // 03cc14
   if (!g_ow.arena || !OwArenaBlink(k))
     Spr029_KoopaKid_WendyLemmy_Draw(k);
-  if (spr_current_status[k] == 8 && !flag_sprites_locked)
+  if (spr_current_status[k] == 8 && !flag_sprites_locked && !(g_ow.arena && OwArenaWendy(k)))
     kUnk_3cc29[spr_table151c[k]](k);
 }
 

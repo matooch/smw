@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_enemy.h"
+#include "ow_arena.h"
 #include "ow_mode.h"
 #include "ow_items.h"
 #include "ow_edit.h"
@@ -134,7 +135,7 @@ static void OwEnemyToolHit(uint8_t k, int damage, int player) {
 
 void OwSpriteContact(uint8_t k) {
   if (g_ow.active)
-    OwPlayerHurt(OwContactDamage(spr_spriteid[k]));
+    OwPlayerHurt(OwArenaLava() ? OwArenaTouch() : OwContactDamage(spr_spriteid[k]));  // Wendy's loose fireballs are heavy.
   else
     DamagePlayer_Hurt();
 }

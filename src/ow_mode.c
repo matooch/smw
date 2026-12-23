@@ -182,7 +182,7 @@ static void BossRoom(void) {
   OwBossTestRoom(kOwBossBramblebrow, &(OwArena){x + 10, x + 37, x + 9, x + 38, x - 3, x + 9, x, y, 8});
 }
 
-// SMW_OW_ARENA=lemmy, iggy, morton, ludwig or roy (debug, tickets 084b and 084d to 084f): a lantern room and a gate to that boss's room at the start, open to the world on the left.
+// SMW_OW_ARENA=lemmy, iggy, morton, ludwig, roy or wendy (debug, tickets 084b and 084d to 084g): a lantern room and a gate to that boss's room at the start, open to the world on the left.
 static void ArenaRoom(int kind) {
   int x = g_ow.spawn_x, y = OwStartY0(g_ow.seed, x) + 16;
   char spec[80];
@@ -205,6 +205,7 @@ void OwBoot(void) {
   // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0, 30 stone in slot 1 (ticket 039: enough for a bench)
   // and one of each power-up item in bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
   // SMW_OW_GIVE=4: a copper sword, helm and vest, as a new player has for the first stronghold; 5: the same in nova.
+  // 6: 5 with a hammer, for script 106; 7: in gold, BALANCE.md's kit for the seventh stronghold. 5 to 7 add 3 berry pies.
   // SMW_OW_EQUIP=N: every player starts wearing item N, a power-up or an accessory (debug, ticket 029), or with tool N in slot 0.
   // Script 18 starts a fresh world at a trader with enough money for any offer.
   bool trade_script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 18;
@@ -240,8 +241,10 @@ void OwBoot(void) {
         continue;
       }
       if (atoi(getenv("SMW_OW_GIVE")) >= 4) {
-        int tier = atoi(getenv("SMW_OW_GIVE")) == 5 ? 4 : 0;
-        g_ow.inv[p].item[0] = tier ? 72 : kOwItemCopperSword, g_ow.inv[p].count[0] = 1;
+        int give = atoi(getenv("SMW_OW_GIVE")), tier = give == 7 ? 3 : give >= 5 ? 4 : 0;
+        g_ow.inv[p].item[0] = tier == 4 ? 72 : kOwItemCopperSword + tier, g_ow.inv[p].count[0] = 1;
+        if (give >= 5) g_ow.inv[p].item[1] = 116, g_ow.inv[p].count[1] = 3;
+        if (give == 6) g_ow.inv[p].item[2] = kOwItemHammer, g_ow.inv[p].count[2] = 1;
         g_ow.inv[p].helm = 76 + tier, g_ow.inv[p].vest = 81 + tier;
         continue;
       }
@@ -387,7 +390,7 @@ void OwBoot(void) {
   if (getenv("SMW_OW_BOSS") && atoi(getenv("SMW_OW_BOSS"))) BossRoom();
   const char *arena = getenv("SMW_OW_ARENA");
   if (arena) ArenaRoom(!strcmp(arena, "iggy") ? kOwBossIggy : !strcmp(arena, "morton") ? kOwBossMorton :
-                       !strcmp(arena, "ludwig") ? kOwBossLudwig : !strcmp(arena, "roy") ? kOwBossRoy : kOwBossLemmy);
+                       !strcmp(arena, "ludwig") ? kOwBossLudwig : !strcmp(arena, "roy") ? kOwBossRoy : !strcmp(arena, "wendy") ? kOwBossWendy : kOwBossLemmy);
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);
@@ -566,6 +569,9 @@ static bool OwHurtLog(void) {
 static void Hurt(int damage, bool lava);
 void OwPlayerHurt(int damage) {
   Hurt(damage, false);
+}
+void OwPlayerBurnt(int damage) {
+  Hurt(g_ow.farm.meals[OwZonePlayer(SmwPlayerCtxLoaded())].frost ? damage / 2 : damage, true);
 }
 
 static void Hurt(int damage, bool lava) {
@@ -1133,7 +1139,7 @@ void OwPlayerInput(int p) {
     OwPlayerHurt(blow);
   // Lava bypasses armor and burns twice a second.
   if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + 28) >> 4) == kOwLava && !timer_player_hurt) {
-    Hurt(g_ow.farm.meals[OwZonePlayer(p)].frost ? 1 : 2, true);
+    OwPlayerBurnt(2);
     if (timer_player_hurt)
       timer_player_hurt = 30;
   }
