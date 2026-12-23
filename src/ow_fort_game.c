@@ -42,12 +42,14 @@ static OwFortMan *Note(int slot) {
   if (!m->alive)
     return m;
   int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), y = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos);
+  bool rides = *SmwPlayerCtxByte(slot, &player_riding_yoshi_flag);
+  y += rides ? 16 : 0;  // The feet that count are Yoshi's.
   int sx, sy, f = OwFortAt(g_ow.seed, g_ow.window_x0 + ((x + 8) >> 4), g_ow.window_y0 + ((y + 24) >> 4), &sx, &sy);
   *m = (OwFortMan){.alive = 1};
   if (f) {
     const OwFortSite *s = OwFortSiteAt(g_ow.seed, f - 1);
     m->fort = f, m->room = OwFortRoomAt(f - 1, sx, sy);
-    m->big = *SmwPlayerCtxByte(slot, &player_current_power_up) != 0;
+    m->big = rides || *SmwPlayerCtxByte(slot, &player_current_power_up);
     m->x = (g_ow.window_x0 - s->x) * 16 + x, m->y = (g_ow.window_y0 - s->y) * 16 + y;
   }
   return m;
@@ -306,7 +308,7 @@ static void Go(int player) {
 
 // The boss's reward, once for each player: into the bag, or worn at once if there is a free place for it.
 static bool TakeReward(int slot, int player, int number) {
-  static const uint8_t kReward[kOwKeyCount + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp};  // BALANCE 6.
+  static const uint8_t kReward[kOwKeyCount + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove};  // BALANCE 6.
   uint16_t *taken = &g_ow.story.rewards[player];
   if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryBit(number) ||
       !(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&g_ow.inv[slot], kReward[number]))
@@ -479,20 +481,20 @@ void OwFortHaunt(int slot) {
   }
 }
 
-static bool Fits(int f, int x, int y, bool low) {
-  for (int row = (y + (low ? 20 : 6)) >> 4; row <= (y + 31) >> 4; row++)
+static bool Fits(int f, int x, int y, int hat) {  // hat: from y down to the top of the head.
+  for (int row = (y + hat) >> 4; row <= (y + 31) >> 4; row++)
     if (OwFortCell(&g_ow.forts, f, (x + 2) >> 4, row) || OwFortCell(&g_ow.forts, f, (x + 13) >> 4, row))
       return false;
   return true;
 }
 
 // Puts the loaded player beside the crusher whose left edge is given, where there is room: the nearest place, at most three cells off.
-static void Aside(const OwFortMan *m, int left, int y, bool low) {
+static void Aside(const OwFortMan *m, int left, int y, int hat) {
   int best = 999;
   for (int d = 0; d <= 48; d += 2)
     for (int side = 0; side < 2; side++) {
       int dx = (side ? left + 30 + d : left - 14 - d) - m->x;
-      if (abs(dx) < abs(best) && Fits(m->fort - 1, m->x + dx, y, low))
+      if (abs(dx) < abs(best) && Fits(m->fort - 1, m->x + dx, y, hat))
         best = dx;
     }
   if (best == 999)
@@ -512,27 +514,27 @@ void OwFortCrush(int slot) {
     const OwFortPart *p = &OwFortDefAt(f)->parts[i];
     if (p->kind != kFortCrusher)
       continue;
-    bool low = !m->big || player_ducking_flag;
-    int act, left = p->x * 16, bottom = OwFortCrusherAt(&g_ow.forts, f, m->room, p, &act), top = bottom - 32, head = m->y + (low ? 20 : 6), feet = m->y + 32;
+    int hat = (!player_current_power_up || player_ducking_flag ? 20 : 6) - (player_riding_yoshi_flag ? 16 : 0);
+    int act, left = p->x * 16, bottom = OwFortCrusherAt(&g_ow.forts, f, m->room, p, &act), top = bottom - 32, head = m->y + hat, feet = m->y + 32;
     if (act == kFortCrushFall && bottom == (p->b + 1) * 16 && abs(m->x - left) < 160)
       io_sound_ch3 = 9;
     if (m->x + 13 < left || m->x + 2 >= left + 32)
       continue;
     if (feet >= top - 2 && feet < top + 8) {  // On its way up it takes nobody into the ceiling.
-      if (!Fits(f, m->x, m->y, low))
-        Aside(m, left, ((head >> 4) + 1) * 16 - (head - m->y), low);
+      if (!Fits(f, m->x, m->y, hat))
+        Aside(m, left, ((head >> 4) + 1) * 16 - hat, hat);
       continue;
     }
     if (head >= bottom || feet < top + 8)
       continue;
-    int in = m->x + 14 - left, out = left + 32 - m->x - 2, y = bottom - (head - m->y);
-    if (in <= 8 && Fits(f, m->x - in, m->y, low)) {
+    int in = m->x + 14 - left, out = left + 32 - m->x - 2, y = bottom - hat;
+    if (in <= 8 && Fits(f, m->x - in, m->y, hat)) {
       player_xpos -= in;
       if ((int8)player_xspeed > 0) player_xspeed = 0;
-    } else if (out <= 8 && Fits(f, m->x + out, m->y, low)) {
+    } else if (out <= 8 && Fits(f, m->x + out, m->y, hat)) {
       player_xpos += out;
       if ((int8)player_xspeed < 0) player_xspeed = 0;
-    } else if (Fits(f, m->x, y, low)) {  // Against it from below, or taken down by it.
+    } else if (Fits(f, m->x, y, hat)) {  // Against it from below, or taken down by it.
       player_ypos += y - m->y;
       player_yspeed = act == kFortCrushFall ? 64 : 0;
     } else {
@@ -540,7 +542,7 @@ void OwFortCrush(int slot) {
         OwPlayerHurt(kCrushDamage);
       if (Log() && act == kFortCrushFall)
         printf("ow fort f%u room %d crusher caught p%d at %d,%d\n", g_ow.clock, m->room, OwZonePlayer(slot), m->x, m->y), fflush(stdout);
-      Aside(m, left, m->y, low);
+      Aside(m, left, m->y, hat);
     }
     return;
   }
