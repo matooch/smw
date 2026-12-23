@@ -44,6 +44,8 @@ const OwBossDef kOwBossDefs[kOwBossKinds] = {
     "In three movements:\nfire, spin and silence.", "The critics\nare always so rough.", 0x98},
   [kOwBossRoy] = {"ROY", 144, 9, 12, NULL, kRoomStates,
     "Room's too big for you.\nLet me fix that.", "Fine. You hit like\na wall. Respect.", 0x99},
+  [kOwBossWendy] = {"WENDY", 156, 10, 13, NULL, kRoomStates,
+    "Mind the floor, dear.\nIt just did its nails.", "I'm fine! I meant\nto do that! Hmph!", 0xd3},
 };
 
 int OwBossHp(int base, int players) {  // BALANCE 4.4.
@@ -255,7 +257,7 @@ void OwBossStep(OwBoss *b) {
     if (b->hit_wait[p]) b->hit_wait[p]--;
     if (b->calm[p]) b->calm[p]--;
   }
-  for (int i = 0; i < kOwBossShots; i++) {
+  for (int i = 0; i < kOwBossShots && !def->level; i++) {
     OwBossShot *s = &b->shot[i];
     if (s->life) s->x += s->vx, s->life--;
     if (s->x < 0 || s->x > OwBossWidth(b)) s->life = 0;

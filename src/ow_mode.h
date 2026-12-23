@@ -154,6 +154,7 @@ static inline uint8_t OwMergeMask(uint8_t m) { return g_ow.active ? m & ~0x40 : 
 // With player p loaded and its io_controller_* set: that player's buttons, screens and talks. Blanks the game's input while a screen is open.
 void OwPlayerInput(int p);
 void OwReturnHome(int player);
+void OwPlayerBurnt(int damage);   // Lava: armor doesn't help, frost food halves it.
 void OwPlayerHurt(int damage);    // Open-world hit (ticket 026): with the hit player loaded, takes damage HP or calls the stock kill.
 void OwRespawn(void);       // Open-world death (ticket 027): with the dying player loaded, puts it back at the spawn point, full HP and invulnerable.
 void OwSelfCheckFrame(uint32_t inputs);  // SMW_OW_SELFCHECK=1: after each plain frame; see ow_mode.c.

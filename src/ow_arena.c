@@ -6,6 +6,7 @@
 #include "ow_boss.h"
 #include "ow_mode.h"
 #include "ow_enemy.h"
+#include "ow_level.h"
 #include "ow_items.h"
 #include "ow_pad.h"
 #include "ow_rebase.h"
@@ -35,6 +36,12 @@ enum {
   // Ludwig: spr_table1528, which counts his movements.
   kFire = 0, kSpin = 1, kLeap = 2, kSpinWarning = 30, kHallLeft = 24, kHallRight = 360,
   kLudwigFire = 0x34, kSlowFire = 16,
+  // Wendy: five pipes with a ledge between each two. She and her dummies shake three of them, or four, and come up.
+  kPipes = 5, kPipeX = 32, kPipeStep = 48, kPipeTop = 320, kLedgeTop = 336,
+  kPipeShake = 20, kPipeRise = 80, kWendyOut = 48, kDummyStill = 12, kLooseFire = 0xb6, kFireWait = 48,
+  // The tide, in the order of its frames: it falls, lies still, rises to just below the ledges, and covers them.
+  kTideFall = 40, kTideWarning = 90, kTideHigh = 120, kLavaLow = 400, kLavaNear = 352, kLavaHigh = 326,
+  kRingHold = 40, kRingLife = 255,
 };
 
 static OwBoss *Fight(void) { return &g_ow.bosses[g_ow.arena - 1]; }
@@ -44,6 +51,8 @@ static bool Is(int k, int state) {
 }
 
 static bool Hall(void) { return (misc_nmito_use_flag & 0xc0) == 0xc0; }
+
+static bool Wendy(void) { return g_ow.arena && Fight()->kind == kOwBossWendy; }
 
 static int Koopaling(void) {  // His slot, or -1. For Lemmy's room see Is().
   for (int k = 0; k < 12; k++)
@@ -95,6 +104,13 @@ void OwArenaEnter(int fight, int zone) {
   g_ow.window_y0 = 0;
   misc_m7_rotation = counter_direction_to_tilt_platform = counter_tilting_platform_phase = 0;
   LoadRoom(kOwBossDefs[b->kind].level, -1);
+  if (Wendy()) {  // The stock room has seven pipes side by side.
+    static const uint16_t kColumns[3][3] = {{0x133, 0x134, kMap16Blank}, {0x09d, 0x09e, 0x130}, {0x133, 0x134, kMap16Blank}};
+    for (int i = 0; i < 3 * 14; i++) {
+      int at = (kPipeTop / 16 + i / 14) * 16 + 1 + i % 14, block = kColumns[i / 14][i % 14 % 3];
+      blocks_map16_table_lo[at] = block, blocks_map16_table_hi[at] = block >> 8;
+    }
+  }
   g_ow.arena_px = player_xpos, g_ow.arena_py = player_ypos;
 }
 
@@ -155,6 +171,18 @@ void OwArenaStep(void) {
       for (int s = 0; s < OwZoneSlots(); s++) b->away[OwZonePlayer(s)] = 0;
     return;
   }
+  if (Wendy())
+    for (int i = 5; i <= 7; i += 2) {  // Her two loose fireballs, one for each lost third: each waits at its wall, then flies.
+      if (b->state != kBossBeaten && OwBossThirds(b) < (i + 1) / 2 - 2) spr_current_status[i] = 0, spr_spriteid[i] = 0;
+      else if (b->state == kBossWalk && spr_spriteid[i] != kLooseFire) {
+        spr_current_status[i] = 8;
+        spr_spriteid[i] = kLooseFire;
+        InitializeNormalSpriteRAMTables(i);
+        spr_decrementing_table1540[i] = kFireWait;
+        spr_xspeed[i] = i == 5 ? 16 : -16, spr_yspeed[i] = 16;
+      }
+      if (spr_decrementing_table1540[i]) SetSprXYPos(i, i == 5 ? 20 : 220, 230);
+    }
   for (int k = 0; k < 12; k++) {
     if (spr_table1570[k]) continue;
     if (b->state == kBossIntro && Is(k, kInPipe)) spr_decrementing_table1540[k] = 48;  // Nobody comes out before the fight is on.
@@ -188,10 +216,12 @@ static bool HallFalls(int k) {
   return spr_table1528[k] && !Fight()->step && (InShell(k) || !spr_decrementing_table1540[k]);
 }
 
+static bool g_ring_hits;  // Only while it does.
+
 int OwArenaTouch(void) {
   const OwBossDef *def = &kOwBossDefs[Fight()->kind];
   int k = spr_current_slotid;
-  return spr_spriteid[k] == kIggyBall || (Hall() && spr_spriteid[k] == kKoopaling && HallFalls(k)) ? def->heavy : def->touch;
+  return g_ring_hits || (Wendy() && spr_spriteid[k] == kLooseFire) || spr_spriteid[k] == kIggyBall || (Hall() && spr_spriteid[k] == kKoopaling && HallFalls(k)) ? def->heavy : def->touch;
 }
 
 // Takes the HP. True when that crosses a third: the stock boss, who counts to three, then takes one of his hits.
@@ -204,6 +234,148 @@ static bool Struck(int k, int slot, int damage, bool bomb) {
     return true;
   }
   if (spr_decrementing_table1540[k] > kDuckFrames) spr_decrementing_table1540[k] = kDuckFrames;
+  return false;
+}
+
+// ---- Wendy. Her pipes are her own; the stock code hurts her, takes her down and sinks her.
+
+static int PipeAt(int i) { return kPipeX + i * kPipeStep; }
+
+static int LavaTop(const OwBoss *b) {
+  int t = b->spot[0], near = b->spot[1] - kTideHigh, warned = t - near + kTideWarning;
+  if (t < kTideFall) return kLavaHigh + (kLavaLow - kLavaHigh) * t / kTideFall;
+  if (t >= near) return IntMax(kLavaHigh, kLavaNear - 2 * (t - near));
+  return warned > 0 ? kLavaLow - (kLavaLow - kLavaNear) * warned / kTideWarning : kLavaLow;
+}
+
+static void Tide(OwBoss *b) {
+  int near = b->spot[1] - kTideHigh;
+  if (b->spot[0] == 0 || !b->spot[1]) b->spot[1] = OwBossThirds(b) > 1 ? 420 : 600;
+  if (!b->spot[1] || (b->spot[0] < kTideFall && !b->attacks)) b->spot[0] = kTideFall;
+  if (b->spot[0] == kTideFall && (b->state != kBossWalk || !OwBossThirds(b))) return;
+  if (++b->spot[0] >= b->spot[1]) b->spot[0] = 0;
+  int warned = b->spot[0] - near + kTideWarning;
+  if (warned >= 0 && warned < kTideWarning && warned % 30 == 0) io_sound_ch3 = 35;
+  if (b->spot[0] == near) io_sound_ch3 = 32;
+}
+
+// The ring rolls over the pipes and through the ledges.
+static int RingBottom(const OwBossShot *s) {
+  int d = abs((s->x - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2);
+  return kPipeTop + IntMax(0, 16 - 2 * (kPipeStep / 2 - d)) - 3 * IntMax(0, s->life - kRingLife + 8);
+}
+
+static void WendyRoom(void) {  // For the loaded player.
+  OwBoss *b = Fight();
+  OwBossShot *ring = &b->shot[0];
+  int player = OwZonePlayer(SmwPlayerCtxLoaded()), x = (int16)player_xpos + 8, feet = (int16)player_ypos + 32, top = LavaTop(b);
+  if (player_current_state) return;
+  if (ring->life && !(ring->hit >> player & 1) && abs(ring->x - x) < 12 && feet > RingBottom(ring) - 13 && feet - 24 < RingBottom(ring)) {
+    ring->hit |= 1 << player;
+    g_ring_hits = true;
+    DamagePlayer_Hurt();
+    g_ring_hits = false;
+  }
+  if (feet <= top + 2 || player_current_state) return;
+  int pipe = PipeAt(IntMax(0, IntMin(kPipes - 1, (x - kPipeX + kPipeStep / 2) / kPipeStep)));
+  OwPlayerBurnt(kFallHp);
+  if (player_current_state) return;
+  player_yspeed = -80;  // Up and onto the nearest pipe.
+  player_xspeed = pipe < x ? -20 : 20;
+  player_in_air_flag = 36;
+}
+
+static void WendyAppears(int k) {
+  OwBoss *b = Fight();
+  uint32_t r = OwHash3(g_ow.seed, b->kind, b->attacks);
+  static const uint8_t kPoses[7] = {0, 1, 2, 3, 4, 6, 7};  // The ones that move at once.
+  int players = 0, pipe = r % kPipes, step = 1 + (r >> 8) % (kPipes - 1), pose = kPoses[(r >> 16) % 7];
+  for (int p = 0; p < 4; p++) players += b->players >> p & 1;
+  for (int i = 0; i < (players > 2 ? 4 : 3); i++) {  // One pipe stays free.
+    int j = i ? i - 1 : k;
+    if (i) {
+      spr_current_status[j] = 8;
+      spr_spriteid[j] = kKoopaling;
+      InitializeNormalSpriteRAMTables(j);
+      spr_table1570[j] = i;
+      spr_table00c2[j] = spr_table00c2[k];
+    }
+    SetSprXYPos(j, PipeAt((pipe + i * step) % kPipes) - 8, kPipeTop + 16);
+    spr_table151c[j] = kRising;
+    spr_table1528[j] = pose;
+    sub_3CDDA(j, 0);
+    spr_decrementing_table1540[j] = kPipeShake + kPipeRise;
+  }
+  b->attacks++;
+  b->target = OwBossNextPlayer(OwBossAlive(b), b->target);
+  io_sound_ch1 = 1;
+}
+
+bool OwArenaWendy(uint8_t k) {
+  if (!Wendy()) return false;
+  OwBoss *b = Fight();
+  OwBossShot *ring = &b->shot[0];
+  int timer = spr_decrementing_table1540[k];
+  if (!spr_table1570[k]) {
+    Tide(b);
+    if (ring->life) ring->x += ring->vx * (1 + (g_ow.clock & 1)), ring->life--;  // 1.5 px.
+    if (ring->x < 24 || ring->x > 232 || b->state != kBossWalk) ring->life = 0;
+    WendyRoom();
+    for (int q = SmwCoopNextSolidPlayer(-1); q >= 0; q = SmwCoopNextSolidPlayer(q)) WendyRoom();
+  }
+  if (spr_table151c[k] == kInPipe) {
+    if (!timer) WendyAppears(k);
+    return true;
+  }
+  if (spr_table151c[k] == kRising) {
+    if (timer > kPipeRise) return true;
+    if (CheckPlayerToNormalSpriteCollision(k) & 1) DamagePlayer_Hurt();
+    spr_yspeed[k] = -8;
+    UpdateNormalSpritePosition_Y(k);
+    if (timer) return true;
+    spr_table151c[k] = kOut;
+    spr_decrementing_table1540[k] = kWendyOut;
+    if (!spr_table1570[k]) b->step = OwBossThirds(b) && b->attacks & 1 && !ring->life;  // She holds up the ring.
+    return true;
+  }
+  if (spr_table151c[k] != kOut) return false;
+  Spr029_KoopaKid_WendyLemmy_CheckMarioStomp(k);
+  if (spr_table151c[k] != kOut) {
+    if (!spr_table1570[k]) b->step = 0;
+    return true;
+  }
+  if (!spr_table1570[k] && b->step && b->open_hits[OwZonePlayer(SmwPlayerCtxLoaded())]) b->step = 0;
+  if (!spr_table1570[k] && b->step && timer == kWendyOut - kRingHold) {
+    *ring = (OwBossShot){GetSprXPos(k) + 8, (int16)player_xpos < (int16)GetSprXPos(k) ? -1 : 1, kRingLife, 0, 0};
+    b->step = 0;
+    io_sound_ch3 = 6;
+  }
+  if (!timer) {
+    Spr029_KoopaKid_WendyLemmy_03CDCF(k);
+    return true;
+  }
+  // Her bow moves at once; the dummies keep still first.
+  bool still = timer > kWendyOut - kDummyStill;
+  sub_3CDDA(k, !still ? timer : spr_table1570[k] || timer & 4 ? 0 : 20);
+  return true;
+}
+
+int OwArenaLava(void) { return Wendy() ? LavaTop(Fight()) : 0; }
+
+int OwArenaRing(int *x) {
+  const OwBoss *b = Fight();
+  int k = 0;
+  *x = b->shot[0].x;
+  if (b->shot[0].life) return RingBottom(&b->shot[0]);
+  while (k < 12 && !(Is(k, kOut) && !spr_table1570[k])) k++;
+  if (k == 12 || !b->step) return 0;
+  *x = GetSprXPos(k) + 8;
+  return GetSprYPos(k);
+}
+
+bool OwArenaShakes(int x) {
+  for (int k = 0; k < 12; k++)
+    if (Is(k, kRising) && spr_decrementing_table1540[k] > kPipeRise && abs(GetSprXPos(k) + 8 - x) < 16) return true;
   return false;
 }
 
@@ -298,7 +470,7 @@ void OwArenaIggy(uint8_t k, int x, int y) {
 bool OwArenaScrolls(void) { return g_ow.arena && Fight()->kind == kOwBossLudwig; }
 
 int OwArenaTarget(uint8_t k) {
-  if (!Hall() || spr_spriteid[k] != kKoopaling || spr_table00c2[k] == kMorton) return -1;
+  if (!(Hall() || Wendy()) || spr_spriteid[k] != kKoopaling || spr_table00c2[k] == kMorton) return -1;
   for (int s = 0; s < OwZoneSlots(); s++)
     if (OwZonePlayer(s) == Fight()->target && !(Fight()->dead >> Fight()->target & 1)) return s;
   return -1;
@@ -410,15 +582,20 @@ bool OwArenaLudwig(uint8_t k) {
     if (!--b->step) spr_decrementing_table1540[k] = 255;
     return true;
   }
-  int was = spr_table1528[k], timer = spr_decrementing_table1540[k];
+  int was = spr_table1528[k], timer = spr_decrementing_table1540[k], x = (int16)GetSprXPos(k);
+  int left = IntMax(kHallLeft, mirror_current_layer1_xpos + 24), right = IntMin(kHallRight, mirror_current_layer1_xpos + 232);
+  if (was == kFire && timer && (x < left - 16 || x > right + 16)) {  // The players' view has left him: he doesn't fire out of nowhere.
+    spr_decrementing_table1540[k]++;
+    return true;
+  }
   if (was == kSpin && !timer && spr_table1570[k]) {  // The spin after the leap ends the round.
     spr_table1570[k] = spr_table1528[k] = kFire;
     spr_decrementing_table1540[k] = 255;
   } else {
     Spr029_KoopaKid_MortonRoyLudwig_ProcessLudwigsAttacks(k);
   }
-  int x = (int16)GetSprXPos(k), in = IntMax(kHallLeft, IntMin(kHallRight, x));
-  if (in != x) SetSprXPos(k, in), spr_xspeed[k] = 0;
+  int to = (int16)GetSprXPos(k);  // Nor does he leave it himself.
+  if (to < x ? to < left : to > x && to > right) SetSprXPos(k, x), spr_xspeed[k] = 0;
   if (was == kFire && spr_table1626[k] && timer == 64 + 46)  // The third of the four.
     for (int i = 0; i < 5; i++)
       if (spr_spriteid[i] == kLudwigFire && spr_decrementing_table1540[i] == 48)
@@ -525,6 +702,7 @@ bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int
     int sx = (int16)(ci.r4 | ci.r10 << 8), sy = (int16)(ci.r5 | ci.r11 << 8);
     if (sx >= x + w || sx + ci.r6 <= x || sy >= y + h || sy + ci.r7 <= y) continue;
     touched = true;
+    if (Wendy() && item == kOwItemFlower) damage = IntMax(1, damage / 2);  // Fire doesn't impress her.
     if (spr_table1570[k] || Struck(k, slot, damage, item == kOwItemBomb))
       Spr029_KoopaKid_WendyLemmy_Struck(k);
   }

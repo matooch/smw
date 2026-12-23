@@ -181,7 +181,7 @@ static void BossRoom(void) {
   OwBossTestRoom(kOwBossBramblebrow, &(OwArena){x + 10, x + 37, x + 9, x + 38, x - 3, x + 9, x, y, 8});
 }
 
-// SMW_OW_ARENA=lemmy, iggy, morton, ludwig or roy (debug, tickets 084b and 084d to 084f): a lantern room and a gate to that boss's room at the start, open to the world on the left.
+// SMW_OW_ARENA=lemmy, iggy, morton, ludwig, roy or wendy (debug, tickets 084b and 084d to 084g): a lantern room and a gate to that boss's room at the start, open to the world on the left.
 static void ArenaRoom(int kind) {
   int x = g_ow.spawn_x, y = OwStartY0(g_ow.seed, x) + 16;
   char spec[80];
@@ -381,7 +381,7 @@ void OwBoot(void) {
   if (getenv("SMW_OW_BOSS") && atoi(getenv("SMW_OW_BOSS"))) BossRoom();
   const char *arena = getenv("SMW_OW_ARENA");
   if (arena) ArenaRoom(!strcmp(arena, "iggy") ? kOwBossIggy : !strcmp(arena, "morton") ? kOwBossMorton :
-                       !strcmp(arena, "ludwig") ? kOwBossLudwig : !strcmp(arena, "roy") ? kOwBossRoy : kOwBossLemmy);
+                       !strcmp(arena, "ludwig") ? kOwBossLudwig : !strcmp(arena, "roy") ? kOwBossRoy : !strcmp(arena, "wendy") ? kOwBossWendy : kOwBossLemmy);
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);
@@ -560,6 +560,9 @@ static bool OwHurtLog(void) {
 static void Hurt(int damage, bool lava);
 void OwPlayerHurt(int damage) {
   Hurt(damage, false);
+}
+void OwPlayerBurnt(int damage) {
+  Hurt(g_ow.farm.meals[OwZonePlayer(SmwPlayerCtxLoaded())].frost ? damage / 2 : damage, true);
 }
 
 static void Hurt(int damage, bool lava) {
@@ -950,7 +953,7 @@ void OwPlayerInput(int p) {
     OwPlayerHurt(blow);
   // Lava bypasses armor and burns twice a second.
   if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + 28) >> 4) == kOwLava && !timer_player_hurt) {
-    Hurt(g_ow.farm.meals[OwZonePlayer(p)].frost ? 1 : 2, true);
+    OwPlayerBurnt(2);
     if (timer_player_hurt)
       timer_player_hurt = 30;
   }

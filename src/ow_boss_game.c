@@ -489,7 +489,38 @@ static void DrawBody(const Line *l, const OwBoss *b, int i, int ox, int oy) {
     Art(l, x - o->dir * (w / 2 + 6 + t % 8 * 2) - 8, bottom - 10 - t % 8, kPuff, 8, 5, 2, flip);
 }
 
+static const char *const kRing[] = {  // Hers.
+  "....######....", "..##YYYYYY##..", ".#YYwwYYYYyY#.", ".#Yw######yY#.", "#YYw#....#yYY#", "#YY#......#yY#", "#YY#......#yY#",
+  "#YY#......#yY#", "#YY#......#yY#", "#YYy#....#yyY#", ".#YY######yY#.", ".#YYYYYYyyyY#.", "..##YYYYYY##..", "....######....",
+};
+
+static uint32_t LavaRgb(Ppu *ppu, int x, int y) {  // The room's own: block 4 is its top, 5 the rest.
+  int t = Lm_GetMap16RomAddr(y < 16 ? 4 : 5)[(x & 8) >> 2 | (y & 8) >> 3], s = t & 0x4000 ? x & 7 : 7 - (x & 7);
+  const uint16_t *c = &ppu->vram[(PPU_bgTileAdr(ppu, 0) + (t & 0x3ff) * 16 + (t & 0x8000 ? 7 - (y & 7) : y & 7)) & 0x7fff];
+  int i = (c[0] >> s & 1) | (c[0] >> (s + 8) & 1) << 1 | (c[8] >> s & 1) << 2 | (c[8] >> (s + 8) & 1) << 3;
+  if (!i) return 0;
+  uint32_t v = ppu->cgram[(t >> 10 & 7) * 16 + i];
+  return 1u << 24 | (v & 31) << 19 | (v >> 5 & 31) << 11 | (v >> 10 & 31) << 3;
+}
+
+static void WendyLine(const Line *l) {
+  int lava = OwArenaLava(), x, ring = OwArenaRing(&x);
+  for (int p = 32; p < 256; p += 48)  // A pipe that shakes: its part of the picture, a pixel to the side.
+    if (l->y >= 320 && l->y < 368 && OwArenaShakes(p)) {
+      int d = g_ow.clock & 2 ? 1 : -1;
+      memmove(l->out + p - 16 + d, l->out + p - 16, 32 * sizeof(*l->out));
+    }
+  if (ring) Art(l, x - 7, ring - 14, kRing, 14, 14, 1, g_ow.clock & 8);
+  for (int i = 16; i < 240 && l->y >= lava && lava < 400; i++) {
+    uint32_t rgb = LavaRgb(l->ppu, i, l->y - lava);
+    if (rgb) Dot(l, i, rgb & 0xffffff);
+  }
+  if (lava < 400)  // Bubbles.
+    for (int i = 0; i < 7; i++) Art(l, 24 + i * 31 + (i * 13 & 7), lava - (g_ow.clock / 2 + i * 9) % 24, kChip, 4, 4, 1, i & 1);
+}
+
 bool OwBossDrawn(void) {
+  if (g_ow.arena && OwArenaLava()) return true;
   for (int i = 0; i < kOwBossSlots; i++)
     if (g_ow.bosses[i].kind && g_ow.bosses[i].state != kBossCountdown && !kOwBossDefs[g_ow.bosses[i].kind].level) return true;
   return false;
@@ -498,6 +529,7 @@ bool OwBossDrawn(void) {
 void OwBossDrawLine(Ppu *ppu, uint32_t *line, int y) {
   int cam = (int16)mirror_current_layer1_xpos;
   Line l = {ppu, line, y + (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y)};
+  if (g_ow.arena && OwArenaLava()) WendyLine(&l);
   for (int i = 0; i < kOwBossSlots; i++) {
     const OwBoss *b = &g_ow.bosses[i];
     int64_t left = ((int64_t)b->arena.x0 - g_ow.window_x0) * 16 - cam;
