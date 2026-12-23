@@ -221,6 +221,6 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 168 | [Star wells](168-star-wells.md) | 144, 086c | accepted, merged |
 | 169 | [Villagers know the story](169-villagers-know-the-story.md) | 160, 166 | accepted, merged |
 | 170 | [Friends fight beside you in raids](170-friends-in-raids.md) | 160, 166 | accepted, merged |
-| 171a | [Raise a Yoshi and ride it](171a-yoshi-raise-and-ride.md) | 160, 162, 163 | Opus running |
+| 171a | [Raise a Yoshi and ride it](171a-yoshi-raise-and-ride.md) | 160, 162, 163 | accepted, merged |
 | 172 | [The world map](172-world-map.md) | 145, 168 | accepted, merged |
 | 150 | [Plants for every biome](150-biome-plants.md) | 144, 147, 162 | accepted, merged |

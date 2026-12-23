@@ -1,6 +1,6 @@
 # 171a — Raise a Yoshi and ride it
 
-Phase: 6 · Depends on: 160, 162, 163 · Branch: ow/171a-yoshi (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 6 · Depends on: 160, 162, 163 · Branch: ow/171a-yoshi (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [FARMING.md](../FARMING.md) section 4, [F7](../spikes/F7-yoshi.md) (approach B and its five steps; the code there wasn't merged),
 [BALANCE.md](../BALANCE.md) 3.1 (nest, trough, fence).
