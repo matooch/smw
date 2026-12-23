@@ -1,6 +1,6 @@
 # 087e — Stronghold 7, Magma citadel: rooms 1-6
 
-Phase: 7 · Depends on: 087c · Branch: ow/087e-magma-citadel (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 087c · Branch: ow/087e-magma-citadel (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [STRONGHOLDS.md](../STRONGHOLDS.md) sections 2-4, 6 and 7 (Stronghold 7), [BIOME_SHEETS.md](../BIOME_SHEETS.md) (lava cave),
 [BALANCE.md](../BALANCE.md) for enemies. Pattern: [087c](087c-ruined-fortress.md).
