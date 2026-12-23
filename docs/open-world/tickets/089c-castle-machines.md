@@ -1,6 +1,6 @@
 # 089c — Bowser's castle, section II: Machines
 
-Phase: 7 · Depends on: 089b · Branch: ow/089c-castle-machines (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 089b · Branch: ow/089c-castle-machines (from ow/int-1222) · Status: done · Owner: Opus
 
 Design: [STRONGHOLDS.md](../STRONGHOLDS.md) sections 2-4 and 8 (section II), [BOSSES.md](../BOSSES.md) section 11.5 (Reznor),
 [BALANCE.md](../BALANCE.md) sections 4-6. Pattern: [089b](089b-castle-halls.md) and the room files of strongholds 4-6. Next: 089d Climb, then
@@ -33,3 +33,7 @@ Part 2, **Reznor's bridge**, between Two teams and the lantern hall:
 - [ ] Reznor beaten with stomps and hits from below only, and with the nova sword; the win rate and hearts lost over several runs of each.
 - [ ] Quit and load in each room, in the fight and after it. Worlds saved after 089b load with everything in place. Self-check: 0 mismatches.
 - [ ] Strongholds 1-7, script 190 and script 200 still pass. Frames of every room viewed, by one and by two players.
+
+## Result
+Done: rooms 8-12, protocol 69, world file 35 (`story.minis` bit 1 = Reznor beaten). Scripts 204-210. Reznor is his own fight in
+`src/ow_reznor.c`. Open: from below he looks easy (8 of 8), with a sword hard once the bridge is gone (6 of 10); not played by hand or by four.

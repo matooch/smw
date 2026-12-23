@@ -183,8 +183,8 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 088 | Ghost houses and side strongholds (optional, puzzle-first, rewards) | 083, 084 | content — to write |
 | 089a | [Bowser's castle: the way down, the great gate, Larry](089a-great-gate.md) | 087f, 084i | done |
 | 089b | [Bowser's castle, section I: Halls](089b-castle-halls.md) | 089a | done |
-| 089c | [Bowser's castle, section II: Machines, Reznor](089c-castle-machines.md) | 089b | Opus running |
-| 089d | Bowser's castle, section III: Climb; then the roof and the ending | 089c | content — to write |
+| 089c | [Bowser's castle, section II: Machines, Reznor](089c-castle-machines.md) | 089b | done |
+| 089d | [Bowser's castle, section III: Climb; the roof and the ending](089d-castle-climb.md) | 089c | Opus running |
 | 090 | Art requests: castle stone, puzzle blocks, doors, key icons | — | art (TILESET_PIPELINE §9) — to write |
 
 ## World gaps and PC controls (2026-12-22)
