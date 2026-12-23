@@ -165,7 +165,8 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 084d | [Iggy's tilting platform, and the end of Spore keep](084d-iggy.md) | 084b, 086a | accepted, merged |
 | 084e | [Morton's hall, and the end of the Sunken fort](084e-morton.md) | 084d, 086b | accepted, merged |
 | 084f | [Ludwig and Roy in their halls](084f-ludwig-and-roy.md) | 084e | accepted, merged |
-| 084g | [Wendy in her lava room](084g-wendy.md) | 084f | Opus running |
+| 084g | [Wendy in her lava room](084g-wendy.md) | 084f | accepted, merged |
+| 084h | [Larry on the drawbridge](084h-larry.md) | 084g | Opus running |
 | 086a | [Stronghold 2, Spore keep: rooms 1-7](086a-spore-keep.md) | 085 | accepted, merged |
 | 086b | [Stronghold 3, Sunken fort: rooms 1-7](086b-sunken-fort.md) | 086a, 144 | accepted, merged |
 | 086c | [Stronghold 4, Cloud tower: floors 1-7](086c-cloud-tower.md) | 086b | accepted, merged |

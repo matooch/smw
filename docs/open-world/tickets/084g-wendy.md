@@ -1,6 +1,6 @@
 # 084g — Wendy in her lava room
 
-Phase: 7 · Depends on: 084f · Branch: ow/084g-wendy (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 084f · Branch: ow/084g-wendy (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [BOSSES.md](../BOSSES.md) sections 1, 5 and 8, [SCRIPT.md](../SCRIPT.md) (her lines), [BALANCE.md](../BALANCE.md) 4.4 (HP).
 
