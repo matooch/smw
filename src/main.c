@@ -1370,7 +1370,7 @@ static uint32 OwFortScript(int script) {
     done = OwStoryBossBeaten(script < 74 ? 1 : script < 84 ? 2 : script < 95 ? 3 : 4) && !g_ow.bosses[0].kind && !g_ow.arena;
     break;
   }
-  if (script == 99 && air && t % 16 == 0 && s.op != 'p') pad |= kPadPlace;
+  if (script == 99 && air && t % 16 == 0 && s.op != 'p' && m->room != 4) pad |= kPadPlace;
   if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && t == 900 && ++stuck)) {
     printf("ow fort script f%u step %u (%c %d) %s: room %d, %d.%d,%d\n", g_ow.clock, at, s.op, s.n, done ? "done" : "STUCK", m->room, m->x >> 4, m->x & 15, (m->y + 31) >> 4);
     fflush(stdout);
