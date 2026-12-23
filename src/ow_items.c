@@ -9,7 +9,7 @@
 #include "ow_world.h"
 
 enum { SOFT = 1, WOOD = 2, STONE = 4, PICK = SOFT | STONE, ROCK = 8 };  // ROCK: needs a pick to be worth digging.
-#define DIG(type, mask) { kToolDig, type, 16, 12, 0, 0, mask }
+#define DIG(type, mask) { kToolDig, type, 16, 9, 0, 0, mask }
 
 // The row for ids with no item: empty name, nothing stackable, no colors, nothing drawable.
 static const OwItemDef kNone = { "", kKindNone, 0, 0, 0, 0, 0, 0, 0 };
@@ -51,10 +51,10 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [33] = { "IRON BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffb0b8c0u, 0xff707880u },
   [34] = { "SILVER BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffe0e8f0u, 0xffa0a8b0u },
   [35] = { "GOLD BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffe8c030u, 0xffa88010u },
-  [36] = { "COPPER SWORD", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u, { kToolMelee, kDigNone, 18, 12, 1, 32, 0 } },
-  [37] = { "IRON SWORD", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u, { kToolMelee, kDigNone, 18, 12, 2, 32, 0 } },
-  [38] = { "SILVER SWORD", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u, { kToolMelee, kDigNone, 18, 12, 3, 32, 0 } },
-  [39] = { "GOLD SWORD", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u, { kToolMelee, kDigNone, 18, 12, 4, 32, 0 } },
+  [36] = { "COPPER SWORD", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u, { kToolMelee, kDigNone, 18, 9, 1, 32, 0 } },
+  [37] = { "IRON SWORD", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u, { kToolMelee, kDigNone, 18, 9, 2, 32, 0 } },
+  [38] = { "SILVER SWORD", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u, { kToolMelee, kDigNone, 18, 9, 3, 32, 0 } },
+  [39] = { "GOLD SWORD", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u, { kToolMelee, kDigNone, 18, 9, 4, 32, 0 } },
   [40] = { "COP. SHOVEL", kKindTool, 1, 0, 0, 1, 0, 0xffd08040u, 0xff604020u, DIG(kDigShovel, SOFT) },
   [41] = { "IRON SHOVEL", kKindTool, 1, 0, 0, 2, 0, 0xffb0b8c0u, 0xff606870u, DIG(kDigShovel, SOFT) },
   [42] = { "SIL. SHOVEL", kKindTool, 1, 0, 0, 3, 0, 0xffe0e8f0u, 0xff909aa4u, DIG(kDigShovel, SOFT) },
@@ -85,7 +85,7 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [69] = { "KEY 6", kKindKey, 1, 0, 0, 0, 0, 0xff91aaffu, 0xff493421u },
   [70] = { "KEY 7", kKindKey, 1, 0, 0, 0, 0, 0xffef93edu, 0xff493421u },
   [71] = { "NOVA BAR", kKindMaterial, 99, 0, 0, 0, 0, 0xffc08affu, 0xff463653u },
-  [72] = { "NOVA SWORD", kKindTool, 1, 0, 0, 5, 0, 0xffc08affu, 0xff463653u, { kToolMelee, kDigNone, 32, 18, 8, 32, 0 } },
+  [72] = { "NOVA SWORD", kKindTool, 1, 0, 0, 5, 0, 0xffc08affu, 0xff463653u, { kToolMelee, kDigNone, 32, 13, 8, 32, 0 } },
   [73] = { "NOVA SHOVEL", kKindTool, 1, 0, 0, 5, 0, 0xffc08affu, 0xff463653u, DIG(kDigShovel, SOFT) },
   [74] = { "NOVA AXE", kKindTool, 1, 0, 0, 5, 0, 0xffc08affu, 0xff463653u, DIG(kDigAxe, WOOD) },
   [75] = { "NOVA PICK", kKindTool, 1, 0, 0, 5, 0, 0xffc08affu, 0xff463653u, DIG(kDigPick, PICK) },

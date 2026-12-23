@@ -1,4 +1,5 @@
 // Open-world hotbar HUD (ticket 016). Not part of the ROM-free unit tests: it uses the menu's font and g_ow.
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -347,12 +348,12 @@ static void Icon(const Canvas *c, int x, int y, int item, bool dim) {
 }
 
 // Rotate around the grip at (3,12). Inverse sampling keeps the blade solid
-// between poses. Cosine and sine are in units of 1/256.
-static void HeldTool(const Canvas *c, int item, int x, int y, int dir, int phase) {
-  static const int16_t turn[][2] = {{222,-128}, {250,-53}, {253,36}, {228,116}, {165,196}, {75,245}};
-  int a = turn[phase][0], b = turn[phase][1];
+// between poses. Cosine and sine are in units of 1/256. t runs from 0 to 1.
+static void HeldTool(const Canvas *c, int item, int x, int y, int dir, float t) {
+  float left = 1 - t, angle = -0.87f + 2.14f * (1 - left * left * left);  // Whips down from -50 degrees and settles at 73.
+  int a = (int)(256 * cosf(angle)), b = (int)(256 * sinf(angle));
   for (int dy = -18; dy <= 18; dy++)
-    for (int dx = -6; dx <= 18; dx++) {
+    for (int dx = -14; dx <= 18; dx++) {
       int u = 3 * 256 + 128 + a * dx + b * dy;
       int v = 12 * 256 + 128 - b * dx + a * dy;
       if ((unsigned)u >= 16 * 256 || (unsigned)v >= 16 * 256) continue;
@@ -1660,12 +1661,12 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
   if (OwToolSwingActive(p)) {
     const OwSwing *swing = &g_ow.swing[p];
     const OwItemDef *item = OwItem(swing->item);
-    int phase = 6 * (item->tool.swing_frames - swing->left) / item->tool.swing_frames;
+    int last = item->tool.swing_frames - 1;
     OwToolRect box = OwToolHitBox(p);
     int dir = (swing->side ? swing->side == 2 : *SmwPlayerCtxByte(p, &player_facing_direction) & 1) ? 1 : -1;
     int x = box.x + (dir < 0 ? box.w : 0) - (int16)mirror_current_layer1_xpos;
     int y = box.y + box.h / 2 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
-    HeldTool(&world, swing->item, x, y, dir, phase);
+    HeldTool(&world, swing->item, x, y, dir, (float)(last + 1 - swing->left) / last);
   }
   int tx, ty;
   bool reachable = OwPlaceTarget(p, &tx, &ty);
