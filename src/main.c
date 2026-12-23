@@ -1393,7 +1393,7 @@ static bool OwScriptPad(uint32 *pad) {
   bool mouse = getenv("SMW_OW_MOUSE") != NULL;  // Scripts 18 and 27: the lists by mouse.
   if (script == 34 || script == 35)  // SMW_OW_BOSS=1: win with stomps only; 35 loses the first fight on purpose.
     return OwBossScript(script, pad);
-  if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83) || (script >= 100 && script <= 104))  // SMW_OW_ARENA; see OwArenaScript.
+  if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83) || (script >= 100 && script <= 105))  // SMW_OW_ARENA; see OwArenaScript.
     return OwArenaScript(script, tick, pad);
   if (script == 97 || script == 98) {
     *pad = OwJarScript(script == 98);

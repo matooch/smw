@@ -23,7 +23,7 @@ enum {
   // The zone's window, far from everything: the fights, villages and strongholds of the world are out of its reach.
   kFarColumn = 0x07000000, kFarStep = 1024,
   kKoopaling = 0x29,  // Lemmy or Wendy, and their dummies (spr_table1570 set). spr_table151c:
-  kInPipe = 0, kRising = 1, kOut = 2,
+  kInPipe = 0, kRising = 1, kOut = 2, kDucking = 3, kHurt = 4,
   kDuckFrames = 24, kFallHp = 4,
   // Iggy: the ends of the platform, and his way back up. Hanging, then up, then a run inwards at 1 px a frame.
   kEdgeLeft = 0x20, kEdgeRight = 0xd8, kEdgeHalf = (kEdgeRight - kEdgeLeft) / 2,
@@ -41,7 +41,7 @@ enum {
   kPipeShake = 20, kPipeRise = 80, kWendyOut = 48, kDummyStill = 12, kLooseFire = 0xb6, kFireWait = 48,
   // The tide, in the order of its frames: it falls, lies still, rises to just below the ledges, and covers them.
   kTideFall = 40, kTideWarning = 90, kTideHigh = 120, kLavaLow = 400, kLavaNear = 352, kLavaHigh = 326,
-  kRingHold = 40, kRingLife = 255,
+  kRingHold = 40, kRingLife = 255, kRingLeaves = 12,
 };
 
 static OwBoss *Fight(void) { return &g_ow.bosses[g_ow.arena - 1]; }
@@ -172,8 +172,8 @@ void OwArenaStep(void) {
     return;
   }
   if (Wendy())
-    for (int i = 5; i <= 7; i += 2) {  // Her two loose fireballs, one for each lost third: each waits at its wall, then flies.
-      if (b->state != kBossBeaten && OwBossThirds(b) < (i + 1) / 2 - 2) spr_current_status[i] = 0, spr_spriteid[i] = 0;
+    for (int i = 5; i <= 7; i += 2) {  // The last third's two loose fireballs: each waits at its wall, then flies.
+      if (b->state != kBossBeaten && OwBossThirds(b) < 2) spr_current_status[i] = 0, spr_spriteid[i] = 0;
       else if (b->state == kBossWalk && spr_spriteid[i] != kLooseFire) {
         spr_current_status[i] = 8;
         spr_spriteid[i] = kLooseFire;
@@ -252,6 +252,11 @@ static void Tide(OwBoss *b) {
   int near = b->spot[1] - kTideHigh;
   if (b->spot[0] == 0 || !b->spot[1]) b->spot[1] = OwBossThirds(b) > 1 ? 420 : 600;
   if (!b->spot[1] || (b->spot[0] < kTideFall && !b->attacks)) b->spot[0] = kTideFall;
+  if (b->state == kBossBeaten && b->spot[0] > kTideFall) {  // It goes with her.
+    if (b->spot[0] >= near) b->spot[0] = 0;
+    else b->spot[0]--;
+    return;
+  }
   if (b->spot[0] == kTideFall && (b->state != kBossWalk || !OwBossThirds(b))) return;
   if (++b->spot[0] >= b->spot[1]) b->spot[0] = 0;
   int warned = b->spot[0] - near + kTideWarning;
@@ -269,8 +274,8 @@ static void WendyRoom(void) {  // For the loaded player.
   OwBoss *b = Fight();
   OwBossShot *ring = &b->shot[0];
   int player = OwZonePlayer(SmwPlayerCtxLoaded()), x = (int16)player_xpos + 8, feet = (int16)player_ypos + 32, top = LavaTop(b);
-  if (player_current_state) return;
-  if (ring->life && !(ring->hit >> player & 1) && abs(ring->x - x) < 12 && feet > RingBottom(ring) - 13 && feet - 24 < RingBottom(ring)) {
+  if (player_current_state || b->state == kBossBeaten) return;
+  if (ring->life && ring->life < kRingLife - kRingLeaves && !(ring->hit >> player & 1) && abs(ring->x - x) < 12 && feet > RingBottom(ring) - 13 && feet - 24 < RingBottom(ring)) {
     ring->hit |= 1 << player;
     g_ring_hits = true;
     DamagePlayer_Hurt();
@@ -320,6 +325,14 @@ bool OwArenaWendy(uint8_t k) {
     Tide(b);
     if (ring->life) ring->x += ring->vx * (1 + (g_ow.clock & 1)), ring->life--;  // 1.5 px.
     if (ring->x < 24 || ring->x > 232 || b->state != kBossWalk) ring->life = 0;
+    if (b->step && spr_table151c[k] >= kHurt) b->step = 0;  // She drops it.
+    if (b->step && ++b->step > kRingHold) {  // Even on her way down, so the warning always lasts as long.
+      int x = GetSprXPos(k), to = OwArenaTarget(k);
+      bool left = (int16)*(uint16 *)SmwPlayerCtxByte(to < 0 ? 0 : to, &player_xpos) < x;
+      *ring = (OwBossShot){x + 8, left ? -1 : 1, kRingLife, 0, 0};
+      b->step = 0;
+      io_sound_ch3 = 6;
+    }
     WendyRoom();
     for (int q = SmwCoopNextSolidPlayer(-1); q >= 0; q = SmwCoopNextSolidPlayer(q)) WendyRoom();
   }
@@ -340,16 +353,7 @@ bool OwArenaWendy(uint8_t k) {
   }
   if (spr_table151c[k] != kOut) return false;
   Spr029_KoopaKid_WendyLemmy_CheckMarioStomp(k);
-  if (spr_table151c[k] != kOut) {
-    if (!spr_table1570[k]) b->step = 0;
-    return true;
-  }
-  if (!spr_table1570[k] && b->step && b->open_hits[OwZonePlayer(SmwPlayerCtxLoaded())]) b->step = 0;
-  if (!spr_table1570[k] && b->step && timer == kWendyOut - kRingHold) {
-    *ring = (OwBossShot){GetSprXPos(k) + 8, (int16)player_xpos < (int16)GetSprXPos(k) ? -1 : 1, kRingLife, 0, 0};
-    b->step = 0;
-    io_sound_ch3 = 6;
-  }
+  if (spr_table151c[k] != kOut) return true;
   if (!timer) {
     Spr029_KoopaKid_WendyLemmy_03CDCF(k);
     return true;
@@ -367,7 +371,7 @@ int OwArenaRing(int *x) {
   int k = 0;
   *x = b->shot[0].x;
   if (b->shot[0].life) return RingBottom(&b->shot[0]);
-  while (k < 12 && !(Is(k, kOut) && !spr_table1570[k])) k++;
+  while (k < 12 && !((Is(k, kOut) || Is(k, kDucking)) && !spr_table1570[k])) k++;
   if (k == 12 || !b->step) return 0;
   *x = GetSprXPos(k) + 8;
   return GetSprYPos(k);
@@ -695,6 +699,7 @@ bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int
     Pushed(k, slot, false);
     return true;
   }
+  if (Wendy() && item == kOwItemFlower) damage = IntMax(1, damage / 2);  // Fire doesn't impress her.
   for (int k = 0; k < 12; k++) {
     CollInfo ci;
     if (!Is(k, kOut)) continue;
@@ -702,7 +707,6 @@ bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int
     int sx = (int16)(ci.r4 | ci.r10 << 8), sy = (int16)(ci.r5 | ci.r11 << 8);
     if (sx >= x + w || sx + ci.r6 <= x || sy >= y + h || sy + ci.r7 <= y) continue;
     touched = true;
-    if (Wendy() && item == kOwItemFlower) damage = IntMax(1, damage / 2);  // Fire doesn't impress her.
     if (spr_table1570[k] || Struck(k, slot, damage, item == kOwItemBomb))
       Spr029_KoopaKid_WendyLemmy_Struck(k);
   }
@@ -795,12 +799,94 @@ static uint32_t HallPad(int x, int y, bool air, unsigned tick, int reach, bool p
 // outside meanwhile. 73: go in, fight for 10 seconds, leave with "go home". 76-79: the same with SMW_OW_ARENA=iggy;
 // 78 with SMW_OW_EQUIP=133 puts the bounce cap down and jumps on it. 80-83: SMW_OW_ARENA=morton. 100-103: SMW_OW_ARENA=ludwig or roy; 104: 100 with stomps only. 74, 75, 84, 85: only
 // the fight, for OwFortScript.
+static bool PipesBlock(int taken, int x, int to) {
+  for (int i = 0; i < kPipes; i++)
+    if ((taken >> i & 1) && abs(PipeAt(i) - x) > 18 && (PipeAt(i) - x) * (PipeAt(i) - to) < 0) return true;
+  return false;
+}
+
+static bool FireComes(int x, int y) {  // To someone standing here, in the next 28 frames.
+  for (int i = 5; i <= 7; i += 2)
+    for (int t = 0; spr_current_status[i] == 8 && spr_spriteid[i] == kLooseFire && t <= 28; t += 4) {
+      int fx = GetSprXPos(i) + 8 + (int8)spr_xspeed[i] * t / 16, fy = GetSprYPos(i) + 16 + (int8)spr_yspeed[i] * t / 16;
+      if (fy > kPipeTop) fy = 2 * kPipeTop - fy;
+      if (abs(fx - x) < 18 && fy > y - 34) return true;
+    }
+  return false;
+}
+
+// Wendy's: stays on pipes nobody comes out of, and strikes from the ledge or pipe beside her.
+static uint32_t WendyPad(int slot, int x, int y, bool air, unsigned tick, int reach, bool power, bool camps) {
+  enum { kRight = 0x80, kLeft = 0x40, kJump = 1 };
+  static int held;
+  const OwBoss *b = Fight();
+  int k = -1, taken = 0, to = x, best = 999, ring_x;
+  bool jump = false, wet = OwArenaLava() < 372, near = false;
+  uint32_t pad = 0;
+  for (int i = 0; i < 12; i++) {
+    if (spr_current_status[i] != 8 || spr_spriteid[i] != kKoopaling) continue;
+    if (!spr_table1570[i]) k = i;
+    if (spr_table151c[i] == kRising || spr_table151c[i] == kOut) taken |= 1 << (GetSprXPos(i) + 8 - kPipeX) / kPipeStep;
+  }
+  if (k < 0) return 0;
+  int state = spr_table151c[k], bx = GetSprXPos(k) + 8, by = GetSprYPos(k) + 8, home = (bx - kPipeX) / kPipeStep;
+  bool ready = (state == kRising || state == kOut) && !b->open_hits[OwZonePlayer(slot)];
+  if (camps) {  // Never leaves its pipe, and strikes whoever is beside it.
+    to = PipeAt(2);
+    if (ready && state == kOut && abs(bx - x) < 60) pad = tick % 8 == 2 ? kPadBreak : bx < x ? kLeft : kRight;
+  } else if (ready) {
+    for (int side = -1; side <= 1; side += 2) {
+      int beside = home + side;
+      if (beside < 0 || beside >= kPipes) continue;
+      bool pipe = !(taken >> beside & 1);
+      if ((wet || reach > 40) && !pipe) continue;
+      int at = bx + side * (reach > 40 ? 58 : wet ? 38 : 24);
+      if ((state == kOut || spr_decrementing_table1540[k] < 85) && PipesBlock(taken, x, at)) continue;  // Earlier there's time to pass.
+      if (abs(at - x) < best) best = abs(at - x), to = at, near = true;
+    }
+    if (near && state == kOut && reach && best < 7) {
+      if (tick % 8 == 2 && (reach > 40 ? !air : y < by + 26)) pad = power ? kPadPower : kPadBreak;
+      else if (tick % 8 == 0) pad = bx < x ? kLeft : kRight;  // Only to face her.
+      to = x;
+      jump = reach < 40 && y > by + 14;  // A ledge is too low to reach over the pipe's rim.
+    } else if (near && state == kOut && !reach) {
+      bool above = y < by - 14;
+      if (air) to = above ? bx : to, jump = !above || (int8)*SmwPlayerCtxByte(slot, &player_yspeed) < 0;
+      else jump = best < 7;
+    }
+  }
+  if (!camps && !near)
+    for (int i = 0; i < 2 * kPipes - 1; i++) {  // Pipes, and the ledges between them.
+      int at = kPipeX + i * kPipeStep / 2, far = abs(at - x) + (PipesBlock(taken, x, at) ? 200 : 0) + (i & 1 ? 100 : 0) + (FireComes(at, y) ? 60 : 0);
+      if (!(i & 1 ? wet : taken >> i / 2 & 1) && far < best) best = far, to = at;
+    }
+  if (!camps && !air && !jump && !pad && FireComes(x, y)) {
+    int off = 0;
+    for (int d = 4; d <= 28 && !off; d += 4)
+      for (int side = -1; side <= 1; side += 2)
+        if (!FireComes(x + side * d, y) && (!wet || abs((x + side * d - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2) < 11)) off = side * d;
+    if (off) to = x + off + (off > 0 ? 4 : -4);
+    else jump = true;
+  }
+  if (!air && !jump && !pad && abs(to - x) > 6) {  // Up from a ledge, or over it while the lava is there.
+    int edge = abs((x - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2);
+    jump = y > kPipeTop + 4 || (wet && edge > 9);
+  }
+  if (b->shot[0].life && OwArenaRing(&ring_x) && !air && abs(ring_x - x) < 26 && (ring_x - x) * b->shot[0].vx <= 0) jump = true;
+  held = jump ? air || held < 4 ? held + 1 : 0 : 0;  // A fresh press that lasts.
+  if (held) pad |= kJump;
+  if (!pad || !(pad & (kLeft | kRight))) pad |= to < x - 3 ? kLeft : to > x + 3 ? kRight : 0;
+  return pad;
+}
+
 bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   enum { kRight = 0x80, kLeft = 0x40, kRun = 2, kJump = 1 };
   static int fights, was = -1;
   static unsigned in_room;
   static bool held;
   *pad = 0;
+  bool camps = script == 105;
+  if (camps) script = 70;
   script -= script == 104 ? 0 : script >= 100 ? 30 : script >= 80 ? 10 : script >= 76 ? 6 : 0;
   const OwArena *room = OwBossTestArena();
   if (!g_ow.booted || misc_game_mode != 20 || (!room->height && !g_ow.arena) || g_ow.clock < 200) return true;
@@ -836,6 +922,11 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
     if (Hall()) {
       int item = OwInvSelectedItem(&g_ow.inv[slot]);
       *pad = HallPad(x, y, air, tick, item == kOwItemHammer || item == kOwItemBoomerang ? 62 : blade || power ? 28 : 0, power);
+      return true;
+    }
+    if (Wendy()) {
+      int item = OwInvSelectedItem(&g_ow.inv[slot]);
+      *pad = WendyPad(slot, x, y, air, tick, item == kOwItemHammer || item == kOwItemBoomerang ? 62 : blade || power ? 28 : 0, power, camps);
       return true;
     }
     if (OwArenaTilts()) {
