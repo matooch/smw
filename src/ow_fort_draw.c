@@ -847,7 +847,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
     uint32_t since = g_ow.clock + 1 - g_ow.story.key_clock;
     if (!row)
       return false;
-    look->art = kArtTravel, look->outside = true, look->lift_x = (left - x) * 16, look->lift_y = (row - kCastlePipeHigh) * 16;
+    look->art = kArtTravel, look->outside = true, look->raft = kFortDry, look->lift_x = (left - x) * 16, look->lift_y = (row - kCastlePipeHigh) * 16;
     look->state = g_ow.story.gate_open || since > 16 * kCastlePipeHigh * 4 ? 0 : 16 * kCastlePipeHigh - since / 4;
     return true;
   }
