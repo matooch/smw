@@ -206,6 +206,6 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 163 | [Spike: Yoshis in the open world (F7)](163-spike-yoshi.md) | 145 | accepted; spike, code not merged |
 | 164 | [A livelier overworld: stacked hills, platforms, scenery](164-lively-overworld.md) | 144, 155 | accepted, merged |
 | 165 | [Small known faults: tree crowns, prompts, double coins](165-small-faults.md) | 156, 162, 164 | accepted, merged |
-| 166 | [Raids that grow with the keys, and their captain](166-raids-by-keys.md) | 156, 160 | Codex queue |
-| 167 | [Dropping items, and the satchel after death](167-dropped-items.md) | 145, 160 | Codex queue |
-| 168 | [Star wells](168-star-wells.md) | 144, 086c | Codex queue |
+| 166 | [Raids that grow with the keys, and their captain](166-raids-by-keys.md) | 156, 160 | accepted, merged |
+| 167 | [Dropping items, and the satchel after death](167-dropped-items.md) | 145, 160 | accepted, merged |
+| 168 | [Star wells](168-star-wells.md) | 144, 086c | accepted, merged |

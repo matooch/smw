@@ -1,6 +1,6 @@
 # 168 — Star wells
 
-Phase: 4 · Depends on: 144, 086c · Branch: ow/168-star-wells · Status: Codex queue · Owner: Codex
+Phase: 4 · Depends on: 144, 086c · Branch: ow/168-star-wells · Status: accepted, merged · Owner: Codex
 
 Design: [BIOME_SHEETS.md](../BIOME_SHEETS.md) section 4 (landmarks, star well) and its order note, [SCRIPT.md](../SCRIPT.md) (the Wind key). Some
 strongholds stand thousands of columns from the start, so players need a fast way back.

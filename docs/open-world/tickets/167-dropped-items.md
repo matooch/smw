@@ -1,6 +1,6 @@
 # 167 — Dropping items, and the satchel after death
 
-Phase: 5 · Depends on: 145, 160 · Branch: ow/167-dropped-items · Status: Codex queue · Owner: Codex
+Phase: 5 · Depends on: 145, 160 · Branch: ow/167-dropped-items · Status: accepted, merged · Owner: Codex
 
 Design: [STORY.md](../STORY.md) 4b (death), [UI.md](../UI.md) (events, death), [CONTROLS.md](../CONTROLS.md) (Drop: Q, D-pad down),
 [STRONGHOLDS.md](../STRONGHOLDS.md) 3.3 and [BOSSES.md](../BOSSES.md) 1.3 (where the satchel lies).

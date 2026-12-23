@@ -1,6 +1,6 @@
 # 166 — Raids that grow with the keys, and their captain
 
-Phase: 6 · Depends on: 156, 160 · Branch: ow/166-raids-by-keys · Status: Codex queue · Owner: Codex
+Phase: 6 · Depends on: 156, 160 · Branch: ow/166-raids-by-keys · Status: accepted, merged · Owner: Codex
 
 Design: [BOSSES.md](../BOSSES.md) 11.6, [BIOME_SHEETS.md](../BIOME_SHEETS.md) (Kingdom, raiders by keys), [BALANCE.md](../BALANCE.md) (HP,
 damage and "Raid won"), [SCRIPT.md](../SCRIPT.md) section 7 (banners).
