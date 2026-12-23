@@ -217,6 +217,41 @@ static void Ruins(void) {
     for (int x = -5; x < 8; x++) CHECK(Tile(s->x + x, s->y + y) != kMatLava);
 }
 
+// Stronghold 7 lies in the lava cave, right over the layer of lava, which it must not cut off.
+static void Citadel(void) {
+  const OwFortSite *s = OwFortSiteAt(seed, 6);
+  const OwFortDef *d = OwFortDefAt(6);
+  int distance = s->left + 40 - 16, sx, sy, depth;
+  CHECK(d->number == 7 && d->w == 60 && d->h == 30 && d->rooms == 7 && !OwFortHoused(6));
+  CHECK((distance >= 1500 && distance <= 2200) || (distance <= -1500 && distance >= -2200));
+  for (int f = 0; f < 6; f++) {
+    const OwFortSite *a = OwFortSiteAt(seed, f);
+    CHECK(s->left >= a->left + 80 || a->left >= s->left + 80 || s->top >= a->top + 60);
+  }
+  OwForts fresh = {0};
+  for (int y = 0; y < d->h; y++)
+    for (int x = -kFortApron; x < d->w; x++) {
+      if (OwFortRoomAt(6, x, y) < 0) continue;
+      CHECK(OwFortAt(seed, s->x + x, s->y + y, &sx, &sy) == 7 && sx == x && sy == y);
+      if (x >= 0) CHECK(OwDeepBiomeAt(seed, s->x + x, s->y + y, &depth) == kBiomeIdLavaCave);
+      int t = Tile(s->x + x, s->y + y);
+      CHECK(t == OwFortTile(&fresh, 6, x, y) || (x < 0 && t == kMatLedge) || (x >= 0 && t == kMatCoin && d->map[y][x] == 'o'));
+      CHECK(t != kMatLava && t != kMatWater);  // Its own lava is no tile.
+    }
+  // Off the apron, and onto the roof: the lava cave hangs over it.
+  int x0 = s->x - 80, y0 = s->y - 40, open = 0;
+  Reach(x0, y0, s->x - 5, s->y + d->entry);
+  CHECK(g_reach[s->y - 1 - y0][s->x - x0] && g_reach[s->y - 1 - y0][s->x + 40 - x0]);
+  for (int y = -12; y < 0; y++)
+    for (int x = -5; x < 60; x++) {
+      open += y < -4 && OwPassable(Tile(s->x + x, s->y + y));
+      CHECK(Tile(s->x + x, s->y + y) != kMatLava);
+    }
+  CHECK(open > 30);
+  Reach(x0, y0, s->x + 40, s->y - 1);
+  CHECK(g_reach[s->y + d->entry - y0][s->x - 5 - x0]);  // And in again.
+}
+
 static void Old(void) {
   uint16_t place[kFortMax] = {0};
   OwFortSite first = *OwFortSiteAt(seed, 1);
@@ -698,6 +733,90 @@ static void AgainRuins(void) {
   }
 }
 
+// Ticket 087e: the lava. A man stands at the start of the room, or at `x`.
+static int Lava(const OwForts *s, int room) {
+  const OwFortRoom *r = &OwFortDefAt(6)->room[room - 1];
+  CHECK(OwFortLava(s, 6, room, r->left - 1) == kFortDry && OwFortLava(s, 6, room, r->right + 1) == kFortDry && OwFortLevel(s, 6, room) == kFortDry);
+  return OwFortLava(s, 6, room, r->left);
+}
+
+static void Tide(void) {
+  static OwForts s, copy;
+  const OwFortDef *d = OwFortDefAt(6);
+  for (int room = 1; room <= 6; room++) {
+    const OwFortRoom *r = &d->room[room - 1];
+    const OwFortPart *start = Part(6, room, kFortStart);
+    int past = room == 6 ? start->x : r->start, rows = r->off - r->on;
+    CHECK(r->rate && (start->y + 1) <= r->on && r->end > r->off);
+    s = (OwForts){0}, s.save[6].finished = (1 << (room - 1)) - 1;
+    s.man[0] = (OwFortMan){7, room, 1, 0, start->x * 16, 0};
+    for (int i = 0; i < 500; i++) OwFortTick(&s, 1), Settled(&s);
+    OwFortUse fresh = s.use[0];
+    CHECK(Lava(&s, room) == 16 * r->off && OwFortLavaLeft(&s, 6, room) == -1);  // It waits for them.
+    for (int round = 0; round < 2; round++) {
+      s.man[0].x = past * 16;
+      if (room == 6) OwFortTakeKey(&s, 6, 6, Part(6, 6, kFortChest), 0);
+      int last = Lava(&s, room);
+      for (int i = 1; i <= rows * r->rate; i++) {
+        OwFortTick(&s, 1), Settled(&s);
+        int now = Lava(&s, room);
+        CHECK(now <= last && last - now <= 1);
+        last = now;
+        if (i == r->rate - kFortLavaRise - 2) CHECK(now == 16 * r->off);  // A whole row's wait first.
+        if (i == r->rate + 2) CHECK(now == 16 * (r->off - 1));
+      }
+      OwFortTick(&s, 1), Settled(&s);
+      CHECK(Lava(&s, room) == 16 * r->on);
+      if (round) break;
+      // Whoever comes late stands dry, and once nobody is ahead of it any more it drains and starts over.
+      s.man[1] = (OwFortMan){7, room, 1, 0, start->x * 16, 0};
+      CHECK((start->y + 1) * 16 <= Lava(&s, room));
+      OwFortTick(&s, 1), Settled(&s);
+      CHECK(Lava(&s, room) == 16 * r->on);
+      uint8_t bytes[kFortSaveBytes];
+      OwFortPut(&s, bytes);
+      CHECK(OwFortGet(&copy, bytes) && OwFortUseOf(&copy, 6, room)->timer[r->water - 1] == s.use[0].timer[r->water - 1] && Lava(&copy, room) == Lava(&s, room));
+      s.man[0].x = start->x * 16, s.key[0] = 0;
+      OwFortTick(&s, 1), Settled(&s);
+      CHECK(Lava(&s, room) == 16 * r->on + kFortLavaDrain);
+      for (int i = 0; i < 200; i++) OwFortTick(&s, 1), Settled(&s);
+      s.man[1] = (OwFortMan){0};
+      CHECK(Lava(&s, room) == 16 * r->off && s.use[0].channels == fresh.channels && !memcmp(s.use[0].push, fresh.push, sizeof(fresh.push)));
+    }
+    // Someone who stays ahead of it is dry, and the room starts over by itself after the rest.
+    for (int i = 0; i < kFortLavaRest; i++) OwFortTick(&s, 1), Settled(&s);
+    CHECK(Lava(&s, room) > 16 * r->on && !s.use[0].channels);
+  }
+  // A room that is finished stays dry, whoever comes.
+  s = (OwForts){0}, s.save[6].finished = 0x3f;
+  for (int room = 1; room <= 6; room++) {
+    s.man[0] = (OwFortMan){7, room, 1, 0, d->room[room - 1].start * 16, 0};
+    for (int i = 0; i < 400; i++) OwFortTick(&s, 1), Settled(&s);
+    CHECK(Lava(&s, room) == 16 * d->room[room - 1].end);
+  }
+}
+
+static void AgainCitadel(void) {
+  static OwForts s;
+  for (int room = 1; room <= 6; room++) {
+    s = (OwForts){0}, s.man[0] = (OwFortMan){7, room, 1, 0, Part(6, room, kFortStart)->x * 16, 0}, s.save[6].finished = (1 << (room - 1)) - 1;
+    OwFortTick(&s, 1), Settled(&s);
+    OwFortUse fresh = s.use[0];
+    if (room == 6) OwFortTakeKey(&s, 6, 6, Part(6, 6, kFortChest), 0);
+    else s.man[0].x = OwFortDefAt(6)->room[room - 1].start * 16;
+    if (room == 4) OwFortToggle(&s, 6, 4, Part(6, 4, kFortSwitch));
+    if (room == 5) CHECK(OwFortMove(&s, 6, 5, 0, -1, 0, false));
+    for (int i = 0; i < 300; i++) OwFortTick(&s, 1);
+    CHECK(memcmp(&s.use[0], &fresh, sizeof(fresh)));
+    s.man[0].room = 0;
+    for (int i = 0; i <= kFortEmptyFrames; i++) OwFortTick(&s, 1), Settled(&s);
+    CHECK(!OwFortUseOf(&s, 6, room));
+    s.man[0].room = room, s.man[0].x = Part(6, room, kFortStart)->x * 16;
+    OwFortTick(&s, 1), Settled(&s);
+    CHECK(!memcmp(&s.use[0], &fresh, sizeof(fresh)) && !s.key[0]);
+  }
+}
+
 static void Again(void) {
   static OwForts s, used;
   for (int room = 1; room <= 7; room++) {
@@ -723,9 +842,9 @@ static void Again(void) {
 }
 
 int main(void) {
-  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Old();
+  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Citadel(), Old();
   seed = 1234;
-  Place(), Spore(), Sunken(), Tower(), Manor(), Ruins();
+  Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Citadel();
   Rooms();
   Caps();
   Water();
@@ -734,6 +853,8 @@ int main(void) {
   Again();
   Press();
   AgainRuins();
+  Tide();
+  AgainCitadel();
   if (g_fail) { printf("%d failed\n", g_fail); return 1; }
   puts("ok");
   return 0;
