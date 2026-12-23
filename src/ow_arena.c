@@ -140,8 +140,11 @@ void OwArenaEnter(int fight, int zone) {
       blocks_map16_table_lo[at] = block, blocks_map16_table_hi[at] = block >> 8;
     }
   }
-  if (Bowser()) ChooseFriend();
   g_ow.arena_px = player_xpos, g_ow.arena_py = player_ypos;
+  if (Bowser()) {
+    ChooseFriend();
+    g_ow.arena_px = 120, g_ow.arena_py = 160;  // The room itself puts them there later.
+  }
 }
 
 void OwArenaHome(int32_t *x0, uint16_t *y0, int *x, int *y) {
@@ -187,6 +190,14 @@ static void Carried(void) {
       spr_current_status[k] = 9;  // Its carrier has left.
     }
   }
+}
+
+void OwCarryLost(int slot) {
+  int k = (g_ow.acts[slot].carry & kOwCarrySlot) - 1;
+  g_ow.acts[slot].carry = 0;
+  if (k < 0 || spr_current_status[k] != 11) return;
+  spr_current_status[k] = 9;
+  if (getenv("SMW_OW_LOG")) printf("ow carry f%u %d without its carrier\n", g_ow.clock, k), fflush(stdout);
 }
 
 void OwCarryInput(int slot) {

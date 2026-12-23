@@ -64,6 +64,7 @@ enum { kFriendWho = 0, kFriendRole = 1, kFriendLevel = 2 };  // b->spot[].
 int OwArenaFood(int i, int *x, int *y);  // Drawing: player i's food, its bottom middle in window px; returns the item, 0 = none.
 bool OwArenaCarries(void);      // This room has it, in place of the game's own way with the run button.
 void OwCarryInput(int slot);    // Loaded player.
+void OwCarryLost(int slot);     // They died: it stays where it is.
 bool OwCarryHolds(uint8_t k);   // Its carrier is loaded. False: lets go, the way the game's direction buttons now say.
 bool OwArenaScript(int script, unsigned tick, uint32_t *pad);
 

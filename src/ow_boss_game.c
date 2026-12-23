@@ -299,6 +299,7 @@ bool OwBossRespawn(int slot) {
   b->dead |= 1 << player;
   if (g_ow.arena) {  // ow_zones.c takes the player out after this frame.
     OwHpFill(&g_ow.hp[slot]);
+    OwCarryLost(slot);
     player_xspeed = player_yspeed = player_current_state = 0;
     timer_player_hurt = 127;
     if (Log())
