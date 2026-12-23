@@ -93,6 +93,7 @@ struct CollInfo;
 // Normal sprites and the players beyond the first (smw_rtl.c). All are no-ops outside the co-op room.
 void SmwCoopBeginNormalSprites(void);
 bool SmwCoopBeginSprite(uint8 k);
+void SmwCoopGiveSprite(uint8 k, int p);  // Player p carries it.
 void SmwCoopEndSprite(void);
 void SmwCoopEndNormalSprites(void);
 void SmwCoopYoshiMounted(uint8 k);

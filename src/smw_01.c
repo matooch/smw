@@ -2826,7 +2826,7 @@ LABEL_9:
     }
     SprStatus09_Stunned_019624(k);
     CheckNormalSpriteToNormalSpriteCollision(k);
-    if (yoshi_in_pipe || (io_controller_hold1 & 0x40) != 0) {
+    if (yoshi_in_pipe || (OwArenaCarries() ? OwCarryHolds(k) : (io_controller_hold1 & 0x40) != 0)) {
       SprStatus0B_Carried_01A0B1(k);
       return;
     }
@@ -3589,6 +3589,8 @@ void CheckPlayerToNormalSpriteColl_01AA42(uint8 k) {  // 01aa42
     if (spr_spriteid[k] == 30)
       spr_decrementing_table1540[sprites_lakitu_cloud_slot_index] = 31;
   } else {
+    if (OwArenaCarries())  // Picked up with a button of its own: a touch must not kick it away.
+      return;
     if ((io_controller_hold1 & 0x40) != 0 && !(player_riding_yoshi_flag | player_carrying_something_flag1)) {
       spr_current_status[k] = 11;
       ++player_carrying_something_flag1;

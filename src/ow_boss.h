@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 enum { kOwBossSlots = 4, kOwBossShots = 8, kOwBossSpots = 8 };
-enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossLarry, kOwBossKinds };
+enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossLarry, kOwBossBowser, kOwBossKinds };
 
 enum {
   kBossCountdown, kBossWipe, kBossIntro, kBossWalk, kBossCrouch, kBossLeap, kBossLand, kBossStun, kBossTremble,

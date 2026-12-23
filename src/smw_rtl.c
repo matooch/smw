@@ -1072,6 +1072,8 @@ void SmwCoopYoshiMounted(uint8 k) {
   sprites_yoshi_slot_index = k + 1;
 }
 
+void SmwCoopGiveSprite(uint8 k, int p) { g_spr_owner[k] = p + 1; }
+
 // Returns false for a sprite that has no player to run with.
 bool SmwCoopBeginSprite(uint8 k) {
   if (!CoopSpritesActive())
@@ -1867,7 +1869,9 @@ static void SmwPrepareArmor(const CoopSprite *sprites, int count) {
   }
 }
 
-static void SmwDrawArmorLine(const Ppu *ppu, uint32 *line, int y, const ArmorLook *a) {
+enum { kArmorBody = 1, kArmorCrest = 2 };
+
+static void SmwDrawArmorLine(const Ppu *ppu, uint32 *line, int y, const ArmorLook *a, int parts) {
   int row = y - a->top;
   if ((unsigned)row >= kArmorSize)
     return;
@@ -1879,6 +1883,8 @@ static void SmwDrawArmorLine(const Ppu *ppu, uint32 *line, int y, const ArmorLoo
     // The native player's own pixels show only where the PPU drew them; his crest goes where any actor would.
     uint16 shown = ppu->bgBuffers[0].data[x + kPpuExtraLeftRight];
     int ink = a->pic.ink[row][c];
+    if (!(parts & (ink ? kArmorBody : kArmorCrest)))
+      continue;
     if (a->native && ink ? (shown & 0xff) != 0x80 + ink : shown >= 0xa000)
       continue;
     line[x] = ppu->brightnessMult[rgb >> 19 & 31] << 16 | ppu->brightnessMult[rgb >> 11 & 31] << 8 | ppu->brightnessMult[rgb >> 3 & 31];
@@ -1940,11 +1946,12 @@ static void SmwDrawCoopActorsLine(Ppu *ppu, int y, uint8 *dest, const CoopSprite
   if (!ppu->renderBuffer || PPU_forcedBlank(ppu))
     return;
   uint32 *line = (uint32 *)dest + ppu->renderOrigin;
-  int armor = 0;
-  if (g_armor_count && g_armor_looks[0].native) SmwDrawArmorLine(ppu, line, y, &g_armor_looks[armor++]);
+  int armor = g_armor_count && g_armor_looks[0].native;
+  if (armor) SmwDrawArmorLine(ppu, line, y, &g_armor_looks[0], kArmorBody);
   if (g_ow.active) SmwDrawTownLine(ppu, line, y);
   if (g_ow.active) OwBossDrawLine(ppu, line, y);
   if (g_ow.active) OwYoshiDrawLine(ppu, line, y);
+  if (armor) SmwDrawArmorLine(ppu, line, y, &g_armor_looks[0], kArmorCrest);  // The rooms' own walls go where the PPU drew nothing.
   for (int i = 0; i < count; ++i) {
     const CoopSprite *s = &sprites[i];
     if (s->bubble)
@@ -1964,7 +1971,7 @@ static void SmwDrawCoopActorsLine(Ppu *ppu, int y, uint8 *dest, const CoopSprite
         SmwDrawLocalPlayerTileLine(ppu, line, pc->left, size, tiles, pc->flip, pc->palette ? NULL : s->palette,
                                    ppu->cgram + 0x80 + pc->palette * 16);
     }
-    if (armor < g_armor_count && g_armor_looks[armor].player == s->player) SmwDrawArmorLine(ppu, line, y, &g_armor_looks[armor++]);
+    if (armor < g_armor_count && g_armor_looks[armor].player == s->player) SmwDrawArmorLine(ppu, line, y, &g_armor_looks[armor++], kArmorBody | kArmorCrest);
   }
 }
 

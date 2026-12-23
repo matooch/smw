@@ -184,7 +184,7 @@ static void BossRoom(void) {
   OwBossTestRoom(kOwBossBramblebrow, &(OwArena){x + 10, x + 37, x + 9, x + 38, x - 3, x + 9, x, y, 8});
 }
 
-// SMW_OW_ARENA=lemmy, iggy, morton, ludwig, roy, wendy or larry (debug, tickets 084b and 084d to 084h): a lantern room and a gate to that boss's room at the start, open to the world on the left.
+// SMW_OW_ARENA=lemmy, iggy, morton, ludwig, roy, wendy, larry or bowser (debug, tickets 084b and 084d to 084i): a lantern room and a gate to that boss's room at the start, open to the world on the left.
 static void ArenaRoom(int kind) {
   int x = g_ow.spawn_x, y = OwStartY0(g_ow.seed, x) + 16;
   char spec[80];
@@ -429,7 +429,7 @@ void OwBoot(void) {
   const char *arena = getenv("SMW_OW_ARENA");
   if (arena) ArenaRoom(!strcmp(arena, "iggy") ? kOwBossIggy : !strcmp(arena, "morton") ? kOwBossMorton :
                        !strcmp(arena, "ludwig") ? kOwBossLudwig : !strcmp(arena, "roy") ? kOwBossRoy : !strcmp(arena, "wendy") ? kOwBossWendy :
-                       !strcmp(arena, "larry") ? kOwBossLarry : kOwBossLemmy);
+                       !strcmp(arena, "larry") ? kOwBossLarry : !strcmp(arena, "bowser") ? kOwBossBowser : kOwBossLemmy);
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);
@@ -631,6 +631,7 @@ static void Hurt(int damage, bool lava) {
   } else {
     io_sound_ch1 = 4;
     timer_player_hurt = 127;
+    if (g_ow.acts[p].carry) g_ow.acts[p].carry |= kOwCarryDrop;
   }
 }
 
@@ -1413,6 +1414,7 @@ void OwPlayerInput(int p) {
       return;
     }
   }
+  if (!was && !player_current_state) OwCarryInput(p);
   // Run held picks up a shell and letting go throws it, as in SMW. Break throws it too: a controller's run is a toggle.
   if (player_carrying_something_flag1 && !was && !player_current_state && (a->press & kOwActBreak)) {
     io_controller_hold1 &= ~0x40;

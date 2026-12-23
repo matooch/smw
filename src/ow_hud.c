@@ -8,6 +8,7 @@
 #include "ow_edit.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
+#include "ow_arena.h"
 #include "ow_edit.h"
 #include "ow_folk_game.h"
 #include "ow_fort_game.h"
@@ -838,7 +839,10 @@ static void Banner(const Canvas *c, int y, const char *text, uint32_t color) {
 }
 
 // Ticket 084: the countdown at the gate, the name when the fight starts, and the HP bar with a mark at each phase.
+static void RoofHud(const Canvas *c, const OwBoss *b);
+
 static void BossHud(const Canvas *c, const OwBoss *b) {
+  if (b && b->kind == kOwBossBowser) RoofHud(c, b);
   if (!b || b->state == kBossWipe) return;
   const char *name = kOwBossDefs[b->kind].name;
   Canvas big = {c->pixels, c->pitch, c->scale * 2, c->offset / 2};
@@ -862,10 +866,12 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
   if (fill) Fill(c, kX, kY, fill, 1, 0xffff98a0);
   int falls = kOwBossDefs[b->kind].falls;
   for (int i = 1; i < 3 && !falls; i++) Fill(c, kX + kW * i / 3, kY, 1, 6, 0xffffffff);
+  for (int i = 1; i < b->hp_max && b->kind == kOwBossBowser; i++) Fill(c, kX + kW * i / b->hp_max, kY + 4, 1, 2, 0xffffffff);  // His bar counts throws.
   for (int i = 0; i < falls; i++) {  // One lamp for each time he must still go over.
     Fill(c, kX + kW + 6 + i * 8, kY - 1, 6, 8, 0xff10141c);
     Fill(c, kX + kW + 7 + i * 8, kY, 4, 6, i < falls - b->phase - (b->state == kBossBeaten) ? 0xffffd23f : 0xff4a2430);
   }
+  if (b->kind == kOwBossBowser && b->state == kBossBeaten && b->timer < 300) return;  // Not while the car still comes apart.
   if (b->state == kBossBeaten || (!b->attacks && (b->state == kBossIntro ? b->timer >= kBossNameFrames : b->state == kBossWalk)))
     Banner(c, 30, b->state == kBossBeaten ? kOwBossDefs[b->kind].after : kOwBossDefs[b->kind].before, 0xffffffff);
 }
@@ -1136,6 +1142,25 @@ static void DrawYoshiMoods(const Canvas *c) {
   }
 }
 
+// What a friend has thrown onto Bowser's roof.
+static void DrawFood(const Canvas *c) {
+  for (int i = 0; OwArenaRoof() && i < 4; i++) {
+    int x, y, item = OwArenaFood(i, &x, &y), left = g_ow.bosses[g_ow.arena - 1].shot[i].life;
+    if (item && (left > 40 || left & 4))
+      Icon(c, x - 8 - (int16)mirror_current_layer1_xpos, y - 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), item, false);
+  }
+}
+
+// The friend's words, or the boss's.
+static void RoofHud(const Canvas *c, const OwBoss *b) {
+  char text[60];
+  if (b->state == kBossWipe) Banner(c, 60, "Leaving so soon?\nI'd just warmed up.", 0xffffffff);
+  if (!OwArenaRoof() || b->state != kBossWalk || b->step < kFriendDoor || b->step >= kFriendLeaves) return;
+  snprintf(text, sizeof(text), "%s:%s", kNpcNames[b->spot[kFriendWho] % 32],
+           b->step < kFriendThrow + kFoodAir ? " Catch!" : b->phase == 1 ? "\nEat! Then hit him!" : "\nLast one! Make it count!");
+  Banner(c, 30, text, 0xffffd23f);
+}
+
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
   DrawWells(&world);
@@ -1147,16 +1172,25 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   DrawBombs(&world);
   DrawSumoFire(&world);
   DrawYoshiMoods(&world);
+  DrawFood(&world);
   if (count > 4)
     count = 4;
   g_hud_width = width, g_hud_first = first, g_hud_count = count;
-  bool low = g_ow.arena && count > 2;  // Two rows below the floor of a boss room: only hearts and hotbar fit.
+  bool low = g_ow.arena && (count > 2 || OwArenaRoof());  // Two rows below the floor of a boss room: only hearts and hotbar fit.
   for (int i = 0; i < count && first + i < 4; i++) {
     DrawLoss(&c, OwZonePlayer(first + i), i);
     const OwInv *v = &g_ow.inv[first + i];
     // One bar is centred; two or more form a left/right column pair, filling rows upward.
     int x = count == 1 ? (256 - kBarW) / 2 : (i % 2) * kBarW;
     // Leave room for the lower player's day label and the two-pixel bar border.
+    if (OwArenaRoof() && count > 2) {  // There are only 32 px below that one: the item in hand and the hearts.
+      int top = 192 + i / 2 * 16;
+      Fill(&c, x, top, kBarW, 16, 0xff10141c);
+      Fill(&c, x, top, kCell, 16, 0xff4a4220);
+      Stack(&c, x, top, v->item[v->selected], v->count[v->selected]);
+      Hearts(&c, x + 10, top + 4, g_ow.hp[first + i].hp);
+      continue;
+    }
     int y = low ? 224 - kCell - i / 2 * (kCell + kHeartH + 1) : 224 - 4 - kCell - i / 2 * (kCell + 36);
     if (low) Hearts(&c, x, y - kHeartH - 1, g_ow.hp[first + i].hp);  // First: the bar covers the end of its plate.
     else Fill(&c, x, y - 2, kBarW, kCell + 4, 0xff10141c);
