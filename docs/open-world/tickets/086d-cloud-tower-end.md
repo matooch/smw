@@ -1,6 +1,6 @@
 # 086d — Lemmy moves into the Cloud tower
 
-Phase: 7 · Depends on: 086c, 084b · Branch: ow/086d-tower-end (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 086c, 084b · Branch: ow/086d-tower-end (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [BOSSES.md](../BOSSES.md) sections 1 and 5, [SCRIPT.md](../SCRIPT.md) (guide, key news, Lemmy), [STRONGHOLDS.md](../STRONGHOLDS.md)
 7 (Stronghold 4), [BALANCE.md](../BALANCE.md) section 6 (cloud jar).
