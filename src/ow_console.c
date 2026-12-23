@@ -181,6 +181,11 @@ static void Boss(int player, int kind) {
     Say(g_done ? "BRAMBLEBROW IS IN HIS DEN" : "NOT NOW");
     return;
   }
+  if (kind == kOwBossReznor) {
+    g_done = OwFortReznor(player);
+    Say(g_done ? "REZNOR IS IN THE CASTLE" : "REZNOR IS BEATEN IN THIS WORLD");
+    return;
+  }
   int x = Column(), floor = Floor(), gate = 0;
   for (int d = 2; d < 8 && !gate; d++)
     for (int side = -1; side <= 1; side += 2)

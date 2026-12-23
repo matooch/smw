@@ -42,10 +42,11 @@ BROKEN_CAPS = [
     ('no gate', '  Z gate ', '  Z door 0 ', 'needs a boss, or a gate'),
     ('a vault without a way out', '  H pipe', '  H lantern', 'a vault with a chest and a pipe'),
 ]
+DOORS = CASTLE[CASTLE.index('#........Z.........#'):CASTLE.index('room 9 at')]
 BROKEN_CASTLE = [
-    ('solid castle over a room', 'shut "II Machines" at 60,0', 'shut "II Machines" at 59,0', '"II Machines" overlaps a room'),
+    ('solid castle over a room', 'shut "III Climb" at 120,0', 'shut "III Climb" at 119,0', '"III Climb" overlaps a room'),
     ('solid castle outside', 'shut "III Climb" at 120,0', 'shut "III Climb" at 121,0', '"III Climb" overlaps a room or leaves the sheet'),
-    ('a section nobody mentions', 'shut "II Machines" at 60,0 60x30\n', '', 'leave a gap in the sheet'),
+    ('a section nobody mentions', 'shut "III Climb" at 120,0 60x30\n', '', 'leave a gap in the sheet'),
     ('a great door to nowhere', '  s start\n', '  s exit\n', 'start'),
     ('a welcome whose switch does nothing', '  a switch 0\nmap', '  a switch 1\nmap', 'cannot get into room 4'),
     ('hatches that never open long enough', 'beat 240 120 0 ', 'beat 240 239 0 ', 'must be 30 to 210'),
@@ -54,6 +55,19 @@ BROKEN_CASTLE = [
     ('one notch too few', '######.#...#.####', '######.#...######', 'a push block ends inside a wall'),
     ('a guard post nobody leaves', '  a switch 0               # away', '  a switch 1               # away', 'cannot get into room 7'),
     ('a ceiling over the step', '####..########', '#..###########', 'cannot get into room 7'),
+    ('a hole beside a great door', DOORS, DOORS.replace('Z.........#', 'Z..........', 1).replace('\n###########..', '\n.##########..', 1), 'open past the great door'),
+    ('a crusher over a lift', '#...#XX##...............#YY#....##\n#...#XX##', '#...###XX...............#YY#....##\n#...###XX', 'comes down on a lift'),
+    ('works without lifts', '#########LLL............#####MMM##', '#########LLL#################MMM##', 'crush its rider'),
+    ('a gallery that stays dark', '  O push 14,6              # its trench has the plate at both ends, so that no push can be a wrong one\n  p plate 0', '  O push 14,6\n  p plate 1', 'cannot get into room 10'),
+    ('a gallery with nothing but paint', '  R passage 22,12', '  R false 1,3', 'cannot get into room 10'),
+    ('a dark wall of air', '  W shy wall', '  W ghost wall', 'no way on from'),
+    ('a shut door that keeps someone in', '  V passage 21,12', '  V false 9,12', 'no way on from'),
+    ('teams that only wait', '  q plate 1\n  r plate 2', '  q plate 2\n  r plate 1', 'an expert gets past without the plate'),
+    ('a bridge with a hole', '.A##############s.', '.A######.#######s.', 'the bridge is not whole, or its lava runs out'),
+    ('a bridge nobody needs', '  A door 0                 # opens', '  A door 1                 # opens', 'cannot get into room 12'),
+    ('a lantern in his room', '  A door 0                 # opens', '  A lantern                # opens', 'nothing else but doors'),
+    ('a start on the bridge', '.A#............#..\n.A##############s.', '.A#.....s......#..\n.A##############..', 'nothing stands on a bridge that falls'),
+    ('a wheel out of reach', '  R guard 0 3 14 13 ', '  R guard 0 3 14 12 ', 'a guard needs a bridge of 12 tiles'),
     ('a section without its last door', '  Z gate                   # shut', '  Z exit                   # shut', 'after its gate comes one room'),
 ]
 BROKEN_WATER = [
@@ -75,7 +89,7 @@ BROKEN_CLOUDS = [
     ('a lift under a ledge', '##.oo........................#', '##.oo...#....................#', 'would crush its rider'),
     ('a lift nobody calls', '  L lift 12,3 0\n', '  L lift 12,3 1\n', 'cannot get into room 5'),
     ('a lift nobody needs', '#...............####.........#', '#..........##...####.........#', 'an expert gets past without the'),
-    ('two paces on one channel', '  M lift 10,5 ', '  M lift 3,5 ', 'must go equally far'),
+    ('two paces on one channel', '  L lift 7,6\n  M lift 10,5 ', '  L lift 7,6 0\n  M lift 3,5 0 ', 'must go equally far'),
     ('a lift out of step with the clock', '  M lift 10,5 ', '  M lift 11,5 ', 'go 5, 6, 12 or 19 cells'),
 ]
 

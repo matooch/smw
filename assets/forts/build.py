@@ -24,7 +24,7 @@ KINDS = {'switch': 'Switch', 'block': 'Block', 'door': 'Door', 'lock': 'Lock', '
          'chest': 'Chest', 'lantern': 'Lantern', 'exit': 'Exit', 'pipe': 'Pipe', 'gate': 'Gate', 'boss': 'Boss',
          'enemy': 'Enemy', 'cap': 'Cap', 'raft': 'Raft', 'beat': 'Beat', 'lift': 'Lift',
          'lamp': 'Lamp', 'shy': 'Shy', 'ghost': 'Ghost', 'hatch': 'Hatch', 'order': 'Order', 'start': 'Start', 'portrait': 'Portrait', 'ring': 'Ring',
-         'crusher': 'Crusher', 'plate': 'Plate'}
+         'crusher': 'Crusher', 'plate': 'Plate', 'guard': 'Guard'}
 ALIASES = {'valve': 'switch', 'passage': 'hatch', 'false': 'hatch'}
 RAFT = 3  # Cells wide, lifts too.
 CLOCK = 65520  # The room's clock starts over here (ow_fort.c).
@@ -150,7 +150,7 @@ def build_part(fort, room, letter, cells):
     if spare:
         args = args[:-1]
     if kind == 'cap' and len(args) > 1 or kind == 'plate' and len(args) not in (1, 2) or kind not in ('cap', 'door', 'lift', 'portrait', 'plate') and len(args) != {'switch': 1, 'beat': 3, 'block': 2, 'timed': 2, 'chest': 3 if args[0:1] == ['key'] and len(args) == 3 else 1 + (args[1:] == ['falls']), 'crusher': 2, 'enemy': 1, 'push': len(cells),
-                                                                                    'lamp': 2, 'shy': 1, 'ghost': 1, 'hatch': 1, 'order': 2, 'ring': 3}.get(kind, 0) or \
+                                                                                    'lamp': 2, 'shy': 1, 'ghost': 1, 'hatch': 1, 'order': 2, 'ring': 3, 'guard': 4}.get(kind, 0) or \
             kind == 'door' and len(args) not in (1, 2) or kind == 'portrait' and len(args) > 1 or kind == 'lift' and len(args) not in (1, 2, 3):
         raise Bad(where + '%s: wrong number of arguments' % kind)
     if kind in TWO_HIGH:
@@ -181,7 +181,7 @@ def build_part(fort, room, letter, cells):
     for i, (x, y) in enumerate(cells):
         p = Part(kind, room, x, y)
         p.spare = spare
-        if kind in ('switch', 'door', 'block', 'timed', 'lamp', 'plate') or kind == 'portrait' and args:
+        if kind in ('switch', 'door', 'block', 'timed', 'lamp', 'plate', 'guard') or kind == 'portrait' and args:
             p.channel = number(0, 3)
         if kind == 'switch':
             p.a = int(alias == 'valve')
@@ -201,6 +201,8 @@ def build_part(fort, room, letter, cells):
                 raise Bad(where + 'beat: the period must divide %d' % CLOCK)
         elif kind == 'plate':  # plate CHANNEL [SECONDS]: how long the channel stays on after the weight is gone.
             p.a = number(1, 60, 1) if len(args) > 1 else 0
+        elif kind == 'guard':  # guard CHANNEL FROM TO LAVA: Reznor, over a bridge from column to column, over a row of lava. The letter: the wheel's hub.
+            p.a, p.b, p.c = room.x + number(1, room.w - 2, 1), room.x + number(2, room.w - 2, 1), room.y + number(3, room.h - 2, 1)
         elif kind == 'crusher':  # crusher PERIOD OFFSET, in frames. b: the row it comes down to (presses).
             p.a, p.c = number(0, 240, 60), number(1, 239)
         elif kind == 'lift':
@@ -301,6 +303,23 @@ def basin(fort, room, where):
         raise Bad(where + 'a shaft leads out in the middle of the lava')
 
 
+def bridge(fort, room, where):
+    """Reznor's bridge can fall: six pairs of tiles over lava that stays in its bed, with firm ground at both ends and a start on it."""
+    guards = [p for p in room.parts if p.kind == 'guard']
+    if not guards:
+        return
+    g = guards[0]
+    if len(guards) > 1 or any(p.kind not in ('guard', 'door', 'start') for p in room.parts) or not any(p.kind == 'start' for p in room.parts):
+        raise Bad(where + 'a guard needs a start, and nothing else but doors')
+    if g.x - g.a != 6 or g.b - g.x != 5 or g.y != g.c - 7:  # kReznorPairs in ow_boss.h, and the height of a jump under the wheel.
+        raise Bad(where + 'a guard needs a bridge of 12 tiles, 6 rows under the middle of his wheel')
+    rows = [''.join(fort.grid[y][g.a - 1:g.b + 2]) for y in range(g.y - 5, g.c + 2)]
+    if rows[-3:] != ['#' * 14, '#' + '.' * 12 + '#', '#' * 14] or any(set(row[1:-1]) != {'.'} for row in rows[:-3]):
+        raise Bad(where + 'the bridge is not whole, or its lava runs out')
+    if any(g.a <= p.x <= g.b for p in room.parts if p is not g):
+        raise Bad(where + 'nothing stands on a bridge that falls')
+
+
 def begin_of(room):
     """Where a gate leads in the room after it."""
     return next((p for kind in ('start', 'chest') for p in room.parts if p.kind == kind), None)
@@ -325,7 +344,7 @@ def ways(fort, room, where):
     if lifts and any(p.kind == 'push' for p in room.parts):
         raise Bad(where + 'lifts and push blocks do not mix')
     for p in lifts:
-        if trips.setdefault(p.channel, abs(p.a - p.x) + abs(p.b - p.y)) != abs(p.a - p.x) + abs(p.b - p.y):
+        if p.channel != NO_CHANNEL and trips.setdefault(p.channel, abs(p.a - p.x) + abs(p.b - p.y)) != abs(p.a - p.x) + abs(p.b - p.y):
             raise Bad(where + 'lifts on one channel must go equally far')
         for x, y in track(p):
             for row in range(y - 2, y + 1):
@@ -352,6 +371,11 @@ def dark(room, where):
             raise Bad(where + 'lamps on one channel must burn equally long')
 
 
+def held(room, channel):
+    """A plate has the channel: its lamps burn under the weight, and a blow does nothing to them."""
+    return any(p.kind == 'plate' and p.channel == channel for p in room.parts)
+
+
 def falls(p):
     return p.kind == 'push' or p.kind == 'chest' and p.c == 1
 
@@ -376,8 +400,11 @@ def presses(fort, room, where):
             raise Bad(where + 'crusher: the period must divide %d and leave 60 frames to pass' % CLOCK)
         if p.b == p.y or all({(x, p.b), (x, p.b - 1)} & solid for x in (p.x - 1, p.x + 2)):
             raise Bad(where + 'the crusher at %d,%d leaves nobody a way out' % (p.x - room.x, p.y - room.y))
-        if any(q.kind in ('enemy', 'raft', 'lift') for q in room.parts):
-            raise Bad(where + 'crushers do not mix with enemies, rafts and lifts')
+        if any(q.kind in ('enemy', 'raft') for q in room.parts):
+            raise Bad(where + 'crushers do not mix with enemies and rafts')
+        # Nor does one ever meet a lift, or whoever rides it, half off it too.
+        if any(q.kind == 'lift' and x - 1 <= p.x + 1 and p.x <= x + RAFT and y - 2 <= p.b and p.y - 1 <= y for q in room.parts for x, y in (track(q) if q.kind == 'lift' else ())):
+            raise Bad(where + 'the crusher at %d,%d comes down on a lift' % (p.x - room.x, p.y - room.y))
 
 
 def track(lift):
@@ -426,6 +453,7 @@ def layout(fort, name):
             basin(fort, room, where)
         ways(fort, room, where)
         dark(room, where)
+        bridge(fort, room, where)
         presses(fort, room, where)
     for block in fort.shut:
         for x, y in block.cells():
@@ -463,6 +491,8 @@ def openings(fort, name):
             other = fort.owner.get((x + dx, y + dy))
             if other and other is not room and (grid[y][x] in OPEN) != (grid[y + dy][x + dx] in OPEN):
                 raise Bad('%s: the openings of rooms %d and %d do not line up at %d,%d' % (name, room.n, other.n, x, y))
+            if other and grid[y][x] in OPEN and any(min(room.n, other.n) <= door.n < max(room.n, other.n) for door in fort.doors):
+                raise Bad('%s: rooms %d and %d open past the great door between them' % (name, room.n, other.n))
         edge = x in (0, fort.w - 1) or y in (0, fort.h - 1)
         if edge and grid[y][x] in OPEN and (x or room.n != 1):
             raise Bad('%s: room %d is open to the outside at %d,%d' % (name, room.n, x, y))
@@ -488,7 +518,7 @@ class Search:
         self.part_cells = {}
         for p in fort.parts:
             for i in range(2 if p.kind in TWO_HIGH else 1):
-                if p.kind not in ('push', 'raft', 'lift', 'ring', 'start', 'crusher') and not falls(p):
+                if p.kind not in ('push', 'raft', 'lift', 'ring', 'start', 'crusher', 'guard') and not falls(p):
                     self.part_cells[p.x, p.y - i] = p
             if p.kind == 'crusher':
                 self.part_cells.update({(p.x + i, p.y - j): p for i in (0, 1) for j in (0, 1)})
@@ -525,7 +555,10 @@ class Search:
                 'timed': finished or on, 'beat': True, 'lock': not (finished or locks >> p.b & 1)}.get(p.kind, False)
 
     def lit(self, room, x, y, channels):
-        return any(q.kind == 'lamp' and channels >> q.channel & 1 and (q.x - x) ** 2 + (q.y - y) ** 2 <= LIGHT for q in room.parts)
+        return any(q.kind == 'lamp' and not self.lacks(q) and channels >> q.channel & 1 and (q.x - x) ** 2 + (q.y - y) ** 2 <= LIGHT for q in room.parts)
+
+    def lacks(self, lamp):  # The lamps on one channel count as one part.
+        return bool(self.without) and self.without.kind == 'lamp' and self.without.room is lamp.room and self.without.channel == lamp.channel
 
     def blocks(self, room, dyn):
         if room.n <= dyn[0]:
@@ -647,11 +680,12 @@ class Search:
         if here <= done:
             return
         for p in self.fort.rooms[here - 1].parts:
+            if p.kind == 'guard' and p is not self.without and p.a <= x <= p.b and y < p.c and not channels >> p.channel & 1:
+                yield done, here, channels | 1 << p.channel, push, locks, key, level
             px, py = push[0] if p.kind == 'chest' and p.c == 1 else (p.x, p.y)
             if p is self.without or abs(px - x) > 1:
                 continue
-            if p.kind == 'lamp' and p.y - 1 <= y <= p.y + 1 and not channels >> p.channel & 1 and \
-                    not (self.without and self.without.kind == 'lamp' and self.without.room is p.room and self.without.channel == p.channel):
+            if p.kind == 'lamp' and p.y - 1 <= y <= p.y + 1 and not channels >> p.channel & 1 and not self.lacks(p) and not held(p.room, p.channel):
                 lit = done, here, channels | 1 << p.channel, push, locks, key, level
                 yield lit[:3] + (self.settle(push, lit),) + lit[4:]
             if p.kind == 'portrait' and p.a and p.x == x and p.y - 1 <= y <= p.y + 1:
@@ -704,7 +738,7 @@ class Search:
         if flowed:
             yield flowed
         for p in self.fort.rooms[dyn[1] - 1].parts:  # A channel on a timer goes off at any moment, but shuts no door on anyone.
-            if (p.kind == 'door' and p.a or p.kind == 'lift' and p.c or p.kind == 'lamp' or p.kind == 'plate' and p.a or runs_out(p)) and dyn[2] >> p.channel & 1 and dyn[1] > dyn[0]:
+            if (p.kind == 'door' and p.a or p.kind == 'lift' and p.c or p.kind == 'lamp' and not held(p.room, p.channel) or p.kind == 'plate' and p.a or runs_out(p)) and dyn[2] >> p.channel & 1 and dyn[1] > dyn[0]:
                 shut = dyn[:2] + (dyn[2] & ~(1 << p.channel),) + dyn[3:5] + (0 if runs_out(p) else dyn[5],) + dyn[6:]
                 if self.fits(x, y, shut):
                     yield x, y, up, across, shut
@@ -868,8 +902,13 @@ def play(fort, name):
             continue
         if p.spare or p.kind == 'beat' and p.channel:  # A hatch is in the way, and never the way.
             continue
-        if p.kind in ('switch', 'push', 'lock', 'cap', 'beat', 'lift', 'lamp', 'plate', 'order') or (p.kind == 'portrait' and p.a) or (p.kind == 'chest' and p.a == CHESTS['key']):
-            if max(Search(fort, 1, 5, 9, True, (8, 12), (5, 9), p).run().rooms()) > p.room.n:
+        if p.kind in ('switch', 'push', 'lock', 'cap', 'beat', 'lift', 'lamp', 'plate', 'order', 'guard') or (p.kind == 'portrait' and p.a) or (p.kind == 'chest' and p.a == CHESTS['key']):
+            expert, door = Search(fort, 1, 5, 9, True, (8, 12), (5, 9), p), max([d.n for d in fort.doors if d.n < p.room.n] + [0])
+            seeds = None
+            if door and not any(q.kind == 'lock' for q in fort.parts):  # Nobody gets there but through the door, and nothing comes along.
+                to = begin_of(fort.rooms[door])
+                seeds = [(to.x, to.y, 0, 0, (door, door + 1, 0, expert.start[door + 1], 0, 0, expert.level[door + 1]))]
+            if max(expert.run(seeds).rooms()) > p.room.n:
                 raise Bad('%s: room %d: an expert gets past without the %s at %d,%d' %
                           (name, p.room.n, p.kind, p.x - p.room.x, p.y - p.room.y))
     return len(careful.back)

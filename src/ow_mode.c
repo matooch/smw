@@ -337,13 +337,23 @@ void OwBoot(void) {
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     printf("ow biome %d: spawn column %d row %d\n", biome, g_ow.spawn_x, biome_row);
   }
-  // SMW_OW_FINDFORT=n (debug, ticket 082) starts on the apron of the nth stronghold in the table, under its shaft.
-  int fort = getenv("SMW_OW_FINDFORT") ? atoi(getenv("SMW_OW_FINDFORT")) : 0;
+  // SMW_OW_FINDFORT=n (debug, ticket 082) starts on the apron of the nth stronghold in the table, under its shaft; n.r at the lantern
+  // or the start of its room r (089c).
+  int fort = 0, fort_room = 0;
+  if (getenv("SMW_OW_FINDFORT")) sscanf(getenv("SMW_OW_FINDFORT"), "%d.%d", &fort, &fort_room);
   if (fort > 0 && fort <= OwFortCount()) {
     const OwFortSite *s = OwFortSiteAt(g_ow.seed, fort - 1);
     g_ow.spawn_x = s->stump;
     g_ow.window_x0 = (s->stump & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     biome_row = s->y + OwFortDefAt(fort - 1)->entry + 1;
+    const OwFortPart *p = OwFortDefAt(fort - 1)->parts;
+    for (int i = OwFortDefAt(fort - 1)->room[OwFortDefAt(fort - 1)->rooms - 1].first + OwFortDefAt(fort - 1)->room[OwFortDefAt(fort - 1)->rooms - 1].count; fort_room > 0 && i--; p++)
+      if ((p->kind == kFortLantern || p->kind == kFortStart) && OwFortRoomAt(fort - 1, p->x, p->y) == fort_room) {
+        g_ow.spawn_x = s->x + p->x, biome_row = s->y + p->y + 1;
+        g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+      }
+      else if (p->kind == kFortLantern && OwFortRoomAt(fort - 1, p->x, p->y) < fort_room)
+        g_ow.forts.save[fort - 1].checkpoint = OwFortRoomAt(fort - 1, p->x, p->y);  // Its players have been there.
     printf("ow fort %d: at %d,%d, stump column %d, ground row %d\n", fort, s->x, s->y, s->stump, s->ground);
   }
   int egg_x, egg_y;
@@ -827,7 +837,7 @@ void OwRespawn(void) {
   SettleSatchel(&x, &y);
   for (int i = 0; i < kOwBossSlots; i++) {
     const OwBoss *b = &g_ow.bosses[i];
-    if (OwBossFighting(b) && (OwBossAlive(b) & (1 << player))) {
+    if (b->kind != kOwBossReznor && OwBossFighting(b) && (OwBossAlive(b) & (1 << player))) {
       x = b->arena.gate_in + (b->arena.lantern < b->arena.gate_in ? -1 : 1);
       y = b->arena.floor - 1;
       break;

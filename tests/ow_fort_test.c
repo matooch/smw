@@ -1,5 +1,6 @@
 // Strongholds (ticket 082): where they stand, that the world around them stays whole, and the parts' state.
 #include "test.h"
+#include "ow_boss.h"
 #include "ow_fort.h"
 #include "ow_village.h"
 #include "ow_world.h"
@@ -269,7 +270,7 @@ static void Castle(void) {
       CHECK(OwFortAt(seed, s->x + x, s->y + y, &sx, &sy) == 8 && sx == x && sy == y);
       CHECK(t == OwFortTile(&fresh, kFortCastle, x, y));
     }
-  CHECK(solid == 2 * 60 * 30);  // Sections II and III.
+  CHECK(solid == 60 * 30);  // Section III.
   int hatches = 0;
   for (int r = 1; r <= d->rooms; r++) {
     CHECK(OwFortArenaGate(kFortCastle, r) == (r == 1));  // Larry is behind the first gate only.
@@ -777,6 +778,22 @@ static void Press(void) {
 }
 
 // The same for the ruins: plates, blocks, crushers and the key's half minute.
+// The castle's dark gallery: a blow does nothing to lamps that a plate holds.
+static void Gallery(void) {
+  enum { kRoom = 9 };
+  OwForts s = {0};
+  s.man[0] = (OwFortMan){kFortCastle + 1, kRoom, 1, 0, 0, 0}, s.save[kFortCastle].finished = (1 << (kRoom - 1)) - 1;
+  OwFortTick(&s, 1);
+  const OwFortPart *lamp = Part(kFortCastle, kRoom, kFortLamp), *wall = Part(kFortCastle, kRoom, kFortShy), *plate = Part(kFortCastle, kRoom, kFortPlate);
+  int push = 0;
+  const OwFortPart *block = Part(kFortCastle, kRoom, kFortPush);
+  CHECK(!OwFortToggle(&s, kFortCastle, kRoom, lamp) && !OwFortWeigh(&s, kFortCastle, kRoom, Rests) && OwFortCell(&s, kFortCastle, wall->x, wall->y));
+  while (OwFortMove(&s, kFortCastle, kRoom, 0, 0, 1, false) || OwFortMove(&s, kFortCastle, kRoom, 0, -1, 0, false)) {}  // Off its shelf and to the left.
+  CHECK(OwFortPartAt(&s, kFortCastle, plate->x, plate->y, &push) == block && OwFortWeigh(&s, kFortCastle, kRoom, Rests));
+  CHECK(OwFortLit(&s, kFortCastle, kRoom, wall->x, wall->y) && !OwFortCell(&s, kFortCastle, wall->x, wall->y));
+  CHECK(!OwFortToggle(&s, kFortCastle, kRoom, lamp) && OwFortLit(&s, kFortCastle, kRoom, wall->x, wall->y));
+}
+
 static void AgainRuins(void) {
   static OwForts s;
   CHECK(Part(5, 8, kFortChest)->a == kFortChestReward && Part(5, 8, kFortPipe));
@@ -803,6 +820,24 @@ static int Lava(const OwForts *s, int room) {
   const OwFortRoom *r = &OwFortDefAt(6)->room[room - 1];
   CHECK(OwFortLava(s, 6, room, r->left - 1) == kFortDry && OwFortLava(s, 6, room, r->right + 1) == kFortDry && OwFortLevel(s, 6, room) == kFortDry);
   return OwFortLava(s, 6, room, r->left);
+}
+
+static void Guard(void) {  // Ticket 089c: Reznor's bridge lies over lava, and the door behind it opens on his channel alone.
+  static OwForts s;
+  enum { kRoom = 11 };
+  const OwFortPart *g = OwFortGuardOf(kFortCastle, kRoom), *door = Part(kFortCastle, kRoom, kFortDoor), *start = Part(kFortCastle, kRoom, kFortStart);
+  CHECK(g && !OwFortGuardOf(kFortCastle, kRoom - 1) && !OwFortBossRoom(kFortCastle, kRoom) && g->b - g->a + 1 == 2 * kReznorPairs);
+  s.save[kFortCastle].finished = (1 << (kRoom - 1)) - 1;
+  s.man[0] = (OwFortMan){kFortCastle + 1, kRoom, 1, 0, start->x * 16, start->y * 16 - 16};
+  OwFortTick(&s, 1);
+  for (int x = g->a - 1; x <= g->b + 1; x++) {
+    bool bridge = x >= g->a && x <= g->b;
+    CHECK(OwFortCell(&s, kFortCastle, x, g->c - 1) && OwFortCell(&s, kFortCastle, x, g->c) == !bridge);
+    CHECK(OwFortLava(&s, kFortCastle, kRoom, x) == (bridge ? 16 * g->c : kFortDry));
+  }
+  CHECK(OwFortCell(&s, kFortCastle, door->x, door->y));
+  s.use[0].channels |= 1 << g->channel;
+  CHECK(!OwFortCell(&s, kFortCastle, door->x, door->y));
 }
 
 static void Tide(void) {
@@ -917,7 +952,9 @@ int main(void) {
   Lamps();
   Again();
   Press();
+  Gallery();
   AgainRuins();
+  Guard();
   Tide();
   AgainCitadel();
   if (g_fail) { printf("%d failed\n", g_fail); return 1; }

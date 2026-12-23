@@ -140,7 +140,7 @@ static void Sync(OwFortUse *u) {
       const OwFortPart *p = OwFortPartAt(&g_ow.forts, f, x, y, &push);
       if (p && p->kind == kFortGate)
         continue;  // The fight's, and OwFortBoot's.
-      int want = OwFortTile(&g_ow.forts, f, x, y), now = OwTileAt(s->x + x, s->y + y - g_ow.window_y0);
+      int want = OwReznorHole(x, y) && f == kFortCastle ? kMatAir : OwFortTile(&g_ow.forts, f, x, y), now = OwTileAt(s->x + x, s->y + y - g_ow.window_y0);
       if (want == now || (want != kMatCastleStone && now != kMatCastleStone && now != kMatWater && now != kMatAir))
         continue;  // Torches and coins stay.
       if (want == kMatCastleStone && (BodyIn(f, x, y) || (p && p->kind == kFortShy && inside[0]) || (p && p->kind == kFortGhost && inside[1])))
@@ -188,6 +188,11 @@ static void HostRoom(OwFortUse *u) {
     if (Log())
       printf("ow fort f%u room %d plates, channels %x\n", g_ow.clock, room, u->channels), fflush(stdout);
   }
+  const OwFortPart *guard = OwFortGuardOf(f, room);
+  if (guard)
+    u->dirty = 1;  // His bridge breaks, and comes back.
+  if (guard && g_ow.story.minis & kOwMiniReznor)
+    u->channels |= 1u << guard->channel;
   if (u->dirty)
     Sync(u);
 }
@@ -349,6 +354,7 @@ void OwFortStep(void) {
       Ride(slot, m);
     else if (m->alive && OwWorldOn())
       Bridge(slot);
+    OwReznorRide(slot);
     Ember(slot, m);
     if (!m->alive || !m->fort || !m->room || s->save[m->fort - 1].checkpoint >= m->room)
       continue;
@@ -420,6 +426,17 @@ bool OwFortBoss(int player, int f) {
         g_ow.forts.warp[player] = (OwFortWarp){0};
         return false;
       }
+      Go(player);
+      return true;
+    }
+  return false;
+}
+
+// Reznor's fight begins by itself in his room of the castle. False once he is beaten.
+bool OwFortReznor(int player) {
+  for (int room = 1; room <= OwFortDefAt(kFortCastle)->rooms; room++)
+    if (OwFortGuardOf(kFortCastle, room) && !(g_ow.story.minis & kOwMiniReznor) && !OwFortDone(&g_ow.forts, kFortCastle, room) &&
+        WarpToRoom(player, kFortCastle, room, kFortStart)) {
       Go(player);
       return true;
     }

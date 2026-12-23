@@ -26,6 +26,14 @@ const OwFortPart *OwFortGateOf(int f, int room) {
   return NULL;
 }
 
+const OwFortPart *OwFortGuardOf(int f, int room) {
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  for (int i = r->first; i < r->first + r->count; i++)
+    if (kOwForts[f].parts[i].kind == kFortGuard)
+      return &kOwForts[f].parts[i];
+  return NULL;
+}
+
 bool OwFortArenaGate(int f, int room) {
   for (int r = 1; r < room; r++)
     if (OwFortGateOf(f, r))
@@ -429,7 +437,7 @@ const OwFortPart *OwFortPartAt(const OwForts *s, int f, int sx, int sy, int *pus
   for (int i = r->first; i < r->first + r->count; i++) {
     const OwFortPart *p = &kOwForts[f].parts[i];
     int x = p->x, y = p->y;
-    if (p->kind == kFortEnemy || p->kind == kFortBoss || p->kind == kFortLift || p->kind == kFortStart || p->kind == kFortRing || p->kind == kFortCrusher)
+    if (p->kind == kFortEnemy || p->kind == kFortBoss || p->kind == kFortLift || p->kind == kFortStart || p->kind == kFortRing || p->kind == kFortCrusher || p->kind == kFortGuard)
       continue;
     if (p->kind == kFortChest && p->c == 1) {
       if (sx == (u && !u->closing ? u->push[0][0] : x) && sy == (u && !u->closing ? u->push[0][1] : y))
@@ -787,9 +795,18 @@ int OwFortStalk(int f, int sx, int sy) {
   return 0;
 }
 
+// A plate has the lamp's channel: it burns under the weight, and a blow does nothing to it.
+static bool Held(int f, int room, const OwFortPart *lamp) {
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  for (int i = r->first; i < r->first + r->count; i++)
+    if (kOwForts[f].parts[i].kind == kFortPlate && kOwForts[f].parts[i].channel == lamp->channel)
+      return true;
+  return false;
+}
+
 bool OwFortToggle(OwForts *s, int f, int room, const OwFortPart *p) {
   OwFortUse *u = Use(s, f, room);
-  if (!u || u->closing || (p->kind != kFortSwitch && p->kind != kFortLamp && !(p->kind == kFortPortrait && p->a)))
+  if (!u || u->closing || (p->kind == kFortLamp && Held(f, room, p)) || (p->kind != kFortSwitch && p->kind != kFortLamp && !(p->kind == kFortPortrait && p->a)))
     return false;
   if (p->kind == kFortLamp)
     u->channels &= ~(1u << p->channel);  // Hit while it burns, it starts over.
@@ -912,6 +929,9 @@ static void Fresh(OwFortUse *u, int f, int room) {
 
 int OwFortLava(const OwForts *s, int f, int room, int sx) {
   const OwFortRoom *r = room > 0 ? &kOwForts[f].room[room - 1] : NULL;
+  const OwFortPart *guard = room > 0 ? OwFortGuardOf(f, room) : NULL;
+  if (guard)
+    return sx >= guard->a && sx <= guard->b ? 16 * guard->c : kFortDry;
   return r && r->rate && sx >= r->left && sx <= r->right ? Surface(s, f, room) : kFortDry;
 }
 
