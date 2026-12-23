@@ -1,6 +1,6 @@
 # 084f — Ludwig and Roy in their halls
 
-Phase: 7 · Depends on: 084e · Branch: ow/084f-ludwig-roy (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 084e · Branch: ow/084f-ludwig-roy (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [BOSSES.md](../BOSSES.md) sections 1, 6 and 7, [SCRIPT.md](../SCRIPT.md) (their lines), [BALANCE.md](../BALANCE.md) 4.4 (HP).
 
