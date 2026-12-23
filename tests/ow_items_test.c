@@ -99,7 +99,7 @@ TEST_MAIN(
 	for (int block = 0; block <= 70; block++)
 		for (int selected = 0; selected <= kOwItemIdMax; selected++)
 			if (block != 23 && block != 31 && (block < 52 || block > 57))
-				CHECK(OwDigFrames(block, selected) == LegacyFrames(block, selected == kOwItemBounceCap ? 0 : selected));  // It digs like a bare hand.
+				CHECK(OwDigFrames(block, selected) == LegacyFrames(block, selected == kOwItemBounceCap || selected == kOwItemCloudJar ? 0 : selected));  // It digs like a bare hand.
 	for (int id = 4; id <= 9; id++) CHECK(OwItemIsBlock(id) && OwItem(id)->max_stack == 99);
 	for (int tier = 1; tier <= 4; tier++) {
 		int id = kOwItemCopperSword + tier - 1;

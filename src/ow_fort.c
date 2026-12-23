@@ -38,7 +38,7 @@ static const struct { OwBiomeId biome; int min, max, top, side; bool stump, well
   [1] = {kBiomeIdRootHollow, 150, 350, 165, 1, true, false, false, "Root fort", "Root key: things grow again."},
   [2] = {kBiomeIdMushroomGrotto, 300, 600, 215, -1, false, false, false, "Spore keep", "Spore key: comfort returns."},
   [3] = {kBiomeIdFloodedMaze, 500, 900, 265, 1, false, true, false, "Sunken fort", "Tide key: the water settles."},
-  [4] = {kBiomeIdSky, 700, 0, 0, -1, false, false, true, "Cloud tower", "Cloud key: the wind turns."},
+  [4] = {kBiomeIdSky, 700, 0, 0, -1, false, false, true, "Cloud tower", "Sky key: the wind is back."},
 };
 
 enum { kTowerGap = 12, kTowerTries = 10, kStalkLeft = 13 };  // Air under the tower; candidates in one region; the beanstalk's left edge.

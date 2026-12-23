@@ -30,11 +30,12 @@ typedef struct OwItemDef {
   uint8_t dig_groups;  // A bench accepts both axes and picks.
 } OwItemDef;
 
-enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemHeavyBoots = 132, kOwItemBounceCap = 133, kOwItemTideCharm = 134, kOwItemWoodPick = 142, kOwItemIdMax = 142 };  // The highest id with a row; above it OwItem returns a kKindNone row.
+enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemHeavyBoots = 132, kOwItemBounceCap = 133, kOwItemTideCharm = 134, kOwItemCloudJar = 135, kOwItemWoodPick = 142, kOwItemIdMax = 142 };  // The highest id with a row; above it OwItem returns a kKindNone row.
 
 const OwItemDef *OwItem(uint8_t id);  // Never NULL: unknown ids return a kKindNone row.
 
 enum { kCapFrames = 600 };  // A bounce cap's life: 10 seconds.
+enum { kJarFrames = 480, kJarWait = 600, kJarTiles = 5 };  // A cloud bridge's life, the time from one throw to the next, and its length.
 
 // Claim an overlapping normal sprite once per swing. The caller owns the mask.
 static inline int OwSwingDamage(const OwToolDef *tool, uint16_t *hits, int slot) {

@@ -296,6 +296,14 @@ static uint16_t LiftPixel(int x, int y) {  // A cloud, 48 x 16, flat enough to s
   return y > 11 ? RGB(18, 22, 30) : y > 9 ? RGB(25, 28, 31) : RGB(31, 31, 31);
 }
 
+uint16_t OwBridgePixel(int x, int y, int n) {
+  static const uint8_t puff[16] = {2, 1, 1, 0, 0, 0, 0, 1, 1, 2, 1, 0, 0, 0, 1, 1};
+  int end = x < n * 16 - 1 - x ? x : n * 16 - 1 - x, top = puff[x & 15] + (end < 4 ? 4 - end : 0), low = 13 - puff[(x + 5) & 15] - (end < 4 ? 4 - end : 0);
+  if (y < top || y > low)
+    return 0;
+  return y == top || y == low || !end ? RGB(7, 9, 19) : y > low - 3 ? RGB(18, 22, 30) : y > low - 5 ? RGB(25, 28, 31) : RGB(31, 31, 31);
+}
+
 static uint16_t CloudBackdrop(int x, int y, uint32_t clock) {
   int px = x + (int)(clock / 10), cell = px >> 6, row = y >> 5;
   uint32_t h = OwHash3(95, cell, row);

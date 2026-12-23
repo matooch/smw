@@ -105,7 +105,7 @@ static void Tower(void) {
   const OwFortSite *s = OwFortSiteAt(seed, 3);
   const OwFortDef *d = OwFortDefAt(3);
   int sx, sy, left, high = kOwWorld2H, distance = s->x + d->w / 2 - 16;
-  CHECK(d->number == 4 && d->w == 30 && d->h == 60 && d->rooms == 7 && abs(distance) >= 700);
+  CHECK(d->number == 4 && d->w == 30 && d->h == 60 && d->rooms == 8 && abs(distance) >= 700);
   for (int x = s->x - 13; x < s->x + d->w; x++) {
     int top = OwSurface2(seed, x);
     high = top < high ? top : high;
@@ -448,8 +448,8 @@ static void Clouds(void) {
   for (int i = 0; i < 2 * (kFortLiftWait + way); i++) OwFortTick(&s, 1);
   OwFortLiftAt(&s, 3, 6, lift, &x, &y);
   CHECK(x == lift->x * 16);
-  // Nobody lives behind the last gate yet.
-  CHECK(OwFortArenaGate(3, 7) && !OwFortHoused(3) && OwFortHoused(0) && OwFortHoused(1));
+  // Lemmy's gate, and the vault behind it.
+  CHECK(OwFortArenaGate(3, 7) && OwFortHoused(3) && Part(3, 8, kFortChest)->a == kFortChestReward && Part(3, 8, kFortPipe) && OwFortHoused(0) && OwFortHoused(1));
   CHECK(OwFortCell(&s, 3, Part(3, 7, kFortGate)->x, Part(3, 7, kFortGate)->y));
 }
 

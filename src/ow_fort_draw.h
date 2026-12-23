@@ -15,6 +15,8 @@ bool OwFortLookAt(int x, int y, OwFortLook *look);
 uint16_t OwFortPixel(OwFortLook look, int x, int y, uint32_t clock);
 // A bounce cap, 32 x 16: BGR555, or 0 outside its shape. dip: rows it is pressed down.
 uint16_t OwCapPixel(int x, int y, bool awake, int dip);
+// A cloud bridge of n tiles, n * 16 x 16, the same way.
+uint16_t OwBridgePixel(int x, int y, int n);
 // The wall behind the rooms, with the water in front of it.
 uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock);
 

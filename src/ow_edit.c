@@ -638,6 +638,28 @@ static void PlaceCap(int player, int tx, int ty) {
     printf("ow cap f%u p%d at %d,%d\n", g_ow.clock, player, g_ow.window_x0 + tx, g_ow.window_y0 + ty), fflush(stdout);
 }
 
+// The cloud jar (ticket 086d): a bridge from the tile aimed at, away from the player, up to the first thing in its way.
+// Without a pointer it begins in front of the feet, level with the ground.
+static void ThrowJar(int player, int tx, int ty) {
+  OwJar *jar = &g_ow.jars[OwZonePlayer(player)];
+  int sx, sy, n = 0, side = OwAimSide(player), dir = (side ? side == 2 : player_facing_direction & 1) ? 1 : -1;
+  bool ready = OwWorldOn() && tx >= 0 && (!jar->n || g_ow.clock + kJarFrames >= jar->until + kJarWait) &&
+               !OwFortAt(g_ow.seed, g_ow.window_x0 + ((player_xpos + 8) >> 4), g_ow.window_y0 + ((player_ypos + 24) >> 4), &sx, &sy);  // Nor out through its wall.
+  if (!g_ow.acts[player].aimed) ty = ((int16)player_ypos + 32) >> 4;
+  for (; ready && n < kJarTiles; n++) {
+    int x = tx + dir * n;
+    if (AimTile(x, ty) < 0 || !OpenAir(OwTileAt(g_ow.window_x0 + x, ty)) || OwFortAt(g_ow.seed, g_ow.window_x0 + x, g_ow.window_y0 + ty, &sx, &sy)) break;
+  }
+  if (getenv("SMW_OW_LOG"))
+    printf("ow jar f%u p%d at %d,%d: %d tiles\n", g_ow.clock, player, g_ow.window_x0 + tx, g_ow.window_y0 + ty, n), fflush(stdout);
+  if (!n) {
+    io_sound_ch3 = 42;
+    return;
+  }
+  *jar = (OwJar){g_ow.window_x0 + (dir > 0 ? tx : tx - n + 1), g_ow.window_y0 + ty, n, g_ow.clock + kJarFrames};
+  io_sound_ch3 = 8;
+}
+
 // Nobody stands on it: whoever falls on a cap, anyone's, is thrown up.
 static void CapBounce(int player) {
   if (!OwWorldOn() || !player_in_air_flag || (int8)player_yspeed <= 0) return;
@@ -698,6 +720,8 @@ void OwPlayerEdit(int player) {
     FarmAction(player, tx, ty);
   if ((a->press & kOwActPlace) && OwInvSelectedItem(&g_ow.inv[player]) == kOwItemBounceCap)
     PlaceCap(player, tx, ty);
+  else if ((a->press & kOwActPlace) && OwInvSelectedItem(&g_ow.inv[player]) == kOwItemCloudJar)
+    ThrowJar(player, tx, ty);
   else if ((a->held & kOwActPlace) && OwPlaceTarget(player, &tx, &ty))
     OwPlace(player, tx, ty);
 }

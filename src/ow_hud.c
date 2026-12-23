@@ -149,6 +149,22 @@ static void DrawCaps(const Canvas *c) {
   }
 }
 
+// The cloud bridges of ticket 086d blink the same way.
+static void DrawJars(const Canvas *c) {
+  for (int p = 0; p < 4; p++) {
+    const OwJar *jar = &g_ow.jars[p];
+    uint32_t left = jar->until - g_ow.clock;
+    if (!OwWorldOn() || jar->until <= g_ow.clock || (left < 90 && left & 8) || abs(jar->x - g_ow.window_x0) > 1024) continue;
+    int x = (jar->x - g_ow.window_x0) * 16 - (int16)mirror_current_layer1_xpos;
+    int y = (jar->y - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    for (int j = 0; j < 16; j++)
+      for (int i = 0; i < jar->n * 16; i++) {
+        uint16_t v = OwBridgePixel(i, j, jar->n);
+        if (v) Fill(c, x + i, y + j, 1, 1, Argb(v));
+      }
+  }
+}
+
 static void DrawBombs(const Canvas *c) {
   for (int p = 0; p < (g_simultaneous_coop ? OwZoneSlots() : 1); p++)
     for (int i = 0; i < kBombSlots; i++) {
@@ -706,7 +722,8 @@ static void FortHud(const Canvas *c, int player) {
   int fort = m->fort && m->room ? m->fort : 0;
   static const char *const gifts[] = {NULL, "Heavy boots: stomps hit twice\nas hard. Down in the air: BAM!",
                                       "Bounce cap: put it down with place,\nland on it, hold jump to go high.",
-                                      "Tide charm: swim twice as\nfast while you wear it."};
+                                      "Tide charm: swim twice as\nfast while you wear it.",
+                                      "Cloud jar: throw a bridge over a gap\nwith place. It lasts 8 seconds."};
   for (int n = 1; n < countof(gifts); n++)
     if (s->rewards[player] & ~seen[player].rewards & OwStoryBit(n) && seen[player].fort >= 0) seen[player].gift = 300, seen[player].gift_of = n;
   seen[player].rewards = s->rewards[player];
@@ -718,6 +735,7 @@ static void FortHud(const Canvas *c, int player) {
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
   DrawCaps(&world);
+  DrawJars(&world);
   DrawBombs(&world);
   DrawSumoFire(&world);
   if (count > 4)
@@ -1111,7 +1129,7 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
         color = 0xffffd23f;  // The mine's own gold, as the progress bar.
       else if (OwMineFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8), item) >= 0)
         color = 0xffffffff;
-    } else if (item == kOwItemBomb || item == kOwItemBounceCap) {
+    } else if (item == kOwItemBomb || item == kOwItemBounceCap || item == kOwItemCloudJar) {
       color = o < 0 ? 0 : 0xffa8d8f0;
     } else if (!OwItemIsBlock(item)) {
       if (o >= 0) return;  // Air and nothing to put there.
