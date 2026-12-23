@@ -75,7 +75,9 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p, (uint32_t)d->claims.left[i], 4), p[4] = d->claims.house[i];
   for (int i = 0; i < kRaidSites; i++, p += 12) {
     const OwRaid *r = &d->raids.sites[i];
-    Put(p, (uint32_t)r->left, 4), Put(p + 4, r->night, 4), Put(p + 8, r->survivors, 4);
+    Put(p, (uint32_t)r->left, 4), Put(p + 4, r->night, 4), Put(p + 8, r->survivors, 2);
+    p[10] = r->keys;
+    p[11] = r->horns;
   }
   Put(p, d->raids.forced, 4), p += 4;
   Put(p, d->refill.day, 4), Put(p + 4, d->refill.count, 4), p += 8;  // Ticket 132: the coin block refill table.
@@ -314,8 +316,11 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwRaid *r = &out->raids.sites[i];
       r->left = (int32_t)Get(q, 4);
       r->night = Get(q + 4, 4);
-      r->survivors = Get(q + 8, 4);
-      if (r->survivors > 511 || (!r->night && r->survivors)) return "bad raid";
+      // Former nine-bit mask: older saves have zero in both high bytes.
+      r->survivors = Get(q + 8, 2);
+      r->keys = q[10];
+      r->horns = q[11];
+      if (r->keys > 7 || r->horns > 2 || (!r->night && r->survivors)) return "bad raid";
     }
     out->raids.forced = Get(q, 4);
   }

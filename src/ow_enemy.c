@@ -55,7 +55,9 @@ void OwEnemyHpStep(void) {
     if (spr_current_status[k] <= 2 || !OwEnemyBySprite(id)) {
       for (int p = 0; p < 4; p++)
         g_ow.throws[p].boomerang.hits &= ~(1u << k);
-      g_ow.spr_hp[k] = 0;  // Empty, initializing, dying or converted to a non-enemy.
+      // A raid captain already has his bonus HP before stock initialization.
+      if (spr_current_status[k] != 1 || g_ow.raider[k].member != 1)
+        g_ow.spr_hp[k] = 0;
     } else if (g_ow.spr_hp[k] == 0 && spr_current_status[k] == 8) {
       // The slot became alive with a registered enemy: give it HP from the table.
       g_ow.spr_hp[k] = OwEnemyHpFor(id);

@@ -4721,8 +4721,10 @@ void Spr091_CharginChuck_02C22C(uint8 k) {  // 02c22c
     HandleNormalSpriteLevelCollision(k);
     if ((spr_table1588[k] & 8) != 0)
       spr_yspeed[k] = 16;
+    bool captain = g_ow.active && OwRaidChuck(k);
+    if (captain) goto LABEL_23;
     if ((spr_table1588[k] & 3) != 0) {
-      if (spr_yoffscreen_flag[k] | spr_xoffscreen_flag[k] || !spr_table187b[k] ||
+      if ((g_ow.active && g_ow.raider[k].member) || spr_yoffscreen_flag[k] | spr_xoffscreen_flag[k] || !spr_table187b[k] ||
           (uint8)(spr_xpos_lo[k] - mirror_current_layer1_xpos + 20) < 0x1C || (spr_table1588[k] & 0x40) != 0 ||
           blocks_copy_of_currently_processed_map16_tile_lo2 != 46 && blocks_copy_of_currently_processed_map16_tile_lo2 != 30) {
         if ((spr_table1588[k] & 4) != 0) {
@@ -4745,7 +4747,7 @@ LABEL_25:
           if (v3 >= 0 && spr_table00c2[k] == 7)
             v3 += 3;
           spr_yspeed[k] = v3;
-          kSpr091_CharginChuck_ChuckPtrs[spr_table00c2[k]](k);
+          if (!captain) kSpr091_CharginChuck_ChuckPtrs[spr_table00c2[k]](k);
           return;
         }
 LABEL_23:
@@ -5094,7 +5096,7 @@ LABEL_5:
         spr_table1570[k] = 0;
         player_xspeed = kSpr091_CharginChuck_StompKnockbackXSpeed[CheckPlayerPositionRelativeToSprite_Bank23_X(k)];
       }
-    } else if (!player_riding_yoshi_flag) {
+    } else if (!player_riding_yoshi_flag && !(g_ow.active && g_ow.raider[k].state == kRaidOpening)) {
       OwSpriteContact(k);
     }
   }

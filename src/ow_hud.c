@@ -772,14 +772,22 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
       FortHud(&c, OwZonePlayer(i));
       break;
     }
-  unsigned phase = g_ow.clock % kOwDayFrames;
-  if (phase >= kRaidDusk && phase < kRaidDusk + 180 && g_ow.town.count &&
-      OwRaidFind(&g_ow.raids, g_ow.town.left, g_ow.clock / kOwDayFrames + 1)) {
-    Fill(&c, 103, 26, 50, 17, 0xffffd23f);
-    Fill(&c, 104, 27, 48, 15, 0xff951d23);
-    Text(&c, 114, 31, "RAID", 0xffffffff);
-    Fill(&c, 139, 31, 2, 5, 0xffffffff);
-    Fill(&c, 139, 37, 2, 1, 0xffffffff);
+  for (int k = 0; k < 12; k++) {
+    const OwRaider *a = &g_ow.raider[k];
+    if (a->member != 1 || spr_current_status[k] != 8) continue;
+    int x = (int16)GetSprXPos(k) - (int16)mirror_current_layer1_xpos + 8;
+    int y = (int16)GetSprYPos(k) - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y) - 18;
+    if (a->banner) {
+      int pole = x + (a->facing_left ? 9 : -10);
+      Fill(&world, pole, y - 10, 2, 24, 0xff402020);
+      Fill(&world, pole, y - 11, 2, 18, 0xffffd23f);
+      for (int i = 0; i < 10; i++)
+        Fill(&world, pole + (a->facing_left ? 2 + i : -1 - i), y - 10 + i / 2, 1, 10 - i, 0xffed3030);
+    }
+    if (a->state == kRaidWarning || a->state == kRaidOpening) {
+      Fill(&world, x - 4, y - 11, 9, 11, 0xff10141c);
+      Text(&world, x - 2, y - 9, a->state == kRaidWarning ? "!" : "?", 0xffffd23f);
+    }
   }
   for (int i = first; i < first + count && i < 4; i++) {
     int player = OwZonePlayer(i), rows, top = BoxTop(first, count, i, &rows);
@@ -883,6 +891,25 @@ static void VillageNews(const Canvas *c, int player, int tx) {
   char place[24], text[48] = "";
   uint32_t color = 0xffffffff;
   OwVillageName(g_ow.seed, town->left, place);
+  unsigned phase = g_ow.clock % kOwDayFrames;
+  bool dusk = phase >= kRaidDusk;
+  if (phase < 180 || (dusk && phase < kRaidDusk + 180)) {
+    unsigned day = g_ow.clock / kOwDayFrames;
+    const OwRaid *r = OwRaidFind(&g_ow.raids, town->left, day + dusk);
+    if (r) {
+      bool lost = false;
+      for (int i = 0; i < town->count; i++) {
+        const OwFolk *f = OwFolkFind(&g_ow.folks, town->left, i);
+        if (f && f->died && day * kOwDayFrames - f->died < kOwDayFrames - kRaidDusk)
+          lost = true;
+      }
+      char lines[80];
+      snprintf(lines, sizeof(lines), dusk ? "RAID TONIGHT!\n%s RINGS THE BELL." :
+               r->survivors ? "%s WAS OVERRUN.\nDOORS STAY SHUT TODAY." :
+               lost ? "%s STANDS.\nNOT EVERYONE DOES." : "%s STANDS!\nNOBODY WAS LOST.", place);
+      Banner(c, 21, lines, 0xffffd23f);
+    }
+  }
   const OwStanding *s = OwStandingFind(&g_ow.folks, town->left);
   if (s && s->since[player] && g_ow.clock + 1 - s->since[player] < 180) {
     snprintf(text, sizeof(text), s->debt[player] ? "%s TURNS ON YOU!" : "PEACE WITH %s", place);
