@@ -815,7 +815,7 @@ static int WendySafe(int x, int y, int to, int speed, int taken, int rise) {  //
   for (int t = 0, py = y; t <= (hop ? 56 : 32); t += 2) {
     int px = to < x ? IntMax(to, x - t * 5 / 4) : IntMin(to, x + t * 5 / 4);
     if (hop) py = IntMin(IntMax(y, kPipeTop), py + speed / 8), speed += speed < 0 ? 6 : 12;  // Held on the way up.
-    if (t >= 8 && py > kPipeTop - 4 && OwArenaLava() < kLavaLow - 16 && abs((px - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2) > 18) return t;
+    if (t >= 8 && py > kPipeTop - 4 && OwArenaLava() < kLavaNear + 8 && abs((px - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2) > 18) return t;
     for (int i = 5; i <= 7; i += 2) {
       int fx = GetSprXPos(i) + 8 + (int8)spr_xspeed[i] * t / 16, fy = GetSprYPos(i) + 16 + (int8)spr_yspeed[i] * t / 16;
       int floor = abs((fx - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2) < 16 ? kPipeTop : kLedgeTop;
@@ -838,7 +838,7 @@ static uint32_t WendyPad(int slot, int x, int y, bool air, unsigned tick, int re
   static bool full;
   const OwBoss *b = Fight();
   int k = -1, taken = 0, to = x, best = 999;
-  bool jump = false, wet = OwArenaLava() < kLavaLow - 16, near = false;
+  bool jump = false, wet = OwArenaLava() < kLavaNear + 8, near = false;
   uint32_t pad = 0;
   for (int i = 0; i < 12; i++) {
     if (spr_current_status[i] != 8 || spr_spriteid[i] != kKoopaling) continue;
@@ -858,7 +858,7 @@ static uint32_t WendyPad(int slot, int x, int y, bool air, unsigned tick, int re
       bool pipe = !(taken >> beside & 1);
       if ((wet || reach > 40) && !pipe) continue;
       int at = bx + side * (reach > 40 ? 58 : wet ? 38 : 24);
-      if ((state == kOut || spr_decrementing_table1540[k] < 85) && PipesBlock(taken, x, at)) continue;  // Earlier there's time to pass.
+      if ((state == kOut || spr_decrementing_table1540[k] - 48 < abs(at - x) * 4 / 5) && PipesBlock(taken, x, at)) continue;  // Else there's time to pass.
       if (abs(at - x) < best) best = abs(at - x), to = at, near = true;
     }
     if (near && state == kOut && reach && best < 7) {
@@ -872,7 +872,8 @@ static uint32_t WendyPad(int slot, int x, int y, bool air, unsigned tick, int re
       else jump = best < 7;
     }
   }
-  if (!camps && !near)
+  if (!camps && !near && !taken) to = PipeAt(2);  // Near to all of them.
+  else if (!camps && !near)
     for (int i = 0; i < 2 * kPipes - 1; i++) {  // Pipes, and the ledges between them.
       int at = kPipeX + i * kPipeStep / 2, far = abs(at - x) + (PipesBlock(taken, x, at) ? 200 : 0) + (i & 1 ? 100 : 0);
       if (!(i & 1 ? wet : taken >> i / 2 & 1) && far < best) best = far, to = at;
