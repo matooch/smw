@@ -30,6 +30,8 @@ static const char *const kPlays[10] = {
   [6] = "w20 m0 t1 R30 t1 t1 L60 t1 z1 R20 t1 u2 L20 g0 m300 g0 z0 t1 d0 m300 t1 R40 L40 m300 w10 | w20 m0 t1 R40 t1 t1 R40 t1 z1 L20 t1 u2 R30 t1 m300 g3 z0 t1 d0 m300 t1 R40 L40 m300 w10",
   [7] = "w10 i0 p1 w8 p1 w8 p1 w8",  // SMW_OW_FINDVILLAGE=1: what the innkeeper says about the first egg.
   [8] = "w10 p1 w20",  // Beside the chest with that egg.
+  // From the egg to a ride on it, then as 175. Needs what 170 needs.
+  [9] = "w20 g1 s1 p1 w10 p1 s2 x5 w20 m0 t1 u2 L30 t1 z1 d0 w10 m0 g0 z0 w20 d0 w5 m0 w20 | w20 m0 R50 t1 z1 d0 w130 s2 f0 m0 g4 z0 w20 d0 w5 m0 w20",
 };
 
 static int Slot(void) {
@@ -55,7 +57,7 @@ void OwYoshiScript(int script, uint32_t *pad) {
   static unsigned t, tick;
   static int32_t start;
   static char op;
-  static int n;
+  static int n, pet;  // Pet: the one he raised with x.
   int p = Slot(), me = OwZoneLocalPlayer();
   *pad = 0;
   if (misc_game_mode != 20) return;
@@ -77,6 +79,7 @@ void OwYoshiScript(int script, uint32_t *pad) {
   for (int i = 0; i < kYoshiMax && !mine; i++)
     if (g_ow.yoshis.rec[i].stage == kYoshiGrown && g_ow.yoshis.rec[i].owner == me) mine = &g_ow.yoshis.rec[i];
   if (OwYoshiAway(&g_ow.yoshis, me)) mine = OwYoshiAway(&g_ow.yoshis, me);
+  else if (pet) mine = OwYoshiFind(&g_ow.yoshis, pet);
   OwYoshi *that = strchr("ax", op) && n ? OwYoshiFind(&g_ow.yoshis, n) : mine;
   bool riding = Ctx(p, &player_riding_yoshi_flag) != 0, air = Ctx(p, &player_in_air_flag) != 0, done = false;
   t++;
@@ -115,6 +118,7 @@ void OwYoshiScript(int script, uint32_t *pad) {
     } else if (that) *pad = kJump | (abs(that->x - x) < 4 ? 0 : that->x > x ? kRight : kLeft);
     break;
   case 'x':  // Follows it with food in hand, a meal whenever it wants one.
+    pet = n;
     done = that && that->stage == kYoshiGrown && t > 60;
     if (that && !done && that->stage == kYoshiBaby && OwYoshiWantsFood(that, g_ow.clock) && Walk(p, that->x + (that->x < x ? 14 : -14), pad))
       *pad = t % 40 < 4 ? kPadPlace : 0;
