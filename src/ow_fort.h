@@ -23,7 +23,10 @@ enum {
   kFortLamp, kFortShy, kFortGhost,  // Shy blocks are solid in the dark, ghost blocks in the light.
   kFortHatch, kFortOrder, kFortStart,  // Doors to a cell of the room; an order door has its turn, or leads to the start.
   kFortPortrait,
-  kFortRing   // Boos on a circle around the cell's lower right corner.
+  kFortRing,  // Boos on a circle around the cell's lower right corner.
+  // Ticket 087c.
+  kFortCrusher,  // Two cells wide and high, no tile: solid to players on all sides. x, y: its lower left cell when it is up.
+  kFortPlate     // Its channel is on while something rests in its cell.
 };
 enum { kFortChestKey, kFortChestSupply, kFortChestReward };
 
@@ -34,9 +37,11 @@ typedef struct OwFortPart {
                  // Switch: a = drawn as a valve. Door: a = seconds until it shuts again, or 0; b = a second channel it needs + 1, or 0.
                  // Lamp: a = seconds. Shy and ghost: a = 1 if a finished room keeps it. Hatch, order: a, b = the cell they lead to.
                  // Portrait: a = it is a switch. Ring: a = radius in cells, b = places left out of kFortRingSize.
+                 // Crusher: a = period in frames, b = the row it comes down to. Plate: a = seconds its channel stays on afterwards.
   uint8_t c;     // Beat: solid while (clock + c) % a < b. Lift: a, b = where it turns back, c = seconds until its channel goes off, or 0;
-                 // channel kFortChannels: it always runs. Chest: it falls like a push block. Hatch: a real door. Order: its number.
-                 // Ring: a quarter of its period in frames.
+                 // channel kFortChannels: it always runs. Chest: 1 = it falls like a push block, more = seconds its
+                 // channel runs once the key is taken, and then the key goes back. Hatch: a real door. Order: its number.
+                 // Ring: a quarter of its period in frames. Crusher: it is at clock + c in its period.
 } OwFortPart;
 typedef struct OwFortRoom {
   uint8_t x, y, w, h, first, count;  // Parts first..first + count - 1.
@@ -133,7 +138,7 @@ static inline bool OwFortCell(const OwForts *s, int f, int sx, int sy) { return 
 // Light (ticket 087a): from the room's lamps alone, and everywhere in a finished room.
 enum { kFortLight = 25, kFortRingSize = 8, kFortSlipFrames = 20 };  // A lamp's radius squared, in cells.
 bool OwFortLit(const OwForts *s, int f, int room, int sx, int sy);
-static inline bool OwFortFalls(const OwFortPart *p) { return p->kind == kFortPush || (p->kind == kFortChest && p->c); }  // It has a place in OwFortUse.push.
+static inline bool OwFortFalls(const OwFortPart *p) { return p->kind == kFortPush || (p->kind == kFortChest && p->c == 1); }  // It has a place in OwFortUse.push.
 // Uses a hatch or an order door: true, and the cell it leads to. False if it is only paint.
 bool OwFortEnter(OwForts *s, int f, int room, const OwFortPart *p, int *x, int *y);
 bool OwFortRingBoo(const OwForts *s, int f, int room, const OwFortPart *ring, int i, int *x, int *y);  // Its middle in pixels, or false.
@@ -152,8 +157,17 @@ int OwFortBeatLeft(const OwForts *s, int f, int room, const OwFortPart *beat);  
 // The room's water moves one pixel towards where its channel wants it, with the push blocks on its rafts. It waits while
 // body() finds someone in a block's way.
 void OwFortFlow(OwForts *s, int f, int room, bool (*body)(int f, int sx, int sy));
+// Crushers (ticket 087c). They wait, shake, fall 4 pixels a frame, rest and rise 1, all by the room's clock; a push block under
+// one holds it up. Returns its lower edge in pixels from the sheet's top. *act: what it does.
+enum { kFortCrushShake = 30, kFortCrushRest = 45 };
+enum { kFortCrushUp, kFortCrushWarn, kFortCrushFall, kFortCrushDown };
+int OwFortCrusherAt(const OwForts *s, int f, int room, const OwFortPart *crusher, int *act);
+// The room's plates follow what rests on them: push blocks, and whoever rests() finds. True if a channel changed.
+bool OwFortWeigh(OwForts *s, int f, int room, bool (*rests)(int f, int sx, int sy));
 bool OwFortToggle(OwForts *s, int f, int room, const OwFortPart *p);
 bool OwFortKeyThere(const OwForts *s, int f, int room);  // The room's key chest is still full.
+void OwFortTakeKey(OwForts *s, int f, int room, const OwFortPart *chest, int player);
+int OwFortKeyLeft(const OwForts *s, int f);  // Frames until the key goes back; 0 for one that does not.
 bool OwFortUnlock(OwForts *s, int f, int room, const OwFortPart *p, int player);
 // Moves push block i of the room one cell if nothing is there; `blocked` says someone is.
 bool OwFortMove(OwForts *s, int f, int room, int i, int dx, int dy, bool blocked);

@@ -16,6 +16,8 @@ with open(os.path.join(ROOT, 'assets', 'forts', '4-cloud-tower.txt')) as f:
     CLOUDS = f.read()
 with open(os.path.join(ROOT, 'assets', 'forts', '5-haunted-manor.txt')) as f:
     MANOR = f.read()
+with open(os.path.join(ROOT, 'assets', 'forts', '6-ruined-fortress.txt')) as f:
+    RUINS = f.read()
 
 # (what is wrong, text to replace, its replacement, the reason the checker must give)
 BROKEN = [
@@ -72,6 +74,16 @@ BROKEN_MANOR = [
     ('a circle that does not close', 'ring 4 3 420', 'ring 4 3 428', 'the period must divide'),
 ]
 
+BROKEN_RUINS = [
+    ('a crusher cut in half', '###.XX...YY...ZZ####\n###.XX', '###.XX...YY...ZZ####\n###..X', 'crusher must be two cells wide'),
+    ('a crusher out of step with the clock', '  X crusher 240 0\n  Y crusher 240 180\n', '  X crusher 230 0\n  Y crusher 240 180\n', 'the period must divide'),
+    ('a crusher that hardly rests', '  X crusher 180 0\n', '  X crusher 120 0\n', 'leave 60 frames to pass'),
+    ('a door without a weight', '  p plate 0\n  O push 13,8\n', '  p plate 1\n  O push 13,8\n', 'cannot get into room 3'),
+    ('a plate the block never gets to', '#####p...O...p######', '#####p...O...#######', 'push'),
+    ('a door that shuts before anyone gets there', '  q plate 1 5\n', '  q plate 1\n', 'cannot get into room 4'),
+    ('a key that opens no doors', '  K chest key 0 30 ', '  K chest key 1 30 ', 'cannot get into room 7'),
+]
+
 
 def check(text):
     with tempfile.TemporaryDirectory() as tmp:
@@ -84,8 +96,9 @@ def check(text):
 
 assert subprocess.run([sys.executable, BUILD, '--check']).returncode == 0
 for good, what, old, new, reason in [(GOOD,) + b for b in BROKEN] + [(CAPS,) + b for b in BROKEN_CAPS] + [(WATER,) + b for b in BROKEN_WATER] + \
-        [(CLOUDS,) + b for b in BROKEN_CLOUDS] + [(MANOR,) + b for b in BROKEN_MANOR]:
+        [(CLOUDS,) + b for b in BROKEN_CLOUDS] + [(MANOR,) + b for b in BROKEN_MANOR] + \
+        [(RUINS,) + b for b in BROKEN_RUINS]:
     assert good.count(old) >= 1, what
     code, said = check(good.replace(old, new, 1))
     assert code and reason in said, '%s: %s' % (what, said)
-print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS + BROKEN_MANOR))
+print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS + BROKEN_MANOR + BROKEN_RUINS))

@@ -1,0 +1,134 @@
+# Stronghold 6, design: docs/open-world/STRONGHOLDS.md section 7. The path runs right along the top, left along the middle and
+# right along the bottom. "crusher PERIOD OFFSET": two cells wide and high, comes down as far as it can once in PERIOD frames and
+# rests on what it meets; its top carries players. "plate CHANNEL [SECONDS]": the channel is on under the weight of a player, a push
+# block or an enemy, and for SECONDS after. "chest key CHANNEL SECONDS": taking the key turns the channel on for that long; then
+# the key goes back. Push blocks lie in trenches between plates, so that no push can be a wrong one.
+fort 6 ruined_fortress 60x30
+
+room 1 at 0,0 20x10 "Crusher hall"
+  X crusher 240 0
+  Y crusher 240 180
+  Z crusher 240 120        # goes all the way up: whoever stays on it finds the coins
+map
+####################
+##############..ooo#
+##############..ooo#
+###.XX...YY...ZZ####
+###.XX...YY...ZZ####
+....................
+....................
+....................
+................####
+####################
+end
+
+room 2 at 20,0 20x10 "Weight"
+  p plate 0
+  O push 13,8
+  D door 0
+map
+####################
+####################
+####..........######
+##............######
+#.............######
+...............#####
+................D...
+................D...
+#####p...O...p######
+####################
+end
+
+room 3 at 40,0 20x10 "One block, two plates"
+  p plate 0
+  O push 7,8
+  A door 0
+  q plate 1 5
+  B door 1
+map
+####################
+####################
+#............#######
+#............B.....#
+#............B.....#
+#.........######...#
+...........A...#...#
+...........Ap.q#...#
+###p.O.p########...#
+#################..#
+end
+
+room 4 at 30,10 30x10 "Under the press"
+  O push 4,8
+  X crusher 240 60
+  Y crusher 240 180        # over the plate: the block holds it up, and it lets nobody by while it is down
+  p plate 0
+  B door 0
+  P lantern                # no block goes into its cell, so there is always a way behind it
+map
+###########################..#
+######################.......#
+######################.......#
+####YY.......XX..............#
+####YY.......XX..............#
+####.........................#
+..B..........................#
+..B..........................#
+####p.................O.P#####
+##############################
+end
+
+room 5 at 0,10 30x10 "Old guard"
+  p plate 0 spare          # whoever stands on one shuts the way on; bones on the floor weigh nothing
+  W block 0 wall
+  e enemy drybones
+map
+##############################
+####......................####
+####......................####
+###........................###
+###........................###
+####........................##
+#..W..........###.............
+#..W..........................
+#..##.pp.e.pp......pp.e..#####
+#..###########################
+end
+
+room 6 at 0,20 36x10 "Key run"
+  K chest key 0 30         # opens the doors and puts the floor in for half a minute
+  A door 0
+  T timed 0 30
+  X crusher 180 0
+  Y crusher 180 90
+  L lock
+map
+#..#################################
+#....#....XX.#....#.YY....#..#.....#
+#....#....XX.#....#.YY....#..#.....#
+#....A.......A....A.......A..L.....#
+#....A.......A....A.......A..L.....#
+#...###TT######TT######TT###TT#....#
+#............................##....#
+###..........................##.....
+###.........#.......#......K.##.....
+####################################
+end
+
+room 7 at 36,20 24x10 "Lantern"
+  Z gate                   # shut until Roy moves in; the rock on the right is his vault's
+  P lantern
+  C chest supply
+  e exit
+map
+########################
+#...........############
+#...........############
+#...........############
+#...........############
+#...........############
+#...........############
+............Z###########
+..P...C..e..Z###########
+########################
+end

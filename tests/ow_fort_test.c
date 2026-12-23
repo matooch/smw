@@ -188,6 +188,35 @@ static int Dug(int x0, int y0, int x1, int y1) { return g_dug_x >= x0 && g_dug_x
 static int Everywhere(int x0, int y0, int x1, int y1) { return (void)y0, (void)y1, 100000 - (x0 + x1) / 2; }
 
 // An old world: the new stronghold goes where nobody has dug, and stays there.
+static void Ruins(void) {
+  const OwFortSite *s = OwFortSiteAt(seed, 5);
+  const OwFortDef *d = OwFortDefAt(5);
+  int distance = s->left + 40 - 16, sx, sy, depth;
+  CHECK(d->number == 6 && d->w == 60 && d->h == 30 && d->rooms == 7 && !OwFortHoused(5));
+  CHECK((distance >= 1100 && distance <= 1700) || (distance <= -1100 && distance >= -1700));
+  for (int f = 0; f < 5; f++) {
+    const OwFortSite *a = OwFortSiteAt(seed, f);
+    CHECK(s->left >= a->left + 80 || a->left >= s->left + 80 || s->top >= a->top + 60);
+  }
+  OwForts fresh = {0};
+  for (int y = 0; y < d->h; y++)
+    for (int x = -kFortApron; x < d->w; x++) {
+      if (OwFortRoomAt(5, x, y) < 0) continue;
+      CHECK(OwFortAt(seed, s->x + x, s->y + y, &sx, &sy) == 6 && sx == x && sy == y);
+      if (x >= 0) CHECK(OwDeepBiomeAt(seed, s->x + x, s->y + y, &depth) == kBiomeIdCastleRuins);
+      int t = Tile(s->x + x, s->y + y);
+      CHECK(t == OwFortTile(&fresh, 5, x, y) || (x < 0 && t == kMatLedge) || (x >= 0 && t == kMatCoin && d->map[y][x] == 'o'));
+    }
+  // Off the apron, up to the hall over the roof, and back in; no lava beside the hole.
+  int x0 = s->x - 80, y0 = s->y - 40, ax = s->x - 5, ay = s->y + d->entry, hx = s->x + 6, hy = s->y - 7;
+  Reach(x0, y0, ax, ay);
+  CHECK(g_reach[hy - y0][hx - x0]);
+  Reach(x0, y0, hx, hy);
+  CHECK(g_reach[ay - y0][ax - x0]);
+  for (int y = -7; y < 0; y++)
+    for (int x = -5; x < 8; x++) CHECK(Tile(s->x + x, s->y + y) != kMatLava);
+}
+
 static void Old(void) {
   uint16_t place[kFortMax] = {0};
   OwFortSite first = *OwFortSiteAt(seed, 1);
@@ -584,6 +613,91 @@ static void Lamps(void) {
 }
 
 // Whatever was done to a room of the manor, whoever comes back to it finds it as it was.
+static bool g_weight;
+static bool Rests(int f, int sx, int sy) { (void)sx, (void)sy; return f == 5 && g_weight; }
+
+// Stronghold 6: its crushers go by the clock and rest on a block, its plates follow what is on them, its key runs out.
+static void Press(void) {
+  static OwForts s;
+  int act, last = 0, falls = 0, lowest = 0;
+  s = (OwForts){0}, s.man[0] = (OwFortMan){6, 1, 1, 0, 0, 0};
+  OwFortTick(&s, 1), Settled(&s);
+  const OwFortPart *c = Part(5, 1, kFortCrusher);
+  int top = (c->y + 1) * 16, floor = (c->b + 1) * 16, warned = 0;
+  for (int i = 0; i < 2 * c->a; i++) {
+    int y = OwFortCrusherAt(&s, 5, 1, c, &act);
+    CHECK(y >= top && y <= floor && (!i || (y - last <= 4 && last - y <= 1)));
+    if (act == kFortCrushWarn) { warned++; CHECK(y == top); }
+    if (act == kFortCrushFall && i && last == top) { falls++; CHECK(warned >= kFortCrushShake); warned = 0; }
+    lowest = y > lowest ? y : lowest, last = y;
+    OwFortTick(&s, 1);
+  }
+  CHECK(falls >= 1 && lowest == floor);
+
+  // A block and a weight hold a plate; without either it goes off at once.
+  s = (OwForts){0}, s.man[0] = (OwFortMan){6, 2, 1, 0, 0, 0}, s.save[5].finished = 1;
+  OwFortTick(&s, 1), Settled(&s);
+  const OwFortPart *door = Part(5, 2, kFortDoor);
+  CHECK(!OwFortWeigh(&s, 5, 2, Rests) && OwFortCell(&s, 5, door->x, door->y));
+  g_weight = true;
+  CHECK(OwFortWeigh(&s, 5, 2, Rests) && !OwFortCell(&s, 5, door->x, door->y));
+  g_weight = false;
+  CHECK(OwFortWeigh(&s, 5, 2, Rests) && OwFortCell(&s, 5, door->x, door->y));
+  while (OwFortMove(&s, 5, 2, 0, 1, 0, false)) {}
+  CHECK(OwFortWeigh(&s, 5, 2, Rests) && !OwFortCell(&s, 5, door->x, door->y));
+
+  // Under the press: a crusher rests on the block, which then stays where it is.
+  s = (OwForts){0}, s.man[0] = (OwFortMan){6, 4, 1, 0, 0, 0}, s.save[5].finished = 7;
+  OwFortTick(&s, 1), Settled(&s);
+  c = Part(5, 4, kFortCrusher);
+  s.use[0].push[0][0] = c->x, s.use[0].push[0][1] = c->b;
+  lowest = 0;
+  bool moved = false;
+  for (int i = 0; i < c->a; i++) {
+    int y = OwFortCrusherAt(&s, 5, 4, c, &act);
+    lowest = y > lowest ? y : lowest;
+    if (y == c->b * 16) moved |= OwFortMove(&s, 5, 4, 0, -1, 0, false);
+    OwFortTick(&s, 1);
+  }
+  CHECK(lowest == c->b * 16 && !moved);
+
+  // The key goes back when its time is up, unless its lock is open by then.
+  for (int open = 0; open < 2; open++) {
+    s = (OwForts){0}, s.man[0] = (OwFortMan){6, 6, 1, 0, 0, 0}, s.save[5].finished = 31;
+    OwFortTick(&s, 1), Settled(&s);
+    const OwFortPart *key = Part(5, 6, kFortChest), *lock = Part(5, 6, kFortLock);
+    OwFortTakeKey(&s, 5, 6, key, 0);
+    CHECK(s.key[0] == 6 && !OwFortKeyThere(&s, 5, 6) && OwFortKeyLeft(&s, 5) == 60 * key->c);
+    for (int i = 0; i < 60 * key->c - 1; i++) OwFortTick(&s, 1), Settled(&s);
+    CHECK(s.key[0] == 6);
+    if (open) CHECK(OwFortUnlock(&s, 5, 6, lock, 0));
+    for (int i = 0; i < 3; i++) OwFortTick(&s, 1), Settled(&s);
+    CHECK(!s.key[0] && OwFortKeyThere(&s, 5, 6) == !open && OwFortDone(&s, 5, 6) == open);
+    CHECK(OwFortCell(&s, 5, lock->x, lock->y) == !open);
+  }
+}
+
+// The same for the ruins: plates, blocks, crushers and the key's half minute.
+static void AgainRuins(void) {
+  static OwForts s;
+  for (int room = 1; room <= 6; room++) {
+    s = (OwForts){0}, s.man[0] = (OwFortMan){6, room, 1, 0, 0, 0}, s.save[5].finished = (1 << (room - 1)) - 1;
+    OwFortTick(&s, 1), Settled(&s);
+    OwFortUse fresh = s.use[0];
+    g_weight = true, OwFortWeigh(&s, 5, room, Rests), g_weight = false;
+    if (room >= 2 && room <= 4) CHECK(OwFortMove(&s, 5, room, 0, room == 4 ? -1 : 1, 0, false));
+    if (room == 6) OwFortTakeKey(&s, 5, 6, Part(5, 6, kFortChest), 0);
+    for (int i = 0; i < 100; i++) OwFortTick(&s, 1);
+    CHECK(memcmp(&s.use[0], &fresh, sizeof(fresh)));
+    s.man[0].room = 0;
+    for (int i = 0; i <= kFortEmptyFrames; i++) OwFortTick(&s, 1), Settled(&s);
+    CHECK(!OwFortUseOf(&s, 5, room));
+    s.man[0].room = room;
+    OwFortTick(&s, 1), Settled(&s);
+    CHECK(!memcmp(&s.use[0], &fresh, sizeof(fresh)) && !s.key[0]);
+  }
+}
+
 static void Again(void) {
   static OwForts s, used;
   for (int room = 1; room <= 7; room++) {
@@ -609,15 +723,17 @@ static void Again(void) {
 }
 
 int main(void) {
-  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Tower(), Manor(), Old();
+  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Old();
   seed = 1234;
-  Place(), Spore(), Sunken(), Tower(), Manor();
+  Place(), Spore(), Sunken(), Tower(), Manor(), Ruins();
   Rooms();
   Caps();
   Water();
   Clouds();
   Lamps();
   Again();
+  Press();
+  AgainRuins();
   if (g_fail) { printf("%d failed\n", g_fail); return 1; }
   puts("ok");
   return 0;
