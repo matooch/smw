@@ -585,9 +585,11 @@ static void Hurt(int damage, bool lava) {
   bool dead = OwHpDamage(&g_ow.hp[p], damage);
   if (OwHurtLog())
     printf("ow hurt p%d hp=%d\n", p, g_ow.hp[p].hp), fflush(stdout);
-  if (dead)
+  if (dead) {
+    if (player_riding_yoshi_flag && sprites_yoshi_slot_index)  // Else the rider would come back sunk into the floor.
+      spr_table00c2[sprites_yoshi_slot_index - 1] = 0, player_riding_yoshi_flag = 0;
     DamagePlayer_Kill();
-  else {
+  } else {
     io_sound_ch1 = 4;
     timer_player_hurt = 127;
   }

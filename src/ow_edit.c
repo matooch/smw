@@ -228,6 +228,30 @@ int OwMineFrames(uint8_t tile, uint8_t tool) {
   return OwDigFrames(tile == kOwVillageBench ? kOwDirt : OwMineAs(tile), tool);
 }
 
+static uint8_t AimedTile(int o) { return OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8); }
+
+// What people made stays: containers, doors, beds, benches, glass, and a field someone tends.
+int OwMineCells(int slot, int tx, int ty, int most, int *slowest) {
+  const OwInv *v = &g_ow.inv[slot];
+  uint8_t item = OwInvSelectedItem(v);
+  const OwToolDef *tool = &OwItem(item)->tool;
+  int cells = 1 << 4, mid = AimTile(tx, ty);
+  *slowest = 0;
+  if (mid < 0 || !OwWears(v, kOwItemWideGlove) || (tool->dig_kind != kDigPick && tool->dig_kind != kDigShovel) ||
+      OwCraftedBlock(AimedTile(mid)) || AimedTile(mid) == kOwTorch)
+    return cells;
+  for (int i = 0; i < 9; i++) {
+    int x = tx + i % 3 - 1, y = ty + i / 3 - 1, o = AimTile(x, y);
+    if (i == 4 || !AimSolid(o) || !OwEditAllowed(slot, x, y)) continue;
+    uint8_t tile = AimedTile(o);
+    int frames = OwMineFrames(tile, item);
+    if (frames < 0 || frames > most || OwCraftedBlock(tile) || !(OwItem(OwMineAs(tile))->dig_groups & tool->fast_groups) ||
+        OwPlotAt(&g_ow.farm, g_ow.window_x0 + x, g_ow.window_y0 + y)) continue;
+    cells |= 1 << i, *slowest = IntMax(*slowest, frames);
+  }
+  return cells;
+}
+
 // Ticket 037: break on a solid, diggable block starts the mine. Returns true when it did.
 static bool OwMineStart(int player, int tx, int ty) {
   if (player_current_state || g_ow.inv[player].open)
@@ -242,6 +266,9 @@ static bool OwMineStart(int player, int tx, int ty) {
     return false;
   }
   int frames = OwMineFrames(tile, OwInvSelectedItem(&g_ow.inv[player]));
+  int slowest;
+  OwMineCells(player, tx, ty, 0xffff, &slowest);
+  if (frames >= 0) frames = IntMax(frames, slowest);
   if (frames > 2 && g_ow.farm.meals[OwZonePlayer(player)].mining) frames = (frames * 3 + 3) / 4;
   if (frames < 0)
     return false;  // Undiggable (hardness 0 or the tier is too low).
@@ -282,11 +309,16 @@ static void OwMineContinue(int player, int tx, int ty) {
   }
   if (--g_ow.mine_left[player])
     return;
-  uint8_t tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
-  if (BreakTile(player, tx, ty)) {
+  // The 4/3 undoes a meal. Nothing harder that came in between breaks along.
+  int slowest, cells = OwMineCells(player, tx, ty, g_ow.mine_total[player] * 4 / 3, &slowest);
+  for (int i = 4; i < 13; i++) {  // The one aimed at comes first.
+    int x = tx + i % 9 % 3 - 1, y = ty + i % 9 / 3 - 1;
+    if (!(cells >> i % 9 & 1) || !AimSolid(o = AimTile(x, y))) continue;
+    uint8_t tile = AimedTile(o);
+    if (!BreakTile(player, x, y)) continue;
     g_ow.dig_cooldown[player] = kOwMineGapFrames;
     if (OwMineLog())
-      printf("ow mine break p%d x %d tile %d,%d item %d\n", player, player_xpos, tx, ty, tile), fflush(stdout);
+      printf("ow mine break p%d x %d tile %d,%d item %d\n", player, player_xpos, x, y, tile), fflush(stdout);
     if (OwItem(OwMineAs(tile))->max_stack)
       OwInvAdd(&g_ow.inv[player], OwMineAs(tile));  // Full: the block is lost.
   }

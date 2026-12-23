@@ -882,7 +882,8 @@ static void FortHud(const Canvas *c, int player) {
                                       "Bounce cap: put it down with place,\nland on it, hold jump to go high.",
                                       "Tide charm: swim twice as\nfast while you wear it.",
                                       "Cloud jar: throw a bridge over a gap\nwith place. It lasts 8 seconds.",
-                                      "Ghost lamp: shows what is hidden.\nGhosts take double damage."};
+                                      "Ghost lamp: shows what is hidden.\nGhosts take double damage.",
+                                      "Wide glove: picks and shovels dig\n3 by 3, at the slowest one's pace."};
   for (int n = 1; n < countof(gifts); n++)
     if (s->rewards[player] & ~seen[player].rewards & OwStoryBit(n) && seen[player].fort >= 0) seen[player].gift = 300, seen[player].gift_of = n;
   seen[player].rewards = s->rewards[player];
@@ -1404,18 +1405,24 @@ void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int 
     if (!aimed) return;
     color = 0xffff4040;
   }
+  int cells = 1 << 4, slowest;
+  if (color == 0xffffffff || color == 0xffffd23f)  // A wide glove: all that will break.
+    cells = OwMineCells(p, tx, ty, g_ow.mine_left[p] ? g_ow.mine_total[p] * 4 / 3 : 0xffff, &slowest);
   // The tile's screen position: world pixels minus the layer 1 scroll the frame was drawn with. The NMI copies
   // the mirror variables to BG1HOFS/BG1VOFS after the mode body and before the draw, so they are exactly this
   // frame's camera (and the shake offsets BG1VOFS, exactly as it offsets the frame).
-  int sx = tx * 16 - (int16)mirror_current_layer1_xpos;  // Review 042: tx and the scroll are both window-relative.
-  int sy = ty * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
-  // The world is drawn zoomed; this is not.
-  int x0, y0, x1, y1;
-  OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx, sy, &x0, &y0);
-  OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx + 16, sy + 16, &x1, &y1);
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
-  // Ticket 051: 2 px wide, with a 1 px dark outer edge so it reads on any tile (it was a hard-to-
-  // see 1 px line on grass). Dark gray, as the ticket allows for "0xff000000 at 50%".
-  Border(&c, x0, y0, x1 - x0, 1, 0xff303030);
-  Border(&c, x0 + 1, y0 + 1, x1 - x0 - 2, x1 - x0 < 12 ? 1 : 2, color);
+  for (int i = 0; i < 9; i++) {
+    if (!(cells >> i & 1)) continue;
+    int sx = (tx + i % 3 - 1) * 16 - (int16)mirror_current_layer1_xpos;  // Review 042: tx and the scroll are both window-relative.
+    int sy = (ty + i / 3 - 1) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    // The world is drawn zoomed; this is not.
+    int x0, y0, x1, y1;
+    OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx, sy, &x0, &y0);
+    OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx + 16, sy + 16, &x1, &y1);
+    // Ticket 051: 2 px wide, with a 1 px dark outer edge so it reads on any tile (it was a hard-to-
+    // see 1 px line on grass). Dark gray, as the ticket allows for "0xff000000 at 50%".
+    Border(&c, x0, y0, x1 - x0, 1, 0xff303030);
+    Border(&c, x0 + 1, y0 + 1, x1 - x0 - 2, i != 4 || x1 - x0 < 12 ? 1 : 2, color);
+  }
 }
