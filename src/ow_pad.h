@@ -9,26 +9,27 @@
 
 enum {
   kOwActBreak = 1, kOwActPlace = 2, kOwActPower = 4, kOwActInv = 8, kOwActCraft = 16, kOwActDrop = 32,
-  kOwActButtons = 63,
+  kOwActMap = 64, kOwActButtons = 127,
   kOwActAim = 128,  // ax, ay hold. Without it the target is the block in front of the player.
 };
 
 // All zero is "nothing pressed, aim in front". Bytes only: no padding, so it is copied and compared as it is.
 typedef struct OwPad {
   uint8_t act;     // Held kOwAct* bits.
-  uint8_t slot;    // Hotbar slot chosen this frame, 1-8, or 0.
+  uint8_t slot;    // Hotbar 1-8, map zoom in/out 1/2, or 0.
   uint8_t cell;    // Pointer on an open screen: the row or slot under it + 1, or 0 (see OwHudCell).
-  int8_t ax, ay;   // Target tile, from the player's own tile (OwAimAnchor).
+  int8_t ax, ay;   // Target relative to OwAimAnchor, or a drag in pixels while on the map.
+  uint8_t half_lo, half_hi, half_height;  // Visible half extents in world pixels.
 } OwPad;
 
-enum { kOwPadBytes = 5 };
+enum { kOwPadBytes = 8 };
 void OwPadWrite(uint8_t *bytes, const OwPad *pad);
 OwPad OwPadRead(const uint8_t *bytes);  // Any bytes give a valid record.
 
 // Scripted pads (SMW_OW_SCRIPT and friends) are one number: the SNES buttons in bits 0-11, kOwAct* from bit 12 and the
 // hotbar slot from bit 20.
 enum { kPadBreak = kOwActBreak << 12, kPadPlace = kOwActPlace << 12, kPadPower = kOwActPower << 12,
-       kPadInv = kOwActInv << 12, kPadCraft = kOwActCraft << 12, kPadSlot = 1 << 20 };
+       kPadMap = kOwActMap << 12, kPadInv = kOwActInv << 12, kPadCraft = kOwActCraft << 12, kPadSlot = 1 << 20 };
 OwPad OwPadFromScript(uint32_t pad);
 
 // The picture is the world at zoom_q8 extra rows (1/256 row) above and below its 224, on a canvas whose native 256

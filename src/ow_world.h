@@ -54,6 +54,7 @@ int   OwSurfaceRow(uint64_t seed, int x); // row of the grass tile in column x
 enum { kOwWorldRows = 512 };
 // One generated tile (a chunk cache keyed by chunk, evicted first-in first-out, sits behind it: pure, same answer
 // whatever the cache holds). Rows above the world are air, below it bedrock.
+int OwChunkCached(uint64_t seed, int cx, int cy);
 uint8_t OwGenTile(uint64_t seed, int x, int y);
 // After a cut, visit only surviving natural crown tiles. Both callbacks use world coordinates.
 void OwFellCrown(uint64_t seed, int x, int y, int trunk, uint8_t (*read_tile)(int, int),

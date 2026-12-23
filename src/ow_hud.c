@@ -958,6 +958,155 @@ static void DrawSatchels(const Canvas *world, const Canvas *hud, int first, int 
   }
 }
 
+
+// Ticket 172. Each open local map gets a horizontal strip on the shared display.
+enum { kMapWidth = 232, kMapLeft = 12, kMapCentre = 128, kMapHeader = 14, kMapFooter = 24 };
+enum MapMark { You, Friend, Bed, Town, Well, Fort, Won, Bag, Pin, Marks };
+static const char *const kMapNames[Marks] = {"YOU","PAL","BED","TOWN","WELL","FORT","WON","BAG","PIN"};
+static const uint32_t kMapInk[Marks] = {
+  0xffffffff, 0xff70ecff, 0xffff99db, 0xff93ef69, 0xffac94ff, 0xffff5544, 0xffffae53, 0xffcd9054, 0xffffd23f
+};
+
+typedef struct {
+  const Canvas *c;
+  int mid, height, scale, x, y;
+} MapView;
+
+static void MapDot(const Canvas *c, int x, int y, int mark) {
+  Fill(c, x - 3, y - 3, 7, 7, 0xff10141c);
+  char letter[2] = {kMapNames[mark][0], 0};
+  if (mark == Pin) letter[0] = '!';
+  if (mark == Bag) letter[0] = 'S';
+  if (mark == Won) letter[0] = 'X';
+  Text(c, x - 2, y - 3, letter, kMapInk[mark]);
+}
+
+static void MapMarkAt(const MapView *v, int wx, int wy, int mark) {
+  int64_t dx = ((int64_t)wx - v->x) * v->scale, dy = ((int64_t)wy - v->y) * v->scale;
+  if (llabs(dx) <= kMapWidth / 2 - 4 && llabs(dy) <= v->height / 2 - 4)
+    MapDot(v->c, kMapCentre + dx, v->mid + dy, mark);
+}
+
+static uint32_t MapColour(int t) {
+  static const uint32_t natural[] = {
+    0xff284560, 0xff86bd58, 0xff97643e, 0xff626575, 0xffdfbe70, 0xff86818a, 0xffb16446, 0xff624731,
+    0xffeefaff, 0xff94d8fa, 0xffef945a, 0xffc7a69d, 0xffcde1ed, 0xffffcd44, 0xffe682fd, 0xff353441
+  };
+  if (t <= kMatBedrock) return natural[t];
+  if (t == kOwWater) return 0xff368bdf;
+  if (t == kOwLava) return 0xfffe5824;
+  if (OwFoliage(t) || t == kMatLeaf) return 0xff498759;
+  return OwPassable(t) ? 0xff40556b : 0xffc39164;
+}
+
+static void MapTerrain(const MapView *v, int *budget) {
+  int z = v->scale, half = kMapWidth / 2 / z, rows = v->height / 2 / z;
+  int x0 = v->x - half, y0 = v->y - rows;
+  for (int cy = y0 >> 5; cy <= (v->y + rows - 1) >> 5; cy++) {
+    for (int cx = x0 >> 5; cx <= (v->x + half - 1) >> 5; cx++) {
+      if (!OwMapSeen(&g_ow.map.explored, cx, cy)) continue;
+      // Bound cold generation across all panels. Read edits live, including unflushed window tiles.
+      if (!OwChunkCached(g_ow.seed, cx, cy)) {
+        if (!*budget) continue;
+        --*budget;
+        OwGenTile(g_ow.seed, cx * 32, cy * 32);
+      }
+      for (int y = IntMax(y0, cy * 32); y < IntMin(v->y + rows, cy * 32 + 32); y++)
+        for (int x = IntMax(x0, cx * 32); x < IntMin(v->x + half, cx * 32 + 32); x++) {
+          int t = g_ow.arena ? OwWorldTile(&g_ow.edits, g_ow.seed, x, y) : OwTileAt(x, y - g_ow.window_y0);
+          Fill(v->c, kMapCentre + (x - v->x) * z, v->mid + (y - v->y) * z, z, z, MapColour(t));
+        }
+    }
+  }
+}
+
+static void MapPanel(const Canvas *c, int p, int top, int height, int *budget) {
+  const OwMap *map = &g_ow.map;
+  const OwMapCursor *m = &map->cursor[p];
+  const OwExplored *e = &map->explored;
+  int footer = top + height - kMapFooter;
+  MapView v = {c, (top + kMapHeader + footer) / 2, height - kMapHeader - kMapFooter, 1 << m->zoom, m->x, m->y};
+  Fill(c, kMapLeft - 2, top, kMapWidth + 4, height - 1, 0xff10141c);
+  Fill(c, kMapLeft, top + 2, kMapWidth, 10, 0xff3a516c);
+  char text[48];
+  snprintf(text, sizeof(text), "P%d MAP %dX X%d Y%d", p + 1, v.scale, v.x, v.y);
+  Text(c, kMapLeft + 2, top + 3, text, 0xffffffff);
+  bool pad = OwPromptOnPad(p);
+  Text(c, 169, top + 3, pad ? "A PIN B BACK" : "SPACE PIN", kMapInk[Pin]);
+  MapTerrain(&v, budget);
+  for (unsigned i = 0; i < e->towns; i++) {
+    int x = e->town_x[i], y = e->town_y[i];
+    MapMarkAt(&v, x, y, Town);
+    if ((g_ow.story.beaten & OwStoryBit(4)) && llabs((int64_t)x - v.x) < kMapWidth && y < 192)
+      MapMarkAt(&v, OwVillageWell(g_ow.seed, x), y, Well);
+  }
+  for (unsigned i = 0; i < g_ow.wells.count; i++) {
+    int x = g_ow.wells.x[i];
+    if (llabs((int64_t)x - v.x) < kMapWidth)
+      MapMarkAt(&v, x, OwSurface2(g_ow.seed, x), Well);
+  }
+  for (int i = 0; i < OwFortCount(); i++) {
+    int bit = OwStoryBit(OwFortDefAt(i)->number);
+    if (!(g_ow.story.found & bit)) continue;
+    const OwFortSite *site = OwFortSiteAt(g_ow.seed, i);
+    MapMarkAt(&v, site->stump, site->ground, g_ow.story.beaten & bit ? Won : Fort);
+  }
+  if (g_ow.beds.valid[p]) MapMarkAt(&v, g_ow.beds.x[p], g_ow.beds.y[p] - 1, Bed);
+  for (int i = 0; i < g_ow.satchels.used; i++) {
+    const OwSatchel *b = &g_ow.satchels.bag[i];
+    if (b->death && b->owner == p) MapMarkAt(&v, b->x, b->y, Bag);
+  }
+  int px, py;
+  if (OwZoneMapPosition(p, &px, &py)) {
+    for (int i = 0; i < 4; i++) {
+      int x, y;
+      if (i == p || !OwZoneMapPosition(i, &x, &y)) continue;
+      if (abs(x - px) * v.scale < 7 && abs(y - py) * v.scale < 7)
+        y = py - 8 / v.scale;
+      MapMarkAt(&v, x, y, Friend);
+    }
+    MapMarkAt(&v, px, py, You);
+  }
+  if (e->pin_y[p]) MapMarkAt(&v, e->pin_x[p], e->pin_y[p] - 1, Pin);
+  for (int d = -1; d <= 1; d += 2) {
+    Fill(c, kMapCentre + 5 * d, v.mid - 2, 1, 5, kMapInk[Pin]);
+    Fill(c, kMapCentre - 2, v.mid + 5 * d, 5, 1, kMapInk[Pin]);
+  }
+  Text(c, 192, footer + 12, pad ? "LB RB" : "ESC", 0xffa8d8f0);
+  for (int i = 0; i < Marks; i++) {
+    int x = kMapLeft + 5 + i % 5 * 45, y = footer + 5 + i / 5 * 10;
+    MapDot(c, x, y, i);
+    Text(c, x + 7, y - 3, kMapNames[i], kMapInk[i]);
+  }
+}
+
+void OwMapDraw(uint8_t *pixels, int pitch, int width, int scale, int local, int players) {
+  Canvas c = {pixels, pitch, scale, (width - 256) / 2};
+  const OwMap *map = &g_ow.map;
+  // Reserve each local seat's strip even if another player keeps walking.
+  int height = 216 / (local < 0 ? players : 1), budget = 1;
+  for (int p = 0; p < players; p++) {
+    if (local >= 0 && p != local) continue;
+    if (map->cursor[p].open) {
+      MapPanel(&c, p, 4 + height * (local < 0 ? p : 0), height, &budget);
+    } else if (map->explored.pin_y[p]) {
+      int px, py;
+      if (!OwZoneMapPosition(p, &px, &py)) continue;
+      int64_t dx = (int64_t)map->explored.pin_x[p] - px;
+      int64_t dy = map->explored.pin_y[p] - 1 - py;
+      if (!dx && !dy) continue;
+      int w = width / 2 - 10, h = 102;
+      bool side = llabs(dx) * h >= llabs(dy) * w;
+      int64_t dist = side ? llabs(dx) : llabs(dy);
+      int x = 128 + dx * (side ? w : h) / dist, y = 112 + dy * (side ? w : h) / dist;
+      int sign = (side ? dx : dy) > 0 ? 1 : -1;
+      for (int i = 0; i < 6; i++)
+        Fill(&c, x - (side ? i * sign : i), y - (side ? i : i * sign),
+             side ? 1 : 2 * i + 1, side ? 2 * i + 1 : 1, kMapInk[Pin]);
+    }
+  }
+}
+
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
   DrawWells(&world);

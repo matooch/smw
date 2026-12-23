@@ -7,10 +7,13 @@ void OwPadWrite(uint8_t *b, const OwPad *p) {
   b[2] = p->cell;
   b[3] = (uint8_t)p->ax;
   b[4] = (uint8_t)p->ay;
+  b[5] = p->half_lo;
+  b[6] = p->half_hi;
+  b[7] = p->half_height;
 }
 
 OwPad OwPadRead(const uint8_t *b) {
-  OwPad p = { b[0] & (kOwActButtons | kOwActAim), b[1] <= 8 ? b[1] : 0, b[2], 0, 0 };
+  OwPad p = { b[0] & (kOwActButtons | kOwActAim), b[1] <= 8 ? b[1] : 0, b[2], 0, 0, b[5], b[6], b[7] };
   if (p.act & kOwActAim)
     p.ax = (int8_t)b[3], p.ay = (int8_t)b[4];
   return p;
