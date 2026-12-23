@@ -6,9 +6,26 @@ Design: [RELATIONSHIPS.md](../RELATIONSHIPS.md) section 6, steps R5 and R6; pric
 for it: "Found towns yes". Door, bed, chest, lamp, roof and back wall can be crafted and placed already; check each, and only fill gaps.
 
 ## Steps
-Part 1, **the house**, committed and tested first:
+Part 0, **walls behind blocks** (owner, 2026-12-24: "Walls that go behind blocks. Basically background tiles that you can add. I would like
+those as necessary for a house to exist for an npc to accept it. Can be made of various materials. Wood, stone, etc."), committed and tested first:
+- **Its own layer.** One wall per cell, behind whatever stands there: air, bed, door, lamp, torch, chest, solid block. Never solid, no effect
+  on movement, digging or enemies. Today's BACK WALL (54) is a tile that fills the cell, so nothing can stand in front of it.
+- **Storage:** try a second `OwWorldEdits` (journal, hash, regions and dirty marks are there already) beside `g_ow.edits`, with its own region
+  files, and go everywhere the first one goes: rollback, zones, joining, saving, crash safety, the start screen's check.
+- **Materials:** wood (item 54, renamed WOOD WALL), stone, brick, stone brick, sandstone, and glass as a window that shows the sky. 2 walls from 1
+  block of the material, by hand (BALANCE's BACK WALL recipe). New items need free ids.
+- **Placing:** with a wall in hand, the place button puts it in any cell in reach that has none and touches a block or another wall, also behind
+  something standing there. The trowel's row of three works.
+- **Taking back:** the break button with a wall or a hammer in hand takes the wall when nothing solid stands in front, and returns the item.
+  No other tool or weapon touches walls, so a fight indoors leaves the house alone. Bombs follow the rules for blocks.
+- **Look:** darker and flatter than the block of the same material, so that a body and furniture read as in front; joined edges; night and torch
+  light fall on them. The house in front, the sky only where there is no wall.
+- **Old worlds:** a placed or generated BACK WALL tile stays as it is and counts as a wood wall. Walls can be built in the same places as
+  blocks, not in strongholds or other people's villages.
+
+Part 1, **the house**, committed and tested next:
 1. A pure function says whether the spot around a bed is a **valid house**, and if not, the first thing that is missing: closed walls, roof and
-   floor; a back wall behind every open cell; a door; a light (torch or lamp); a bed. At least 5 x 3 cells inside, at most 24 x 12. It must
+   floor; a wall of any material behind every cell inside, also behind furniture; a door; a light (torch or lamp); a bed. At least 5 x 3 cells inside, at most 24 x 12. It must
    accept the house of BALANCE's first evening and the village houses' way of building. Slopes, ladders and two floors: say what happens.
 2. The player can ask: interacting with the banner lists the houses it knows and what each lacks, in plain words.
 
@@ -33,6 +50,8 @@ State in `g_ow` and the world file (version 36; 35 and older load), deterministi
 Nothing may be decided from who is looking. Moving in happens on the clock's morning, worked out on return if nobody was near.
 
 ## Acceptance
+- [ ] Walls: placed behind air, bed, lamp and a solid block, taken back, saved and loaded, each material viewed by day, night and torch light;
+      online with delay 0 diverged; a self-check with 0 mismatches; the frame time with a screen full of walls measured.
 - [ ] Unit tests: at least 12 houses, good and broken, with the right reason; town record saves, loads and refuses damaged data; versions 34
       and 35 load.
 - [ ] Alone, by script: craft or give, build a house, place the banner, sleep, someone moves in, trade with them; break a wall, they complain
