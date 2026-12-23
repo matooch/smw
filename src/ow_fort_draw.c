@@ -803,7 +803,7 @@ uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
   if (look.number == 6)
     return RuinBackdrop(x, y, clock);
   if (look.number == 8)  // Before its door is the cavern.
-    return look.light == 3 ? OwPocketBackdrop(kBiomeIdLavaLayer, x, y) : CastleBackdrop(x, y, clock);
+    return look.light == 3 ? OwPocketBackdrop(kBiomeIdLavaLayer, x, y) : Water(look, x, y, clock, CastleBackdrop(x, y, clock));
   if (look.number == 7)
     return look.lava == kFortDry ? CitadelBackdrop(x, y, clock) : Lava(look, x, y, clock, CitadelBackdrop(x, y, clock), true);
   if (look.number != 2)
@@ -884,14 +884,15 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
       look->art = kArtTravel, look->lift_x = (kFortCastlePipe - sx) * 16, look->lift_y = (entry + 1 - kCastlePipeHigh - sy) * 16;
       return true;
     }
-    int inner = sx >= 20, gx = inner ? 31 : 10;  // The gate in room 1, and a door like it in room 2 to what is not built yet.
-    if ((unsigned)(sx - gx) < 7 && (unsigned)(sy - 6) < 8) {
-      look->art = kArtGreat, look->row = inner, look->lift_x = (gx - sx) * 16, look->lift_y = (6 - sy) * 16;
+    int hall = OwFortRoomAt(f, sx, sy);  // The gate in room 1, and doors like it where a section begins; the last one stays shut.
+    const OwFortPart *gate = hall > 0 ? OwFortGateOf(f, hall) : NULL;
+    if (gate && abs(sx - gate->x) < 4 && (unsigned)(gate->y - sy) < 8) {
+      look->art = kArtGreat, look->row = hall > 1, look->lift_x = (gate->x - 3 - sx) * 16, look->lift_y = (gate->y - 7 - sy) * 16;
       look->state = g_ow.story.beaten, look->floor = OwFortGateTime();
       bool in = false;  // Someone is in there with Larry.
       for (int i = 0; i < kOwBossSlots; i++)
         in |= g_ow.bosses[i].kind == kOwBossLarry && g_ow.bosses[i].state != kBossCountdown && g_ow.bosses[i].state != kBossWipe;
-      look->open = inner ? 0 : g_ow.story.gate_open || in ? 40 : look->floor > kGateFalls ? IntMin(look->floor - kGateFalls, 40) : 0;
+      look->open = hall == OwFortDefAt(f)->rooms ? 0 : g_ow.story.gate_open || in ? 40 : look->floor > kGateFalls ? IntMin(look->floor - kGateFalls, 40) : 0;
       return true;
     }
   }
@@ -908,7 +909,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   if (number > 2)
     look->art = kArtRoom;  // Also where nothing is: the water, the clouds and the lifts are drawn here.
   look->lift_y = kFortDry;
-  for (int i = 0; (number == 4 || number == 6) && room > 0 && i < OwFortDefAt(f)->room[room - 1].count; i++) {
+  for (int i = 0; (number == 4 || number == 6 || number == kOwCastle) && room > 0 && i < OwFortDefAt(f)->room[room - 1].count; i++) {
     const OwFortPart *lift = &OwFortDefAt(f)->parts[OwFortDefAt(f)->room[room - 1].first + i];
     int left, top;
     if (lift->kind == kFortCrusher && sx >= lift->x - 1 && sx <= lift->x + 2 && sy >= lift->y - 1 && sy <= lift->b) {
@@ -976,7 +977,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
     break;
   case kFortBeat: {
     int left = OwFortBeatLeft(s, f, room, p);
-    look->art = kArtBeat, look->row = p->a != 240;  // A color for each period.
+    look->art = done && p->channel ? kArtRoom : kArtBeat, look->row = p->a != 240;  // A color for each period. An open hatch stays away.
     if (solid && !done && left < kFortBeatBlink && left & 4)
       look->state = 1;
     break;
@@ -1118,5 +1119,5 @@ uint16_t OwFortPixel(OwFortLook look, int x, int y, uint32_t clock) {
     c = Color(kCrate[v + 16][x & 15]);
   if (c && look.number == 7 && look.lava != kFortDry && look.art != kArtWall)
     return Lava(look, x, y, clock, c, false);
-  return !c ? OwFortBackdrop(look, x, y, clock) : look.number == 3 && look.art != kArtWall ? Water(look, x, y, clock, c) : c;
+  return !c ? OwFortBackdrop(look, x, y, clock) : (look.number == 3 || look.number == kOwCastle) && look.art != kArtWall ? Water(look, x, y, clock, c) : c;
 }

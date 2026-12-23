@@ -18,16 +18,19 @@ bool OwFortBossRoom(int f, int room) {
   return false;
 }
 
-static bool Gated(int f, int room) {
+const OwFortPart *OwFortGateOf(int f, int room) {
   const OwFortRoom *r = &kOwForts[f].room[room - 1];
   for (int i = r->first; i < r->first + r->count; i++)
     if (kOwForts[f].parts[i].kind == kFortGate)
-      return true;
-  return false;
+      return &kOwForts[f].parts[i];
+  return NULL;
 }
 
 bool OwFortArenaGate(int f, int room) {
-  return Gated(f, room) && !OwFortBossRoom(f, room) && (room == kOwForts[f].rooms || !OwFortBossRoom(f, room + 1));
+  for (int r = 1; r < room; r++)
+    if (OwFortGateOf(f, r))
+      return false;  // The castle's other gates only lead on, a section each.
+  return OwFortGateOf(f, room) && !OwFortBossRoom(f, room) && (room == kOwForts[f].rooms || !OwFortBossRoom(f, room + 1));
 }
 
 bool OwFortHoused(int f) { return !OwFortArenaGate(f, kOwForts[f].rooms); }
@@ -461,7 +464,7 @@ bool OwFortPartSolid(const OwForts *s, int f, int room, const OwFortPart *p) {
   case kFortGhost: return done ? p->a : OwFortLit(s, f, room, p->x, p->y);
   case kFortBlock: return done ? p->a : on;
   case kFortTimed: return done || on;
-  case kFortBeat: return done || OwFortBeatLeft(s, f, room, p);
+  case kFortBeat: return done ? !p->channel : OwFortBeatLeft(s, f, room, p);
   case kFortLock: return !done && !(s->save[f].locks >> p->b & 1);
   case kFortGate: return !done && SolidGate(f, room);  // The fight itself shuts and opens the way in.
   default: return false;  // Fixtures.

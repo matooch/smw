@@ -852,14 +852,14 @@ static void FortHud(const Canvas *c, int player) {
   seen[player].rewards = s->rewards[player];
   if (seen[player].gift && seen[player].gift--) Banner(c, 30, gifts[seen[player].gift_of], Gold);
   if (g_ow.clock - LightSaved(player) < 240) Banner(c, 30, "Your last light saved you!\nIt burns again tomorrow.", Gold);
-  // The gate and the room behind it speak for themselves. Nobody has to press anything for it.
-  int gate = (m->x + 8 - 13 * 16) / 16;
-  if (m->alive && m->fort == kFortCastle + 1 && !g_ow.arena && !seen[player].gift) {
-    if (m->room == 1 && !s->castle_open && abs(gate) < 6) {
+  // The gate and the shut door where the castle ends so far speak for themselves. Nobody has to press anything for it.
+  const OwFortPart *door = m->fort == kFortCastle + 1 && m->room ? OwFortGateOf(kFortCastle, m->room) : NULL;
+  if (m->alive && door && abs(m->x - door->x * 16) < 6 * 16 && !g_ow.arena && !seen[player].gift) {
+    if (m->room == 1 && !s->castle_open) {
       snprintf(text, sizeof(text), "Seven locks, %d still dark.\nBehind it, something snores.", kOwKeyCount - __builtin_popcount(s->beaten));
       Banner(c, 150, text, 0xffffffff);
-    } else if (m->room == 2 && m->x > 29 * 16) {
-      Banner(c, 150, "The castle goes on behind this door,\nbut its halls are not built yet.", 0xffffffff);
+    } else if (m->room == OwFortDefAt(kFortCastle)->rooms) {
+      Banner(c, 150, "The castle goes on behind this door,\nbut its machines are not built yet.", 0xffffffff);
     }
   }
   static struct { unsigned beaten, frames; } goal[4];

@@ -47,7 +47,7 @@ static void CheckTiles(uint64_t seed) {
 				int side[3] = {t[y][x - 1], t[y][x + 1], below};
 				for (int i = 0; i < 3; i++) leaks += side[i] != m && OwPassable(side[i]);
 				leaks += OwLiquid(above) && above != m;
-				liquid[b][m == kMatLava]++;
+				if (!OwFortAt(seed, x, y, &(int){0}, &(int){0})) liquid[b][m == kMatLava]++;  // A stronghold brings its own water.
 				bells += above == kMatAir && b == kBiomeIdFloodedMaze && y % kOwBiomePocketH > 14;
 			}
 			if ((OwLiquid(m) || m == kMatLedge) && b == kBiomeIdCount) stray++;
