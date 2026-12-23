@@ -412,6 +412,12 @@ void OwBoot(void) {
     for (int p = 0; p < 4; p++)
       if (p != 1) g_ow.inv[p].acc[0] = kOwItemEmberCloak;
   }
+  if (script == 186) {  // A rope that ends a cell above the floor, and more of it to place.
+    for (int i = -4; i <= 12; i++)
+      for (int j = 4; j < 18; j++)
+        OwStoreSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, j >= 16 || (j == 5 && i >= 4) ? kMatStone : j > 5 && j < 15 && i == 4 ? kMatRope : kMatAir);
+    for (int p = 0; p < 4; p++) g_ow.inv[p].item[0] = kMatRope, g_ow.inv[p].count[0] = 20;
+  }
   if (script >= 145 && script <= 147) {  // Ticket 087d, for a wide glove: things people made, ores and stone to the right, soils to the left. 146: at the world's top, 147: at its bottom.
     static const uint8_t kWall[3][7] = {  // The last three rows above the floor, columns -4 to -2 and 2 to 4.
       {kMatFurnace, kMatSand, kMatGlass, 0, kMatChest, kMatStone, kMatNova},

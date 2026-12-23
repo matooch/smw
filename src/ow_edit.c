@@ -373,7 +373,7 @@ static void OwPlace(int player, int tx, int ty) {
       printf("ow place refused (no neighbour) p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
     return;
   }
-  if (OwInvSelectedItem(inv) != kOwItemTorch && BodyInTile(tx, ty)) {
+  if (OwInvSelectedItem(inv) != kOwItemTorch && OwInvSelectedItem(inv) != kMatRope && BodyInTile(tx, ty)) {
     if (getenv("SMW_OW_TRACE"))
       printf("ow place blocked p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
     return;

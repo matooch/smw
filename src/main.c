@@ -1598,6 +1598,20 @@ static bool OwScriptPad(uint32 *pad) {
            (!g_coop || join) && tick >= walk && tick < walk + 32 ? 0x80 : 0;
     return true;
   }
+  if (script == 186) {  // To the rope, lengthen it where he stands, up it, down, up again and off with a jump.
+    *pad = 0;
+    if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;
+    int slot = g_coop && CoopLocalPlayer(g_coop) > 0 ? 1 : 0;
+    int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), dx = (g_ow.spawn_x + 4 - g_ow.window_x0) * 16 - x;
+    if (tick >= 150 && tick < 330) *pad = dx > 2 ? 0x80 : dx < -2 ? 0x40 : 0;
+    else if (tick >= 340 && tick < 344) *pad = kPadPlace, OwPadAim(&g_script_aim, 0, 1, 0, 0);
+    else if (tick >= 380 && tick < 640) *pad = 0x10;
+    else if (tick >= 700 && tick < 1000) *pad = 0x20;
+    else if (tick >= 1050 && tick < 1150) *pad = 0x10;
+    else if (tick >= 1200 && tick < 1220) *pad = 0x81;
+    if (tick % 20 == 0) printf("ow rope t%u: p%d %d,%d climbs %d air %d ropes %d\n", tick, slot, x, (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos), *SmwPlayerCtxByte(slot, &player_climbing_flag), *SmwPlayerCtxByte(slot, &player_in_air_flag), g_ow.inv[slot].count[0]);
+    return true;
+  }
   if (script >= 180 && script <= 183) {
     *pad = 0;
     if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;

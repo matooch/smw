@@ -1680,9 +1680,9 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
     if (!OwItemIsBlock(item)) return;
     refused = OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty) || !OwPlaceSupported(tx, ty, item);
   }
-  if (refused && !g_ow.acts[p].aimed) return;
+  if (refused) return;
   int cells = 1 << 4, slowest;
-  if (solid && !refused)
+  if (solid)
     cells = OwMineCells(p, tx, ty, g_ow.mine_left[p] ? g_ow.mine_total[p] * 4 / 3 : 0xffff, &slowest);
   int bottom = 0, middle = 0;
   // The tile's screen position: world pixels minus the layer 1 scroll the frame was drawn with. The NMI copies
@@ -1700,12 +1700,12 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
     if (i == 4) middle = (x0 + x1) / 2;
     bottom = IntMax(bottom, y1);
     occupied[used++] = (OwHudRect){x0, y0, x1 - x0, y1 - y0};
-    if (refused || !solid) {
+    if (!solid) {
       int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
       Fill(&c, cx - 4, cy - 4, 9, 9, Ink);
       for (int d = -3; d <= 3; d++) {
-        Fill(&c, cx + d, cy + (refused ? d : 0), 1, 1, refused ? Rose : Mint);
-        Fill(&c, cx + (refused ? -d : 0), cy + d, 1, 1, refused ? Rose : Mint);
+        Fill(&c, cx + d, cy, 1, 1, Mint);
+        Fill(&c, cx, cy + d, 1, 1, Mint);
       }
     } else {
       int len = IntMin(5, (x1 - x0) / 2 - 1);
@@ -1720,7 +1720,7 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
       }
     }
   }
-  if (solid && !refused && g_ow.mine_left[p] && g_ow.mine_total[p]) {
+  if (solid && g_ow.mine_left[p] && g_ow.mine_total[p]) {
     int done = g_ow.mine_total[p] - g_ow.mine_left[p];
     occupied[used++] = (OwHudRect){middle - 13, bottom, 26, 6};
     Fill(&c, middle - 13, bottom, 26, 6, Ink);
