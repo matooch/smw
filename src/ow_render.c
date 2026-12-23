@@ -13,7 +13,9 @@
 #include "funcs.h"
 #include "variables.h"
 
+#include "ow_plants.h"
 #include "assets/art/crops.inc"
+#include "assets/art/plants.inc"
 
 // Bucket by world column once per draw. Runs are at most eight pixels and never cross a tile.
 static int plot_head[64], plot_next[kFarmMax];
@@ -57,7 +59,7 @@ static bool FarmRun(bool passable, int wx, int wy, int n, uint16_t *colors) {
 }
 
 // The blend field samples the same few cells many times per pixel. Memoize material reads for this draw only.
-static struct { int x, y, id, biome; bool wood, passable; OwFortLook fort; } cells[32][64];
+static struct { int x, y, id, biome, plant; bool wood, passable; OwFortLook fort; } cells[32][64];
 
 static int DrawTile(int x, int y) {
   int i = y & 31, j = x & 63;
@@ -65,6 +67,7 @@ static int DrawTile(int x, int y) {
     cells[i][j].x = x;
     cells[i][j].y = y;
     int tile = OwTileAt(x, y - g_ow.window_y0);
+    cells[i][j].plant = OwFoliage(tile) ? OwPlantAt(g_ow.seed, x, y, tile) : -1;
     cells[i][j].passable = OwPassable(tile);
     // Render only (ticket 144): the rock, ledges and stalks of an underground biome have its look.
     int depth;
@@ -120,7 +123,13 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
     *in_front = false;
     return true;
   }
-  bool drawn = (!torch && (OwSceneDrawRun(Material, wx, wy, n, colors) ||
+  int plant = cells[(wy >> 4) & 31][(wx >> 4) & 63].plant;
+  bool wild = plant >= 0 && plant != kWildBush;
+  if (wild) {
+    for (int i = 0; i < n; i++)
+      colors[i] = kCropColors[kWildPixels[plant][wy & 15][(wx + i) & 15]];
+  }
+  bool drawn = (!torch && (OwSceneDrawRun(Material, wx, wy, n, colors, wild) || wild ||
                            OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors))) ||
                OwTerrainRenderRun(DrawTile, wx, wy, n, g_ow.clock, colors);
   bool cave = (drawn || !id) && (cells[(wy >> 4) & 31][(wx >> 4) & 63].wood || part.art || Cave(wx >> 4, wy >> 4));

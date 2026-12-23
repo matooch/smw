@@ -6,15 +6,15 @@ import items
 HERE = Path(__file__).parent
 
 
-def read_maps():
+def read_maps(source='crops.txt'):
     palette, _ = items.read_maps()
     index = {symbol: i for i, symbol in enumerate(palette)}
     maps = {}
-    for block in (HERE / 'crops.txt').read_text().strip().split('\n\n'):
+    for block in (HERE / source).read_text().strip().split('\n\n'):
         header, *rows = block.splitlines()
         tag, name = header.split()
         assert tag == '@' and name.isidentifier() and name not in maps
-        height = 8 if name in ('Dry', 'Wet', 'Compost') else 32
+        height = 16 if source == 'plants.txt' else 8 if name in ('Dry', 'Wet', 'Compost') else 32
         assert len(rows) == height and all(len(row) == 16 for row in rows), name
         maps[name] = [bytes(index[c] for c in row) for row in rows]
     return palette, maps

@@ -280,60 +280,7 @@ static uint16_t Bush(int style, int wx, int wy, int left, int right)
 	return y < top + 3 && at < 8 ? c[3] : y > 13 || right < 3 || at > 8 ? c[1] : (wx * 3 + wy * 5) % 11 == 0 ? c[1] : c[2];
 }
 
-enum { kFlower, kFern, kCactus, kToadstools, kTwig, kBulb, kGrass, kDaisies, kRocks, kSprites };
-
-// o outline, d m l dark to light of the style's green, s stem; r p the bloom dark and light, w white, y yellow.
-static const char kSprite[kSprites][12][17] = {
-	[kFlower] = {"     ooo oo     ", "    orpoorpo    ", "    oppyypro    ", "     oyyyyo     ", "    orpyypro    ", "    opro opo    ", "     oos oo     ",
-		"  oo   s   oo   ", " olmo  s  olmo  ", "  omdo s omdo   ", "   oomosomoo    ", "     oosoo      "},
-	[kFern] = {"       oo       ", "  ooo olmo ooo  ", " ollmoolmoollmo ", "omooomolmomooomo", "oo ollmlmmdo  oo", "  olmoolmoomdo  ", " olmo olmo omdo ", " omo oolmoo omo ", "  o olmlmmdo o  ",
-		"   olmoomoomdo  ", "   omo om omo   ", "    o  oo  o    "},
-	[kCactus] = {"      oooo      ", "     olmmdo     ", " oo  olwmdo     ", "olmo olmmdo oo  ", "olmo olmmdoolmo ", "olmooolmwdoolmo ", "olmmmmlmmdoolmo ", " oommmlmmdmmmdo ",
-		"   ooolwmdmmoo  ", "     olmmdoo    ", "     olmmdo     ", "     olmwdo     "},
-	[kToadstools] = {"                ", "                ", "     oooo       ", "   oorpproo     ", "  orwwpppwro    ", "  owwpppppro oo ", "  orrppwwrroorpo", "   ooosssooorwpo", "     owso oorrro",
-		"     owso  owso ", "     owso  owso ", "    oowsooooosoo"},
-	[kTwig] = {"   w      w     ", "   oo w  wo  w  ", " w  ow  oow oo  ", " oo oo woo oow  ", "  oooo oow oo w ", "   ooo oo oo oo ", "    ooooo ooo   ", "     oooooo     ", "      oooo      ", "      oow       ", "     wwoowww    ", "   wwwwwwwwww   "},
-	[kBulb] = {"      oooo      ", "     orppro     ", "    orpwwpro    ", "    orpwyppo    ", "    orppyppo    ", "     orppro     ", "      osso      ", "  oo   so    oo ", " olmo  so  oolmo", "  olmo soolmmdo ", "   olmosomddoo  ", "    ooosooo     "},
-	[kGrass] = {"", "", "", "", "", "    o      o    ", "   olo oo olo   ", "  o lmoolo lmo  ", " olo mlomloml oo", "  olmomllmomoolo", "  olmmdmmdmmlmo ", "   omddmmddmmo  "},
-	[kDaisies] = {"", "", "", "            ww  ", "   ww      wyyw ", "  wyyw  ww wyyw ", "  wyyw wyyw ww  ", "   ww  wyyw s   ", "    s   ww  s   ", "  l s l  s ls l ", "  mlsml mslmsml ", "  dmsmdmdsmdsmd "},
-	[kRocks] = {"", "", "", "", "      oooo      ", "    oowwmmoo    ", "   owwmmmmmdo   ", "   owmmmmmddooo ", "  owmmmmmdddowmo", "  ommmmdmddddomd", "  ommddddddddomd", "   oooooooooooo "},
-};
-
-static uint16_t Plant(int style, int id, int wx, int wy)
-{
-	static const uint8_t which[kStyleCount][2][3] = {  // Tuft, plant; picked by column.
-		{{kGrass, kDaisies, kRocks}, {kFlower, kFern, kFlower}}, {{kRocks, kGrass, kRocks}, {kCactus, kCactus, kCactus}},
-		{{kRocks, kGrass, kTwig}, {kTwig, kTwig, kRocks}}, {{kGrass, kToadstools, kRocks}, {kFern, kFern, kToadstools}},
-		{{kDaisies, kGrass, kDaisies}, {kFlower, kFlower, kFern}}, {{kGrass, kDaisies, kGrass}, {kBulb, kBulb, kFern}},
-		{{kGrass, kDaisies, kToadstools}, {kFlower, kToadstools, kFlower}}};
-	static const uint16_t green[4][4] = {  // Dark to light, then the outline.
-		{RGB(5, 16, 5), RGB(10, 24, 7), RGB(22, 31, 12), RGB(2, 8, 4)}, {RGB(12, 15, 5), RGB(17, 21, 7), RGB(26, 28, 14), RGB(5, 7, 3)},
-		{RGB(12, 17, 22), RGB(19, 24, 28), RGB(28, 31, 31), RGB(7, 8, 13)}, {RGB(6, 10, 17), RGB(10, 17, 22), RGB(19, 27, 27), RGB(4, 3, 10)}};
-	static const uint16_t rock[3] = {RGB(12, 12, 15), RGB(19, 19, 21), RGB(28, 28, 28)};
-	static const uint16_t bloom[4][2] = {{RGB(27, 5, 7), RGB(31, 14, 13)}, {RGB(28, 11, 22), RGB(31, 22, 28)}, {RGB(28, 17, 3), RGB(31, 26, 8)}, {RGB(14, 11, 28), RGB(22, 21, 31)}};
-	int y = (wy & 15) - 4;
-	if (y < 0) return 0;
-	uint32_t h = Hash(wx >> 4, id);
-	int sprite = which[style][id == kMatPlant][h % 3];
-	const char *row = kSprite[sprite][y];
-	if (!*row) return 0;
-	const uint16_t *g = green[style == kStyleDesert && sprite != kCactus ? 1 : style == kStyleSnow ? 2 : style == kStyleNight ? 3 : 0];
-	const uint16_t *b = bloom[style == kStyleNight ? 1 : sprite == kToadstools ? 0 : h >> 4 & 3];
-	switch (row[wx & 15]) {
-	case 'o': return sprite == kTwig ? RGB(11, 7, 7) : g[3];
-	case 'd': return sprite == kRocks ? rock[0] : g[0];
-	case 'm': return sprite == kRocks ? rock[1] : g[1];
-	case 'l': return g[2];
-	case 's': return sprite == kToadstools ? RGB(24, 19, 15) : g[0];
-	case 'r': return b[0];
-	case 'p': return b[1];
-	case 'w': return sprite == kRocks ? rock[2] : RGB(31, 31, 30);
-	case 'y': return RGB(31, 25, 5);
-	default: return 0;
-	}
-}
-
-int OwSceneDrawRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *out)
+int OwSceneDrawRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *out, bool wild)
 {
 	int tx = wx >> 4, ty = wy >> 4, look = cell(tx, ty), id = Id(look), style = (look >> 8) - 1;
 	if (look == kMatAir) {  // An old hole in a hill, from before there was one.
@@ -367,10 +314,10 @@ int OwSceneDrawRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *out)
 			if (!c && Id(below) == kMatWood) c = Trunk(px, wy, false);
 		} else if (id == kMatPipe) {
 			c = Pipe(style, open[1] ? x + 16 : x, wy & 15, open[0]);
+		} else if (wild) {
+			c = out[i];
 		} else if (id == kMatBush) {
 			c = Bush(style, px, wy, left, right);
-		} else if (OwFoliage(id)) {
-			c = Plant(style, id, px, wy);
 		}
 		if (!c) c = HillBehind(cell, px, wy, front);
 		drawn |= c != 0;

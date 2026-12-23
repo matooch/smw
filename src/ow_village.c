@@ -1,5 +1,7 @@
 #include "ow_village.h"
 #include "ow_decor.h"
+#include "ow_plants.h"
+#include "ow_well.h"
 #include "ow_fort.h"
 #include "ow_rng.h"
 #include "ow_scene.h"
@@ -225,7 +227,7 @@ static void PlaceDecor(uint64_t seed, int x0, int y0, const uint8_t decor[kOwChu
 	}
 }
 
-static void Settle(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
+static void Settle(bool plants, uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 {
 	OwGenChunk(seed, cx, cy, out);
 	if (cy >= 4) {
@@ -233,18 +235,11 @@ static void Settle(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk
 			for (int c = 0; c < kOwChunk; c++)
 				if (out[r][c] == kMatAir && OwCaveCoinBlock(seed, cx * kOwChunk + c, cy * kOwChunk + r))
 					out[r][c] = kMatCoinBlock;
-		// Rare wild plants on the stepping stones of lava caves.
-		for (int r = 0; r + 1 < kOwChunk; r++)
-			for (int c = 0; c < kOwChunk; c++) {
-				int x = cx * kOwChunk + c, y = cy * kOwChunk + r, depth;
-				if (out[r][c] == kMatAir && out[r + 1][c] == kMatStone &&
-				    !(OwHash3(seed + 162, x, y) & 15) && OwDeepBiomeAt(seed, x, y, &depth) == kBiomeIdLavaCave)
-					out[r][c] = kMatPlant;
-			}
 		// Outposts below take precedence over cave blocks.
 	}
 	// Kingdom hills (120 +/- 4), trees and foundations fit in rows 96..127.
 	int x0 = cx * kOwChunk, y0 = cy * kOwChunk;
+	if (plants && cy >= 4) OwCavePlants(seed, x0, y0, out);
 	if (cy >= 6) {
 		for (int c = 0; c < kOwChunk; c++) {
 			int x = x0 + c;
@@ -285,6 +280,23 @@ static void Settle(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk
 			else if (decor[row][c] == kDecorPlant)
 				out[row][c] = OwHash3(seed, x, 129) & 1 ? kMatPlant : kMatTuft;
 		}
+		if (plants && !OwShaftNear(seed, x, 3)) {
+			if ((unsigned)row < kOwChunk && (!out[row][c] || OwFoliage(out[row][c]) || OwHillBody(out[row][c]))) {
+				int t = OwFieldPlant(seed, x, out[row][c]);
+				if (t != out[row][c] && x != OwWellInRegion(seed, OwSurfaceRegion(seed, x)))
+					out[row][c] = t;
+			}
+			OwSurfaceFamily family = OwSurfaceBiome(seed, x);
+			if (family == kSurfaceForest || family == kSurfaceSky) {
+				for (int r = 0; r < kOwChunk && r < row; r++) {
+					// Reserve the high plant anchor for a vine, never a flower standing on a hill.
+					if (out[r][c] == kMatPlant) out[r][c] = kMatTuft;
+					int above = r ? out[r - 1][c] : kMatAir;
+					if (r < row - 1 && !out[r][c] && (above == kMatCap || above == kMatLeaf || above == kMatLedge) &&
+					    OwHash3(seed + 150, x, y0 + r) % 3 == 0) out[r][c] = kMatPlant;
+				}
+			}
+		}
 		if (cy != 3 || OwSurfaceBiome(seed, x) != kSurfaceKingdom) continue;
 		OwVillage v = OwVillageAt(seed, x);
 		if (!v.count) {
@@ -303,6 +315,7 @@ static void Settle(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk
 		for (int r = 0; r <= floor + 2; r++)
 			out[r][c] = r < floor ? kMatAir : r == floor ? kMatGrass : kMatDirt;
 		// Village grain between houses is covered by OwCanBuild, even after a house is claimed.
+		if (plants && x == v.houses[0].left - 1) out[floor - 1][c] = kMatPlant;
 		if (x > v.houses[0].right && x < v.houses[1].left)
 			out[floor - 1][c] = kMatTuft;
 		// Choose distinct gaps cyclically, even when the village spans chunks.
@@ -327,6 +340,23 @@ static void Settle(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk
 
 void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 {
-	Settle(seed, cx, cy, out);
+	Settle(true, seed, cx, cy, out);
 	OwFortChunk(seed, cx, cy, out);  // Over caves, outposts and trees (ticket 082).
+}
+
+// Wells must keep their pre-150 sites, even in an older save. Query the original
+// surface directly so a well search never re-enters the world chunk cache.
+bool OwWellBaseClear(uint64_t seed, int x, int y)
+{
+	uint8_t tiles[kOwChunk][kOwChunk];
+	for (int j = 0; j <= 2; j++) {
+		int row = y - j;
+		if (!j || (row & 31) == 31) {
+			Settle(false, seed, x >> 5, row >> 5, tiles);
+			OwFortChunk(seed, x >> 5, row >> 5, tiles);
+		}
+		int t = tiles[row & 31][x & 31];
+		if (j ? t != kMatAir : t < kMatGrass || t > kMatIce) return false;
+	}
+	return true;
 }
