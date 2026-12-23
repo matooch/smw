@@ -39,7 +39,7 @@ static bool PointerRoundTrip(int width, int pct) {
 static int Run(void) {
 	// Packing: every field survives, and any bytes from the network read as a valid record.
 	uint8_t b[kOwPadBytes];
-	OwPad p = { kOwActBreak | kOwActDrop | kOwActAim, 8, 33, -127, 5 }; OwPad q;
+	OwPad p = { kOwActBreak | kOwActDrop | kOwActAim, 8, 33, -127, 5, 64, 1, 224 }; OwPad q;
 	OwPadWrite(b, &p); q = OwPadRead(b); CHECK(!memcmp(&p, &q, sizeof(p)));
 	CHECK(sizeof(OwPad) == kOwPadBytes);  // Compared and hashed as bytes: no padding.
 	memset(b, 0xff, sizeof(b)); q = OwPadRead(b);

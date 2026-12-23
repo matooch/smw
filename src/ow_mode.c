@@ -56,7 +56,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm); X(satchels); X(wells); X(well_menu);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm); X(satchels); X(wells); X(well_menu); X(map);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -78,7 +78,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm); X(satchels); X(wells); X(well_menu);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm); X(satchels); X(wells); X(well_menu); X(map);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -871,7 +871,7 @@ static void OwAimLatch(void) {
     const OwPad *in = RtlOwPad(p);
     OwActs *a = &g_ow.acts[p];
     int cx, cy;
-    a->aimed = (in->act & kOwActAim) != 0;
+    a->aimed = (in->act & kOwActAim) != 0 && !g_ow.map.cursor[OwZonePlayer(p)].open;
     OwAimAnchor((int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos), &cx, &cy);
     a->wx = a->aimed ? g_ow.window_x0 + cx + in->ax : 0;
     a->wy = a->aimed ? g_ow.window_y0 + cy + in->ay : 0;
@@ -1145,6 +1145,64 @@ static const OwNpc *VillagerAt(int p, int ahead) {
   return OwNpcTalkTarget(&g_ow.town, g_ow.window_x0, g_ow.window_y0, x, feet);
 }
 
+// Use the simulated camera and recorded viewport, never the replay machine's window.
+static void MapExplore(int x, int y, const OwPad *in) {
+  OwExplored *e = &g_ow.map.explored;
+  if (g_ow.arena) return;
+  int w = IntMax(128, IntMin(1024, in->half_lo + 256 * in->half_hi));
+  int h = IntMax(112, IntMin(224, in->half_height));
+  int mx = (int16)mirror_current_layer1_xpos + 128;
+  int my = (int16)mirror_current_layer1_ypos + 112;
+  int left = (g_ow.window_x0 + OwTileOf(mx - w)) >> 5;
+  int right = (g_ow.window_x0 + OwTileOf(mx + w - 1)) >> 5;
+  int top = (g_ow.window_y0 + OwTileOf(my - h)) >> 5;
+  int bottom = (g_ow.window_y0 + OwTileOf(my + h - 1)) >> 5;
+  for (int cx = left; cx <= right; cx++)
+    for (int cy = top; cy <= bottom; cy++) OwMapReveal(e, cx, cy);
+  if (g_ow.town.count && x >= g_ow.town.left && x <= g_ow.town.right && abs(y - g_ow.town.floor) <= 8) {
+    for (unsigned i = 0; i < e->towns; i++)
+      if (e->town_x[i] == g_ow.town.left && e->town_y[i] == g_ow.town.floor) return;
+    if (e->towns < kMapTowns) {
+      e->town_x[e->towns] = g_ow.town.left;
+      e->town_y[e->towns++] = g_ow.town.floor;
+    }
+  }
+}
+
+static bool MapInput(int player, const OwPad *in, bool toggle, bool back, bool accept) {
+  OwMap *map = &g_ow.map;
+  OwMapCursor *m = &map->cursor[player];
+  int x = g_ow.window_x0 + OwTileOf((int16)player_xpos + 8);
+  int y = g_ow.window_y0 + OwTileOf((int16)player_ypos + 24);
+  if (misc_game_mode == 20) MapExplore(x, y, in);
+  if (!m->open) {
+    if (!toggle) return false;
+    *m = (OwMapCursor){x, y, 0, 1};
+  } else if (toggle || back) {
+    *m = (OwMapCursor){0};
+  } else {
+    if (in->slot) m->drag_x = m->drag_y = 0;
+    m->zoom = IntMax(0, IntMin(2, m->zoom + (in->slot == 1) - (in->slot == 2)));
+    int dir = io_controller_hold1;
+    int dx = !!(dir & 1) - !!(dir & 2), dy = !!(dir & 4) - !!(dir & 8);
+    if (in->act & kOwActAim) {
+      int scale = 1 << m->zoom;
+      int sx = m->drag_x + in->ax, sy = m->drag_y + in->ay;
+      dx += sx / scale, dy += sy / scale;
+      m->drag_x = sx % scale, m->drag_y = sy % scale;
+    }
+    m->x = IntMax(-134217728, IntMin(134217727, m->x + dx));
+    m->y = IntMax(0, IntMin(511, m->y + dy));
+    if (accept) {
+      OwExplored *e = &map->explored;
+      bool clear = e->pin_x[player] == m->x && e->pin_y[player] == m->y + 1;
+      e->pin_x[player] = clear ? 0 : m->x;
+      e->pin_y[player] = clear ? 0 : m->y + 1;
+    }
+  }
+  return true;
+}
+
 void OwPlayerInput(int p) {
   // Ticket 145: move and jump are SNES buttons (Y only runs), the rest comes in the player's OwPad.
   OwActs *a = &g_ow.acts[p];
@@ -1196,6 +1254,14 @@ void OwPlayerInput(int p) {
   const char *kill_frame = getenv("SMW_OW_KILL");
   if (kill_frame && player == 0 && misc_game_mode == 20 && snes_frame_counter == strtoul(kill_frame, NULL, 10))
     DamagePlayer_Kill();
+  bool toggle = (a->press & kOwActMap) && !was && !talk->line && !g_ow.chests.menu[player].index &&
+                !g_ow.well_menu[player].open && !g_ow.sleeping[player] && misc_game_mode == 20;
+  if (MapInput(player, in, toggle, back, (press & 0x80) && !spin)) {
+    player_xspeed = player_yspeed = 0;
+    OwMineCancel(p);
+    OwTakeInput(p);
+    return;
+  }
   if (OwBossInput(p)) {
     player_xspeed = player_yspeed = 0;
     OwTakeInput(p);

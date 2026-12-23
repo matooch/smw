@@ -77,6 +77,27 @@ int OwZoneSlots(void) {
   return g_ow_zones && g_live >= 0 ? M.zone[g_live].nslots : g_simultaneous_players;
 }
 
+// Read existing world positions for the HUD without entering another zone.
+bool OwZoneMapPosition(int player, int *x, int *y) {
+  if (!g_ow_zones) {
+    if (player >= (g_simultaneous_coop ? g_simultaneous_players : 1)) return false;
+    *x = g_ow.window_x0 + (((int16_t)*(uint16 *)SmwPlayerCtxByte(player, &player_xpos) + 8) >> 4);
+    *y = g_ow.window_y0 + (((int16_t)*(uint16 *)SmwPlayerCtxByte(player, &player_ypos) + 24) >> 4);
+    return true;
+  }
+  for (int z = 0; z < kMaxZones; z++) {
+    const ZoneMeta *m = &M.zone[z];
+    if (!m->used) continue;
+    for (int i = 0; i < m->nslots; i++)
+      if (m->slot_player[i] == player) {
+        *x = ((int64_t)m->wx[i] + 8) >> 4;
+        *y = (m->wy[i] + 24) >> 4;
+        return true;
+      }
+  }
+  return false;
+}
+
 int OwZoneLocalPlayer(void) { return g_local; }
 
 int OwZonePlayer(int slot) {
@@ -662,7 +683,7 @@ void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, const OwPad ow[4]
 
 static size_t SharedBytes(void) {
   return sizeof(g_ow.chests) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) +
-         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.jars) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.satchels) + sizeof(g_ow.wells) + sizeof(g_ow.well_menu) + sizeof(g_ow.farm) + sizeof(g_ow.folks);
+         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.jars) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.satchels) + sizeof(g_ow.wells) + sizeof(g_ow.well_menu) + sizeof(g_ow.map) + sizeof(g_ow.farm) + sizeof(g_ow.folks);
 }
 
 void OwZonesSave(ByteArray *out) {
@@ -689,6 +710,7 @@ void OwZonesSave(ByteArray *out) {
   memcpy(p, &g_ow.farm, sizeof(g_ow.farm)); p += sizeof(g_ow.farm);
   memcpy(p, &g_ow.wells, sizeof(g_ow.wells)); p += sizeof(g_ow.wells);
   memcpy(p, &g_ow.well_menu, sizeof(g_ow.well_menu)); p += sizeof(g_ow.well_menu);
+  memcpy(p, &g_ow.map, sizeof(g_ow.map)); p += sizeof(g_ow.map);
   memcpy(p, &g_ow.folks, sizeof(g_ow.folks));
 }
 
@@ -723,6 +745,7 @@ void OwZonesLoad(const ByteArray *in) {
   memcpy(&g_ow.farm, p, sizeof(g_ow.farm)); p += sizeof(g_ow.farm);
   memcpy(&g_ow.wells, p, sizeof(g_ow.wells)); p += sizeof(g_ow.wells);
   memcpy(&g_ow.well_menu, p, sizeof(g_ow.well_menu)); p += sizeof(g_ow.well_menu);
+  memcpy(&g_ow.map, p, sizeof(g_ow.map)); p += sizeof(g_ow.map);
   memcpy(&g_ow.folks, p, sizeof(g_ow.folks));
   g_live = -1;
   Enter(ShownZone());
@@ -773,6 +796,7 @@ uint32_t OwZonesHash(void) {
   h = Fnv(h, &g_ow.farm, sizeof(g_ow.farm));
   h = Fnv(h, &g_ow.wells, sizeof(g_ow.wells));
   h = Fnv(h, &g_ow.well_menu, sizeof(g_ow.well_menu));
+  h = Fnv(h, &g_ow.map, sizeof(g_ow.map));
   h = Fnv(h, &g_ow.folks, sizeof(g_ow.folks));
   uint64_t store = OwStoreHash(&g_ow.edits);
   h = Fnv(h, &store, sizeof(store));

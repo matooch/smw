@@ -51,7 +51,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   size_t nfolk = 0;
   for (int i = 0; i < kFolkMax; i++) nfolk += d->folks.rec[i].used;
   if (d->wells.count > kWellMax) return 0;
-  size_t n = 1 + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t n = kMapBytes + 1 + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -170,6 +170,17 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   for (unsigned i = 0; i < kWellMax; i++, p += 4)
     Put(p, i < d->wells.count ? (uint32_t)d->wells.x[i] : 0, 4);
   *p++ = d->last_key;
+  const OwExplored *map = &d->explored;
+  Put(p, map->next, 4), p += 4;
+  for (int i = 0; i < kMapPages; i++) {
+    Put(p, (uint32_t)map->page[i], 4), p += 4;
+    for (int j = 0; j < 32; j++, p += 2) Put(p, map->bits[i][j], 2);
+  }
+  Put(p, map->towns, 4), p += 4;
+  for (int i = 0; i < kMapTowns; i++, p += 8)
+    Put(p, (uint32_t)map->town_x[i], 4), Put(p + 4, map->town_y[i], 4);
+  for (int i = 0; i < 4; i++, p += 8)
+    Put(p, (uint32_t)map->pin_x[i], 4), Put(p + 4, map->pin_y[i], 4);
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -263,6 +274,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   size_t wells = regions;
   if (in[5] >= 25) regions += kWellBytes;
   if (in[5] >= 27) regions++;
+  size_t explored = regions;
+  if (in[5] >= 32) regions += kMapBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -443,7 +456,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     }
     out->key_clock = Get(q, 4);
     if (in[5] >= 27) {
-      out->last_key = in[regions - 1];
+      out->last_key = in[explored - 1];
       if (out->last_key && !(out->beaten & OwStoryBit(out->last_key))) return "bad last key";
     } else if (out->key_clock) {
       // Older worlds did not record order. Assume normal progression.
@@ -463,6 +476,26 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     }
     if (out->key_clock && !out->beaten)
       return "key without a beaten boss";
+  }
+  if (in[5] >= 32) {
+    OwExplored *map = &out->explored;
+    const uint8_t *q = in + explored;
+    map->next = Get(q, 4), q += 4;
+    if (map->next >= kMapPages - 2) return "bad map page";
+    for (int i = 0; i < kMapPages; i++) {
+      map->page[i] = (int32_t)Get(q, 4), q += 4;
+      for (int j = 0; j < 32; j++, q += 2) map->bits[i][j] = Get(q, 2);
+    }
+    map->towns = Get(q, 4), q += 4;
+    if (map->towns > kMapTowns) return "bad town count";
+    for (int i = 0; i < kMapTowns; i++, q += 8) {
+      map->town_x[i] = (int32_t)Get(q, 4), map->town_y[i] = Get(q + 4, 4);
+      if ((unsigned)map->town_y[i] >= kOwWorldRows) return "bad town row";
+    }
+    for (int i = 0; i < 4; i++, q += 8) {
+      map->pin_x[i] = (int32_t)Get(q, 4), map->pin_y[i] = Get(q + 4, 4);
+      if ((unsigned)map->pin_y[i] > kOwWorldRows) return "bad pin row";
+    }
   }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;

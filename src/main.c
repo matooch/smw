@@ -535,6 +535,7 @@ static void DrawPpuFrameWithPerf(bool redraw) {
     OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, first, count);
     for (int p = first; p < first + count; p++)
       OwInvUiDraw(pixel_buffer, pitch, g_snes_width, render_scale, p);
+    OwMapDraw(pixel_buffer, pitch, g_snes_width, render_scale, local, g_coop ? 4 : g_simultaneous_coop ? g_simultaneous_players : 1);
   }
   CoopLobbyInfo lobby;
   if (g_menu.open) {
@@ -846,6 +847,7 @@ static OwPad g_script_aim;  // The aim that goes with the script pad.
 
 static OwPad OwScriptRecord(uint32 pad) {
   OwPad ow = OwPadFromScript(pad);
+  OwInputExtent(&ow);
   if (g_script_aim.cell) ow.cell = g_script_aim.cell;
   ow.act |= g_script_aim.act, ow.ax = g_script_aim.ax, ow.ay = g_script_aim.ay;
   return ow;
@@ -1531,6 +1533,13 @@ static bool OwScriptPad(uint32 *pad) {
     return OwBossScript(script, pad);
   if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83) || (script >= 100 && script <= 106) || script == 140)  // SMW_OW_ARENA; see OwArenaScript.
     return OwArenaScript(script, tick, pad);
+  if (script == 172) {  // Map, pan east, pin, zoom twice, close and continue walking.
+    unsigned t = tick % 900;
+    *pad = t == 320 || t == 510 ? kPadMap : t >= 335 && t < 353 ? 0x80 :
+           t == 355 ? 1 : t == 380 || t == 440 ? kPadSlot :
+           t >= 520 || (tick > 900 && t < 310) ? 0x82 | (t % 55 < 16) : 0;
+    return true;
+  }
   if (script == 167) {  // Drop one and later a stack. Local co-op sends the walk to controller two below.
     bool join = g_coop && CoopLocalPlayer(g_coop);
     unsigned walk = g_simultaneous_coop ? 324 : 380;
@@ -2383,6 +2392,8 @@ error_reading:;
       int mouse_x = -1, mouse_y = -1;
       if (was_open && event.type == SDL_MOUSEBUTTONDOWN)
         MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
+      if (!was_open && g_ow.active && event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE && OwInputMapBack())
+        continue;
       if (GameMenuEvent(&g_menu, &info, &event, mouse_x, mouse_y, &action)) {
         menu_dirty |= g_menu.open || was_open;
         if (was_open != g_menu.open)
@@ -2619,6 +2630,12 @@ error_reading:;
       if (g_simultaneous_coop && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 167)
         inputs <<= 12;
       ow[0] = OwScriptRecord(script_pad);
+      if (g_simultaneous_coop && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 172) {
+        // Walk apart after closing, so the second opening exercises separate zones.
+        uint32 other = (inputs & 2) ? (inputs & ~0x80u) | 0x40 : inputs;
+        inputs |= other << 12;
+        ow[1] = ow[0];
+      }
     }
     inputs |= GetActiveControllers();
     RtlSetExtraInputs((uint32)((packed >> 24) & 0xffffff));

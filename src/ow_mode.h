@@ -22,6 +22,7 @@
 #include "ow_farm.h"
 #include "ow_satchel.h"
 #include "ow_well.h"
+#include "ow_map.h"
 #include "ow_story.h"
 #include "ow_boss.h"
 
@@ -87,6 +88,7 @@ typedef struct OwState {
   OwForts forts;            // Stronghold rooms, keys and lanterns (ticket 082).
   OwSatchels satchels;
   OwFarm farm;
+  OwMap map;
   OwWells wells;
   OwWellMenu well_menu[4];
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.

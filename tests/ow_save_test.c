@@ -92,11 +92,20 @@ int main(void) {
 	CHECK(OwWellWake(&a.wells, -1234) && OwWellWake(&a.wells, 0));
 	a.farm.plots[255] = (OwPlot){-84, 100, 200, 105, 110, kTilled | kWet};
 	a.farm.meals[3] = (OwMeal){0, 120, 45, 37, 115, 32};
+	OwMapReveal(&a.explored, -1, 15);
+	OwMapReveal(&a.explored, 0, 0);
+	for (int i = 1; i < kMapPages; i++) OwMapReveal(&a.explored, i * 32, 3);
+	CHECK(!OwMapSeen(&a.explored, 32, 3) && OwMapSeen(&a.explored, 64, 3));
+	CHECK(OwMapSeen(&a.explored, -1, 15) && OwMapSeen(&a.explored, 0, 0));
+	CHECK(!OwMapSeen(&a.explored, -1, 14) && !OwMapSeen(&a.explored, -2, 15));
+	a.explored.pin_x[2] = -800, a.explored.pin_y[2] = 512;
+	a.explored.towns = 1, a.explored.town_x[0] = 99, a.explored.town_y[0] = 110;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 27);
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + kFarmBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 32);
+	CHECK(n == kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
+	CHECK(!memcmp(&a.explored, &b.explored, sizeof(a.explored)));
 	CHECK(OwArmor(&b.inv[2]) == 7);
 	CHECK(!memcmp(&folks, &b.folks, sizeof(folks)));
 	CHECK(!memcmp(a.forts.place, b.forts.place, sizeof(a.forts.place)));
@@ -141,6 +150,13 @@ int main(void) {
 	static uint8_t v24[sizeof(buf)], v16[sizeof(buf)];
 	size_t n24 = n;
 	memcpy(v24, buf, n);
+	memmove(buf + n - tail - kMapBytes, buf + n - tail, tail);
+	n -= kMapBytes;
+	buf[5] = 27;
+	SetChecksum(buf, n);
+	CHECK(!OwSaveParse(buf, n, 1234, &b));
+	CHECK(!OwMapSeen(&b.explored, -1, 15) && !b.explored.pin_y[2] && !b.explored.towns);
+	OwSaveFree(&b);
 	// Version 25 had no last-key byte.
 	memmove(buf + n - tail - 1, buf + n - tail, tail);
 	n--;

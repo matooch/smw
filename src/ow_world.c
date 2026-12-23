@@ -22,6 +22,13 @@ static const uint8_t *Chunk(uint64_t seed, int cx, int cy) {
 	return &g_cache[i].t[0][0];
 }
 
+int OwChunkCached(uint64_t seed, int cx, int cy) {
+	for (int i = 0; i < kCacheN; i++)
+		if (g_cache[i].used && g_cache[i].seed == seed && g_cache[i].cx == cx && g_cache[i].cy == cy)
+			return 1;
+	return 0;
+}
+
 void OwWorldForget(void) {
 	for (int i = 0; i < kCacheN; i++)
 		g_cache[i].used = 0;
