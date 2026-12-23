@@ -1571,8 +1571,8 @@ static uint32 OwFortScript(int script) {
 // 193 follows, and leaves the gate to the others. 194, with SMW_OW_EQUIP=139 and SMW_OW_HURT_EVERY: once the last light has saved
 // its wearer, takes it off and puts it on again.
 static uint32 OwGateScript(int script) {
-  static unsigned t;
-  static int last = -1, home;
+  static unsigned t, came;
+  static int last = -1, home, tries;
   if (!g_ow.booted || misc_game_mode != 20 || g_ow.clock < 200) return 0;
   t++;
   int player = g_coop ? CoopLocalPlayer(g_coop) : 0, slot = 0;
@@ -1600,10 +1600,10 @@ static uint32 OwGateScript(int script) {
     if (!now && paid && !home++)
       printf("ow gate script finished\n");
     fflush(stdout);
-    last = now;
+    last = now, came = t, tries += now == 9;
   }
   if (now == 9) {
-    OwArenaScript(script == 191 ? 77 : 76, t, &pad);
+    OwArenaScript(script == 191 ? 77 : 76, t - came + 400 + (tries - 1) * 11, &pad);  // In step as with SMW_OW_ARENA, and another way after a loss.
     return pad;
   }
   int x = now ? m->x : (g_ow.window_x0 - g_ow.story.pipe_x) * 16 + (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), goal = 8;
