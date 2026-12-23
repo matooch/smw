@@ -520,7 +520,7 @@ bool OwFortInteract(int slot, uint8_t press) {
         continue;
       io_sound_ch1 = 11;
       if (Log())
-        printf("ow fort f%u room %d switch %d, channels %x\n", g_ow.clock, m->room, i, OwFortUseOf(s, f, m->room)->channels), fflush(stdout);
+        printf("ow fort f%u room %d switch %d, channels %x, torches %x\n", g_ow.clock, m->room, i, OwFortUseOf(s, f, m->room)->channels, s->save[f].locks), fflush(stdout);
       return true;
     }
     if (!(press & kOwActPlace) || dy < -12 || dy > 24)
@@ -623,7 +623,7 @@ bool OwFortLampAt(int x, int y) {
   int sx, sy, push, f = OwFortAt(g_ow.seed, x, y, &sx, &sy) - 1;
   const OwFortPart *p = f < 0 ? NULL : OwFortPartAt(&g_ow.forts, f, sx, sy, &push);
   int room = p && p->kind == kFortLamp ? OwFortRoomAt(f, sx, sy) : 0;
-  return room && (OwFortDone(&g_ow.forts, f, room) || OwFortOn(&g_ow.forts, f, room, p->channel));
+  return room && (OwFortDone(&g_ow.forts, f, room) || OwFortBurns(&g_ow.forts, f, room, p));
 }
 
 // The way through a hatch, and the Boos of a ring.

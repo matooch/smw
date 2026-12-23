@@ -25,10 +25,11 @@ KINDS = {'switch': 'Switch', 'block': 'Block', 'door': 'Door', 'lock': 'Lock', '
          'enemy': 'Enemy', 'cap': 'Cap', 'raft': 'Raft', 'beat': 'Beat', 'lift': 'Lift',
          'lamp': 'Lamp', 'shy': 'Shy', 'ghost': 'Ghost', 'hatch': 'Hatch', 'order': 'Order', 'start': 'Start', 'portrait': 'Portrait', 'ring': 'Ring',
          'crusher': 'Crusher', 'plate': 'Plate', 'guard': 'Guard'}
-ALIASES = {'valve': 'switch', 'passage': 'hatch', 'false': 'hatch'}
+ALIASES = {'valve': 'switch', 'passage': 'hatch', 'false': 'hatch', 'torch': 'lamp'}
 RAFT = 3  # Cells wide, lifts too.
 CLOCK = 65520  # The room's clock starts over here (ow_fort.c).
 NO_CHANNEL = 4
+TORCH = 4  # The channel of torches that burn for good, and of the door they open: on once all of the room's burn (kFortTorch in ow_fort.h).
 KEY = 255  # A lava's start column: it starts with the key.
 LAVA_REST = 240  # Frames it stays at its top row before it drains (kFortLavaRest in ow_fort.h).
 LIGHT = 25  # A lamp's radius squared, in cells (kFortLight in ow_fort.h).
@@ -84,7 +85,7 @@ def parse(text, name):
             if not m or fort:
                 raise Bad(where + 'expected one "fort N name WxH"')
             fort = Fort()
-            fort.n, fort.name, fort.w, fort.h, fort.rooms, fort.shut = int(m[1]), m[2], int(m[3]), int(m[4]), [], []
+            fort.n, fort.name, fort.w, fort.h, fort.rooms = int(m[1]), m[2], int(m[3]), int(m[4]), []
         elif words[0] == 'room':
             m = re.match(r'\s*room (\d+) at (\d+),(\d+) (\d+)x(\d+) "(.*)"', line)
             if not m or not fort:
@@ -93,12 +94,6 @@ def parse(text, name):
             if room.n != len(fort.rooms) + 1:
                 raise Bad(where + 'rooms are numbered 1, 2, 3 in the order they are played')
             fort.rooms.append(room)
-        elif words[0] == 'shut':  # Solid castle without a number: rooms can take its place later, and saved worlds stay as they are.
-            m = re.fullmatch(r'\s*shut "(.*)" at (\d+),(\d+) (\d+)x(\d+)\s*', line)
-            if not m or not fort:
-                raise Bad(where + 'expected "shut "Name" at X,Y WxH"')
-            fort.shut.append(Room(0, *map(int, m.groups()[1:]), m[1]))
-            room = None
         elif words[0] == 'water' and room:  # water CHANNEL OFF ON END: rows of the room, END is "off" or "on".
             m = re.fullmatch(r'water ([0-3]) (\d+) (\d+) (off|on)', ' '.join(words))
             if not m or room.water or not all(3 <= int(m[i]) <= room.h for i in (2, 3)):
@@ -150,7 +145,7 @@ def build_part(fort, room, letter, cells):
     if spare:
         args = args[:-1]
     if kind == 'cap' and len(args) > 1 or kind == 'plate' and len(args) not in (1, 2) or kind not in ('cap', 'door', 'lift', 'portrait', 'plate') and len(args) != {'switch': 1, 'beat': 3, 'block': 2, 'timed': 2, 'chest': 3 if args[0:1] == ['key'] and len(args) == 3 else 1 + (args[1:] == ['falls']), 'crusher': 2, 'enemy': 1, 'push': len(cells),
-                                                                                    'lamp': 2, 'shy': 1, 'ghost': 1, 'hatch': 1, 'order': 2, 'ring': 3, 'guard': 4}.get(kind, 0) or \
+                                                                                    'lamp': 1 if alias == 'torch' else 2, 'shy': 1, 'ghost': 1, 'hatch': 2 if alias == 'passage' and len(args) == 2 else 1, 'order': 2, 'ring': 3, 'guard': 4}.get(kind, 0) or \
             kind == 'door' and len(args) not in (1, 2) or kind == 'portrait' and len(args) > 1 or kind == 'lift' and len(args) not in (1, 2, 3):
         raise Bad(where + '%s: wrong number of arguments' % kind)
     if kind in TWO_HIGH:
@@ -181,7 +176,11 @@ def build_part(fort, room, letter, cells):
     for i, (x, y) in enumerate(cells):
         p = Part(kind, room, x, y)
         p.spare = spare
-        if kind in ('switch', 'door', 'block', 'timed', 'lamp', 'plate', 'guard') or kind == 'portrait' and args:
+        if alias == 'torch':  # torch N: struck once it burns for good. b: its bit in the saved state, N - 1.
+            p.channel, p.b = TORCH, number(0, 7, 1) - 1
+        elif kind == 'door' and args == ['torches']:
+            p.channel = TORCH
+        elif kind in ('switch', 'door', 'block', 'timed', 'lamp', 'plate', 'guard') or kind == 'portrait' and args:
             p.channel = number(0, 3)
         if kind == 'switch':
             p.a = int(alias == 'valve')
@@ -217,7 +216,7 @@ def build_part(fort, room, letter, cells):
             tiles = abs(p.a - x) + abs(p.b - y)
             if p.channel == NO_CHANNEL and CLOCK % (120 + 32 * tiles):
                 raise Bad(where + 'lift: its round must divide %d: go 5, 6, 12 or 19 cells' % CLOCK)
-        elif kind in ('timed', 'lamp'):
+        elif kind in ('timed', 'lamp') and alias != 'torch':
             p.a = number(1, 60, 1)
         elif kind in ('shy', 'ghost'):
             p.a = int(choice(0, ('bridge', 'wall')) == 'bridge')
@@ -225,6 +224,7 @@ def build_part(fort, room, letter, cells):
             p.a = len(args)
         elif kind == 'hatch':  # a, b: where it leads. c: a real one.
             (p.a, p.b), p.c = cell(0), int(alias == 'passage')
+            p.channel = number(1, 7, 1) if len(args) == 2 else 0  # The torch it leads to, for its looks.
         elif kind == 'order':  # c: its number.
             p.c, (p.a, p.b) = number(0, 4, 1), cell(1)
         elif kind == 'ring':  # a: radius in cells. b: places left out of 8. c: a quarter of its period, in frames.
@@ -279,8 +279,8 @@ def basin(fort, room, where):
         raise Bad(where + 'lava needs one start, at least two rows over its last row and beside its column')
     if start == KEY and not any(p.kind == 'chest' and p.a == CHESTS['key'] and not p.c for p in room.parts):
         raise Bad(where + 'lava that starts with the key needs a key')
-    if any(p.kind in ('raft', 'lift', 'crusher', 'enemy', 'order') for p in room.parts):
-        raise Bad(where + 'lava does not mix with rafts, lifts, crushers, enemies and order doors')
+    if any(p.kind in ('raft', 'enemy', 'order') for p in room.parts):
+        raise Bad(where + 'lava does not mix with rafts, enemies and order doors')
     if any(p.kind in ('switch', 'lamp', 'timed', 'plate') and p.channel == channel for p in room.parts):
         raise Bad(where + 'the lava needs a channel of its own')
     left = {(x, y) for x, y in room.cells() if y >= top and fort.grid[y][x] != '#'}
@@ -294,7 +294,8 @@ def basin(fort, room, where):
                 if c in left:
                     left.remove(c)
                     todo.append(c)
-        if not any(x in (room.x, room.x + room.w - 1) or y == room.y + room.h - 1 for x, y in hollow):
+        beyond = start == KEY or any(x > start if begins[0].x < start else x < start for x, y in hollow)  # What lies before the column stays dry.
+        if beyond and not any(x in (room.x, room.x + room.w - 1) or y == room.y + room.h - 1 for x, y in hollow):
             inside |= hollow
     if not any(y >= first for x, y in inside):
         raise Bad(where + 'the lava runs out, or has no pool to rise from')
@@ -455,11 +456,12 @@ def layout(fort, name):
         dark(room, where)
         bridge(fort, room, where)
         presses(fort, room, where)
-    for block in fort.shut:
-        for x, y in block.cells():
-            if x >= fort.w or y >= fort.h or (x, y) in fort.owner:
-                raise Bad('%s: "%s" overlaps a room or leaves the sheet' % (name, block.name))
-            fort.owner[x, y], fort.grid[y][x] = block, '#'
+        torches = [p.b for p in room.parts if p.kind == 'lamp' and p.channel == TORCH]
+        if any(p.kind == 'door' and p.channel == TORCH for p in room.parts) != bool(torches) or sorted(p.channel - 1 for p in room.parts if p.kind == 'hatch' and p.channel) != sorted(torches):
+            raise Bad(where + 'every torch needs a passage to it, and all together a door')
+    torches = [p.b for room in fort.rooms for p in room.parts if p.kind == 'lamp' and p.channel == TORCH]
+    if len(set(torches)) != len(torches) or torches and counts['lock']:
+        raise Bad(name + ': a torch has a number of its own, and none is left for locks')
     if len(fort.owner) != fort.w * fort.h:
         raise Bad(name + ': the rooms leave a gap in the sheet')
     fort.parts = [p for room in fort.rooms for p in room.parts]
@@ -506,8 +508,11 @@ class Search:
     """Every state one player can get into. A state is (x, y, up, across, dyn): the cell of the feet, what is left of the
     jump, and dyn = (finished rooms, room, channels, push cells, open locks, has key, top row of the room's water). Rooms start
     over when left."""
-    def __init__(self, fort, tall, up, across, midair, bounce, swim, without=None, done=0):
+    def __init__(self, fort, tall, up, across, midair, bounce, swim, without=None, done=0, torch=0):
         self.done = done  # Rooms that are finished from the start.
+        # Torches change nothing but a room's last door, so it is enough that each can be reached with the others burning.
+        burn = [[1 << p.b for p in r.parts if p.kind == 'lamp' and p.channel == TORCH] for r in fort.rooms]
+        self.burning = sum(sum(bits) - bits[torch % len(bits)] for bits in burn if bits)
         self.fort, self.tall, self.up, self.across, self.midair, self.without = fort, tall, up, across, midair, without
         self.bounce = bounce  # Up and across from a cap.
         self.swim = swim      # Out of the water, from the cell under its surface.
@@ -548,14 +553,16 @@ class Search:
             return False
         if p.kind == 'beat' and p.channel:  # A hatch opens in time for whoever bounces under it.
             return False
+        if p.kind == 'door' and p.channel == TORCH:
+            return not finished and any(q.kind == 'lamp' and q.channel == TORCH and not locks >> q.b & 1 for q in room.parts)
         on = room.n == here and channels >> p.channel & 1 and (p.kind != 'door' or not p.b or channels >> (p.b - 1) & 1)
         if p.kind in ('shy', 'ghost'):
-            return bool(p.a) if finished else (room.n == here and self.lit(room, x, y, channels)) == (p.kind == 'ghost')
+            return bool(p.a) if finished else (room.n == here and self.lit(room, x, y, channels, locks)) == (p.kind == 'ghost')
         return {'switch': True, 'cap': True, 'crusher': True, 'door': not (finished or on), 'block': p.a if finished else on,
                 'timed': finished or on, 'beat': True, 'lock': not (finished or locks >> p.b & 1)}.get(p.kind, False)
 
-    def lit(self, room, x, y, channels):
-        return any(q.kind == 'lamp' and not self.lacks(q) and channels >> q.channel & 1 and (q.x - x) ** 2 + (q.y - y) ** 2 <= LIGHT for q in room.parts)
+    def lit(self, room, x, y, channels, locks):
+        return any(q.kind == 'lamp' and not self.lacks(q) and (locks >> q.b if q.channel == TORCH else channels >> q.channel) & 1 and (q.x - x) ** 2 + (q.y - y) ** 2 <= LIGHT for q in room.parts)
 
     def lacks(self, lamp):  # The lamps on one channel count as one part.
         return bool(self.without) and self.without.kind == 'lamp' and self.without.room is lamp.room and self.without.channel == lamp.channel
@@ -685,7 +692,10 @@ class Search:
             px, py = push[0] if p.kind == 'chest' and p.c == 1 else (p.x, p.y)
             if p is self.without or abs(px - x) > 1:
                 continue
-            if p.kind == 'lamp' and p.y - 1 <= y <= p.y + 1 and not channels >> p.channel & 1 and not self.lacks(p) and not held(p.room, p.channel):
+            if p.kind == 'lamp' and p.channel == TORCH:
+                if p.y - 1 <= y <= p.y + 1 and not locks >> p.b & 1 and not self.lacks(p):
+                    yield done, here, channels, push, locks | 1 << p.b, key, level
+            elif p.kind == 'lamp' and p.y - 1 <= y <= p.y + 1 and not channels >> p.channel & 1 and not self.lacks(p) and not held(p.room, p.channel):
                 lit = done, here, channels | 1 << p.channel, push, locks, key, level
                 yield lit[:3] + (self.settle(push, lit),) + lit[4:]
             if p.kind == 'portrait' and p.a and p.x == x and p.y - 1 <= y <= p.y + 1:
@@ -796,13 +806,13 @@ class Search:
                 nup, nacross = 0, 0  # Standing states are all alike, and swimming ones.
             yield nx, ny, nup, nacross, new
 
-    def run(self, seeds=None, only=None):
-        """From the entrance, or from `seeds` and no further than the room `only`."""
-        seeds = seeds or [(0, self.fort.entry, 0, 0, (self.done, 1, 0, self.start[1], 0, 0, self.level[1]))]
+    def run(self, seeds=None, only=None, last=99):
+        """From the entrance, or from `seeds`; not out of the room `only`, nor further than into the one after `last`."""
+        seeds = seeds or [(0, self.fort.entry, 0, 0, (self.done, 1, 0, self.start[1], self.burning, 0, self.level[1]))]
         self.back, todo = {s: [] for s in seeds}, list(seeds)
         while todo:
             state = todo.pop()
-            if state == 'out' or only and state[4][1] != only:
+            if state == 'out' or only and state[4][1] != only or state[4][1] > last:
                 continue
             for new in map(self.weigh, self.moves(state)):
                 if new not in self.back:
@@ -826,14 +836,19 @@ class Search:
         return [s for s in self.back if s not in seen]
 
 
-def meddled(fort, name, room):
+def turns(rooms):
+    """How many runs show every torch."""
+    return max([1] + [sum(p.kind == 'lamp' and p.channel == TORCH for p in room.parts) for room in rooms])
+
+
+def meddled(fort, name, room, torch=0):
     """Wherever a player is and wherever anyone has pushed the blocks, the way on is there without leaving the room."""
     for tall in (2, 1):
-        reach = [s for s in Search(fort, tall, 3, 4, False, (7, 3), (3, 3), done=room.n - 1).run().back if s != 'out' and s[4][1] == room.n and s[4][0] < room.n]
-        search = Search(fort, tall, 3, 4, False, (7, 3), (3, 3))
+        reach = [s for s in Search(fort, tall, 3, 4, False, (7, 3), (3, 3), done=room.n - 1, torch=torch).run(last=room.n).back if s != 'out' and s[4][1] == room.n and s[4][0] < room.n]
+        search = Search(fort, tall, 3, 4, False, (7, 3), (3, 3), torch=torch)
         seeds = set()
         for push in {s[4][3] for s in reach}:
-            dyn = (room.n - 1, room.n, 0, push, 0, 0, search.level[room.n])
+            dyn = (room.n - 1, room.n, 0, push, search.burning, 0, search.level[room.n])
             seeds |= {search.weigh((x, y, 0, 0, dyn)) for x, y in {s[:2] for s in reach} if search.fits(x, y, dyn) and search.solid(x, y + 1, dyn)}
         lost = search.run(sorted(seeds), room.n).lost(lambda s: s != 'out' and s[4][1] == room.n + 1)
         lost = [s for s in lost if s != 'out' and s[4][1] == room.n]
@@ -845,15 +860,19 @@ def meddled(fort, name, room):
 def race(fort, name, room):
     """A careful player who walks gets out ahead of the lava with a quarter of the time to spare, however the beats fall."""
     channel, rate, first, top, start = room.lava
-    search = Search(fort, 2, 3, 4, False, (7, 3), (3, 3))
+    torches = [p for p in room.parts if p.kind == 'lamp' and p.channel == TORCH]
+    search = Search(fort, 2, 3, 4, False, (7, 3), (3, 3), torch=next((i for i, p in enumerate(torches) if past(room, p.x, 0)), 0))
     search.burns = False
+    # The longest wait for each thing that moves: a beat, a lift that has just left, a crusher that is about to come down.
     beats = {(p.x, p.y): p.a - p.b for p in room.parts if p.kind == 'beat'}
+    lifts = {(x + i, y): 60 + 32 * (len(track(p)) - 1) for p in room.parts if p.kind == 'lift' for x, y in track(p) for i in range(RAFT)}
+    under = {(p.x + i, y): 135 + 20 * (p.b - p.y) for p in room.parts if p.kind == 'crusher' for i in (0, 1) for y in range(p.y + 1, p.b + 1)}
 
     def dry(x, y, t):  # The last 16 frames of every row are the rise.
         return (t * 5 // 4 + 30 if t else 0) < (rate * (first - y) - 16 if y >= top and room.span[0] <= x <= room.span[1] else rate * (first - top) + LAVA_REST)
 
     s = begin(room)
-    todo, best = [(0, 0, (s.x, s.y, 0, 0, (room.n - 1, room.n, 0, search.start[room.n], 0, 0, search.level[room.n])))], {}
+    todo, best = [(0, 0, (s.x, s.y, 0, 0, (room.n - 1, room.n, 0, search.start[room.n], search.burning, 0, search.level[room.n])))], {}
     while todo:
         t, _, state = heapq.heappop(todo)
         if state in best:
@@ -870,6 +889,9 @@ def race(fort, name, room):
                 late += 13 * abs(nx - x) + (9 * (y - ny) if ny < y else 5 * (ny - y)) + (0 if (nx, ny) != (x, y) else 8 if new[4][3] != dyn[3] else 20)
                 if (nx, ny + 1) in beats and (x, y + 1) not in beats:
                     late += beats[nx, ny + 1]
+                rides = (nx, ny + 1) in lifts
+                late += lifts[nx, ny + 1] if rides and (x, y + 1) not in lifts else 16 if rides and nx == x and ny != y else 0
+                late += under[nx, ny] if (nx, ny) in under and (x, y) not in under else 0
             if dry(nx, ny, late) and (late == t or dry(x, y, late)):
                 heapq.heappush(todo, (late, len(best) * 64 + len(todo), new))
     raise Bad('%s: room %d: nobody who walks gets out ahead of the lava' % (name, room.n))
@@ -887,12 +909,19 @@ def play(fort, name):
         lost = [s for s in careful.lost(goal) if s != 'out']
         if lost:
             raise Bad('%s: room %d: %s cannot be reached any more from %d,%d' % (name, lost[0][4][1], what, *lost[0][:2]))
+    for torch in range(1, turns(fort.rooms)):
+        first = next(room.n for room in fort.rooms if turns([room]) > 1)
+        more = Search(fort, 2, 3, 4, False, (7, 3), (3, 3), done=first - 1, torch=torch).run()
+        lost = [s for s in more.lost(lambda s: s != 'out' and s[4][1] == fort.goal.n) if s != 'out']
+        if lost:
+            raise Bad('%s: room %d: a torch cannot be reached any more from %d,%d' % (name, lost[0][4][1], *lost[0][:2]))
     late = Search(fort, 2, 3, 4, False, (7, 3), (3, 3), done=fort.goal.n - 1).run()
     if fort.goal.n not in late.rooms():
         raise Bad('%s: whoever comes late cannot get past room %d' % (name, max(late.rooms())))
     for room in fort.rooms[:fort.goal.n - 1]:
         if any(p.kind in ('crusher', 'plate') for p in room.parts):
-            meddled(fort, name, room)
+            for torch in range(turns([room])):
+                meddled(fort, name, room, torch)
         if room.lava:
             room.time = race(fort, name, room)
     for p in fort.parts:
@@ -903,12 +932,15 @@ def play(fort, name):
         if p.spare or p.kind == 'beat' and p.channel:  # A hatch is in the way, and never the way.
             continue
         if p.kind in ('switch', 'push', 'lock', 'cap', 'beat', 'lift', 'lamp', 'plate', 'order', 'guard') or (p.kind == 'portrait' and p.a) or (p.kind == 'chest' and p.a == CHESTS['key']):
-            expert, door = Search(fort, 1, 5, 9, True, (8, 12), (5, 9), p), max([d.n for d in fort.doors if d.n < p.room.n] + [0])
-            seeds = None
-            if door and not any(q.kind == 'lock' for q in fort.parts):  # Nobody gets there but through the door, and nothing comes along.
-                to = begin_of(fort.rooms[door])
-                seeds = [(to.x, to.y, 0, 0, (door, door + 1, 0, expert.start[door + 1], 0, 0, expert.level[door + 1]))]
-            if max(expert.run(seeds).rooms()) > p.room.n:
+            door = max([d.n for d in fort.doors if d.n < p.room.n] + [0])
+            passes = True
+            for torch in range(turns([p.room])):  # Without what a torch needs, that one stays dark.
+                expert, seeds = Search(fort, 1, 5, 9, True, (8, 12), (5, 9), p, torch=torch), None
+                if door and not any(q.kind == 'lock' for q in fort.parts):  # Nobody gets there but through the door, and nothing comes along.
+                    to = begin_of(fort.rooms[door])
+                    seeds = [(to.x, to.y, 0, 0, (p.room.n - 1, door + 1, 0, expert.start[door + 1], expert.burning, 0, expert.level[door + 1]))]
+                passes = passes and max(expert.run(seeds, last=p.room.n).rooms()) > p.room.n
+            if passes:
                 raise Bad('%s: room %d: an expert gets past without the %s at %d,%d' %
                           (name, p.room.n, p.kind, p.x - p.room.x, p.y - p.room.y))
     return len(careful.back)

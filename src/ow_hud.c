@@ -868,10 +868,16 @@ static void FortHud(const Canvas *c, int player) {
     if (m->room == 1 && !s->castle_open) {
       snprintf(text, sizeof(text), "Seven locks, %d still dark.\nBehind it, something snores.", kOwKeyCount - __builtin_popcount(s->beaten));
       Banner(c, 150, text, 0xffffffff);
-    } else if (m->room == OwFortDefAt(kFortCastle)->rooms) {
-      Banner(c, 150, "The castle goes on behind this door,\nbut the climb is not built yet.", 0xffffffff);
     }
   }
+  static struct { unsigned lit; int frames, of; } torch[4];  // Room "Seven doors": a line for each torch (SCRIPT 8).
+  static const char *const lines[kOwKeyCount] = {"Root. It pushes up through\nanything, given time.", "Spore. It lands anywhere and\nmakes a home of it.", "Tide. It goes out.\nIt comes back.",
+                                                 "Sky. Nobody owns it.\nMany have tried.", "Lantern. Small light,\nlong night, good trade.", "Stone. It remembers\neveryone who built it.",
+                                                 "Ember. Share it, and you\nhave more, not less."};
+  unsigned lit = g_ow.forts.save[kFortCastle].locks, now = lit & ~torch[player].lit;
+  if (now && fort == kFortCastle + 1 && seen[player].fort >= 0) torch[player].of = __builtin_ctz(now), torch[player].frames = 240;
+  torch[player].lit = lit;
+  if (torch[player].frames && torch[player].frames--) Banner(c, 30, lines[torch[player].of], 0xffffffff);
   static struct { unsigned beaten, frames; } goal[4];
   unsigned won = s->beaten | s->gate_open << 8;
   if (goal[player].beaten != won || g_ow.clock == 1) {

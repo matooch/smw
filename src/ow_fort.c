@@ -467,8 +467,20 @@ bool OwFortOn(const OwForts *s, int f, int room, int channel) {
   return u && !OwFortDone(s, f, room) && u->channels >> channel & 1;
 }
 
+bool OwFortBurns(const OwForts *s, int f, int room, const OwFortPart *lamp) {
+  return lamp->channel == kFortTorch ? s->save[f].locks >> lamp->b & 1 : OwFortOn(s, f, room, lamp->channel);
+}
+
+static bool AllBurn(const OwForts *s, int f, int room) {
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  for (int i = r->first; i < r->first + r->count; i++)
+    if (kOwForts[f].parts[i].kind == kFortLamp && kOwForts[f].parts[i].channel == kFortTorch && !OwFortBurns(s, f, room, &kOwForts[f].parts[i]))
+      return false;
+  return true;
+}
+
 bool OwFortPartSolid(const OwForts *s, int f, int room, const OwFortPart *p) {
-  bool done = OwFortDone(s, f, room), on = OwFortOn(s, f, room, p->channel);
+  bool done = OwFortDone(s, f, room), on = p->kind == kFortDoor && p->channel == kFortTorch ? AllBurn(s, f, room) : OwFortOn(s, f, room, p->channel);
   switch (p->kind) {
   case kFortSwitch: case kFortPush: case kFortCap: return true;
   case kFortDoor: return !done && !(on && (!p->b || OwFortOn(s, f, room, p->b - 1)));
@@ -506,7 +518,7 @@ bool OwFortLit(const OwForts *s, int f, int room, int sx, int sy) {
   for (int i = r->first; i < r->first + r->count; i++) {
     const OwFortPart *p = &kOwForts[f].parts[i];
     int dx = p->x - sx, dy = p->y - sy;
-    if (p->kind == kFortLamp && dx * dx + dy * dy <= kFortLight && OwFortOn(s, f, room, p->channel))
+    if (p->kind == kFortLamp && dx * dx + dy * dy <= kFortLight && OwFortBurns(s, f, room, p))
       return true;
   }
   return false;
@@ -808,6 +820,12 @@ bool OwFortToggle(OwForts *s, int f, int room, const OwFortPart *p) {
   OwFortUse *u = Use(s, f, room);
   if (!u || u->closing || (p->kind == kFortLamp && Held(f, room, p)) || (p->kind != kFortSwitch && p->kind != kFortLamp && !(p->kind == kFortPortrait && p->a)))
     return false;
+  if (p->kind == kFortLamp && p->channel == kFortTorch) {
+    if (OwFortBurns(s, f, room, p))
+      return false;
+    s->save[f].locks |= 1u << p->b, u->dirty = 1;
+    return true;
+  }
   if (p->kind == kFortLamp)
     u->channels &= ~(1u << p->channel);  // Hit while it burns, it starts over.
   u->channels ^= 1u << p->channel;

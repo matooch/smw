@@ -44,10 +44,7 @@ BROKEN_CAPS = [
 ]
 DOORS = CASTLE[CASTLE.index('#........Z.........#'):CASTLE.index('room 9 at')]
 BROKEN_CASTLE = [
-    ('solid castle over a room', 'shut "III Climb" at 120,0', 'shut "III Climb" at 119,0', '"III Climb" overlaps a room'),
-    ('solid castle outside', 'shut "III Climb" at 120,0', 'shut "III Climb" at 121,0', '"III Climb" overlaps a room or leaves the sheet'),
-    ('a section nobody mentions', 'shut "III Climb" at 120,0 60x30\n', '', 'leave a gap in the sheet'),
-    ('a great door to nowhere', '  s start\n', '  s exit\n', 'start'),
+    ('a section off the sheet', 'room 16 at 164,0', 'room 16 at 165,0', 'overlaps another room or leaves the sheet'),
     ('a welcome whose switch does nothing', '  a switch 0\nmap', '  a switch 1\nmap', 'cannot get into room 4'),
     ('hatches that never open long enough', 'beat 240 120 0 ', 'beat 240 239 0 ', 'must be 30 to 210'),
     ('a shaft without its upper caps', '#.^^...####', '#......####', 'hatches and other beats do not mix'),
@@ -68,7 +65,16 @@ BROKEN_CASTLE = [
     ('a lantern in his room', '  A door 0                 # opens', '  A lantern                # opens', 'nothing else but doors'),
     ('a start on the bridge', '.A#............#..\n.A##############s.', '.A#.....s......#..\n.A##############..', 'nothing stands on a bridge that falls'),
     ('a wheel out of reach', '  R guard 0 3 14 13 ', '  R guard 0 3 14 12 ', 'a guard needs a bridge of 12 tiles'),
-    ('a section without its last door', '  Z gate                   # shut', '  Z exit                   # shut', 'after its gate comes one room'),
+    ('a section without its last door', '  Z gate                   # to section III', '  Z exit                   # to section III', 'cannot get into room 13'),
+    ('a torch nobody gets to', '  y passage 1,5 5\n', '  y passage 1,5 4\n', 'every torch needs a passage to it'),
+    ('two torches in one', '  q torch 5\n', '  q torch 4\n', 'every torch needs a passage to it'),
+    ('torches that open nothing', '  r torch 7\n  A door torches\n', '  r torch 7\n  A door 0\n', 'every torch needs a passage to it'),
+    ('lava stairs without the lift', '  L lift 11,10\n', '  L lift 11,10 1\n', 'cannot get into room 14'),
+    ('lava too fast for the stairs', '  lava 0 90 25 11 2 ', '  lava 0 40 25 11 2 ', 'ahead of the lava'),
+    ('a stretch that leads into another', '  U passage 2,9            # back', '  U passage 2,13           # back', 'cannot get into room 15'),
+    ('the second switch on the first door', '  b switch 3\n', '  b switch 0\n', 'cannot get into room 16'),
+    ('a valve for other water', '  water 1 15 10 off ', '  water 2 15 10 off ', 'a torch cannot be reached'),
+    ('no cap', '  c cap                    # like the spore', '  c exit                   # like the spore', 'a torch cannot be reached'),
 ]
 BROKEN_WATER = [
     ('water that leaves its room', '  water 0 15 7 off\n', '  water 0 14 7 off\n', 'the water runs out at 17,14'),
