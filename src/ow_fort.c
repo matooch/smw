@@ -186,8 +186,8 @@ static int ApronTile(const OwFortDef *d, int sx, int sy) {
       return kMatCastleStone;
     return sy == d->entry - 2 && sx <= -6 ? kMatLedge : kMatAir;
   }
-  if (kPlace[d->number].biome == kBiomeIdGhostCellar && ((sy == d->entry - 5 && sx <= -4) || (sy == d->entry - 2 && sx <= -6)))
-    return kMatLedge;  // A trapdoor to the cellar above, and a step up to it.
+  if (kPlace[d->number].biome == kBiomeIdGhostCellar && sx >= -5 && (sy == d->entry - 5 || sy == d->entry - 2))
+    return sx < -2 ? kMatLedge : kMatAir;  // A gap to the cellar above, and a step up to it.
   return sy == d->entry - 5 && !kPlace[d->number].tower ? kMatCastleStone : kMatAir;
 }
 
@@ -217,6 +217,12 @@ int OwFortBeanstalk(uint64_t seed, int x, int y) {
 // The air over the well, open to the cavern over the lake.
 static bool OverWell(const OwFortDef *d, int sx, int sy) {
   return kPlace[d->number].well && sx >= -kFortApron && sx < 8 && sy >= d->entry - 9 && sy < d->entry - 5;
+}
+
+// The way up from the manor's apron, and its roof: one tier of the cellar without walls and with a hole
+// from the tier above in every bay, through whatever the cavern's rim is there.
+static bool OverManor(const OwFortDef *d, int sx, int sy) {
+  return kPlace[d->number].biome == kBiomeIdGhostCellar && sx >= -5 && sy >= d->entry - (sx % 26 < 3 ? 14 : 13) && sy < (sx < 0 ? d->entry - 5 : d->entry - 9) && sx < d->w;
 }
 
 int OwFortAt(uint64_t seed, int x, int y, int *sx, int *sy) {
@@ -319,6 +325,8 @@ void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
           t = ApronTile(d, sx, sy);
         if (t < 0 && kPlace[d->number].tower)
           t = StalkTile(seed, d, x, sx, sy, y, out[r][c]);
+        if (t < 0 && OverManor(d, sx, sy) && (sx < 0 || sy == d->entry - 14 || out[r][c] == kMatStone))
+          t = sx < -3 && sy == d->entry - 7 ? kMatLedge : kMatAir;
         if (t < 0 && OverWell(d, sx, sy))
           t = kMatAir;
         if (t < 0 && out[r][c] == kMatDirt && OverWell(d, sx, sy - 1))

@@ -625,15 +625,15 @@ def play(fort, name):
     missing = {r.n for r in walk} - careful.rooms()
     if missing:
         raise Bad('%s: a careful player cannot get into room %d' % (name, min(missing)))
-    late = Search(fort, 2, 3, 4, False, (7, 3), (3, 3), done=fort.goal.n - 1).run()
-    if fort.goal.n not in late.rooms():
-        raise Bad('%s: whoever comes late cannot get past room %d' % (name, max(late.rooms())))
     ways_out = {(p.x, p.y) for p in fort.parts if p.kind in ('exit', 'pipe')}
     for what, goal in (('the boss' if any(p.kind == 'boss' for p in fort.goal.parts) else 'the gate', lambda s: s != 'out' and s[4][1] == fort.goal.n),
                        ('the way out', lambda s: s == 'out' or s[:2] in ways_out)):
         lost = [s for s in careful.lost(goal) if s != 'out']
         if lost:
             raise Bad('%s: room %d: %s cannot be reached any more from %d,%d' % (name, lost[0][4][1], what, *lost[0][:2]))
+    late = Search(fort, 2, 3, 4, False, (7, 3), (3, 3), done=fort.goal.n - 1).run()
+    if fort.goal.n not in late.rooms():
+        raise Bad('%s: whoever comes late cannot get past room %d' % (name, max(late.rooms())))
     for p in fort.parts:
         if p.kind in ('push', 'cap', 'beat', 'lift') and p is not next(q for q in p.room.parts if q.kind == p.kind):
             continue  # These count as one part.

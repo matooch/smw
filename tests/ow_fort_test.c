@@ -130,6 +130,59 @@ static void Tower(void) {
   }
 }
 
+// Stronghold 5 lies in a ghost cellar: where someone who can jump 4 rows gets to from (x, y), feet in cell y, one step of a flood.
+enum { kReachW = 220, kReachH = 100 };
+static bool g_reach[kReachH][kReachW];
+static bool Free(int x, int y) { return OwPassable(Tile(x, y)) && OwPassable(Tile(x, y - 1)); }
+static void Reach(int x0, int y0, int x, int y) {
+  static int queue[kReachW * kReachH][2];
+  int head = 0, tail = 0;
+  memset(g_reach, 0, sizeof(g_reach));
+  queue[tail][0] = x, queue[tail++][1] = y, g_reach[y - y0][x - x0] = true;
+  while (head < tail) {
+    x = queue[head][0], y = queue[head++][1];
+    for (int up = 0; up <= 4 && Free(x, y - up); up++)
+      for (int d = -1; d <= 1; d += 2)
+        for (int k = 1; k <= 3 && Free(x + d * k, y - up); k++) {
+          int nx = x + d * k, ny = y - up;
+          while (Free(nx, ny) && OwPassable(Tile(nx, ny + 1)) && !OwOneWay(Tile(nx, ny + 1)) && ny < y0 + kReachH - 1) ny++;
+          if (nx < x0 || nx >= x0 + kReachW || ny < y0 || ny >= y0 + kReachH - 1 || g_reach[ny - y0][nx - x0]) continue;
+          g_reach[ny - y0][nx - x0] = true, queue[tail][0] = nx, queue[tail++][1] = ny;
+        }
+  }
+}
+
+static void Manor(void) {
+  const OwFortSite *s = OwFortSiteAt(seed, 4);
+  const OwFortDef *d = OwFortDefAt(4);
+  int distance = s->left + 40 - 16, sx, sy, depth;
+  CHECK(d->number == 5 && d->w == 60 && d->h == 30 && d->rooms == 8);
+  CHECK((distance >= 800 && distance <= 1300) || (distance <= -800 && distance >= -1300));
+  for (int f = 0; f < 3; f++) {
+    const OwFortSite *a = OwFortSiteAt(seed, f);
+    CHECK(s->left >= a->left + 80 || a->left >= s->left + 80 || s->top >= a->top + 60);
+  }
+  OwForts fresh = {0};
+  for (int y = 0; y < d->h; y++)
+    for (int x = -kFortApron; x < d->w; x++) {
+      if (OwFortRoomAt(4, x, y) < 0) continue;
+      CHECK(OwFortAt(seed, s->x + x, s->y + y, &sx, &sy) == 5 && sx == x && sy == y);
+      if (x >= 0) CHECK(OwDeepBiomeAt(seed, s->x + x, s->y + y, &depth) == kBiomeIdGhostCellar);
+      int t = Tile(s->x + x, s->y + y);
+      CHECK(t == OwFortTile(&fresh, 4, x, y) || (x < 0 && t == kMatLedge));
+    }
+  // Out of the apron, along the roof and up to the cellar's next tier, and back in from there.
+  static bool above[kReachW];
+  int x0 = s->x - 80, y0 = s->y - 40, ax = s->x - 5, ay = s->y + d->entry;
+  Reach(x0, y0, ax, ay);
+  CHECK(g_reach[s->y - 2 - y0][s->x + 50 - x0] || g_reach[s->y - 1 - y0][s->x + 50 - x0]);
+  memcpy(above, g_reach[s->y - 7 - y0], sizeof(above));
+  bool back = false;
+  for (int x = s->x - x0; x < kReachW && !back; x++)
+    if (above[x]) Reach(x0, y0, x0 + x, s->y - 7), back = g_reach[ay - y0][ax - x0];
+  CHECK(back);
+}
+
 static int g_dug_x, g_dug_y;
 static int Dug(int x0, int y0, int x1, int y1) { return g_dug_x >= x0 && g_dug_x <= x1 && g_dug_y >= y0 && g_dug_y <= y1; }
 static int Everywhere(int x0, int y0, int x1, int y1) { return (void)y0, (void)y1, 100000 - (x0 + x1) / 2; }
@@ -453,14 +506,92 @@ static void Clouds(void) {
   CHECK(OwFortCell(&s, 3, Part(3, 7, kFortGate)->x, Part(3, 7, kFortGate)->y));
 }
 
+// Into a room whose predecessors were finished long ago: it is s->use[0].
+static void Enter(OwForts *s, int room) {
+  *s = (OwForts){0}, s->man[0] = (OwFortMan){5, room, 1, 0, 0, 0}, s->save[4].finished = (1 << (room - 1)) - 1;
+  OwFortTick(s, 1), Settled(s);
+}
+
+static void Lamps(void) {
+  static OwForts s;
+  int x, y, x2, y2;
+  Enter(&s, 2);
+  const OwFortPart *lamp = Part(4, 2, kFortLamp), *shy = Part(4, 2, kFortShy);
+  // Dark, the wall stands; the lamp opens it for its time, and hit again it starts over but never goes out.
+  CHECK(OwFortCell(&s, 4, shy->x, shy->y) && Tile(OwFortSiteAt(seed, 4)->x + shy->x, OwFortSiteAt(seed, 4)->y + shy->y) == kMatCastleStone);
+  CHECK(OwFortToggle(&s, 4, 2, lamp) && !OwFortCell(&s, 4, shy->x, shy->y) && s.use[0].dirty);
+  CHECK(OwFortLit(&s, 4, 2, lamp->x + 3, lamp->y + 4) && !OwFortLit(&s, 4, 2, lamp->x - 4, lamp->y + 4));
+  for (int i = 0; i < 200; i++) OwFortTick(&s, 1);
+  CHECK(OwFortToggle(&s, 4, 2, lamp) && OwFortOn(&s, 4, 2, 0));
+  for (int i = 0; i < 60 * lamp->a - 1; i++) OwFortTick(&s, 1), Settled(&s);
+  CHECK(!OwFortCell(&s, 4, shy->x, shy->y) && !s.use[0].dirty);
+  OwFortTick(&s, 1);
+  CHECK(OwFortCell(&s, 4, shy->x, shy->y) && s.use[0].dirty);
+  // Left and entered again it is dark; finished it is light, and only the bridges stay.
+  Settled(&s), OwFortToggle(&s, 4, 2, lamp), s.man[0].room = 1;
+  for (int i = 0; i < kFortEmptyFrames; i++) OwFortTick(&s, 1);
+  Settled(&s), OwFortTick(&s, 1), s.man[0].room = 2, OwFortTick(&s, 1);
+  CHECK(OwFortUseOf(&s, 4, 2) && !OwFortOn(&s, 4, 2, 0) && OwFortCell(&s, 4, shy->x, shy->y));
+  Enter(&s, 3);
+  CHECK(OwFortDone(&s, 4, 2) && OwFortLit(&s, 4, 2, 0, 0) && !OwFortCell(&s, 4, shy->x, shy->y));
+  const OwFortRoom *r = &OwFortDefAt(4)->room[1];
+  for (const OwFortPart *p = OwFortDefAt(4)->parts + r->first, *end = p + r->count; p < end; p++)
+    if (p->kind == kFortShy) CHECK(OwFortCell(&s, 4, p->x, p->y) == p->a);
+  // Doors to elsewhere: all work, but once the room is done the false one is only paint.
+  const OwFortPart *fake = Part(4, 2, kFortHatch);
+  CHECK(!fake->c && !OwFortEnter(&s, 4, 2, fake, &x, &y));
+  Enter(&s, 2);
+  CHECK(OwFortEnter(&s, 4, 2, fake, &x, &y) && x == 21 && y == 2);
+  // Two lamps, one door, and the ghosts' circle: five of them, back where they were after a round.
+  Enter(&s, 5);
+  const OwFortPart *door = Part(4, 5, kFortDoor), *ring = Part(4, 5, kFortRing);
+  s.use[0].channels = 1; CHECK(OwFortCell(&s, 4, door->x, door->y));
+  s.use[0].channels = 2; CHECK(OwFortCell(&s, 4, door->x, door->y));
+  s.use[0].channels = 3; CHECK(!OwFortCell(&s, 4, door->x, door->y));
+  for (int i = 0; i < 5; i++) {
+    CHECK(OwFortRingBoo(&s, 4, 5, ring, i, &x, &y));
+    int dx = x - (ring->x + 1) * 16, dy = y - (ring->y + 1) * 16;
+    CHECK(abs(dx * dx + dy * dy - 64 * 64) < 300);
+  }
+  CHECK(!OwFortRingBoo(&s, 4, 5, ring, 5, &x, &y) && OwFortRingBoo(&s, 4, 5, ring, 0, &x, &y));
+  for (int i = 0; i < 420; i++) OwFortTick(&s, 1);
+  CHECK(OwFortRingBoo(&s, 4, 5, ring, 0, &x2, &y2) && x2 == x && y2 == y);
+  CHECK(OwFortHaunted(4, 3) && !OwFortHaunted(4, 5));
+  // Four doors in turn; a wrong one puts out all candles and leads to the start.
+  Enter(&s, 6);
+  const OwFortPart *turn[5] = {0}, *start = Part(4, 6, kFortStart);
+  r = &OwFortDefAt(4)->room[5];
+  for (const OwFortPart *p = OwFortDefAt(4)->parts + r->first, *end = p + r->count; p < end; p++)
+    if (p->kind == kFortOrder) turn[p->c] = p;
+  CHECK(OwFortEnter(&s, 4, 6, turn[1], &x, &y) && x == turn[1]->a && y == turn[1]->b && s.use[0].channels == 1);
+  CHECK(OwFortEnter(&s, 4, 6, turn[3], &x, &y) && x == start->x && y == start->y && !s.use[0].channels);
+  for (int i = 1; i <= 4; i++) CHECK(OwFortEnter(&s, 4, 6, turn[i], &x, &y) && x == turn[i]->a && y == turn[i]->b);
+  // The key falls through what the light took away, and lands on the floor.
+  Enter(&s, 7);
+  const OwFortPart *key = Part(4, 7, kFortChest);
+  CHECK(key->c && s.use[0].push[0][0] == key->x && s.use[0].push[0][1] == key->y);
+  CHECK(!OwFortMove(&s, 4, 7, 0, 0, 1, false));
+  CHECK(OwFortToggle(&s, 4, 7, Part(4, 7, kFortLamp)));
+  while (OwFortMove(&s, 4, 7, 0, 0, 1, false)) {}
+  CHECK(s.use[0].push[0][0] == key->x && s.use[0].push[0][1] == 28);
+  CHECK(!OwFortCell(&s, 4, key->x, 28) && OwFortPartAt(&s, 4, key->x, 28, &x) == key && OwFortPartAt(&s, 4, key->x, key->y, &x) != key);
+  // It is saved where it lies. No Ludwig, no open gate.
+  static OwForts back;
+  static uint8_t buf[kFortSaveBytes];
+  OwFortPut(&s, buf);
+  CHECK(OwFortGet(&back, buf) && !memcmp(&back.use[0].push, &s.use[0].push, sizeof(s.use[0].push)));
+  CHECK(OwFortArenaGate(4, 8) && !OwFortHoused(4));
+}
+
 int main(void) {
-  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Tower(), Old();
+  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Tower(), Manor(), Old();
   seed = 1234;
-  Place(), Spore(), Sunken(), Tower();
+  Place(), Spore(), Sunken(), Tower(), Manor();
   Rooms();
   Caps();
   Water();
   Clouds();
+  Lamps();
   if (g_fail) { printf("%d failed\n", g_fail); return 1; }
   puts("ok");
   return 0;

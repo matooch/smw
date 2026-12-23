@@ -14,6 +14,8 @@ with open(os.path.join(ROOT, 'assets', 'forts', '3-sunken-fort.txt')) as f:
     WATER = f.read()
 with open(os.path.join(ROOT, 'assets', 'forts', '4-cloud-tower.txt')) as f:
     CLOUDS = f.read()
+with open(os.path.join(ROOT, 'assets', 'forts', '5-haunted-manor.txt')) as f:
+    MANOR = f.read()
 
 # (what is wrong, text to replace, its replacement, the reason the checker must give)
 BROKEN = [
@@ -57,6 +59,19 @@ BROKEN_CLOUDS = [
     ('a lift out of step with the clock', '  M lift 10,5 ', '  M lift 11,5 ', 'go 5, 6, 12 or 19 cells'),
 ]
 
+BROKEN_MANOR = [
+    ('a door into the wall', '  R passage 14,8\n', '  R passage 12,8\n', 'expected a cell of the room to stand in'),
+    ('only false doors', '  R passage 14,8\n', '  R false 1,8\n', 'cannot get into room 2'),
+    ('nothing to be shy of', '  W shy wall\n', '  W ghost wall\n', 'an expert gets past without the lamp'),
+    ('no stairs', '  G ghost bridge\n', '  G shy bridge\n', 'an expert gets past without the lamp'),
+    ('a door that waits for no lamp', '  c lamp 1 12\n', '  c lamp 2 12\n', 'cannot get into room 6'),
+    ('the wrong portrait', '  A door 1\n  P', '  A door 2\n  P', 'cannot get into room 5'),
+    ('a turn left out', '  Q order 4 3,8\n', '  Q passage 3,8\n', 'order needs doors 1 to 4'),
+    ('a key without the way back', '  U passage 13,8 ', '  U false 27,8 ', 'the gate cannot be reached any more'),
+    ('lamps that disagree', '  a lamp 0 8 spare ', '  R lamp 0 9\n  a lamp 0 8 spare ', 'twice'),
+    ('a circle that does not close', 'ring 4 3 420', 'ring 4 3 428', 'the period must divide'),
+]
+
 
 def check(text):
     with tempfile.TemporaryDirectory() as tmp:
@@ -69,8 +84,8 @@ def check(text):
 
 assert subprocess.run([sys.executable, BUILD, '--check']).returncode == 0
 for good, what, old, new, reason in [(GOOD,) + b for b in BROKEN] + [(CAPS,) + b for b in BROKEN_CAPS] + [(WATER,) + b for b in BROKEN_WATER] + \
-        [(CLOUDS,) + b for b in BROKEN_CLOUDS]:
+        [(CLOUDS,) + b for b in BROKEN_CLOUDS] + [(MANOR,) + b for b in BROKEN_MANOR]:
     assert good.count(old) >= 1, what
     code, said = check(good.replace(old, new, 1))
     assert code and reason in said, '%s: %s' % (what, said)
-print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS))
+print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS + BROKEN_MANOR))
