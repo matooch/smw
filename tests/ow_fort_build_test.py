@@ -92,7 +92,7 @@ BROKEN_CITADEL = [
     ('lava on the door\'s channel', '  lava 3 130 13 6 14', '  lava 0 130 13 6 14', 'channel of its own'),
     ('a key room without a key', '  K chest key', '  K chest supply', 'key'),
     ('no pool', '#########..###..####\n#########..###..####\n#########..###..####', '####################\n####################\n####################', 'pool'),
-    ('the right way closed', '###...#.....#..#..##', '###...#.....#..#####', 'cannot get into room 3'),
+    ('the right way closed', '###..#..##.#oo#..###', '###..#..##.#oo######', 'cannot get into room 3'),
     ('a plate that opens nothing', '  p plate 0\n  D door 0', '  p plate 1\n  D door 0', 'cannot get into room 6'),
 ]
 

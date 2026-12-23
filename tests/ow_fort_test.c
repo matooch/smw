@@ -222,7 +222,7 @@ static void Citadel(void) {
   const OwFortSite *s = OwFortSiteAt(seed, 6);
   const OwFortDef *d = OwFortDefAt(6);
   int distance = s->left + 40 - 16, sx, sy, depth;
-  CHECK(d->number == 7 && d->w == 60 && d->h == 30 && d->rooms == 7 && !OwFortHoused(6));
+  CHECK(d->number == 7 && d->w == 60 && d->h == 30 && d->rooms == 8 && OwFortHoused(6) && OwFortArenaGate(6, 7));
   CHECK((distance >= 1500 && distance <= 2200) || (distance <= -1500 && distance >= -2200));
   for (int f = 0; f < 6; f++) {
     const OwFortSite *a = OwFortSiteAt(seed, f);

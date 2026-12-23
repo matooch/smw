@@ -96,6 +96,7 @@ typedef struct OwForts {
   OwFortMan man[4];
   OwFortWarp warp[4];
   OwFortSlip slip[4];
+  uint8_t rode[4];     // Ticket 087f: the room in whose lava an ember cloak has carried the player; until they are back at its start. Not saved.
   uint16_t place[kFortMax];  // Where each one stands: its candidate + 1, chosen once a world (OwFortChoose). 0 = not yet.
 } OwForts;
 

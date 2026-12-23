@@ -898,7 +898,8 @@ static void FortHud(const Canvas *c, int player) {
                                       "Tide charm: swim twice as\nfast while you wear it.",
                                       "Cloud jar: throw a bridge over a gap\nwith place. It lasts 8 seconds.",
                                       "Ghost lamp: shows what is hidden.\nGhosts take double damage.",
-                                      "Wide glove: picks and shovels dig\n3 by 3, at the slowest one's pace."};
+                                      "Wide glove: picks and shovels dig\n3 by 3, at the slowest one's pace.",
+                                      "Ember cloak: lava can't burn you.\nWalk on it like on ground."};
   for (int n = 1; n < countof(gifts); n++)
     if (s->rewards[player] & ~seen[player].rewards & OwStoryBit(n) && seen[player].fort >= 0) seen[player].gift = 300, seen[player].gift_of = n;
   seen[player].rewards = s->rewards[player];

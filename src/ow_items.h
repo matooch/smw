@@ -30,7 +30,7 @@ typedef struct OwItemDef {
   uint8_t dig_groups;  // A bench accepts both axes and picks.
 } OwItemDef;
 
-enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemHeavyBoots = 132, kOwItemBounceCap = 133, kOwItemTideCharm = 134, kOwItemCloudJar = 135, kOwItemGhostLamp = 136, kOwItemWideGlove = 137, kOwItemWoodPick = 142, kOwItemIdMax = 142 };  // The highest id with a row; above it OwItem returns a kKindNone row.
+enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemHeavyBoots = 132, kOwItemBounceCap = 133, kOwItemTideCharm = 134, kOwItemCloudJar = 135, kOwItemGhostLamp = 136, kOwItemWideGlove = 137, kOwItemEmberCloak = 138, kOwItemWoodPick = 142, kOwItemIdMax = 142 };  // The highest id with a row; above it OwItem returns a kKindNone row.
 
 const OwItemDef *OwItem(uint8_t id);  // Never NULL: unknown ids return a kKindNone row.
 

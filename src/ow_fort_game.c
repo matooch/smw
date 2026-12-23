@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include "ow_fort_game.h"
 #include "ow_aim.h"
+#include "ow_arena.h"
 #include "ow_boss.h"
 #include "ow_edit.h"
 #include "ow_level.h"
@@ -205,6 +206,49 @@ static void Bridge(int slot) {
   }
 }
 
+// The top of the lava the player's feet are in, or have just met, in window pixels; -1 without. The tilting rooms take back whoever falls.
+static int LavaUnder(int slot, const OwFortMan *m, int *feet) {
+  int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), y = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos), top = -1;
+  *feet = y + 32 + (*SmwPlayerCtxByte(slot, &player_riding_yoshi_flag) ? 16 : 0);
+  if (g_ow.arena) {
+    top = OwArenaLava() ? OwArenaLava() : -1;
+  } else if (m->fort && m->room) {
+    int level = OwFortLava(&g_ow.forts, m->fort - 1, m->room, (m->x + 8) >> 4);
+    bool floor = m->y + 32 <= level && OwFortCell(&g_ow.forts, m->fort - 1, (m->x + 8) >> 4, (m->y + 32) >> 4);  // Level with it.
+    top = level == kFortDry || floor ? -1 : level + *feet - 32 - m->y;
+  } else if (OwWorldOn()) {
+    int col = g_ow.window_x0 + ((x + 8) >> 4), row = *feet >> 4;
+    if (row > 0 && row < kOwWindowH && OwTileAt(col, row) == kOwLava) {
+      while (row > 0 && OwTileAt(col, row - 1) == kOwLava) row--;
+      top = OwPassable(OwTileAt(col, row - 1)) ? row * 16 : -1;
+    }
+  }
+  return top >= 0 && *feet >= top - 2 ? top : -1;
+}
+
+bool OwOnLava(int slot) {
+  int feet;
+  return LavaUnder(slot, &g_ow.forts.man[OwZonePlayer(slot)], &feet) >= 0;
+}
+
+// Ticket 087f: lava carries whoever wears an ember cloak, as a raft does, and brings them up if they are in it.
+static void Ember(int slot, OwFortMan *m) {
+  uint8 *yspeed = SmwPlayerCtxByte(slot, &player_yspeed);
+  if (!m->alive || *SmwPlayerCtxByte(slot, &player_current_state) || !OwWears(&g_ow.inv[slot], kOwItemEmberCloak))
+    return;
+  int feet, top = LavaUnder(slot, m, &feet);
+  if (top < 0)
+    return;
+  if (feet >= top + 8) {
+    *yspeed = (uint8)-40;
+  } else if ((int8)*yspeed >= 0) {
+    *(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) += top + 1 - feet;
+    m->y += top + 1 - feet;
+    *yspeed = 16;
+    *SmwPlayerCtxByte(slot, &misc_player_on_solid_sprite) = 1;
+  }
+}
+
 // A raft carries whoever comes down on it, as the game's own platforms do. Swimmers pass through it from below.
 static void Ride(int slot, OwFortMan *m) {
   int dx = 0, top = OwFortRaftUnder(&g_ow.forts, m->fort - 1, m->room, m->x, m->y + 32, &dx);
@@ -241,10 +285,13 @@ void OwFortStep(void) {
   OwForts *s = &g_ow.forts;
   for (int slot = 0; slot < Slots(); slot++) {
     OwFortMan *m = Note(slot);
+    if (m->alive && m->fort && m->room && s->rode[OwZonePlayer(slot)])
+      m->room = s->rode[OwZonePlayer(slot)];  // Until OwFortBurn has sent them back.
     if (m->alive && m->fort && m->room)
       Ride(slot, m);
     else if (m->alive && OwWorldOn())
       Bridge(slot);
+    Ember(slot, m);
     if (!m->alive || !m->fort || !m->room || s->save[m->fort - 1].checkpoint >= m->room)
       continue;
     const OwFortRoom *r = &OwFortDefAt(m->fort - 1)->room[m->room - 1];
@@ -309,7 +356,7 @@ static void Go(int player) {
 
 // The boss's reward, once for each player: into the bag, or worn at once if there is a free place for it.
 static bool TakeReward(int slot, int player, int number) {
-  static const uint8_t kReward[kOwKeyCount + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove};  // BALANCE 6.
+  static const uint8_t kReward[kOwKeyCount + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove, [7] = kOwItemEmberCloak};  // BALANCE 6.
   uint16_t *taken = &g_ow.story.rewards[player];
   if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryBit(number) ||
       !(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&g_ow.inv[slot], kReward[number]))
@@ -326,7 +373,7 @@ bool OwFortInteract(int slot, uint8_t press) {
   const OwFortMan *m = Note(slot);
   const OwActs *a = &g_ow.acts[slot];
   int player = OwZonePlayer(slot), f = m->fort - 1;
-  if (f < 0)
+  if (f < 0 || s->rode[player])  // Nobody plays a room from its lava.
     return false;
   const OwFortSite *site = OwFortSiteAt(g_ow.seed, f);
   if (!m->room) {  // The door on the apron: the short way to the lantern once it is lit.
@@ -415,7 +462,7 @@ bool OwFortInteract(int slot, uint8_t press) {
 void OwFortPush(int slot) {
   const OwFortMan *m = Note(slot);
   const OwFortUse *u = m->fort && m->room ? OwFortUseOf(&g_ow.forts, m->fort - 1, m->room) : NULL;
-  if (!u)
+  if (!u || g_ow.forts.rode[OwZonePlayer(slot)])
     return;
   const OwFortRoom *r = &OwFortDefAt(m->fort - 1)->room[m->room - 1];
   for (int i = r->first, n = 0; i < r->first + r->count; i++) {
@@ -549,12 +596,37 @@ void OwFortCrush(int slot) {
   }
 }
 
+// Whose lava an ember cloak rides: true once they leave it, for solid ground or another room, or it takes them into a ceiling.
+// So nobody is hurt or shut in, and nobody gets past the room, or opens it for others, without playing it.
+static bool RideEnds(int slot, OwFortMan *m) {
+  uint8_t *rode = &g_ow.forts.rode[OwZonePlayer(slot)];
+  int f = m->fort - 1, feet, hat = (!player_current_power_up || player_ducking_flag ? 20 : 6) - (player_riding_yoshi_flag ? 16 : 0);
+  int top = LavaUnder(slot, m, &feet);
+  bool on = top >= 0;
+  if (on && feet > top && OwWears(&g_ow.inv[slot], kOwItemEmberCloak))
+    *rode = m->room;
+  if (!*rode)
+    return false;
+  if (OwFortDone(&g_ow.forts, f, *rode)) {  // Someone else has played it meanwhile.
+    *rode = 0;
+    return false;
+  }
+  if (*rode == m->room && (on ? Fits(f, m->x, m->y, hat) || !Fits(f, m->x, m->y, 24) : player_in_air_flag))
+    return false;
+  m->room = *rode;  // Not in the next one, for the rules of the coming frame.
+  *rode = 0;
+  return true;
+}
+
 // Lava costs HP, takes the room's key, and sends its player back to where the room begins.
 void OwFortBurn(int slot) {
-  const OwFortMan *m = Note(slot);
+  OwFortMan *m = Note(slot);
   int player = OwZonePlayer(slot), f = m->fort - 1;
+  if (!m->alive || !m->fort || !m->room)
+    g_ow.forts.rode[player] = 0;
   if (!m->alive || !m->fort || !m->room || player_current_state)
     return;
+  bool back = RideEnds(slot, m);
   const OwFortRoom *r = &OwFortDefAt(f)->room[m->room - 1];
   const OwFortUse *u = r->rate ? OwFortUseOf(&g_ow.forts, f, m->room) : NULL;
   int left = u ? u->timer[r->water - 1] - kFortLavaRest : 0;
@@ -562,16 +634,19 @@ void OwFortBurn(int slot) {
     io_sound_ch3 = 32;  // Wendy's tide.
   else if (left > 0 && left % r->rate == kFortLavaRise + 24)
     io_sound_ch3 = 35;  // The next row in a moment.
-  if (m->y + 32 < OwFortLava(&g_ow.forts, f, m->room, (m->x + 8) >> 4) + kLavaDeep)
+  if (!back && (OwWears(&g_ow.inv[slot], kOwItemEmberCloak) || m->y + 32 < OwFortLava(&g_ow.forts, f, m->room, (m->x + 8) >> 4) + kLavaDeep))
     return;
+  g_ow.forts.rode[player] = 0;
   if (Log())
-    printf("ow fort f%u room %d lava caught p%d at %d,%d\n", g_ow.clock, m->room, player, m->x, m->y), fflush(stdout);
+    printf("ow fort f%u room %d lava %s p%d at %d,%d\n", g_ow.clock, m->room, back ? "returned" : "caught", player, m->x, m->y), fflush(stdout);
   if (g_ow.forts.key[player] == f + 1 && r->start == kFortKeyColumn)
     g_ow.forts.key[player] = 0;
   if (WarpToRoom(player, f, m->room, kFortStart)) {
     player_xspeed = player_yspeed = 0;
     Go(player);
   }
+  if (back)
+    return;
   OwPlayerBurnt(kLavaDamage);  // Last: a death has a way back of its own.
   timer_player_hurt = IntMin(timer_player_hurt, 60);  // Long enough for the way back, too short to dive in again for nothing.
 }
@@ -584,6 +659,7 @@ bool OwFortNoSprint(void) {
 bool OwFortRespawn(int slot) {
   int player = OwZonePlayer(slot);
   const OwFortMan *m = &g_ow.forts.man[player];
+  g_ow.forts.rode[player] = 0;
   if (!m->fort)
     return false;
   int f = m->fort - 1, lit = g_ow.forts.save[f].checkpoint;

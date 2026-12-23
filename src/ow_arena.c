@@ -299,8 +299,9 @@ void OwArenaStep(void) {
 bool OwArenaFell(int slot) {
   OwHp *hp = &g_ow.hp[slot];
   if (!OwBossShield(slot) && (OwBossAlive(Fight()) >> OwZonePlayer(slot) & 1)) {
-    if (hp->hp <= kFallHp) return false;  // Also a death by damage: HP is 0 then.
-    hp->hp -= kFallHp;
+    int cost = OwWears(&g_ow.inv[slot], kOwItemEmberCloak) ? 0 : kFallHp;
+    if (hp->hp <= cost) return false;  // Also a death by damage: HP is 0 then.
+    hp->hp -= cost;
   } else if (!hp->hp) {
     OwHpFill(hp);  // Hurt after the fight ended, on the way out.
   }
@@ -357,7 +358,7 @@ static int LavaTop(const OwBoss *b) {
 
 static void Tide(OwBoss *b) {
   int near = b->spot[1] - kTideHigh;
-  if (b->spot[0] == 0 || !b->spot[1]) b->spot[1] = OwBossThirds(b) > 1 ? 420 : 600;
+  if (b->spot[0] == 0 || !b->spot[1]) b->spot[1] = 600;  // Not faster in her last third (420): in gold that took twice the time BALANCE 4.4 gives her.
   if (!b->spot[1] || (b->spot[0] < kTideFall && !b->attacks)) b->spot[0] = kTideFall;
   if (b->state == kBossBeaten && b->spot[0] > kTideFall) {  // It goes with her.
     if (b->spot[0] >= near) b->spot[0] = 0;
@@ -388,7 +389,7 @@ static void WendyRoom(void) {  // For the loaded player.
     DamagePlayer_Hurt();
     g_ring_hits = false;
   }
-  if (feet <= top + 2 || player_current_state) return;
+  if (feet <= top + 2 || player_current_state || OwWears(&g_ow.inv[SmwPlayerCtxLoaded()], kOwItemEmberCloak)) return;
   int pipe = PipeAt(IntMax(0, IntMin(kPipes - 1, (x - kPipeX + kPipeStep / 2) / kPipeStep)));
   OwPlayerBurnt(kFallHp);
   if (player_current_state) return;
@@ -397,12 +398,21 @@ static void WendyRoom(void) {  // For the loaded player.
   player_in_air_flag = 36;
 }
 
+// Of the pipes that `count` of them leave alone, each `step` further, one is beside the first.
+static bool NextFree(int pipe, int step, int count) {
+  for (int i = count; i < kPipes; i++)
+    if (abs((pipe + i * step) % kPipes - pipe) == 1) return true;
+  return false;
+}
+
 static void WendyAppears(int k) {
   OwBoss *b = Fight();
   uint32_t r = OwHash3(g_ow.seed, b->kind, b->attacks);
   static const uint8_t kPoses[7] = {0, 1, 2, 3, 4, 6, 7};  // The ones that move at once.
   int players = 0, pipe = r % kPipes, step = 1 + (r >> 8) % (kPipes - 1), pose = kPoses[(r >> 16) % 7];
   for (int p = 0; p < 4; p++) players += b->players >> p & 1;
+  // From her second third on, one next to hers stays free: else the tide could leave her out of reach, and the fight too long.
+  while (OwBossThirds(b) && !NextFree(pipe, step, players > 2 ? 4 : 3)) step = step % (kPipes - 1) + 1;
   for (int i = 0; i < (players > 2 ? 4 : 3); i++) {  // One pipe stays free.
     int j = i ? i - 1 : k;
     if (i) {
@@ -1146,14 +1156,14 @@ static bool PipesBlock(int taken, int x, int to) {
 
 // Frames until something meets a player who walks, hops (speed -80) or steers to a place. 99: nothing soon. taken: pipes with someone on them.
 static int WendySafe(int x, int y, int to, int speed, int taken, int rise) {  // rise: frames until those on the taken pipes are up.
-  bool hop = speed;
+  bool hop = speed, wet = OwArenaLava() < kLavaLow - 4;
   int held_x, held = Fight()->step ? kRingHold - Fight()->step : 0;  // Frames until she lets go of her ring.
   OwArenaRing(&held_x);
   const OwBossShot *ring = &Fight()->shot[0];
   for (int t = 0, py = y; t <= (hop ? 56 : 32); t += 2) {
     int px = to < x ? IntMax(to, x - t * 5 / 4) : IntMin(to, x + t * 5 / 4);
     if (hop) py = IntMin(IntMax(y, kPipeTop), py + speed / 8), speed += speed < 0 ? 6 : 12;  // Held on the way up.
-    if (t >= 8 && py > kPipeTop - 4 && OwArenaLava() < kLavaNear + 8 && abs((px - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2) > 18) return t;
+    if (t >= 8 && py > kPipeTop - 4 && wet && abs((px - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2) > 18) return t;
     for (int i = 5; i <= 7; i += 2) {
       int fx = GetSprXPos(i) + 8 + (int8)spr_xspeed[i] * t / 16, fy = GetSprYPos(i) + 16 + (int8)spr_yspeed[i] * t / 16;
       int floor = abs((fx - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2) < 16 ? kPipeTop : kLedgeTop;
@@ -1162,7 +1172,7 @@ static int WendySafe(int x, int y, int to, int speed, int taken, int rise) {  //
     }
     int rx = ring->x + ring->vx * t * 3 / 2;
     if (held && t > held + kRingLeaves) rx = held_x + (held_x < x ? 1 : -1) * (t - held) * 3 / 2;
-    if ((ring->life || (held && t > held + kRingLeaves)) && abs(rx - px) < 15 && py > kPipeTop - 15) return t;
+    if ((ring->life || (held && t > held + kRingLeaves)) && abs(rx - px) < ((rx > ring->x || (held && rx > held_x)) == (to > x) && abs(to - x) > 6 ? 28 : 15) && py > kPipeTop - 15) return t;
     for (int i = 0; i < kPipes; i++)
       if ((taken >> i & 1) && abs(PipeAt(i) - px) < 20 && rise - t < 52 && py > kPipeTop - 30) return t;
   }
@@ -1176,7 +1186,7 @@ static uint32_t WendyPad(int slot, int x, int y, bool air, unsigned tick, int re
   static bool full;
   const OwBoss *b = Fight();
   int k = -1, taken = 0, to = x, best = 999;
-  bool jump = false, wet = OwArenaLava() < kLavaNear + 8, near = false;
+  bool dodge = false, jump = false, wet = OwArenaLava() < kLavaLow - 4, near = false;
   uint32_t pad = 0;
   for (int i = 0; i < 12; i++) {
     if (spr_current_status[i] != 8 || spr_spriteid[i] != kKoopaling) continue;
@@ -1194,14 +1204,15 @@ static uint32_t WendyPad(int slot, int x, int y, bool air, unsigned tick, int re
       int beside = home + side;
       if (beside < 0 || beside >= kPipes) continue;
       bool pipe = !(taken >> beside & 1);
-      if ((wet || reach > 40) && !pipe) continue;
-      int at = bx + side * (reach > 40 ? 58 : wet ? 38 : 24);
+      bool late = OwArenaLava() < kLavaNear + 24;
+      if ((late || reach > 40) && !pipe) continue;
+      int at = bx + side * (reach > 40 ? 58 : late ? 38 : 24);
       if ((state == kOut || spr_decrementing_table1540[k] - 48 < abs(at - x) * 4 / 5) && PipesBlock(taken, x, at)) continue;  // Else there's time to pass.
       if (abs(at - x) < best) best = abs(at - x), to = at, near = true;
     }
     if (near && state == kOut && reach && best < 7) {
       if (tick % 8 == 2 && (reach > 40 ? !air : y < by + 26)) pad = power ? kPadPower : kPadBreak;
-      else if (tick % 8 == 0) pad = bx < x ? kLeft : kRight;  // Only to face her.
+      else if (tick % 8 == 0 && *SmwPlayerCtxByte(slot, &player_facing_direction) != (bx > x)) pad = bx < x ? kLeft : kRight;
       to = x;
       jump = reach < 40 && y > by + 14;  // A ledge is too low to reach over the pipe's rim.
     } else if (near && state == kOut && !reach) {
@@ -1225,18 +1236,19 @@ static uint32_t WendyPad(int slot, int x, int y, bool air, unsigned tick, int re
   int speed = (int8)*SmwPlayerCtxByte(slot, &player_yspeed);
   if (!speed) speed = 1;
   int safe = WendySafe(x, y, to, air ? speed : jump ? -80 : 0, taken, rise);
-  if (!camps && !air && jump && safe < 99) jump = false, to = x, safe = WendySafe(x, y, x, 0, taken, rise);  // Not a good moment.
+  if (!camps && !air && jump && safe < (near && state == kOut ? 26 : 99)) jump = false, to = x, safe = WendySafe(x, y, x, 0, taken, rise);  // Not a good moment.
   for (int i = 0; !camps && i < 10 && safe < (air ? 99 : 18); i++) {  // Late, so that a jump isn't wasted. Something better than the plan?
     static const int8_t kSteer[5] = {0, -20, 20, -44, 44};
     int end = IntMax(24, IntMin(232, x + kSteer[i % 5])), now = WendySafe(x, y, end, air ? speed : i < 5 ? 0 : -80, taken, rise);
     if ((air && i >= 5) || now <= safe) continue;
     safe = now, to = end, pad &= ~(uint32_t)(kLeft | kRight);
-    if (!air) jump = i >= 5;
+    if (!air) dodge = jump = i >= 5;
   }
-  if (!air) full = jump && !(near && state == kOut);  // A strike needs only a hop.
-  if (full && air) jump = speed < 0;
+  if (!air) full = jump && (!(near && state == kOut) || dodge || abs(to - x) > 12);  // A strike needs only a hop.
+  if (air && (full || safe < 99)) jump = speed < 0;
   held = jump ? air || held < 4 ? held + 1 : 0 : 0;  // A fresh press that lasts.
   if (held) pad |= kJump;
+  if (wet && !(near && OwArenaLava() >= kLavaNear + 24) && air && speed > 0 && y > kPipeTop - 60) to = PipeAt(IntMax(0, IntMin(kPipes - 1, (x - kPipeX + kPipeStep / 2) / kPipeStep))), pad &= ~(uint32_t)(kLeft | kRight);
   if (!pad || !(pad & (kLeft | kRight))) pad |= to < x - 3 ? kLeft : to > x + 3 ? kRight : 0;
   return pad;
 }
