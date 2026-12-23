@@ -5,26 +5,30 @@ standalone build is fine if it helps. Defaults marked ⓓ are proposals the owne
 
 ## 1. Controls
 
-| Action | Mouse + keyboard | Controller (Xbox names) |
+**Layout (owner, 2026-12-23):** the Nintendo layout on every controller, by position: bottom B, right A, left Y, top X. The
+screen shows the buttons of the controller in use: Xbox, Switch or PlayStation. On screens the right button says yes and the
+bottom one goes back.
+
+| Action | Mouse + keyboard | Controller (Nintendo names) |
 |---|---|---|
 | Move, climb, crouch | **WASD** | Left stick |
-| Jump | **Space** | A |
-| Run | **Shift** (hold) | **Y (hold)**, or left stick click to stay running |
+| Jump | **Space** | B (bottom) |
+| Run | **Shift** (hold) | **Y (left, hold)**, or left stick click to stay running |
 | Break or hit | **Left click** | **Right trigger** |
 | Place or use the held item, talk, open | **Right click** | **Left trigger** |
 | Aim | Mouse pointer | Right stick ⓓ |
 | Hotbar | Wheel, 1-8 ⓓ | LB / RB |
-| Inventory | E ⓓ | **X** |
+| Inventory | E ⓓ | **X (top)** |
 | Crafting | C, or Tab from the inventory | LB / RB from the inventory |
 | Drop item | Q ⓓ | D-pad down |
-| Spin jump | R ⓓ | B ⓓ |
+| Spin jump | R ⓓ | A (right) |
 | Use the worn power-up (fire, cape) | F ⓓ | Right stick click ⓓ |
 | Map (when it exists) | M ⓓ | D-pad right ⓓ |
 | Zoom | Z ⓓ | D-pad up ⓓ |
 | Menu | Esc | Menu |
 
-**Bold** is the owner's choice. The unmarked controller buttons follow Minecraft Bedrock's Xbox defaults. Where
-Minecraft uses B to sneak, this game crouches with the stick, so B is the spin jump.
+**Bold** is the owner's choice. The triggers, shoulders and D-pad follow Minecraft Bedrock; the four face
+buttons follow Super Mario World.
 
 Sources: [Minecraft Wiki, Controls](https://minecraft.wiki/w/Controls), read through a summary, so check it against the
 game before finalizing. Y to run and X for the inventory are the owner's changes of 2026-12-22.
