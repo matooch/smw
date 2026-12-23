@@ -51,7 +51,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   size_t nfolk = 0;
   for (int i = 0; i < kFolkMax; i++) nfolk += d->folks.rec[i].used;
   if (d->wells.count > kWellMax) return 0;
-  size_t n = kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t n = 1 + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -169,6 +169,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   Put(p, d->wells.count, 4), p += 4;
   for (unsigned i = 0; i < kWellMax; i++, p += 4)
     Put(p, i < d->wells.count ? (uint32_t)d->wells.x[i] : 0, 4);
+  *p++ = d->last_key;
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -261,6 +262,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 24) regions += kSatchelBytes;
   size_t wells = regions;
   if (in[5] >= 25) regions += kWellBytes;
+  if (in[5] >= 27) regions++;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -301,8 +303,11 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwTalk *t = &talk->player[i];
       t->line = Get(q + 4, 2);
       t->cursor = Get(q + 6, 2);
-      int last = in[5] >= 21 ? kOwLineEnd - 1 : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
-      if (t->line > last || t->cursor >= kOwSlots || (!OwShopOpen(t->line) && t->cursor >= (in[5] >= 19 ? kPages : 1)))
+      int last = in[5] >= 27 ? kOwLineEnd - 1 : in[5] >= 21 ? kOwFortLine : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
+      int limit = in[5] >= 19 ? kPages : 1;
+      if (OwShopOpen(t->line)) limit = kOwSlots;
+      if (t->line == kOwFortLine && in[5] >= 27) limit = kOwKeyCount + 1;
+      if (t->line > last || t->cursor >= limit)
         return "bad dialogue line";
     }
     for (int i = 0; i < kOwTalkSites; i++, q += 8) {
@@ -437,6 +442,25 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
         return "bad accessories";
     }
     out->key_clock = Get(q, 4);
+    if (in[5] >= 27) {
+      out->last_key = in[regions - 1];
+      if (out->last_key && !(out->beaten & OwStoryBit(out->last_key))) return "bad last key";
+    } else if (out->key_clock) {
+      // Older worlds did not record order. Assume normal progression.
+      for (int i = 1; i <= kOwKeyCount; i++)
+        if (out->beaten & OwStoryBit(i)) out->last_key = i;
+    }
+    // Old guide pages pointed at the current objective without recording its number.
+    if (in[5] < 27) {
+      int fort = OwStoryNextFort(out->beaten);
+      for (int i = 0; i < 4; i++) {
+        OwTalk *t = &out->dialogue.player[i];
+        if (t->line == kOwFortLine) {
+          if (fort) t->cursor = fort;
+          else t->line = kOwGateLine;
+        }
+      }
+    }
     if (out->key_clock && !out->beaten)
       return "key without a beaten boss";
   }
@@ -469,7 +493,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
                   .gen = Get(q + 16, 2), .home = q[18], .used = 1, .wound = q[27], .grudge = q[28]};
       memcpy(a.points, q + 19, 4), memcpy(a.did, q + 23, 4);
       for (int j = 0; j < 4; j++)
-        if (a.points[j] > 100) return "bad villager";
+        if (a.points[j] > 100 || (a.did[j] >> 4) > kOwKeyCount) return "bad villager";
       if (a.home >= 5 || a.grudge > 15 || OwFolkFind(&out->folks, a.left, a.home)) return "bad villager";
       out->folks.rec[i] = a;
     }

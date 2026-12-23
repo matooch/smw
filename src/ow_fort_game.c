@@ -274,13 +274,6 @@ static void Go(int player) {
     OwReturnHome(player);
 }
 
-int OwFortNext(void) {
-  for (int f = 0; f < OwFortCount(); f++)
-    if (OwBossBuilt(OwFortDefAt(f)->number) && OwFortHoused(f) && !OwStoryBossBeaten(OwFortDefAt(f)->number))
-      return f;
-  return -1;
-}
-
 // The boss's reward, once for each player: into the bag, or worn at once if there is a free place for it.
 static bool TakeReward(int slot, int player, int number) {
   static const uint8_t kReward[kOwKeyCount + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar};  // BALANCE 6.

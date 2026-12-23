@@ -1,6 +1,7 @@
 #ifndef OW_DIALOGUE_H
 #define OW_DIALOGUE_H
 #include "ow_npc.h"
+#include "ow_story.h"
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -14,7 +15,10 @@ enum { kOwGreetings = 4, kOwNightLine = 1 + kNpcRoles * kOwGreetings,
        kOwLikesLine, kOwDislikesLine, kOwNewcomerLine,
        kOwGiftLine, kOwCloseLine, kOwBestLine, kOwLostLine,  // Second pages, in OwTalkMood.page order.
        kOwHurtLine, kOwOutLine, kOwFineLine, kOwPoorLine, kOwPaidLine,
-       kOwFortLine,  // Ticket 085: the guide's last word.
+       kOwFortLine,  // cursor holds the named stronghold number.
+       kOwUnbuiltLine, kOwHintLine, kOwGateLine = kOwHintLine + kOwKeyCount,
+       kOwCommonLine, kOwEndingLine = kOwCommonLine + kOwKeyCount,
+       kOwBraveEnd, kOwTimidEnd, kOwGreedyEnd, kOwLazyEnd,
        kOwLineEnd, kOwTalkSites = 64 };
 enum { kPageNone, kPageGift, kPageClose, kPageBest, kPageLost, kPages };
 typedef struct {
@@ -42,13 +46,14 @@ static inline bool OwShopOpen(int line) {
 // How a villager feels about the player who talks to them.
 typedef struct {
   OwPersona who;
-  uint8_t level, keys, page;
-  bool news;      // A key was won in the last days, and this is the first talk today.
+  uint8_t level, news, page;  // news is the key number, or zero.
+  bool ending;
   bool newcomer;  // Moved into a dead villager's house and hasn't met this player.
 } OwTalkMood;
 
+int OwTalkNews(OwFolk *f, int player, const OwStory *story, uint32_t clock);
 void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint32_t clock, const OwTalkMood *mood);
-void OwTalkAdvance(OwTalk *talk, int role, bool fort);  // fort: there is a stronghold left for the guide to point at.
+void OwTalkAdvance(OwTalk *talk, int role, int fort);  // 1-7, or zero for the gate.
 const char *OwTalkText(uint32_t line);  // With its tokens.
 
 // What the tokens stand for: {town} {name} {n} {gift} {hate} {fort} {way} {deep}. Longest values: 13 letters, 5 digits.

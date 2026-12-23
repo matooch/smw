@@ -379,14 +379,21 @@ static void DialogueBox(const Canvas *c, int player, int y) {
   int lost = OwFolkFriend(g_ow.seed, town->left, npc->home, town->count);
   char place[24], text[96];
   OwVillageName(g_ow.seed, town->left, place);
-  int line = g_ow.dialogue.player[player].line, fort = IntMax(OwFortNext(), 0);
+  const OwTalk *talk = &g_ow.dialogue.player[player];
+  int line = talk->line, fort = 0;
+  int number = line == kOwFortLine ? talk->cursor : 0;
+  static const char *const planned[kOwKeyCount + 1] = {[5] = "Haunted manor", "Old fortress", "Magma citadel"};
+  if (number) {
+    while (fort < OwFortCount() && OwFortDefAt(fort)->number != number) fort++;
+    if (fort == OwFortCount()) line = kOwUnbuiltLine, fort = 0;
+  }
   const OwFortSite *site = OwFortSiteAt(g_ow.seed, fort);
   int way = site->stump - (town->left + npc->x / 16);
   OwTalkFill(text, sizeof(text), OwTalkText(line), &(OwTalkWords){
     place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], OwItem(who.likes)->name, OwItem(who.dislikes)->name,
     line == kOwFortLine ? IntMax((abs(way) + 25) / 50 * 50, 50)
                         : OwFine(&g_ow.folks, player, town->left, __builtin_popcount(g_ow.story.keys[player])),
-    OwFortName(OwFortDefAt(fort)->number), way < 0 ? "left" : "right",
+    line == kOwUnbuiltLine ? planned[number] : OwFortName(OwFortDefAt(fort)->number), way < 0 ? "left" : "right",
     site->y < site->ground ? "in the sky" : site->top < 230 ? "near the top" : site->top < 340 ? "halfway down" : "very deep"});
   char label[] = "P1";
   label[1] += player;

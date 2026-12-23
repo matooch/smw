@@ -40,10 +40,10 @@ typedef struct OwFolk {
   int32_t left;
   uint32_t died;                // Clock + 1 of the death in an empty house; 0: someone lives here.
   uint32_t hurt;                // Clock of the last wound.
-  uint32_t day;                 // Day + 1 that `did` is about.
+  uint32_t day;                 // Day + 1 for the daily flags.
   uint16_t gen;
   uint8_t home, used;
-  uint8_t points[4], did[4];    // Per global player.
+  uint8_t points[4], did[4];    // Per global player. did: daily flags below bit 4, last key heard above.
   uint8_t wound;                // HP missing when last hurt. It heals with the clock, so it needs no steps far away.
   uint8_t grudge;               // Bit per player who killed their friend: never a friend again.
   // The moment, stepped once a frame by the first zone that has the village. Not saved.

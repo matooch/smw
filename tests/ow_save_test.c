@@ -35,6 +35,7 @@ int main(void) {
 	a.inv[2].vest = 85;
 	a.inv[2].acc[1] = kOwItemHeavyBoots;
 	a.key_clock = 777;
+	a.last_key = 3;
 	a.dialogue.used = 1;
 	a.dialogue.purse[0] = (struct OwPurse){123, -42, {23, 45, 80, 0}};
 	OwVillage v = OwVillageAt(a.seed, OwNearestVillageStart(a.seed, 16));
@@ -80,7 +81,7 @@ int main(void) {
 	size_t mask_bytes = 2 + 4 + 2 * kOwMaskBytes;
 	// Ticket 160: a dead villager in a house that lost one before, a friend, and a village at odds with player 1.
 	a.folks.rec[0] = (OwFolk){.left = v.left, .home = 1, .used = 1, .gen = 1, .died = 29001, .grudge = 2, .points = {4, 0, 100, 1}};
-	a.folks.rec[1] = (OwFolk){.left = -99, .home = 4, .used = 1, .hurt = 77, .wound = 3, .day = 9, .did = {1, 2, 4, 15}};
+	a.folks.rec[1] = (OwFolk){.left = -99, .home = 4, .used = 1, .hurt = 77, .wound = 3, .day = 9, .did = {0x31, 2, 4, 15}};
 	OwFolks folks = a.folks;
 	a.folks.rec[1].mode = kFolkFight, a.folks.rec[1].x = 55, a.folks.rec[1].stepped = 9;  // The moment is not saved.
 	a.folks.villages = folks.villages = 1;
@@ -92,8 +93,8 @@ int main(void) {
 	a.farm.plots[255] = (OwPlot){-84, 100, 200, 105, 110, kTilled | kWet};
 	a.farm.meals[3] = (OwMeal){0, 120, 45, 37, 115, 32};
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 25);
-	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + kFarmBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 27);
+	CHECK(n == 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(OwArmor(&b.inv[2]) == 7);
@@ -104,7 +105,7 @@ int main(void) {
 	CHECK(!memcmp(&a.no_build, &b.no_build, sizeof(a.no_build)));
 	CHECK(OwMaskHas(&b.no_build, -1, 0) && OwMaskHas(&b.no_build, 32, 511));
 	CHECK(!OwMaskHas(&b.no_build, -32, 0) && !OwMaskHas(&b.no_build, 12, 1));
-	CHECK(b.inv[2].acc[1] == kOwItemHeavyBoots && !b.inv[2].acc[0] && b.key_clock == 777);
+	CHECK(b.inv[2].acc[1] == kOwItemHeavyBoots && !b.inv[2].acc[0] && b.key_clock == 777 && b.last_key == 3);
 	CHECK(b.minis == 0x201 && b.rewards[2] == 0x41 && !b.rewards[0] && !b.gate_open && !b.bowser_beaten);
 	CHECK(b.found == 0x57 && b.beaten == 0x55 && !b.castle_open);
 	for (int p = 0; p < 4; p++) CHECK(b.player[p].keys == 0x55);
@@ -127,7 +128,7 @@ int main(void) {
 	CHECK(OwSaveSerialise(&b, again, sizeof(again)) == n && !memcmp(buf, again, n));  // Same data, same bytes.
 	OwSaveFree(&b);
 	a.dialogue.player[1] = (OwTalk){9, kOwTraitLine, kPageLost};  // A second page to come.
-	a.dialogue.player[2] = (OwTalk){123, kOwUpgrade, 1};
+	a.dialogue.player[2] = (OwTalk){123, kOwFortLine, 7};
 	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(!memcmp(&a.dialogue, &b.dialogue, sizeof(a.dialogue)));
@@ -140,6 +141,14 @@ int main(void) {
 	static uint8_t v24[sizeof(buf)], v16[sizeof(buf)];
 	size_t n24 = n;
 	memcpy(v24, buf, n);
+	// Version 25 had no last-key byte.
+	memmove(buf + n - tail - 1, buf + n - tail, tail);
+	n--;
+	buf[5] = 25;
+	SetChecksum(buf, n);
+	CHECK(!OwSaveParse(buf, n, 1234, &b));
+	CHECK(b.last_key == 7 && b.key_clock == 777);
+	OwSaveFree(&b);
 	// Even a valid checksum cannot make an oversized or duplicate list valid.
 	for (int bad = 0; bad < 2; bad++) {
 		memcpy(again, buf, n);

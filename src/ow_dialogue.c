@@ -103,6 +103,27 @@ static const char *const kLines[kOwLineEnd] = {
   [kOwPoorLine] = "That's not enough.\nWe want {n} coins.",
   [kOwPaidLine] = "You paid. Fine.\nWe're watching you.",
   [kOwFortLine] = "Next is {fort}.\n{n} {way}, {deep}.",
+  [kOwUnbuiltLine] = "Next is {fort}.",
+  [kOwHintLine] = "Something big moved in\nbelow it. The roots shake.",
+  "Spore keep bounces. So does\nIggy. He's proud of a floor.",
+  "Sunken fort. Turn the\nvalves and watch the water.",
+  "Cloud tower. Wait, count,\njump. Don't look down.",
+  "Haunted manor. Half the\ndoors there are liars.",
+  "The old fortress has teeth\nin the ceiling. Look up.",
+  "Magma citadel. Know your\nway out before you go in.",
+  "That's all seven! The great\ngate is right below us.",
+  [kOwCommonLine] = "My beans came up! All of\nthem! Overnight!",
+  "The inn smells of bread.\nI'd forgotten that smell.",
+  "The well is full again.\nI drank until I sloshed.",
+  "Feel that wind? My hat's\nin the next village.",
+  "I walked home in the dark\nand nothing ate me!",
+  "I leaned on my wall today.\nIt leaned back.",
+  "The hearth lit itself.\nIt's time, isn't it?",
+  [kOwEndingLine] = "My feet were warm this\nmorning. First time ever.",
+  "So who's next?\nNobody? Shame.",
+  "I slept. A whole night.\nWith the lamp off!",
+  "I'm naming a price list\nafter you. Prices are up.",
+  "World's saved.\nNap's back on, then.",
 };
 
 const char *OwTalkText(uint32_t line) {
@@ -130,15 +151,37 @@ void OwTalkFill(char *out, size_t size, const char *text, const OwTalkWords *w) 
   out[n] = 0;
 }
 
+// Shared simulation state: turning a page can change when a shop opens.
+int OwTalkNews(OwFolk *f, int player, const OwStory *s, uint32_t clock) {
+  int key = s->last_key;
+  if (!s->key_clock || clock + 1 - s->key_clock >= kOwKeyTalkDays * kOwDayFrames ||
+      !OwStoryBit(key) || (f->did[player] >> 4) == key)
+    return 0;
+  f->did[player] = (f->did[player] & 15) | (key << 4);
+  return key;
+}
+
 // `n` counts this villager's talks. Strangers mix small talk and work; people who know the player say more of themselves.
 static int Greeting(const OwNpc *npc, const OwTalkMood *mood, uint32_t n) {
   const uint8_t *trait = mood->who.trait;
   int role = 1 + npc->role * kOwGreetings, first = kOwTraitLine + 2 * trait[0], second = kOwTraitLine + 2 * trait[1];
+  if (mood->news) {
+    int key = mood->news;
+    return key % 3 == 1 ? kOwKeyLine + 3 * trait[0] + key / 3 : kOwCommonLine + key - 1;
+  }
+  if (mood->ending) {
+    switch (trait[0]) {
+      case kTraitBrave: return kOwBraveEnd;
+      case kTraitTimid: return kOwTimidEnd;
+      case kTraitGreedy: return kOwGreedyEnd;
+      case kTraitLazy: return kOwLazyEnd;
+      default: return kOwEndingLine;
+    }
+  }
   if (mood->newcomer) return kOwNewcomerLine;
-  if (mood->news && mood->keys % 3 == 1) return kOwKeyLine + 3 * trait[0] + mood->keys / 3;  // There are lines for keys 1, 4 and 7.
   if (mood->level == kLevelStranger) return n & 1 ? role + n / 2 % kOwGreetings : first + (n >> 1 & 1);
   switch (n % 9) {
-    case 0: return mood->keys ? kOwKeyLine + 3 * trait[0] + (mood->keys >= 7 ? 2 : mood->keys >= 4) : first;
+    case 0: return first;
     case 1: return kOwLikesLine;
     case 2: return second;
     case 3: case 7: return role + n / 9 % kOwGreetings;
@@ -161,19 +204,24 @@ void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint
     d->count[i] = 0;
   }
   bool asleep = OwIsNight(clock) && !OwHasTrait(&mood->who, kTraitNightOwl);
-  d->player[player] = (OwTalk){npc->id, asleep ? kOwNightLine : Greeting(npc, mood, npc->who % 36 + d->count[i]), asleep ? 0 : mood->page};
+  // Key news can arrive after today's first talk. Its friendship page never rolls another gift.
+  int page = mood->page;
+  if (mood->news && page != kPageLost && mood->level >= kLevelFriend)
+    page = mood->level == kLevelBest ? kPageBest : mood->level == kLevelClose ? kPageClose : kPageGift;
+  d->player[player] = (OwTalk){npc->id, asleep ? kOwNightLine : Greeting(npc, mood, npc->who % 36 + d->count[i]), asleep ? 0 : page};
   if (++d->count[i] == 0)
     d->count[i] = 36;  // Preserve the cycle and reserve zero for unused sites.
 }
 
 // A talk goes greeting, second page, then what the villager does for a living.
-void OwTalkAdvance(OwTalk *talk, int role, bool fort) {
+void OwTalkAdvance(OwTalk *talk, int role, int fort) {
   int line = talk->line, next = 0;
   if (line == kOwOutLine) next = kOwFineLine;
   else if (line == kOwTradeLine) next = kOwBuy;  // Keep the trader id and the conversation freeze.
   else if (line == kOwUpgradeLine) next = kOwUpgrade;
+  else if (line == kOwFortLine) next = talk->cursor ? kOwHintLine + talk->cursor - 1 : 0;
   else if (talk->cursor && !OwShopOpen(line)) next = kOwGiftLine + talk->cursor - 1;
-  else if (line < kOwNightLine || (line >= kOwTraitLine && line < kOwLovedLine) || (line >= kOwLikesLine && line <= kOwLostLine))
-    next = role == kNpcTrader ? kOwTradeLine : role == kNpcSmith ? kOwUpgradeLine : role == kNpcInnkeeper ? kOwLiveLine : fort ? kOwFortLine : 0;
-  *talk = next ? (OwTalk){talk->npc, next, 0} : (OwTalk){0};
+  else if (line < kOwNightLine || (line >= kOwTraitLine && line < kOwLovedLine) || (line >= kOwLikesLine && line <= kOwLostLine) || line >= kOwCommonLine)
+    next = role == kNpcTrader ? kOwTradeLine : role == kNpcSmith ? kOwUpgradeLine : role == kNpcInnkeeper ? kOwLiveLine : fort ? kOwFortLine : kOwGateLine;
+  *talk = next ? (OwTalk){talk->npc, next, next == kOwFortLine ? fort : 0} : (OwTalk){0};
 }

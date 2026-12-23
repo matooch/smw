@@ -6,7 +6,7 @@
 
 static const char *Fill(int line) {
   static char out[96];
-  OwTalkFill(out, sizeof(out), OwTalkText(line), &(OwTalkWords){"ABCDEFGHIJKL", "SPROUT", "ABCDEFGHIJKL", "ABCDEFGHIJKL", 9500, "Haunted manor", "right", "near the top"});
+  OwTalkFill(out, sizeof(out), OwTalkText(line), &(OwTalkWords){"ABCDEFGHIJKL", "ABCDEFGHIJKL", "ABCDEFGHIJKL", "ABCDEFGHIJKL", 9500, "Haunted manor", "right", "near the top"});
   return out;
 }
 
@@ -19,40 +19,40 @@ static void Run(void) {
   OwTalkStart(&d, 1, -42, &npc, 21599, &mood);
   CHECK(d.player[0].line >= 1 && d.player[0].line <= kOwGreetings);
   CHECK(d.player[1].line == kOwTraitLine + 2 * kTraitGruff + 1);
-  OwTalkAdvance(&d.player[0], npc.role, true);
+  OwTalkAdvance(&d.player[0], npc.role, 1);
   CHECK(!strcmp(OwTalkText(d.player[0].line), "Trade?"));
-  OwTalkAdvance(&d.player[0], npc.role, true);
+  OwTalkAdvance(&d.player[0], npc.role, 1);
   CHECK(d.player[0].line == kOwBuy && d.player[0].npc == 5 && d.player[1].line);
   OwTalkStart(&d, 0, -42, &npc, 21600, &mood);
   CHECK(d.player[0].line == kOwNightLine);
-  OwTalkAdvance(&d.player[0], npc.role, true);
+  OwTalkAdvance(&d.player[0], npc.role, 1);
   CHECK(!d.player[0].line);
   // A second page, then the shop.
   mood.level = kLevelBest, mood.page = kPageBest;
   OwTalkStart(&d, 0, -42, &npc, 0, &mood);
-  OwTalkAdvance(&d.player[0], npc.role, true);
+  OwTalkAdvance(&d.player[0], npc.role, 1);
   CHECK(d.player[0].line == kOwBestLine && !d.player[0].cursor);
-  OwTalkAdvance(&d.player[0], npc.role, true);
+  OwTalkAdvance(&d.player[0], npc.role, 1);
   CHECK(d.player[0].line == kOwTradeLine);
   static const int after[kNpcRoles] = {kOwTradeLine, kOwUpgradeLine, kOwFortLine, kOwLiveLine};
   for (int role = 0; role < kNpcRoles; role++) {
     OwTalk t = {5, kOwTraitLine, 0};
-    OwTalkAdvance(&t, role, true);
+    OwTalkAdvance(&t, role, 1);
     CHECK(t.line == after[role]);
     t = (OwTalk){5, kOwTraitLine, 0};
-    OwTalkAdvance(&t, role, false);  // Every stronghold is done: the guide has no more to say.
-    CHECK(t.line == (role == kNpcGuide ? 0 : after[role]));
+    OwTalkAdvance(&t, role, 0);  // Every stronghold is done.
+    CHECK(t.line == (role == kNpcGuide ? kOwGateLine : after[role]));
   }
   OwTalk t = {5, kOwOutLine, 0};
-  OwTalkAdvance(&t, kNpcTrader, true);
+  OwTalkAdvance(&t, kNpcTrader, 1);
   CHECK(t.line == kOwFineLine);
   for (int line = kOwThanksLine; line <= kOwKeepLine; line++) {  // A gift ends the talk.
     t = (OwTalk){5, line, 0};
-    OwTalkAdvance(&t, kNpcTrader, true);
+    OwTalkAdvance(&t, kNpcTrader, 1);
     CHECK(!t.line);
   }
   // Two smiths with different first traits: nothing in common but the shop talk.
-  npc.role = kNpcSmith, mood.page = 0, mood.keys = 4;
+  npc.role = kNpcSmith, mood.page = 0;
   int heard[2][9];
   for (int s = 0; s < 2; s++) {
     OwDialogue e = {0};
@@ -61,17 +61,59 @@ static void Run(void) {
   }
   int same = 0, shop = 0, own = 0;
   for (int i = 0; i < 9; i++) {
-    own += heard[1][i] == kOwKeyLine + 3 * kTraitCheerful + 1;  // Four keys: the middle line.
+    own += heard[1][i] == kOwTraitLine + 2 * kTraitCheerful + 1;
     if (heard[0][i] != heard[1][i]) continue;
     same++, shop += heard[0][i] < kOwNightLine || heard[0][i] == kOwLikesLine || heard[0][i] == kOwDislikesLine;
   }
   CHECK(same == shop && same <= 4 && own == 1);
-  // News of a key comes first, while there is a line for that number of keys.
-  for (int keys = 1; keys <= 7; keys++) {
-    mood = (OwTalkMood){.who = {.trait = {kTraitTimid, kTraitBrave}}, .keys = keys, .news = true};
+  // Same-day awards, two players and two villagers, then a dawn and the exact expiry frame.
+  OwStory story = {.last_key = 4, .key_clock = 11};
+  OwFolk a = {0}, b = {0};
+  CHECK(OwFolkFirst(&a, 0, kDidTalk, 9));
+  CHECK(OwTalkNews(&a, 0, &story, 10) == 4 && !OwFolkFirst(&a, 0, kDidTalk, 10));
+  CHECK(!OwTalkNews(&a, 0, &story, 11) && OwTalkNews(&a, 1, &story, 11) == 4);
+  CHECK(OwTalkNews(&b, 0, &story, 11) == 4);
+  story.last_key = 2, story.key_clock = 13;
+  CHECK(OwTalkNews(&a, 0, &story, 12) == 2);
+  CHECK(OwFolkFirst(&a, 0, kDidTalk, kOwDayFrames));
+  CHECK(!OwTalkNews(&a, 0, &story, kOwDayFrames));
+  CHECK(OwTalkNews(&a, 1, &story, 11 + 3 * kOwDayFrames) == 2);
+  CHECK(!OwTalkNews(&b, 0, &story, 12 + 3 * kOwDayFrames));
+  CHECK(!OwStoryNextFort(kOwAllKeys));
+  for (int key = 1; key <= 7; key++) {
+    CHECK(OwStoryNextFort(kOwAllKeys ^ OwStoryBit(key)) == key);
+    t = (OwTalk){5, kOwTraitLine, 0};
+    OwTalkAdvance(&t, kNpcGuide, key);
+    CHECK(t.line == kOwFortLine && t.cursor == key);
+    OwTalkAdvance(&t, kNpcGuide, 0);  // Another player won the key while this page was up.
+    CHECK(t.line == kOwHintLine + key - 1);
+    OwTalkAdvance(&t, kNpcGuide, 0);
+    CHECK(!t.line);
+    for (int trait = 0; trait < kTraits; trait++) {
+      mood = (OwTalkMood){.who = {.trait = {trait, kTraitBrave}}, .news = key};
+      OwTalkStart(&d, 0, -42, &npc, 0, &mood);
+      CHECK(d.player[0].line == (key % 3 == 1 ? kOwKeyLine + 3 * trait + key / 3 : kOwCommonLine + key - 1));
+      OwTalkAdvance(&d.player[0], npc.role, 0);
+      CHECK(d.player[0].line == kOwUpgradeLine);
+    }
+  }
+  for (int trait = 0; trait < kTraits; trait++) {
+    mood = (OwTalkMood){.who = {.trait = {trait}}, .ending = true};
     OwTalkStart(&d, 0, -42, &npc, 0, &mood);
-    int line = d.player[0].line, about = line >= kOwKeyLine && line < kOwLovedLine;
-    CHECK(about == (keys % 3 == 1) && (!about || line == kOwKeyLine + 3 * kTraitTimid + keys / 3));
+    CHECK(d.player[0].line == (trait == kTraitBrave ? kOwBraveEnd : trait == kTraitTimid ? kOwTimidEnd :
+          trait == kTraitGreedy ? kOwGreedyEnd : trait == kTraitLazy ? kOwLazyEnd : kOwEndingLine));
+  }
+  for (int level = kLevelFriend; level <= kLevelBest; level++) {
+    mood = (OwTalkMood){.level = level, .news = 2};
+    OwTalkStart(&d, 0, -42, &npc, 0, &mood);
+    OwTalkAdvance(&d.player[0], npc.role, 1);
+    CHECK(d.player[0].line == kOwGiftLine + level - kLevelFriend);
+    mood.page = kPageLost;
+    OwTalkStart(&d, 0, -42, &npc, 0, &mood);
+    OwTalkAdvance(&d.player[0], npc.role, 1);
+    CHECK(d.player[0].line == kOwLostLine);
+    OwTalkAdvance(&d.player[0], npc.role, 1);
+    CHECK(d.player[0].line == kOwUpgradeLine);
   }
   // Every line fits the box with the longest words in it, and has only glyphs of the font.
   size_t longest = 0;

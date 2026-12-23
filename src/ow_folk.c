@@ -117,7 +117,7 @@ bool OwFolkFirst(OwFolk *a, int player, uint8_t did, uint32_t clock) {
   uint32_t day = clock / kOwDayFrames + 1;
   if (a->day != day) {
     a->day = day;
-    memset(a->did, 0, sizeof(a->did));
+    for (int p = 0; p < 4; p++) a->did[p] &= 0xf0;
   }
   bool first = !(a->did[player] & did);
   a->did[player] |= did;
