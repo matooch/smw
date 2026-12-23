@@ -753,10 +753,34 @@ static uint16_t CastlePixel(int mask, int x, int y) {
   return RGB(17 + k, 7 + k / 2, 6 + k / 2);
 }
 
+// The window in the last lantern room, 80 x 80: the battlements of the roof under a red sky, and his car over them.
+static uint16_t RoofWindow(int x, int y, uint32_t clock) {
+  int dx = x < 40 ? 39 - x : x - 40, dy = 40 - y, round = dy > 0 ? dx * dx + dy * dy : dx * dx;
+  if (round > 39 * 39)
+    return 0;
+  if (round > 35 * 35 || y > 75)  // Its frame.
+    return round > 38 * 38 || y == 79 ? RGB(3, 2, 4) : y > 75 ? RGB(18, 18, 21) : x < 40 ? RGB(22, 22, 25) : RGB(13, 13, 17);
+  if (x % 20 == 0 || y % 24 == 23)
+    return RGB(5, 4, 7);
+  int wall = y - 56 - (x % 14 < 7 ? 0 : 6);
+  if (wall >= 0)
+    return !wall ? RGB(20, 11, 11) : (y & 7) == 7 || ((x + (y >> 3 & 1) * 6) % 12) == 0 ? RGB(5, 2, 4) : RGB(9, 4, 6);
+  int sway = clock >> 4 & 31, cx = x - 28 - (sway < 16 ? sway : 31 - sway), cy = y - 30 - (clock >> 5 & 1);
+  if (!g_ow.story.bowser_beaten && cx * cx + cy * cy * 2 < 90)  // Two eyes and a grin.
+    return cy < 0 && cy > -4 && (abs(cx) == 3 || abs(cx) == 4) ? RGB(31, 29, 20) : cy == 3 && abs(cx) < 6 ? RGB(28, 25, 18) : cy < -4 ? RGB(13, 13, 17) : RGB(6, 5, 9);
+  int star = OwHash3(122, x >> 2, y >> 2) % 23 == 0 && !(x & 3) && !(y & 3);
+  return star && y < 40 ? RGB(28, 20, 18) : y < 16 ? RGB(8, 3, 9) : y < 30 ? (((x ^ y) & 1) && y > 26 ? RGB(18, 7, 8) : RGB(13, 4, 9)) : y < 44 ? RGB(20, 8, 7) : RGB(27, 14, 6);
+}
+
 // High blue halls: pillars, long red banners with the crest, and torches.
 static uint16_t CastleBackdrop(int x, int y, uint32_t clock) {
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, kFortCastle);
   x -= s->x * 16, y -= s->y * 16;
+  if ((unsigned)(x - 165 * 16) < 80 && (unsigned)(y - 5 * 16) < 80) {
+    uint16_t c = RoofWindow(x - 165 * 16, y - 5 * 16, clock);
+    if (c)
+      return c;
+  }
   int px = (unsigned)x % 96, py = (unsigned)y % 240;
   if (px < 18) {
     int edge = IntMin(px, 17 - px);
@@ -867,8 +891,8 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   for (int i = 0; in > 0 && i < OwFortDefAt(f)->room[in - 1].count; i++) {  // The nearest lamp that burns.
     const OwFortPart *lamp = &OwFortDefAt(f)->parts[OwFortDefAt(f)->room[in - 1].first + i];
     int dx = (lamp->x - sx) * 16 + 8, dy = (lamp->y - sy) * 16 + 8;
-    lamps |= lamp->kind == kFortLamp;
-    if (lamp->kind != kFortLamp || !OwFortOn(s, f, in, lamp->channel) ||
+    lamps |= lamp->kind == kFortLamp && lamp->channel != kFortTorch;
+    if (lamp->kind != kFortLamp || !OwFortBurns(s, f, in, lamp) ||
         (look->light && dx * dx + dy * dy >= look->lamp_x * look->lamp_x + look->lamp_y * look->lamp_y))
       continue;
     look->light = 1, look->lamp_x = dx, look->lamp_y = dy;
@@ -886,7 +910,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
       look->art = kArtTravel, look->lift_x = (kFortCastlePipe - sx) * 16, look->lift_y = (entry + 1 - kCastlePipeHigh - sy) * 16;
       return true;
     }
-    int hall = OwFortRoomAt(f, sx, sy);  // The gate in room 1, and doors like it where a section begins; the last one stays shut.
+    int hall = OwFortRoomAt(f, sx, sy);  // The gate in room 1, and doors like it where a section begins; the last one leads to the roof, and stays open once he is gone.
     const OwFortPart *gate = hall > 0 ? OwFortGateOf(f, hall) : NULL;
     if (gate && abs(sx - gate->x) < 4 && (unsigned)(gate->y - sy) < 8) {
       look->art = kArtGreat, look->row = hall > 1, look->lift_x = (gate->x - 3 - sx) * 16, look->lift_y = (gate->y - 7 - sy) * 16;
@@ -894,7 +918,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
       bool in = false;  // Someone is in there with Larry.
       for (int i = 0; i < kOwBossSlots; i++)
         in |= g_ow.bosses[i].kind == kOwBossLarry && g_ow.bosses[i].state != kBossCountdown && g_ow.bosses[i].state != kBossWipe;
-      look->open = hall == OwFortDefAt(f)->rooms ? 0 : g_ow.story.gate_open || in ? 40 : look->floor > kGateFalls ? IntMin(look->floor - kGateFalls, 40) : 0;
+      look->open = hall == OwFortDefAt(f)->rooms ? g_ow.story.bowser_beaten * 40 : g_ow.story.gate_open || in ? 40 : look->floor > kGateFalls ? IntMin(look->floor - kGateFalls, 40) : 0;
       return true;
     }
   }
@@ -984,8 +1008,8 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
     break;
   }
   case kFortLamp:
-    look->art = kArtLamp, look->state = done || OwFortOn(s, f, room, p->channel);
-    if (!done && look->state && u && u->timer[p->channel] < kFortBlink && u->timer[p->channel] & 8)
+    look->art = kArtLamp, look->state = done || OwFortBurns(s, f, room, p);
+    if (!done && p->channel != kFortTorch && look->state && u && u->timer[p->channel] < kFortBlink && u->timer[p->channel] & 8)
       look->state = 0;
     break;
   case kFortShy: look->art = kArtShy; break;
@@ -995,6 +1019,8 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
     look->state = !shown ? 0 : p->c ? 1 : 2;
     if (p->kind == kFortOrder)
       look->state = 4 + p->c + (done || OwFortOn(s, f, room, p->c - 1) ? 8 : 0);
+    else if (p->channel)  // One candle, for the torch it leads to.
+      look->state = 5 + (s->save[f].locks >> (p->channel - 1) & 1 ? 8 : 0);
     break;
   case kFortPortrait: look->art = kArtPortrait, look->row = p->a, look->state = shown; break;
   case kFortPush: look->art = kArtCrate, look->state = 0; break;
@@ -1118,7 +1144,7 @@ uint16_t OwFortPixel(OwFortLook look, int x, int y, uint32_t clock) {
   }
   if (!c && look.crate && v < 0 && v >= -16)
     c = Color(kCrate[v + 16][x & 15]);
-  if (c && look.number == 7 && look.lava != kFortDry && look.art != kArtWall)
+  if (c && (look.number == 7 || look.number == kOwCastle) && look.lava != kFortDry && look.art != kArtWall)
     return Lava(look, x, y, clock, c, false);
   return !c ? OwFortBackdrop(look, x, y, clock) : (look.number == 3 || look.number == kOwCastle) && look.art != kArtWall ? Water(look, x, y, clock, c) : c;
 }

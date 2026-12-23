@@ -36,7 +36,7 @@ typedef struct OwFortPart {
   uint8_t a, b;  // Block: solid while its channel is on; a = 1 for a bridge, which a finished room keeps. Push: the end cell. Timed: a = seconds. Chest: a = kFortChest*. Enemy: a =
                  // sprite. Chest and lock: b = their bit in OwFortSave. Cap: a = its right half, b = asleep while its channel is off.
                  // Switch: a = drawn as a valve. Door: a = seconds until it shuts again, or 0; b = a second channel it needs + 1, or 0.
-                 // Lamp: a = seconds. Shy and ghost: a = 1 if a finished room keeps it. Hatch, order: a, b = the cell they lead to.
+                 // Lamp: a = seconds; on kFortTorch it burns for good, b = its bit in OwFortSave.locks. Shy and ghost: a = 1 if a finished room keeps it. Hatch, order: a, b = the cell they lead to.
                  // Portrait: a = it is a switch. Ring: a = radius in cells, b = places left out of kFortRingSize.
                  // Crusher: a = period in frames, b = the row it comes down to. Plate: a = seconds its channel stays on afterwards.
                  // Guard: a, b = the first and last column of the bridge under him, c = the row of the lava under that.
@@ -60,13 +60,13 @@ typedef struct OwFortDef {
 } OwFortDef;
 
 enum { kFortCastle = 7, kFortCastlePipe = -7 };  // Bowser's castle: its index, and the left column of the travel pipe on its apron.
-enum { kFortMax = 8, kFortUses = 8, kFortPushes = 8, kFortChannels = 4, kFortApron = 8, kFortEmptyFrames = 60, kFortBlink = 90 };
+enum { kFortMax = 8, kFortUses = 8, kFortPushes = 8, kFortChannels = 4, kFortApron = 8, kFortTorch = 4, kFortEmptyFrames = 60, kFortBlink = 90 };
 
 // Rooms are numbered from 1 here, as in the room files. Room 0 is the apron.
 typedef struct OwFortSave {
   uint16_t finished;   // Bit n - 1: room n.
   uint8_t checkpoint;  // The room of the last lit lantern, or 0.
-  uint8_t locks;       // Opened locks, one bit each.
+  uint8_t locks;       // Opened locks, one bit each; in the castle its torches that burn (kFortTorch).
   uint8_t chests[4];   // Opened supply chests of each global player.
 } OwFortSave;
 
@@ -141,6 +141,7 @@ const OwFortUse *OwFortUseOf(const OwForts *s, int f, int room);
 // among the room's push blocks.
 const OwFortPart *OwFortPartAt(const OwForts *s, int f, int sx, int sy, int *push);
 bool OwFortOn(const OwForts *s, int f, int room, int channel);  // False in a finished room: its switches are dead.
+bool OwFortBurns(const OwForts *s, int f, int room, const OwFortPart *lamp);  // Also false there, but for a torch.
 bool OwFortPartSolid(const OwForts *s, int f, int room, const OwFortPart *p);
 int OwFortTile(const OwForts *s, int f, int sx, int sy);  // Castle stone, water or air.
 static inline bool OwFortCell(const OwForts *s, int f, int sx, int sy) { return OwFortTile(s, f, sx, sy) == kMatCastleStone; }

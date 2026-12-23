@@ -185,10 +185,13 @@ static bool StrikeReznor(OwBoss *b, int player, uint8_t item, int x, int y, int 
 }
 
 static void StepFight(OwBoss *b) {
-  int state = b->state, hp = b->hp;
+  int state = b->state, hp = b->hp, ending = OwBossEnding(b), alive = OwBossAlive(b);
   b->minions = b->minion_count;
   b->minion_count = 0;
   OwBossStep(b);
+  if (ending && !alive) b->kind = kOwBossNone;  // All have skipped it.
+  for (int p = 0; p < 4 && ending && !b->kind; p++)
+    if (alive >> p & 1) g_ow.story.home_at[p] = g_ow.clock + 1;
   if (state >= kBossWipe && !b->kind) Gate(&b->arena, b->arena.gate_in, false);
   // Not on frame 0: the first player's pad is read a frame late, and the stone would crush them in the gateway.
   if (b->kind && b->state == kBossIntro && b->timer == 4) Gate(&b->arena, b->arena.gate_in, true);
@@ -291,6 +294,11 @@ bool OwBossInput(int slot) {
   }
   OwBoss *b = FightOf(player);
   if (b && b->kind == kOwBossReznor) return false;
+  if (b && OwBossEnding(b)) {  // Nobody waits for anyone: whoever skips goes home alone.
+    b->quit[player] = (io_controller_hold1 | io_controller_hold2) & 0x80 ? b->quit[player] + 1 : 0;
+    if (b->quit[player] >= kEndSkip) b->players &= ~(1 << player);
+    return true;
+  }
   if (b && kOwBossDefs[b->kind].level) {  // shortcut: the button that opens the menu, held, stands for its "go home"; move it there when there is one.
     b->quit[player] = RtlOwPad(slot)->act & kOwActInv && b->state != kBossBeaten ? b->quit[player] + 1 : 0;
     if (b->quit[player] >= kBossQuitFrames) b->players &= ~(1 << player);
@@ -306,14 +314,15 @@ bool OwBossInput(int slot) {
 
 bool OwBossShield(int slot) {
   const OwBoss *b = FightOf(OwZonePlayer(slot));
-  return b && (b->state == kBossIntro || b->state == kBossBeaten);
+  uint32_t home = g_ow.story.home_at[OwZonePlayer(slot)];
+  return (b && (b->state == kBossIntro || b->state == kBossBeaten)) || (home && g_ow.clock + 1 - home < kEndPage * kEndPages);  // Reading.
 }
 
 static int Hit(OwBoss *b, int player, int body, int damage, bool bomb) {
   int before = b->hp, state = b->state;
   if (!OwBossHit(b, player, body, damage, bomb)) return 0;
   io_sound_ch3 = 40;
-  if (!b->hp && b->kind != kOwBossBowser)  // On this very frame: nothing that happens later can take the key away.
+  if (!b->hp)  // On this very frame: nothing that happens later can take the key away.
     OwStoryGiveKey(player, b->stronghold);
   if (!b->hp && b->stronghold == 7)
     for (int s = 0; s < OwZoneSlots(); s++)
@@ -473,7 +482,7 @@ bool OwBossGateTile(int i, int *x, int *y) {
 
 bool OwBossSavedPlace(int player, int *x, int *y) {
   const OwBoss *b = FightOf(player);
-  if (!b) return false;
+  if (!b || (b->stronghold == kOwBowser && b->state == kBossBeaten)) return false;  // They are saved where the ending sets them down: OwArenaHome.
   *x = b->arena.lantern * 16, *y = b->arena.floor * 16 - 32;
   return true;
 }

@@ -1,10 +1,9 @@
 # Bowser's castle, design: docs/open-world/STRONGHOLDS.md section 8. Three sections of 60x30: I Halls (rooms 3-7 here),
-# II Machines (8-12), III Climb. It lies straight below the first village. Built so far: the great gate, the room behind it, sections I
-# and II. A stronghold has at most 16 rooms, so four are left for section III.
-# A gate leads to the room after it, to its chest or its start; the last one is shut until there is such a room. In front of each great
+# II Machines (8-12), III Climb (13-16). It lies straight below the first village.
+# A gate leads to the room after it, to its chest or its start; the one of the last lantern leads to the roof. In front of each great
 # door a section begins, so its last room has the lantern, the way out and the supplies. Section I runs right along the bottom and up,
-# section II right along the top, down, and back along the bottom.
-# "shut "Name" at X,Y WxH": solid castle that is no room yet. Nothing in a saved world depends on it, so rooms can take its place.
+# section II right along the top, down, and back along the bottom, section III down and up behind lava, then the seven doors in two
+# rooms (a stronghold has at most 16), and up to the last lantern.
 fort 8 bowsers_castle 180x30
 
 room 1 at 0,0 20x15 "The great gate"
@@ -272,7 +271,7 @@ room 12 at 60,15 16x15 "Second lantern"
   P lantern
   C chest supply
   e exit
-  Z gate                   # shut: section III is not built yet
+  Z gate                   # to section III
 map
 ################
 ################
@@ -291,4 +290,138 @@ map
 ################
 end
 
-shut "III Climb" at 120,0 60x30
+room 13 at 120,0 16x30 "Lava stair"
+  lava 0 90 25 11 2        # rises behind whoever goes down: up again on the beat, under the crusher, and on the cloud
+  s start
+  b beat 180 120 0
+  X crusher 240 0
+  L lift 11,10
+map
+################
+################
+################
+################
+################
+################
+#..#######....##
+#..#######......
+#..#######......
+#s.#######......
+##.#######....##
+##.#...XX#....##
+##.#...XX#....##
+##.#.....#....##
+##.#..........##
+##.#..........##
+##.#..#####LLL##
+##.#..........##
+##.#..........##
+##..bb........##
+##............##
+##............##
+##########..####
+##########..####
+##########..####
+###########.####
+################
+################
+################
+################
+end
+
+room 14 at 136,0 28x15 "Seven doors, the first three"
+  x passage 12,12 4        # each number: the stronghold it is like, and the torch that shows over the door
+  y passage 1,5 5
+  z passage 19,3 7
+  U passage 2,9            # back to the doors, from both ends of every stretch
+  p torch 4                # they burn for good, once struck, and all of a room's open its last door
+  q torch 5
+  r torch 7
+  A door torches
+  b beat 240 150 0         # like the cloud tower: each is there before the other goes
+  c beat 240 150 120
+  a lamp 2 8               # like the manor
+  W shy wall
+  D false 1,5
+  R passage 1,13
+  lava 1 90 13 5 21        # like the citadel
+  s start
+map
+############################
+############......#...#....#
+############....U.#U..#..U.#
+#.....WW...#....Up#Us.#..Ur#
+#U....WWD.R#...######.#..###
+#U...aWWD.R#......###.#....#
+############......###.##...#
+......#..###cc....###.#....#
+.x.y.zA..###......###......#
+.x.y.zA..###......###....###
+#######..###..bb..###......#
+#.....#..###U.....######.###
+#U....#..###U.....######.###
+#U..q.#..###############.###
+#######..###################
+end
+
+room 15 at 136,15 44x15 "Seven doors, the last four"
+  s start
+  w passage 24,3 1
+  x passage 33,9 2
+  y passage 3,13 3
+  z passage 10,4 6
+  U passage 8,8
+  p torch 1
+  q torch 2
+  r torch 3
+  t torch 6
+  A door torches
+  a switch 0               # like the root fort: the first switch opens the way to the second, and that the way back past it
+  B door 0
+  b switch 3
+  C door 3
+  c cap                    # like the spore keep
+  water 1 15 10 off        # like the sunken fort: up with the water
+  v valve 1
+  X crusher 180 0          # like the old fortress
+  Y crusher 180 90
+map
+#######..####################...############
+#######..#..XX.YY..#..#..#..#...#..........#
+#######..#..XX.YY..#.UC.UBU.#..##........U.#
+#######..#U.......U#pUC.UBUb#...#........Uq#
+#######..#U......tU####a#####...#....#######
+#.....#..#####################..#..........#
+#.U...#...........#.............#..........#
+#rU...#...w.x.y.z.A.............#..........#
+###...#s..w.x.y.z.A............##Ucc.......#
+###...###########################U.........#
+###...######################################
+###...######################################
+###U..######################################
+###U..v#####################################
+############################################
+end
+
+room 16 at 164,0 16x15 "Last lantern"
+  P lantern
+  C chest supply
+  e exit
+  Z gate                   # to the roof, and Bowser
+map
+################
+################
+################
+#..............#
+#..............#
+#..............#
+#..............#
+#..............#
+#..............#
+#..............#
+#..............#
+#..............#
+#..........Z...#
+#...ePC....Z...#
+#...############
+end

@@ -258,25 +258,23 @@ static void Castle(void) {
   const OwFortSite *s = OwFortSiteAt(seed, kFortCastle);
   const OwFortDef *d = OwFortDefAt(kFortCastle);
   OwVillage v = OwVillageAt(seed, OwNearestVillageStart(seed, 16));
-  int sx, sy, solid = 0;
+  int sx, sy;
   CHECK(d->number == 8 && d->w == 180 && d->h == 30 && s->y == 468 && OwFortArenaGate(kFortCastle, 1));
   CHECK(abs(s->x - v.left) <= 16);
   OwForts fresh = {0};
   for (int y = 0; y < d->h; y++)
     for (int x = -kFortApron; x < d->w; x++) {
       int room = OwFortRoomAt(kFortCastle, x, y), t = Tile(s->x + x, s->y + y);
-      if (x >= 0 && room < 0) solid += t == kMatCastleStone;  // Not built yet.
       if (room < 0) continue;
       CHECK(OwFortAt(seed, s->x + x, s->y + y, &sx, &sy) == 8 && sx == x && sy == y);
       CHECK(t == OwFortTile(&fresh, kFortCastle, x, y));
     }
-  CHECK(solid == 60 * 30);  // Section III.
   int hatches = 0;
   for (int r = 1; r <= d->rooms; r++) {
     CHECK(OwFortArenaGate(kFortCastle, r) == (r == 1));  // Larry is behind the first gate only.
     for (int i = d->room[r - 1].first; i < d->room[r - 1].first + d->room[r - 1].count; i++) {
       const OwFortPart *p = &d->parts[i];
-      if (p->kind != kFortBeat) continue;
+      if (p->kind != kFortBeat || r > 12) continue;
       OwForts done = {0};
       done.save[kFortCastle].finished = 1 << (r - 1);
       CHECK(p->channel == 1 && !OwFortPartSolid(&done, kFortCastle, r, p));  // Or nobody could climb the shaft again.
@@ -284,6 +282,28 @@ static void Castle(void) {
     }
   }
   CHECK(hatches);
+  // Its torches: each burns for good once struck, also when the room starts over, and all together open the last door of their room.
+  for (int r = 14; r <= 15; r++) {
+    OwForts s = {0};
+    s.use[0] = (OwFortUse){.fort = kFortCastle + 1, .room = r, .level = 16 * d->room[r - 1].off};
+    const OwFortPart *door = NULL;
+    const OwFortRoom *room = &d->room[r - 1];
+    int torches = 0;
+    for (int i = room->first; i < room->first + room->count; i++)
+      if (d->parts[i].kind == kFortDoor && d->parts[i].channel == kFortTorch) door = &d->parts[i];
+    CHECK(door);
+    for (int i = room->first; i < room->first + room->count; i++) {
+      const OwFortPart *p = &d->parts[i];
+      if (p->kind != kFortLamp || p->channel != kFortTorch) continue;
+      CHECK(OwFortPartSolid(&s, kFortCastle, r, door) && !OwFortBurns(&s, kFortCastle, r, p));
+      CHECK(OwFortToggle(&s, kFortCastle, r, p) && OwFortBurns(&s, kFortCastle, r, p) && !OwFortToggle(&s, kFortCastle, r, p));
+      torches++;
+    }
+    CHECK(torches == r - 11 && !OwFortPartSolid(&s, kFortCastle, r, door));
+    uint8_t saved[kFortSaveBytes];
+    OwFortPut(&s, saved);
+    CHECK(OwFortGet(&s, saved) && !OwFortPartSolid(&s, kFortCastle, r, door));
+  }
   for (int y = -7; y < d->entry; y++)  // The whole yard over the apron is air.
     for (int x = -kFortApron; x < 0; x++) CHECK(OwPassable(Tile(s->x + x, s->y + y)));
   for (int f = 0; f < kFortCastle; f++) CHECK(OwFortSiteAt(seed, f)->y + 30 < s->y - 7);

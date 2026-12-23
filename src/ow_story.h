@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-enum { kOwCastle = 8 };  // Bowser's castle, where a stronghold's number goes: its boss is Larry, his prize the open gate.
+enum { kOwCastle = 8, kOwBowser = 9 };  // Where a stronghold's number goes: Bowser's castle, whose boss is Larry, his prize the open gate; and Bowser himself.
 enum { kOwMiniReznor = 1 };  // The bits of OwStory.minis.
 enum { kOwKeyTalkDays = 3, kOwKeyCount = 7, kOwAllKeys = (1 << kOwKeyCount) - 1, kOwAllRewards = (1 << (kOwKeyCount + 2)) - 1 };
 
@@ -20,6 +20,7 @@ typedef struct OwStory {
   uint32_t key_clock;   // World clock + 1 when the last key was won, 0 = none yet. People talk about it for three days.
   int32_t pipe_x;       // Left column of the travel pipe beside the first village, 0 = not risen yet.
   uint32_t light_day[4];  // Per player: the day + 1 on which a last light saved them last.
+  uint32_t home_at[4];    // Per player: world clock + 1 when the ending set them down in the first village. Not saved.
 } OwStory;
 
 static inline uint8_t OwStoryBit(int n) {

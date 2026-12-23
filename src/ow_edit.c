@@ -238,6 +238,15 @@ bool OwEditAllowed(int slot, int tx, int ty) {
 
 static bool AimBlocks(int tx, int ty) { return !OwPassable(OwTileAt(g_ow.window_x0 + tx, ty)); }
 
+// On the belt, for plain blocks: BALANCE 6.
+static bool Trowel(int p) {
+  const OwInv *v = &g_ow.inv[p];
+  uint8_t item = OwInvSelectedItem(v);
+  bool has = false;
+  for (int i = 0; i < kOwHotbar; i++) has |= v->item[i] == kOwItemTrowel && v->count[i];
+  return has && OwItemIsBlock(item) && item != kOwItemTorch && item != kOwItemPipe && item != kOwChest;
+}
+
 bool OwPlayerTarget(int p, int *tx, int *ty) {
   const OwActs *a = &g_ow.acts[p];
   int x = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), y = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos);
@@ -251,7 +260,8 @@ bool OwPlayerTarget(int p, int *tx, int *ty) {
   OwAimAnchor(x, y, &cx, &cy);
   *tx = a->wx - g_ow.window_x0;
   *ty = a->wy - g_ow.window_y0;
-  return OwInReach(*tx - cx, *ty - cy) && OwAimVisible(x + 8, y + 24, *tx, *ty, AimBlocks);
+  int dx = *tx - cx, dy = *ty - cy;  // shortcut: a stick still reaches 5; scale OwPadStick when someone misses it.
+  return (OwInReach(dx, dy) || (Trowel(p) && dx * dx + dy * dy <= 10 * 11)) && OwAimVisible(x + 8, y + 24, *tx, *ty, AimBlocks);
 }
 
 uint8_t OwAimSide(int p) {
@@ -799,8 +809,16 @@ void OwPlayerEdit(int player) {
     PlaceCap(player, tx, ty);
   else if ((a->press & kOwActPlace) && OwInvSelectedItem(&g_ow.inv[player]) == kOwItemCloudJar)
     ThrowJar(player, tx, ty);
-  else if ((a->held & kOwActPlace) && OwPlaceTarget(player, &tx, &ty))
-    OwPlace(player, tx, ty);
+  else if ((a->held & kOwActPlace) && OwPlaceTarget(player, &tx, &ty)) {
+    int cx, cy, row = Trowel(player) ? 3 : 1;  // Away from the player.
+    OwAimAnchor(player_xpos, player_ypos, &cx, &cy);
+    bool flat = abs(tx - cx) >= abs(ty - cy);
+    int dx = flat ? tx < cx ? -1 : 1 : 0, dy = flat ? 0 : ty < cy ? -1 : 1;
+    for (int i = 0; i < row; i++) {
+      if (row > 1) g_ow.dig_cooldown[player] = 0;
+      OwPlace(player, tx + i * dx, ty + i * dy);
+    }
+  }
 }
 
 // Ticket 037: a hit cancels the mining of the hit player (loaded context, as in OwPlayerHurt).
