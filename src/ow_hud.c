@@ -859,7 +859,7 @@ static void FortHud(const Canvas *c, int player) {
       snprintf(text, sizeof(text), "Seven locks, %d still dark.\nBehind it, something snores.", kOwKeyCount - __builtin_popcount(s->beaten));
       Banner(c, 150, text, 0xffffffff);
     } else if (m->room == OwFortDefAt(kFortCastle)->rooms) {
-      Banner(c, 150, "The castle goes on behind this door,\nbut its machines are not built yet.", 0xffffffff);
+      Banner(c, 150, "The castle goes on behind this door,\nbut the climb is not built yet.", 0xffffffff);
     }
   }
   static struct { unsigned beaten, frames; } goal[4];

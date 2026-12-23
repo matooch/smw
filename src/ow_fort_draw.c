@@ -803,7 +803,7 @@ uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
   if (look.number == 6)
     return RuinBackdrop(x, y, clock);
   if (look.number == 8)  // Before its door is the cavern.
-    return look.light == 3 ? OwPocketBackdrop(kBiomeIdLavaLayer, x, y) : Water(look, x, y, clock, CastleBackdrop(x, y, clock));
+    return look.light == 3 ? OwPocketBackdrop(kBiomeIdLavaLayer, x, y) : Water(look, x, y, clock, Bright(look, x, y) ? CastleBackdrop(x, y, clock) : Dim(CastleBackdrop(x, y, clock)));
   if (look.number == 7)
     return look.lava == kFortDry ? CitadelBackdrop(x, y, clock) : Lava(look, x, y, clock, CitadelBackdrop(x, y, clock), true);
   if (look.number != 2)
@@ -861,17 +861,19 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   const OwForts *s = &g_ow.forts;
   int number = OwFortDefAt(f)->number, entry = OwFortDefAt(f)->entry;
   look->number = number;
-  look->water = look->raft = look->lava = kFortDry;
-  int in = number == 5 ? OwFortRoomAt(f, sx, sy) : 0;
+  look->water = look->raft = look->lava = look->lift_y = kFortDry;
+  int in = number == 5 || number == kOwCastle ? OwFortRoomAt(f, sx, sy) : 0;
+  bool lamps = number == 5;
   for (int i = 0; in > 0 && i < OwFortDefAt(f)->room[in - 1].count; i++) {  // The nearest lamp that burns.
     const OwFortPart *lamp = &OwFortDefAt(f)->parts[OwFortDefAt(f)->room[in - 1].first + i];
     int dx = (lamp->x - sx) * 16 + 8, dy = (lamp->y - sy) * 16 + 8;
+    lamps |= lamp->kind == kFortLamp;
     if (lamp->kind != kFortLamp || !OwFortOn(s, f, in, lamp->channel) ||
         (look->light && dx * dx + dy * dy >= look->lamp_x * look->lamp_x + look->lamp_y * look->lamp_y))
       continue;
     look->light = 1, look->lamp_x = dx, look->lamp_y = dy;
   }
-  if (in > 0 && (OwFortDone(s, f, in) || (OwStoryBossBeaten(number) && OwFortArenaGate(f, IntMin(in, OwFortDefAt(f)->rooms - 1)))))  // Ludwig's own two rooms once he is gone.
+  if (!lamps || (in > 0 && (OwFortDone(s, f, in) || (OwStoryBossBeaten(number) && OwFortArenaGate(f, IntMin(in, OwFortDefAt(f)->rooms - 1))))))  // Ludwig's own two rooms once he is gone. Of the castle's rooms only one is dark.
     look->light = 2;
   if (number > 1 && !Open(f, sx, sy)) {
     look->art = kArtWall;
@@ -879,7 +881,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
     return true;
   }
   if (number == kOwCastle) {
-    look->light = sx < 0 ? 3 : 0;
+    look->light = sx < 0 ? 3 : look->light;
     if (g_ow.story.pipe_x && (unsigned)(sx - kFortCastlePipe) < 2 && sy <= entry && sy > entry - kCastlePipeHigh) {
       look->art = kArtTravel, look->lift_x = (kFortCastlePipe - sx) * 16, look->lift_y = (entry + 1 - kCastlePipeHigh - sy) * 16;
       return true;
@@ -908,7 +910,6 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   const OwFortPart *p = OwFortPartAt(s, f, sx, sy, &push);
   if (number > 2)
     look->art = kArtRoom;  // Also where nothing is: the water, the clouds and the lifts are drawn here.
-  look->lift_y = kFortDry;
   for (int i = 0; (number == 4 || number == 6 || number == kOwCastle) && room > 0 && i < OwFortDefAt(f)->room[room - 1].count; i++) {
     const OwFortPart *lift = &OwFortDefAt(f)->parts[OwFortDefAt(f)->room[room - 1].first + i];
     int left, top;
@@ -1096,7 +1097,7 @@ static uint16_t Shape(OwFortLook look, int x, int y, uint32_t clock) {
   case kArtCap: return OwCapPixel(look.row * 16 + u, v, look.state, look.state == 3 ? 3 : 0);
   case kArtStalk: return StalkPixel(look.state == 1 ? u - 16 : u, y);
   case kArtCoin: return CoinPixel(u, v, clock);
-  case kArtWall: return look.number == kOwCastle ? CastlePixel(look.state, x, y) : look.number == 7 ? CitadelPixel(look.state, x, y) : look.number == 6 ? RuinPixel(look.state, x, y) : look.number == 5 ? (Bright(look, x, y) ? ManorPixel(look.state, x, y) : Dim(ManorPixel(look.state, x, y))) : look.number == 4 ? CloudBrickPixel(look.state, x, y) : look.number == 3 ? CrystalPixel(look.state, x, y) : WallPixel(look.state, x, y);
+  case kArtWall: return look.number == kOwCastle ? (Bright(look, x, y) ? CastlePixel(look.state, x, y) : Dim(CastlePixel(look.state, x, y))) : look.number == 7 ? CitadelPixel(look.state, x, y) : look.number == 6 ? RuinPixel(look.state, x, y) : look.number == 5 ? (Bright(look, x, y) ? ManorPixel(look.state, x, y) : Dim(ManorPixel(look.state, x, y))) : look.number == 4 ? CloudBrickPixel(look.state, x, y) : look.number == 3 ? CrystalPixel(look.state, x, y) : WallPixel(look.state, x, y);
   }
   return Color(c);
 }
@@ -1106,7 +1107,7 @@ uint16_t OwFortPixel(OwFortLook look, int x, int y, uint32_t clock) {
   int v = (y & 15) - look.raft;
   if (!c && v >= 0 && v < 16)
     c = RaftPixel(look.raft_x * 16 + (x & 15), v);
-  if (look.lift_y < 16 && look.number == 4 && !look.outside && look.art != kArtWall) {  // In front of all that is in the room.
+  if (look.lift_y < 16 && (look.number == 4 || look.number == kOwCastle) && !look.outside && look.art != kArtWall && look.art != kArtGreat && look.art != kArtTravel) {  // In front of all that is in the room.
     int lx = (x & 15) - look.lift_x, ly = (y & 15) - look.lift_y;
     uint16_t cloud = (unsigned)lx < 48 && (unsigned)ly < 16 ? LiftPixel(lx, ly) : 0;
     c = cloud ? cloud : c;

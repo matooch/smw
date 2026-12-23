@@ -325,7 +325,7 @@ def ways(fort, room, where):
     if lifts and any(p.kind == 'push' for p in room.parts):
         raise Bad(where + 'lifts and push blocks do not mix')
     for p in lifts:
-        if trips.setdefault(p.channel, abs(p.a - p.x) + abs(p.b - p.y)) != abs(p.a - p.x) + abs(p.b - p.y):
+        if p.channel != NO_CHANNEL and trips.setdefault(p.channel, abs(p.a - p.x) + abs(p.b - p.y)) != abs(p.a - p.x) + abs(p.b - p.y):
             raise Bad(where + 'lifts on one channel must go equally far')
         for x, y in track(p):
             for row in range(y - 2, y + 1):
@@ -352,6 +352,11 @@ def dark(room, where):
             raise Bad(where + 'lamps on one channel must burn equally long')
 
 
+def held(room, channel):
+    """A plate has the channel: its lamps burn under the weight, and a blow does nothing to them."""
+    return any(p.kind == 'plate' and p.channel == channel for p in room.parts)
+
+
 def falls(p):
     return p.kind == 'push' or p.kind == 'chest' and p.c == 1
 
@@ -376,8 +381,11 @@ def presses(fort, room, where):
             raise Bad(where + 'crusher: the period must divide %d and leave 60 frames to pass' % CLOCK)
         if p.b == p.y or all({(x, p.b), (x, p.b - 1)} & solid for x in (p.x - 1, p.x + 2)):
             raise Bad(where + 'the crusher at %d,%d leaves nobody a way out' % (p.x - room.x, p.y - room.y))
-        if any(q.kind in ('enemy', 'raft', 'lift') for q in room.parts):
-            raise Bad(where + 'crushers do not mix with enemies, rafts and lifts')
+        if any(q.kind in ('enemy', 'raft') for q in room.parts):
+            raise Bad(where + 'crushers do not mix with enemies and rafts')
+        # Nor does one ever meet a lift, or whoever rides it, half off it too.
+        if any(q.kind == 'lift' and x - 1 <= p.x + 1 and p.x <= x + RAFT and y - 2 <= p.b and p.y - 1 <= y for q in room.parts for x, y in (track(q) if q.kind == 'lift' else ())):
+            raise Bad(where + 'the crusher at %d,%d comes down on a lift' % (p.x - room.x, p.y - room.y))
 
 
 def track(lift):
@@ -463,6 +471,8 @@ def openings(fort, name):
             other = fort.owner.get((x + dx, y + dy))
             if other and other is not room and (grid[y][x] in OPEN) != (grid[y + dy][x + dx] in OPEN):
                 raise Bad('%s: the openings of rooms %d and %d do not line up at %d,%d' % (name, room.n, other.n, x, y))
+            if other and grid[y][x] in OPEN and any(min(room.n, other.n) <= door.n < max(room.n, other.n) for door in fort.doors):
+                raise Bad('%s: rooms %d and %d open past the great door between them' % (name, room.n, other.n))
         edge = x in (0, fort.w - 1) or y in (0, fort.h - 1)
         if edge and grid[y][x] in OPEN and (x or room.n != 1):
             raise Bad('%s: room %d is open to the outside at %d,%d' % (name, room.n, x, y))
@@ -525,7 +535,10 @@ class Search:
                 'timed': finished or on, 'beat': True, 'lock': not (finished or locks >> p.b & 1)}.get(p.kind, False)
 
     def lit(self, room, x, y, channels):
-        return any(q.kind == 'lamp' and channels >> q.channel & 1 and (q.x - x) ** 2 + (q.y - y) ** 2 <= LIGHT for q in room.parts)
+        return any(q.kind == 'lamp' and not self.lacks(q) and channels >> q.channel & 1 and (q.x - x) ** 2 + (q.y - y) ** 2 <= LIGHT for q in room.parts)
+
+    def lacks(self, lamp):  # The lamps on one channel count as one part.
+        return bool(self.without) and self.without.kind == 'lamp' and self.without.room is lamp.room and self.without.channel == lamp.channel
 
     def blocks(self, room, dyn):
         if room.n <= dyn[0]:
@@ -650,8 +663,7 @@ class Search:
             px, py = push[0] if p.kind == 'chest' and p.c == 1 else (p.x, p.y)
             if p is self.without or abs(px - x) > 1:
                 continue
-            if p.kind == 'lamp' and p.y - 1 <= y <= p.y + 1 and not channels >> p.channel & 1 and \
-                    not (self.without and self.without.kind == 'lamp' and self.without.room is p.room and self.without.channel == p.channel):
+            if p.kind == 'lamp' and p.y - 1 <= y <= p.y + 1 and not channels >> p.channel & 1 and not self.lacks(p) and not held(p.room, p.channel):
                 lit = done, here, channels | 1 << p.channel, push, locks, key, level
                 yield lit[:3] + (self.settle(push, lit),) + lit[4:]
             if p.kind == 'portrait' and p.a and p.x == x and p.y - 1 <= y <= p.y + 1:
@@ -704,7 +716,7 @@ class Search:
         if flowed:
             yield flowed
         for p in self.fort.rooms[dyn[1] - 1].parts:  # A channel on a timer goes off at any moment, but shuts no door on anyone.
-            if (p.kind == 'door' and p.a or p.kind == 'lift' and p.c or p.kind == 'lamp' or p.kind == 'plate' and p.a or runs_out(p)) and dyn[2] >> p.channel & 1 and dyn[1] > dyn[0]:
+            if (p.kind == 'door' and p.a or p.kind == 'lift' and p.c or p.kind == 'lamp' and not held(p.room, p.channel) or p.kind == 'plate' and p.a or runs_out(p)) and dyn[2] >> p.channel & 1 and dyn[1] > dyn[0]:
                 shut = dyn[:2] + (dyn[2] & ~(1 << p.channel),) + dyn[3:5] + (0 if runs_out(p) else dyn[5],) + dyn[6:]
                 if self.fits(x, y, shut):
                     yield x, y, up, across, shut
@@ -869,7 +881,12 @@ def play(fort, name):
         if p.spare or p.kind == 'beat' and p.channel:  # A hatch is in the way, and never the way.
             continue
         if p.kind in ('switch', 'push', 'lock', 'cap', 'beat', 'lift', 'lamp', 'plate', 'order') or (p.kind == 'portrait' and p.a) or (p.kind == 'chest' and p.a == CHESTS['key']):
-            if max(Search(fort, 1, 5, 9, True, (8, 12), (5, 9), p).run().rooms()) > p.room.n:
+            expert, door = Search(fort, 1, 5, 9, True, (8, 12), (5, 9), p), max([d.n for d in fort.doors if d.n < p.room.n] + [0])
+            seeds = None
+            if door and not any(q.kind == 'lock' for q in fort.parts):  # Nobody gets there but through the door, and nothing comes along.
+                to = begin_of(fort.rooms[door])
+                seeds = [(to.x, to.y, 0, 0, (door, door + 1, 0, expert.start[door + 1], 0, 0, expert.level[door + 1]))]
+            if max(expert.run(seeds).rooms()) > p.room.n:
                 raise Bad('%s: room %d: an expert gets past without the %s at %d,%d' %
                           (name, p.room.n, p.kind, p.x - p.room.x, p.y - p.room.y))
     return len(careful.back)

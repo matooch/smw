@@ -269,7 +269,7 @@ static void Castle(void) {
       CHECK(OwFortAt(seed, s->x + x, s->y + y, &sx, &sy) == 8 && sx == x && sy == y);
       CHECK(t == OwFortTile(&fresh, kFortCastle, x, y));
     }
-  CHECK(solid == 2 * 60 * 30);  // Sections II and III.
+  CHECK(solid == 60 * 30);  // Section III.
   int hatches = 0;
   for (int r = 1; r <= d->rooms; r++) {
     CHECK(OwFortArenaGate(kFortCastle, r) == (r == 1));  // Larry is behind the first gate only.
@@ -777,6 +777,22 @@ static void Press(void) {
 }
 
 // The same for the ruins: plates, blocks, crushers and the key's half minute.
+// The castle's dark gallery: a blow does nothing to lamps that a plate holds.
+static void Gallery(void) {
+  enum { kRoom = 9 };
+  OwForts s = {0};
+  s.man[0] = (OwFortMan){kFortCastle + 1, kRoom, 1, 0, 0, 0}, s.save[kFortCastle].finished = (1 << (kRoom - 1)) - 1;
+  OwFortTick(&s, 1);
+  const OwFortPart *lamp = Part(kFortCastle, kRoom, kFortLamp), *wall = Part(kFortCastle, kRoom, kFortShy), *plate = Part(kFortCastle, kRoom, kFortPlate);
+  int push = 0;
+  const OwFortPart *block = Part(kFortCastle, kRoom, kFortPush);
+  CHECK(!OwFortToggle(&s, kFortCastle, kRoom, lamp) && !OwFortWeigh(&s, kFortCastle, kRoom, Rests) && OwFortCell(&s, kFortCastle, wall->x, wall->y));
+  while (OwFortMove(&s, kFortCastle, kRoom, 0, 0, 1, false) || OwFortMove(&s, kFortCastle, kRoom, 0, -1, 0, false)) {}  // Off its shelf and to the left.
+  CHECK(OwFortPartAt(&s, kFortCastle, plate->x, plate->y, &push) == block && OwFortWeigh(&s, kFortCastle, kRoom, Rests));
+  CHECK(OwFortLit(&s, kFortCastle, kRoom, wall->x, wall->y) && !OwFortCell(&s, kFortCastle, wall->x, wall->y));
+  CHECK(!OwFortToggle(&s, kFortCastle, kRoom, lamp) && OwFortLit(&s, kFortCastle, kRoom, wall->x, wall->y));
+}
+
 static void AgainRuins(void) {
   static OwForts s;
   CHECK(Part(5, 8, kFortChest)->a == kFortChestReward && Part(5, 8, kFortPipe));
@@ -917,6 +933,7 @@ int main(void) {
   Lamps();
   Again();
   Press();
+  Gallery();
   AgainRuins();
   Tide();
   AgainCitadel();

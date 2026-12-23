@@ -1,7 +1,9 @@
-# Bowser's castle, design: docs/open-world/STRONGHOLDS.md section 8. Three sections of 60x30: I Halls (rooms 1-4), II Machines (5-8),
-# III Climb (9-11). It lies straight below the first village. Built so far: the great gate, the room behind it and section I.
+# Bowser's castle, design: docs/open-world/STRONGHOLDS.md section 8. Three sections of 60x30: I Halls (rooms 3-7 here),
+# II Machines (8-12), III Climb. It lies straight below the first village. Built so far: the great gate, the room behind it, sections I
+# and II. A stronghold has at most 16 rooms, so four are left for section III.
 # A gate leads to the room after it, to its chest or its start; the last one is shut until there is such a room. In front of each great
-# door a section begins, so its last room has the lantern, the way out and the supplies. Section I runs right along the bottom and up.
+# door a section begins, so its last room has the lantern, the way out and the supplies. Section I runs right along the bottom and up,
+# section II right along the top, down, and back along the bottom.
 # "shut "Name" at X,Y WxH": solid castle that is no room yet. Nothing in a saved world depends on it, so rooms can take its place.
 fort 8 bowsers_castle 180x30
 
@@ -147,7 +149,7 @@ room 7 at 40,0 20x15 "Lantern hall"
   P lantern
   C chest supply
   e exit
-  Z gate                   # shut: section II is not built yet
+  Z gate                   # to section II
 map
 ####################
 ####################
@@ -166,5 +168,125 @@ map
 ################...#
 end
 
-shut "II Machines" at 60,0 60x30
+room 8 at 60,0 34x15 "Cloud works"
+  s start
+  X crusher 240 0          # one over each landing: watch it, then go under it
+  Y crusher 240 120
+  L lift 21,10             # over a pit; whoever falls in climbs out by the step on the left
+  M lift 29,4              # up to the way out
+map
+##################################
+##################################
+#...#####...............####......
+#...#####...............####......
+#...#####...............####....##
+#...#####...............####....##
+#...#XX##...............#YY#....##
+#...#XX##...............#YY#....##
+#...............................##
+#.s.............................##
+#########LLL............#####MMM##
+#########...............##########
+###########.............##########
+###########.............##########
+##################################
+end
+
+room 9 at 94,0 26x15 "Dark gallery"
+  s start
+  O push 14,6              # its trench has the plate at both ends, so that no push can be a wrong one
+  p plate 0
+  a lamp 0 1               # they burn while the plate is down, and only then
+  W shy wall
+  D false 1,3
+  R passage 22,12
+map
+##########################
+#....................#####
+.....................#####
+.s.......O...........#####
+####..######...###...#####
+####...........###...#####
+####p.........p###...#####
+##################...#####
+##################...#####
+#...............W....#...#
+#......a.....a..W....#...#
+#....D..R..D....W..D.#...#
+#....D..R..D....W..D.#...#
+#######################..#
+#######################..#
+end
+
+room 10 at 94,15 26x15 "Two teams"
+  O push 19,4 8,4 15,13    # like stronghold 6's: a trench each, with the plate at both ends
+  p plate 0                # the upper way opens the lower one, that the upper one again, and that the way out
+  q plate 1
+  r plate 2
+  A door 0
+  B door 1
+  C door 2
+  U passage 21,12          # both lead back to where the ways part, so that no shut door ever keeps anyone in
+  V passage 21,12
+map
+#######################..#
+#..........#.............#
+#U.........B.............#
+#U.........B.............#
+###r..O.r#####p..O.p#....#
+#####################....#
+#####################....#
+######################...#
+#####################....#
+#####################....#
+#......#..........#....###
+.......C........V.A......#
+.......C........V.A......#
+##########q..O.q##########
+##########################
+end
+
+room 11 at 76,15 18x15 "Reznor's bridge"
+  s start
+map
+##################
+#................#
+#................#
+#................#
+#................#
+#................#
+#................#
+#................#
+#................#
+#................#
+#................#
+..................
+................s.
+##################
+##################
+end
+
+room 12 at 60,15 16x15 "Second lantern"
+  P lantern
+  C chest supply
+  e exit
+  Z gate                   # shut: section III is not built yet
+map
+################
+################
+################
+#..............#
+#..............#
+#..............#
+#..............#
+#..............#
+#..............#
+#..............#
+#..............#
+#......Z........
+#eC....Z.....P..
+################
+################
+end
+
 shut "III Climb" at 120,0 60x30

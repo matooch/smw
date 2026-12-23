@@ -787,9 +787,18 @@ int OwFortStalk(int f, int sx, int sy) {
   return 0;
 }
 
+// A plate has the lamp's channel: it burns under the weight, and a blow does nothing to it.
+static bool Held(int f, int room, const OwFortPart *lamp) {
+  const OwFortRoom *r = &kOwForts[f].room[room - 1];
+  for (int i = r->first; i < r->first + r->count; i++)
+    if (kOwForts[f].parts[i].kind == kFortPlate && kOwForts[f].parts[i].channel == lamp->channel)
+      return true;
+  return false;
+}
+
 bool OwFortToggle(OwForts *s, int f, int room, const OwFortPart *p) {
   OwFortUse *u = Use(s, f, room);
-  if (!u || u->closing || (p->kind != kFortSwitch && p->kind != kFortLamp && !(p->kind == kFortPortrait && p->a)))
+  if (!u || u->closing || (p->kind == kFortLamp && Held(f, room, p)) || (p->kind != kFortSwitch && p->kind != kFortLamp && !(p->kind == kFortPortrait && p->a)))
     return false;
   if (p->kind == kFortLamp)
     u->channels &= ~(1u << p->channel);  // Hit while it burns, it starts over.
