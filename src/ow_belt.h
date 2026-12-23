@@ -30,6 +30,18 @@ static inline int OwBeltHit(OwBelt b, int x, int y) {
   return 0;
 }
 
+// A wheel's notch may arrive as a tenth of a step or, turned fast, as eight. One event moves one slot at most:
+// at once after a pause (a notch), and once a whole step has added up while they stream in (a trackpad).
+static inline int OwWheelStep(float *turned, uint32_t *last, uint32_t now, float y) {
+  if (!y) return 0;
+  bool fresh = now - *last > 30;
+  *last = now;
+  *turned = fresh ? y : *turned + y;
+  if (!fresh && *turned < 1 && *turned > -1) return 0;
+  *turned = 0;
+  return y > 0 ? 1 : -1;
+}
+
 static inline int OwBeltStep(int selected, int steps) {
   return (selected + steps % kOwHotbar + kOwHotbar) % kOwHotbar + 1;
 }

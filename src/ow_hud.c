@@ -1281,7 +1281,7 @@ static void ClockPlate(const Canvas *c, int n) {
   }
 }
 
-static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p, int local);
+static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p);
 static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count, int local);
 static void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count);
 
@@ -1314,7 +1314,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     occupied[used++] = (OwHudRect){x - 24, y - 32, 48, 64};
   }
   for (int p = first; p < first + count && p < 4; p++)
-    OwSelectorDraw(pixels, pitch, width, pixel_scale, p, local);
+    OwSelectorDraw(pixels, pitch, width, pixel_scale, p);
   fixed = used;  // Hearts, belts and banners keep their places, whoever walks behind them.
   for (int p = first; p < first + count && p < 4; p++) {
     int player = OwZonePlayer(p);
@@ -1650,7 +1650,7 @@ static bool SelSolid(int o) {
          !OwLiquid(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8));
 }
 
-static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p, int local) {
+static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) {
   const OwInv *v = &g_ow.inv[p];
   if (v->open || g_ow.dialogue.player[OwZonePlayer(p)].line || !SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9)
     return;  // The inventory screen is open, or the player is bubbled or dying.
@@ -1671,24 +1671,16 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
   bool reachable = OwPlaceTarget(p, &tx, &ty);
   int o = SelTile(tx, ty), item = OwInvSelectedItem(v);
   bool solid = SelSolid(o);
-  const char *reason = NULL;
-  if (!reachable) {
-    int ax, ay;
-    OwAimAnchor((int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos), &ax, &ay);
-    reason = OwInReach(tx - ax, ty - ay) ? "BLOCKED" : "OUT OF REACH";
-  } else if (o < 0 || !OwEditAllowed(p, tx, ty)) reason = "PROTECTED";
-  else if (solid) {
-    int tile = OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
-    if (item == kOwItemBomb) reason = "OCCUPIED";
-    else if (OwMineFrames(tile, item) < 0) reason = tile == kOwBedrock ? "BEDROCK" : "NEED TOOL";
-  } else if (item != kOwItemBomb && item != kOwItemBounceCap && item != kOwItemCloudJar) {
+  bool refused = !reachable || o < 0 || !OwEditAllowed(p, tx, ty);
+  if (!refused && solid) {
+    refused = OwMineFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8), item) < 0;
+  } else if (!refused && item != kOwItemBomb && item != kOwItemBounceCap && item != kOwItemCloudJar) {
     if (!OwItemIsBlock(item)) return;
-    if (OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty)) reason = "NO BUILD";
-    else if (!OwPlaceSupported(tx, ty, item)) reason = "NO SUPPORT";
+    refused = OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty) || !OwPlaceSupported(tx, ty, item);
   }
-  if (reason && !g_ow.acts[p].aimed) return;
+  if (refused && !g_ow.acts[p].aimed) return;
   int cells = 1 << 4, slowest;
-  if (solid && !reason)
+  if (solid && !refused)
     cells = OwMineCells(p, tx, ty, g_ow.mine_left[p] ? g_ow.mine_total[p] * 4 / 3 : 0xffff, &slowest);
   int bottom = 0, middle = 0;
   // The tile's screen position: world pixels minus the layer 1 scroll the frame was drawn with. The NMI copies
@@ -1706,12 +1698,12 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
     if (i == 4) middle = (x0 + x1) / 2;
     bottom = IntMax(bottom, y1);
     occupied[used++] = (OwHudRect){x0, y0, x1 - x0, y1 - y0};
-    if (reason || !solid) {
+    if (refused || !solid) {
       int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
       Fill(&c, cx - 4, cy - 4, 9, 9, Ink);
       for (int d = -3; d <= 3; d++) {
-        Fill(&c, cx + d, cy + (reason ? d : 0), 1, 1, reason ? Rose : Mint);
-        Fill(&c, cx + (reason ? -d : 0), cy + d, 1, 1, reason ? Rose : Mint);
+        Fill(&c, cx + d, cy + (refused ? d : 0), 1, 1, refused ? Rose : Mint);
+        Fill(&c, cx + (refused ? -d : 0), cy + d, 1, 1, refused ? Rose : Mint);
       }
     } else {
       int len = IntMin(5, (x1 - x0) / 2 - 1);
@@ -1726,12 +1718,7 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
       }
     }
   }
-  if (reason && (local < 0 || OwZonePlayer(p) == local)) {
-    int w = Measure(reason) + 10;
-    int x = IntMax(-c.offset, IntMin(256 + c.offset - w, middle - w / 2));
-    for (int d = 0; d < 72; d += 6)
-      if ((bottom + 2 + d < 184 && Label(&c, x, bottom + 2 + d, reason, Rose)) || Label(&c, x, bottom - 32 - d, reason, Rose)) break;
-  } else if (solid && !reason && g_ow.mine_left[p] && g_ow.mine_total[p]) {
+  if (solid && !refused && g_ow.mine_left[p] && g_ow.mine_total[p]) {
     int done = g_ow.mine_total[p] - g_ow.mine_left[p];
     occupied[used++] = (OwHudRect){middle - 13, bottom, 26, 6};
     Fill(&c, middle - 13, bottom, 26, 6, Ink);

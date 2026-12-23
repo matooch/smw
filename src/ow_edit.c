@@ -247,7 +247,7 @@ int OwMineCells(int slot, int tx, int ty, int most, int *slowest) {
     if (i == 4 || !AimSolid(o) || !OwEditAllowed(slot, x, y)) continue;
     uint8_t tile = AimedTile(o);
     int frames = OwMineFrames(tile, item);
-    if (frames < 0 || frames > most || OwCraftedBlock(tile) || !(OwItem(OwMineAs(tile))->dig_groups & tool->fast_groups) ||
+    if (frames < 0 || frames > most || frames > OwItem(OwMineAs(tile))->hardness || OwCraftedBlock(tile) || !(OwItem(OwMineAs(tile))->dig_groups & tool->fast_groups) ||
         OwPlotAt(&g_ow.farm, g_ow.window_x0 + x, g_ow.window_y0 + y)) continue;
     cells |= 1 << i, *slowest = IntMax(*slowest, frames);
   }
@@ -273,8 +273,8 @@ static bool OwMineStart(int player, int tx, int ty) {
   if (frames >= 0) frames = IntMax(frames, slowest);
   if (frames > 2 && g_ow.farm.meals[OwZonePlayer(player)].mining) frames = (frames * 3 + 3) / 4;
   if (frames < 0)
-    return false;  // Undiggable (hardness 0 or the tier is too low).
-  if (tile == kOwTorch) {
+    return false;  // Undiggable (hardness 0).
+  if (tile == kOwTorch && frames <= 2) {  // Not at the end of a sword's swing.
     if (BreakTile(player, tx, ty)) OwInvAdd(&g_ow.inv[player], tile);
     g_ow.mine_left[player] = 0;
     g_ow.dig_cooldown[player] = kOwMineGapFrames;

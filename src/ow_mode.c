@@ -1508,7 +1508,6 @@ void OwPlayerInput(int p) {
   if (kind == kToolBomb)
     g_ow.bombs[p].pending = (a->press & kOwActPlace) != 0;
   if (kind == kToolMelee || kind == kToolThrow) {
-    g_ow.mine_left[p] = 0;
     if ((a->press & kOwActBreak) && !g_ow.swing[p].left) {
       bool down = io_controller_hold1 & 4;  // Ticket 160: only with Down held is a blow meant for a villager at peace.
       const OwNpc *npc = down ? VillagerAt(p, 16) : NULL;
@@ -1517,7 +1516,6 @@ void OwPlayerInput(int p) {
       else
         g_ow.swing[p] = (OwSwing){ .item = selected, .side = OwAimSide(p), .villager = npc ? npc->home + 1 : 0 };
     }
-    a->used |= a->held & kOwActBreak;  // These never mine.
-    a->held &= ~kOwActBreak, a->press &= ~kOwActBreak;
+    a->press &= ~kOwActBreak;  // Held on after the blow, it mines, slowly.
   }
 }

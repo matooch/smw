@@ -166,8 +166,12 @@ int OwDigFrames(uint8_t block, uint8_t selected_item) {
   const OwItemDef *b = OwItem(block), *item = OwItem(selected_item);
   const OwToolDef *tool = &item->tool;
   int pick = tool->dig_kind == kDigPick ? item->tool_tier : 0;
-  if (tool->kind == kToolMelee || tool->kind == kToolThrow || tool->kind == kToolBomb || !b->hardness || b->tool_tier > pick)
+  if (tool->kind == kToolBomb || !b->hardness)
     return -1;
+  // Weapons, and picks too weak for an ore, get there in the end: longer for every tier that is missing.
+  int missing = b->tool_tier > pick ? b->tool_tier - pick : 0;
+  if (missing || tool->kind == kToolMelee || tool->kind == kToolThrow)
+    return b->hardness * kOwHandRockSlow * (1 + missing);
   if (!(tool->fast_groups & b->dig_groups))
     return b->hardness * (b->dig_groups & ROCK ? kOwHandRockSlow : 1);
   // Specialists beat same-tier picks even on soft blocks where picks hit their two-frame floor.

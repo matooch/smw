@@ -965,7 +965,7 @@ static void OwDeviceScript(unsigned tick) {
     {340, kWheel, -1}, {345, kShow}, {350, kKeyDown, SDLK_5}, {351, kKeyUp, SDLK_5}, {355, kShow},      // Slots 2 and 5.
     {360, kKeyDown, SDLK_e}, {362, kKeyUp, SDLK_e}, {370, kClickAt, 72 + 7, 40 + 7}, {375, kShow},      // Takes slot 1.
     {380, kClickAt, 72 + 14 * 2 + 7, 40 + 14 + 3 + 7}, {385, kShow}, {390, kKeyDown, SDLK_c}, {392, kKeyUp, SDLK_c},
-    {400, kClickAt, 128, 26 + 7}, {405, kShow}, {410, kWheel, -2}, {420, kShow},                        // Bench; two rows down.
+    {400, kClickAt, 128, 26 + 7}, {405, kShow}, {410, kWheel, -1}, {414, kWheel, -1}, {420, kShow},                        // Bench; two rows down.
     {430, kKeyDown, SDLK_c}, {432, kKeyUp, SDLK_c}, {440, kShow},
     {450, kKeyDown, SDLK_LSHIFT}, {450, kKeyDown, SDLK_d}, {490, kShow}, {500, kKeyUp, SDLK_d}, {500, kKeyUp, SDLK_LSHIFT},
     {520, kKeyDown, SDLK_SPACE}, {530, kShow}, {532, kKeyUp, SDLK_SPACE},

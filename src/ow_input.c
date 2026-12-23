@@ -111,15 +111,14 @@ void OwInputMouse(const SDL_Event *event, int x, int y) {
     return;
   if (event->type != SDL_MOUSEBUTTONUP) g_on_pad = false;
   if (event->type == SDL_MOUSEWHEEL) {
+    static float turned;
+    static uint32_t last;
 #if SDL_VERSION_ATLEAST(2, 0, 18)
-    static float turned;  // Smooth wheels and trackpads send parts of a step.
-    turned += event->wheel.preciseY;
-    int whole = (int)turned;
-    turned -= whole;
-    g_keys.steps -= whole;
+    float y_step = event->wheel.preciseY;
 #else
-    g_keys.steps -= event->wheel.y;
+    float y_step = event->wheel.y;
 #endif
+    g_keys.steps -= OwWheelStep(&turned, &last, SDL_GetTicks(), y_step);
     return;
   }
   g_mouse = true;

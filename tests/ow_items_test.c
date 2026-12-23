@@ -10,8 +10,11 @@
 static int LegacyFrames(int block, int selected) {
 	const OwItemDef *b = OwItem(block), *item = OwItem(selected);
 	int pick = item->tool.dig_kind == kDigPick ? item->tool_tier : 0;
-	if (!b->hardness || b->tool_tier > pick || item->tool.kind >= kToolMelee)
+	if (!b->hardness || item->tool.kind == kToolBomb)
 		return -1;
+	int missing = b->tool_tier > pick ? b->tool_tier - pick : 0;
+	if (missing || item->tool.kind >= kToolMelee)
+		return b->hardness * kOwHandRockSlow * (1 + missing);
 	const uint64_t soft = 0x1f6;  // 1, 2, 4..8
 	const uint64_t wood = (UINT64_C(1) << 24) | (UINT64_C(1) << kMatStalk) | (UINT64_C(1) << kMatCap) |
 		(UINT64_C(1) << kMatPlank) | (UINT64_C(15) << kMatDoor);
@@ -55,7 +58,7 @@ static void TestThrows(void) {
 	const OwToolDef *boom = &OwItem(kOwItemBoomerang)->tool;
 	CHECK(hammer->kind == kToolThrow && hammer->damage == 2);
 	CHECK(boom->kind == kToolThrow && boom->damage == 1);
-	CHECK(OwDigFrames(kOwDirt, kOwItemHammer) == -1 && OwDigFrames(kOwDirt, kOwItemBoomerang) == -1);
+	CHECK(OwDigFrames(kOwDirt, kOwItemHammer) == 192 && OwDigFrames(kOwDirt, kOwItemBoomerang) == 192);
 	for (int dir = -1; dir <= 1; dir += 2) {
 		OwFlight h = {0, 100, 0, dir, 0}, b = h;
 		for (int i = 1; i <= 24; i++) {
@@ -104,7 +107,7 @@ TEST_MAIN(
 	for (int tier = 1; tier <= 4; tier++) {
 		int id = kOwItemCopperSword + tier - 1;
 		const OwToolDef *sword = &OwItem(id)->tool;
-		CHECK(sword->kind == kToolMelee && OwDigFrames(kOwDirt, id) == -1);
+		CHECK(sword->kind == kToolMelee && OwDigFrames(kOwDirt, id) == 192);  // Three seconds: a fight digs nothing.
 		for (int swing = 0; swing < 2; swing++) {
 			uint16_t hits = 0;
 			CHECK(OwSwingDamage(sword, &hits, 11) == tier);
@@ -156,21 +159,21 @@ TEST_MAIN(
 	}
 	// Unknown ids (the gaps, above the table, 0) are kKindNone rows, never NULL.
 	CHECK(OwItem(0)->kind == kKindNone && OwItemIsBlock(kMatCoal) && OwDigFrames(23, 44) == 5);
-	CHECK(OwDigFrames(31, 50) == -1 && OwDigFrames(31, 51) == 18 && OwDigFrames(31, 75) == 15 && OwItem(kOwItemBomb)->max_stack == 20);
+	CHECK(OwDigFrames(31, 50) == 4320 && OwDigFrames(31, 51) == 18 && OwDigFrames(31, 75) == 15 && OwItem(kOwItemBomb)->max_stack == 20);
 	CHECK(OwItemIsBlock(52) && OwItem(255)->kind == kKindNone);
 	CHECK(OwItem(255) != NULL);
 	// OwDigFrames (ticket 037): -1 when undiggable, otherwise hardness / (1 + pick tier), at least 2.
 	CHECK(OwDigFrames(kOwDirt, 0) == 8);          // Dirt, bare hands.
 	CHECK(OwDigFrames(kOwStone, 48) == 10);       // Stone (20) with a copper pick (tier 1).
-	CHECK(OwDigFrames(kOwItemIronOre, 0) == -1);  // Iron ore (tier 1), bare hands.
+	CHECK(OwDigFrames(kOwItemIronOre, 0) == 1920);  // Iron ore (tier 1), bare hands: 32 seconds.
 	CHECK(OwDigFrames(kOwItemIronOre, 48) == 20);  // Iron ore (40) with a copper pick (tier 1).
 	CHECK(OwDigFrames(kOwBedrock, 0) == -1);      // Bedrock: hardness 0.
 	CHECK(OwDigFrames(kOwBedrock, 51) == -1);
-	CHECK(OwDigFrames(kOwItemGem, 48) == -1);     // Gem (tier 4) with a copper pick.
+	CHECK(OwDigFrames(kOwItemGem, 48) == 7680);   // Gem (tier 4) with a copper pick.
 	CHECK(OwDigFrames(kOwItemGem, 51) == 16);     // Gem (80) with a gold pick (tier 4): 80 / 5.
 	CHECK(OwDigFrames(kOwGrass, 0) == 8 && OwDigFrames(kOwStone, 0) == 480);
 	CHECK(OwDigFrames(kOwStone, kOwItemWoodPick) == 20 && OwDigFrames(kOwStone, 44) == 480);  // The first pick; an axe is no help.
-	CHECK(OwDigFrames(kMatCopper, kOwItemWoodPick) == 30 && OwDigFrames(kOwItemIronOre, kOwItemWoodPick) == -1);
+	CHECK(OwDigFrames(kMatCopper, kOwItemWoodPick) == 30 && OwDigFrames(kOwItemIronOre, kOwItemWoodPick) == 1920);
 	CHECK(OwDigFrames(kOwItemMushroom, 0) == -1);  // Power-up: hardness 0, undiggable.
 	CHECK(OwDigFrames(kOwBench, 0) == 15);
 	CHECK(OwDigFrames(0, 0) == -1);               // Unknown block: kKindNone, hardness 0.

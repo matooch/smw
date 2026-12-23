@@ -47,7 +47,7 @@ static inline int OwSwingDamage(const OwToolDef *tool, uint16_t *hits, int slot)
 }
 
 // Ticket 037: frames to dig `block` with the selected hotbar item `selected_item`, or -1 when it cannot be
-// dug at all (hardness 0, or the block's tool_tier is above the selected pick's tier; bare hands are tier 0).
+// dug at all (hardness 0). Weapons and picks below the block's tool_tier are very slow: iron by hand takes 32 s.
 // Unmatched tools dig at bare-hand speed, which takes many seconds on rock: stone 8, copper 12.
 enum { kOwHandRockSlow = 24 };
 int OwDigFrames(uint8_t block, uint8_t selected_item);
