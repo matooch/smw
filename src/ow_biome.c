@@ -92,7 +92,7 @@ static int BiomeBoundaryWidth(uint64_t seed, int b)
 // seam at x = 0 (the jitter is a pure function of b, negative and positive
 // b alike). One hash per boundary; b is clamped to the bound so the
 // product cannot overflow for any int input.
-static int BiomeBoundaryPos(uint64_t seed, int b)
+int OwRegionStart(uint64_t seed, int b)
 {
 	if (b > kBiomeWalkMax) b = kBiomeWalkMax;
 	if (b < -kBiomeWalkMax) b = -kBiomeWalkMax;
@@ -110,9 +110,9 @@ int OwSurfaceRegion(uint64_t seed, int x)
 	int b = BiomeFloorDiv(x + kBiomeJitter, kBiomeLattice);
 	if (b > kBiomeWalkMax) b = kBiomeWalkMax;
 	if (b < -kBiomeWalkMax) b = -kBiomeWalkMax;
-	while (b < kBiomeWalkMax && BiomeBoundaryPos(seed, b + 1) <= x)
+	while (b < kBiomeWalkMax && OwRegionStart(seed, b + 1) <= x)
 		b++;
-	while (b > -kBiomeWalkMax && BiomeBoundaryPos(seed, b) > x)
+	while (b > -kBiomeWalkMax && OwRegionStart(seed, b) > x)
 		b--;
 	return b;
 }
@@ -132,7 +132,7 @@ static int BiomeBlendAt(uint64_t seed, int x, int *boundary)
 {
 	int k = OwSurfaceRegion(seed, x);
 	int b = k + 1;  // The right boundary of region k.
-	int pos = BiomeBoundaryPos(seed, b);
+	int pos = OwRegionStart(seed, b);
 	int L = BiomeBoundaryWidth(seed, b);
 	if (x >= pos - L && x < pos) {
 		int t = x - (pos - L);  // 0..L-1 from the left edge.

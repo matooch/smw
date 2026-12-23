@@ -53,6 +53,7 @@ typedef enum OwBiomeLayer {
 // The surface family of column x: regions of 300-900 columns along x.
 // Deterministic, unbounded in x, seamless across x = 0.
 OwSurfaceFamily OwSurfaceBiome(uint64_t seed, int x);
+int OwRegionStart(uint64_t seed, int region);
 int OwSurfaceRegion(uint64_t seed, int x);  // The region's index along x: one family per region.
 
 enum { kOwHousePitch = 13 };

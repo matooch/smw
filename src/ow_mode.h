@@ -21,6 +21,7 @@
 #include "ow_refill.h"
 #include "ow_farm.h"
 #include "ow_satchel.h"
+#include "ow_well.h"
 #include "ow_story.h"
 #include "ow_boss.h"
 
@@ -86,6 +87,8 @@ typedef struct OwState {
   OwForts forts;            // Stronghold rooms, keys and lanterns (ticket 082).
   OwSatchels satchels;
   OwFarm farm;
+  OwWells wells;
+  OwWellMenu well_menu[4];
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).
   OwRaider raider[12];
@@ -159,6 +162,9 @@ void OwBoot(void);            // Runs the whole boot-to-level sequence once.
 static inline uint8_t OwMergeMask(uint8_t m) { return g_ow.active ? m & ~0x40 : m; }  // Drops X from the X-into-Y merge.
 // With player p loaded and its io_controller_* set: that player's buttons, screens and talks. Blanks the game's input while a screen is open.
 void OwPlayerInput(int p);
+enum { kWellClick = 16, kWellRows = 6 };
+bool OwWellHere(int x);
+int OwWellList(int origin, int start, int *out, int capacity);
 void OwReturnHome(int player);
 void OwPlayerHurt(int damage);    // Open-world hit (ticket 026): with the hit player loaded, takes damage HP or calls the stock kill.
 void OwRespawn(void);       // Open-world death (ticket 027): with the dying player loaded, puts it back at the spawn point, full HP and invulnerable.

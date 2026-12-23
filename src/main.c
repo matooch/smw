@@ -1410,6 +1410,25 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = OwBeanScript(script == 94);
     return true;
   }
+  if (script == 168) {  // Wake two wells, return, then go back. Player two stays behind.
+    *pad = 0;
+    bool place = tick == 120 || tick == 270 || tick == 310 || tick == 470;
+    bool confirm = tick == 390 || tick == 510;
+    if (g_coop) {
+      if (!CoopLocalPlayer(g_coop)) *pad = place ? kPadPlace : confirm;
+      return true;
+    }
+    // Exercise real input handlers offline. With Wind, click the first village.
+    if (mouse && tick == 390) {
+      ClickAt(50, g_ow.story.beaten & OwStoryBit(4) ? 43 : 27);
+    } else if (place || confirm) {
+      for (int down = 1; down >= 0; down--) {
+        if (tick < 450) PushKey(place ? SDLK_v : SDLK_SPACE, down);
+        else HandleGamepadInput(&g_gamepad[0], place ? kGamepadBtn_L2 : kGamepadBtn_A, down);
+      }
+    }
+    return false;
+  }
   if (script == 54) {  // Seed 1. Till, sow grain, water, compost, sleep, harvest, bake and eat.
     *pad = 0;
     int side = g_coop && CoopLocalPlayer(g_coop) ? -2 : 2;

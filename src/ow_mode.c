@@ -56,7 +56,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm); X(satchels);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm); X(satchels); X(wells); X(well_menu);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -78,7 +78,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm); X(satchels);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm); X(satchels); X(wells); X(well_menu);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -364,6 +364,11 @@ void OwBoot(void) {
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
   OwFortBoot();
+  if (script == 168) {
+    g_ow.spawn_x = OwWellInRegion(g_ow.seed, OwSurfaceRegion(g_ow.seed, 16)) - 1;
+    g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+    g_ow.window_y0 = OwStartY0(g_ow.seed, g_ow.spawn_x);
+  }
   if (script == 54) {  // A level field, a bed and a pot. Both peers use this setup.
     int x = g_ow.spawn_x, y = g_ow.window_y0 + 16;
     for (int i = -6; i <= 6; i++)
@@ -587,6 +592,13 @@ static void Hurt(int damage, bool lava) {
 static void OwReturnBed(int player) {
   int x = g_ow.beds.x[player], floor = g_ow.beds.y[player];
   bool fort = OwFortWarpCell(player, &x, &floor);  // Or to where a stronghold sends them (ticket 082).
+  OwWellMenu *well = &g_ow.well_menu[player];
+  bool travel = well->pending;
+  if (travel) {
+    x = well->target;
+    floor = OwSurface2(g_ow.seed, x);
+    *well = (OwWellMenu){0};
+  }
   bool reload = x < g_ow.window_x0 || x >= g_ow.window_x0 + kOwWindowW ||
                 floor < g_ow.window_y0 + 3 || floor >= g_ow.window_y0 + kOwWindowH - 4;
   if (reload) {
@@ -607,13 +619,13 @@ static void OwReturnBed(int player) {
     InitializeLevelLayer1And2Tilemaps();
   }
   if (OwHurtLog())
-    printf("ow respawn p%d %s at %d,%d\n", player, fort ? "stronghold" : "bed", x, floor), fflush(stdout);
+    printf("ow respawn p%d %s at %d,%d\n", player, travel ? "well" : fort ? "stronghold" : "bed", x, floor), fflush(stdout);
 }
 
 // Keep a nearby death in the current window. A distant home gets its own
 // window between frames, after the zone has separated the returning player.
 void OwReturnHome(int player) {
-  if (g_ow.forts.warp[player].fort || !g_ow.claims.house[player] || (!OwHomeOpen(player) && OwBedOpen(player))) {  // A queued return without a home is to this player's bed.
+  if (g_ow.well_menu[player].pending || g_ow.forts.warp[player].fort || !g_ow.claims.house[player] || (!OwHomeOpen(player) && OwBedOpen(player))) {  // A queued return without a home is to this player's bed.
     OwReturnBed(player);
     return;
   }
@@ -901,6 +913,126 @@ static void OwTakeInput(int p) {
   io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
 }
 
+// A well occupies the two air cells above its foundation. Check the live table
+// too: offline edits may not have reached the store yet.
+static bool OwWellClear(int x) {
+  int y = OwSurface2(g_ow.seed, x);
+  if (!OwWellUnbuilt(&g_ow.edits, x, y) || OwPlotAt(&g_ow.farm, x, y)) return false;
+  for (int j = 0; j <= 2; j++) {
+    int row = y - j - g_ow.window_y0;
+    if ((unsigned)(x - g_ow.window_x0) < kOwWindowW && (unsigned)row < kOwWindowH &&
+        OwTileAt(x, row) != OwGenTile(g_ow.seed, x, y - j)) return false;
+  }
+  return true;
+}
+
+static bool Wind(void) { return (g_ow.story.beaten & OwStoryBit(4)) != 0; }
+
+bool OwWellHere(int x) {
+  return ((Wind() && OwVillageWell(g_ow.seed, x) == x) ||
+          OwWellInRegion(g_ow.seed, OwSurfaceRegion(g_ow.seed, x)) == x) && OwWellClear(x);
+}
+
+// Wilderness wells in discovery order, then villages outward from the source.
+// Stop at the requested page, so unlocking Wind never enumerates the world.
+int OwWellList(int origin, int start, int *out, int capacity) {
+  int n = 0;
+  for (unsigned i = 0; i < g_ow.wells.count; i++) {
+    int x = g_ow.wells.x[i];
+    if (x != origin && OwWellClear(x) && start-- <= 0) {
+      out[n++] = x;
+      if (n == capacity) return n;
+    }
+  }
+  if (!Wind()) return n;
+  int band = origin / 600;
+  // Village centres are 600 columns apart, at offset 300.
+  enum { bands = ((kOwGen2MaxCx + 1) * kOwChunk + 300) / 600 };
+  for (int d = 0; d <= bands + abs(band); d++) {
+    for (int sign = 1; sign >= -1; sign -= 2) {
+      if (!d && sign < 0) continue;
+      int b = band + sign * d;
+      if (b < -bands || b >= bands) continue;
+      int x = OwVillageWell(g_ow.seed, b * 600 + 300);
+      if (x != kWellNone && x != origin && OwWellClear(x) && start-- <= 0) {
+        out[n++] = x;
+        if (n == capacity) return n;
+      }
+    }
+  }
+  return n;
+}
+
+static void WellTravel(int player, int x) {
+  g_ow.well_menu[player] = (OwWellMenu){.pending = 1, .target = x};
+  player_xspeed = player_yspeed = 0;
+  if (g_ow_zones) OwZoneReturnHome(player);
+  else OwReturnHome(player);
+}
+
+static bool WellInput(int p, int player, bool use, int press, int cell, bool confirm, bool back) {
+  OwWellMenu *m = &g_ow.well_menu[player];
+  int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
+  int feet = g_ow.window_y0 * 16 + (int16)player_ypos + 32;
+  // Script 168 skips the long hike to the second sleeping well. Both
+  // awakenings and both return trips use the normal controls.
+  static int script = -1;
+  if (script < 0) script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 168;
+  if (script) {
+    if (g_ow.clock % 100 == 0)
+      printf("well f%u p%d column %d awake %u\n", g_ow.clock, player, col, g_ow.wells.count), fflush(stdout);
+    if (!player && g_ow.clock == 220) {
+      for (int r = 2; r < 100; r++) {
+        int x = OwWellInRegion(g_ow.seed, r);
+        if (x != kWellNone) {
+          WellTravel(player, x);
+          return true;
+        }
+      }
+    }
+  }
+  if (!m->open && !use) return false;
+  if (player_current_state || misc_game_mode != 20 || g_ow.arena || player_carrying_something_flag1) {
+    *m = (OwWellMenu){0};
+    return false;
+  }
+  if (!m->open) {
+    int tx = 0, ty = 0;
+    bool aim = g_ow.acts[p].aimed;
+    if (aim && !OwPlayerTarget(p, &tx, &ty)) return false;
+    for (int i = 0; i < 3; i++) {
+      int x = col + (i == 2 ? -1 : i), y = OwSurface2(g_ow.seed, x);
+      if (abs(feet - y * 16) > 16 || (aim && (tx + g_ow.window_x0 != x ||
+          (unsigned)(y - g_ow.window_y0 - ty - 1) >= 2)) || !OwWellHere(x)) continue;
+      if (OwVillageWell(g_ow.seed, x) != x && !OwWellAwake(&g_ow.wells, x)) {
+        if (OwWellWake(&g_ow.wells, x)) io_sound_ch1 = 4;
+      } else if (!OwWellBlocked(g_ow.bosses, &g_ow.raids, g_ow.clock)) {
+        *m = (OwWellMenu){.open = 1, .origin = x};
+      }
+      return true;
+    }
+    return false;
+  }
+  if (back || OwWellBlocked(g_ow.bosses, &g_ow.raids, g_ow.clock) || abs(col - m->origin) > 1 ||
+      abs(feet - OwSurface2(g_ow.seed, m->origin) * 16) > 16 || !OwWellHere(m->origin)) {
+    *m = (OwWellMenu){0};
+    return true;
+  }
+  int dy = (press >> 2 & 1) - (press >> 3 & 1);
+  // Mouse cells are offsets from the selection (the list can exceed 255).
+  if (cell) dy = cell - kWellClick;
+  if (!dy && !confirm) return true;
+  int index = m->cursor + dy, target;
+  if (index < 0 || !OwWellList(m->origin, index, &target, 1)) return true;
+  m->cursor = index;
+  if (confirm && OwWellHere(target)) {
+    if (getenv("SMW_OW_LOG"))
+      printf("well travel p%d %d -> %d\n", player, m->origin, target), fflush(stdout);
+    WellTravel(player, target);
+  }
+  return true;
+}
+
 // A pointer uses what it is on; without one, the nearest thing beside the player.
 static bool OwAimOn(int p, uint8_t tile) {
   int tx, ty;
@@ -1033,6 +1165,13 @@ void OwPlayerInput(int p) {
     DamagePlayer_Kill();
   if (OwBossInput(p)) {
     player_xspeed = player_yspeed = 0;
+    OwTakeInput(p);
+    return;
+  }
+  if (WellInput(p, player, use && !was && !talk->line && !v->quiet && !g_ow.sleeping[player] &&
+                !g_ow.chests.menu[player].index, press, in->cell, confirm, back)) {
+    player_xspeed = player_yspeed = 0;
+    OwMineCancel(p);
     OwTakeInput(p);
     return;
   }
