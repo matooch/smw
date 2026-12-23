@@ -1,4 +1,6 @@
 <!-- Ticket 157, Codex. Picture links are local, in /private/tmp/ow157-ui-design-pass/ (never committed). Since then Y runs, X opens the bag, and inventory and crafting are tabs (owner, 2026-12-22); those win over the tables below. -->
+
+**Decided 2026-12-23: the owner picked A**, with B's list for recipes. Built by tickets 158a to 158c.
 # Field kit · UI design review 157
 
 **Choose A, the horizontal belt and spatial pack.** Slot 3 stays slot 3 when the bag opens. Eight direct selections, all 32 locations and all five wearables share one mental model. B gives the selected item more room and keeps the lower edge clear but takes away the leading edge of a jump, and sorting moves the target of a swap. Keep B's category list for recipes.

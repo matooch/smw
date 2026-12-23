@@ -1,6 +1,6 @@
 # 172 — The world map
 
-Phase: 6 · Depends on: 145, 168 · Branch: ow/172-world-map (from ow/int-1222) · Status: Codex queue · Owner: Codex
+Phase: 6 · Depends on: 145, 168 · Branch: ow/172-world-map (from ow/int-1222) · Status: accepted, merged · Owner: Codex
 
 The world is huge and the map button (M, D-pad right) does nothing. Design: [UI.md](../UI.md) (the map row in the tables of pages and
 actions), [CONTROLS.md](../CONTROLS.md). Draw it with today's panel, text and focus helpers in `src/ow_hud.c`: the owner hasn't picked

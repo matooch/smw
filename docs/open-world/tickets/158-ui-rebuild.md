@@ -1,6 +1,6 @@
 # 158 — UI pass 2: rebuild today's UI in the new style
 
-Phase: UI · Depends on: 157 (owner approved), 145, 155 · Branch: ow/158-ui-rebuild (from ow/int-1222 then) · Status: waiting · Owner: Codex (Astra)
+Phase: UI · Depends on: 157 (owner approved), 145, 155 · Branch: ow/158-ui-rebuild (from ow/int-1222 then) · Status: split into 158a, 158b and 158c (owner picked A) · Owner: Codex (Astra)
 
 Follow the approved `UI.md`. Don't queue this before the owner has picked a direction.
 

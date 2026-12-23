@@ -204,7 +204,10 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 148 | [Art for stations, furniture and doors](148-station-art.md) | 146, 147, 154 | accepted, merged |
 | 149 | [Art for crops and tilled soil](149-crop-art.md) | 147, 162 | accepted, merged |
 | 157 | [UI pass 1: audit, style, mock-ups of every screen](157-ui-design-pass.md) | 146 | done; owner picks a direction |
-| 158 | [UI pass 2: rebuild today's UI](158-ui-rebuild.md) | 157 approved, 145, 155 | waiting |
+| 158 | [UI pass 2: rebuild today's UI](158-ui-rebuild.md) | 157 approved, 145, 155 | split into a, b, c |
+| 158a | [UI rebuild 1: vitals, belt, selector](158a-ui-belt.md) | 157, 172 | Codex queue |
+| 158b | [UI rebuild 2: pack, crafting, map](158b-ui-pack.md) | 158a | Codex queue |
+| 158c | [UI rebuild 3: chests, trade, smith, dialogue](158c-ui-people.md) | 158b | Codex queue |
 | 159 | [UI pass 3: start screen, pause, settings, rebinding](159-ui-new-screens.md) | 158 | waiting |
 | 160 | [Villagers: personality, relationships, permanent death (R1-R3)](160-villager-lives.md) | 145, 146 | accepted, merged |
 | 161 | [Super Mario Biome as its own app (A1)](161-standalone-app.md) | 143, 145 | accepted, merged |
@@ -218,5 +221,5 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 169 | [Villagers know the story](169-villagers-know-the-story.md) | 160, 166 | accepted, merged |
 | 170 | [Friends fight beside you in raids](170-friends-in-raids.md) | 160, 166 | accepted, merged |
 | 171a | [Raise a Yoshi and ride it](171a-yoshi-raise-and-ride.md) | 160, 162, 163 | Opus running |
-| 172 | [The world map](172-world-map.md) | 145, 168 | Codex queue |
+| 172 | [The world map](172-world-map.md) | 145, 168 | accepted, merged |
 | 150 | [Plants for every biome](150-biome-plants.md) | 144, 147, 162 | accepted, merged |
