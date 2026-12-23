@@ -175,7 +175,7 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 087a | [Stronghold 5, Haunted manor: rooms 1-7](087a-haunted-manor.md) | 086d | accepted, merged |
 | 087b | [Ludwig moves into the Haunted manor](087b-haunted-manor-end.md) | 087a, 084f, 169 | accepted, merged |
 | 087c | [Stronghold 6, Ruined fortress: rooms 1-6](087c-ruined-fortress.md) | 087b | accepted, merged |
-| 087d | [Roy moves into the Ruined fortress](087d-ruined-fortress-end.md) | 087c, 084f | Opus running |
+| 087d | [Roy moves into the Ruined fortress](087d-ruined-fortress-end.md) | 087c, 084f | accepted, merged |
 | 087e | [Stronghold 7, Magma citadel: rooms 1-6](087e-magma-citadel.md) | 087c | Opus running |
 | 086 | Strongholds 2-4 (spore keep, sunken fort, cloud tower) | 085 | content — to write |
 | 087 | Strongholds 5-7 (haunted manor, ruined fortress, magma citadel) | 086 | content — to write |
@@ -217,4 +217,5 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 168 | [Star wells](168-star-wells.md) | 144, 086c | accepted, merged |
 | 169 | [Villagers know the story](169-villagers-know-the-story.md) | 160, 166 | accepted, merged |
 | 170 | [Friends fight beside you in raids](170-friends-in-raids.md) | 160, 166 | Codex queue |
+| 171a | [Raise a Yoshi and ride it](171a-yoshi-raise-and-ride.md) | 160, 162, 163 | Opus running |
 | 150 | [Plants for every biome](150-biome-plants.md) | 144, 147, 162 | Codex queue |

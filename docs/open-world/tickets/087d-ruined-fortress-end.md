@@ -1,6 +1,6 @@
 # 087d — Roy moves into the Ruined fortress
 
-Phase: 7 · Depends on: 087c, 084f · Branch: ow/087d-fortress-end (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 087c, 084f · Branch: ow/087d-fortress-end (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [BOSSES.md](../BOSSES.md) (Roy), [SCRIPT.md](../SCRIPT.md) (guide, key news, Roy), [STRONGHOLDS.md](../STRONGHOLDS.md) 7
 (Stronghold 6), [BALANCE.md](../BALANCE.md) section 6 (wide glove). Pattern: [087b](087b-haunted-manor-end.md).
