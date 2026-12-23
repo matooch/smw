@@ -1,6 +1,6 @@
 # 150 — Plants for every biome
 
-Phase: 6 · Depends on: 144, 147, 162 · Branch: ow/150-biome-plants · Status: Codex queue · Owner: Codex
+Phase: 6 · Depends on: 144, 147, 162 · Branch: ow/150-biome-plants · Status: accepted, merged · Owner: Codex
 
 Design: [BIOME_SHEETS.md](../BIOME_SHEETS.md), the "Plants" row of every biome, [ART.md](../ART.md), `assets/art/STYLE.md`. Study the shading of the
 original plants in the local atlas (read only, never copy pixels). The owner finds the overworld too empty.

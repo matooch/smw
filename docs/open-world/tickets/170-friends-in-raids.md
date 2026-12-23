@@ -1,6 +1,6 @@
 # 170 — Friends fight beside you in raids
 
-Phase: 6 · Depends on: 160, 166 · Branch: ow/170-friends-in-raids · Status: Codex queue · Owner: Codex
+Phase: 6 · Depends on: 160, 166 · Branch: ow/170-friends-in-raids · Status: accepted, merged · Owner: Codex
 
 Design: [RELATIONSHIPS.md](../RELATIONSHIPS.md) sections 1-3 and step R4, [BALANCE.md](../BALANCE.md) (raids, villagers). Raids just became
 harder with the keys (166), and an undefended village was overrun at every number of keys, also at 0. That is too hard at the start.
