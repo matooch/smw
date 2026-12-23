@@ -45,6 +45,12 @@ void OwInputExtent(OwPad *pad) {
 
 static bool g_on_pad;       // Player 1 used a controller last: prompts name its buttons.
 static bool g_screen[kMaxLocalPlayers];  // Local player has a screen open, as of the last frame.
+
+bool OwInputBack(void) {
+  if (!g_screen[0]) return false;
+  g_keys.tap |= kSpin;
+  return true;
+}
 static bool g_row_gap;      // A frame without a direction between two wheel rows, so each is a new press.
 static int g_players = 1;
 

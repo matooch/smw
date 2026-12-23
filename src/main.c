@@ -959,7 +959,7 @@ static void ClickAt(int x, int y) {
 // SMW_OW_GIVE=1, seed 1. Move dirt, split it, quick-move the half,
 // equip the mushroom, make a bench and pin the map through real devices.
 static void PackScript(unsigned tick, bool mouse) {
-  if (tick < 260 || tick > 580) return;
+  if (tick < 260 || tick > 640) return;
   if (mouse) {
     switch (tick) {
     case 260: ClickAt(10, 188); break;
@@ -984,6 +984,9 @@ static void PackScript(unsigned tick, bool mouse) {
     case 520: ClickAt(10, 188); break;
     case 540: ClickAt(64, 45); break;
     case 560: ClickAt(211, 21); break;
+    // Esc closes the map, not the game under it.
+    case 590: case 592: PushKey(SDLK_m, tick == 590); break;
+    case 620: case 622: PushKey(SDLK_ESCAPE, tick == 620); break;
     }
   } else {
     static const int buttons[] = {
@@ -999,9 +1002,9 @@ static void PackScript(unsigned tick, bool mouse) {
   }
   if (tick % 10 == 6) {
     const OwInv *v = &g_ow.inv[0];
-    printf("ow pack %u open %d page %d cursor %d carry %d dirt %d/%d/%d total %d equip %d bench %d map %d pin %d\n",
+    printf("ow pack %u open %d page %d cursor %d carry %d dirt %d/%d/%d total %d equip %d bench %d map %d pin %d menu %d\n",
            tick, v->open, v->page, v->cursor, g_ow.acts[0].pack.amount, v->count[2], v->count[3], v->count[11],
-           OwInvCount(v, kOwDirt), v->equip, OwInvCount(v, kOwBench), g_ow.map.cursor[0].open, g_ow.map.explored.pin_y[0]);
+           OwInvCount(v, kOwDirt), v->equip, OwInvCount(v, kOwBench), g_ow.map.cursor[0].open, g_ow.map.explored.pin_y[0], g_menu.open);
     fflush(stdout);
   }
 }
@@ -1865,7 +1868,11 @@ static bool OwScriptPad(uint32 *pad) {
     if (tick >= 390 && tick <= 450 && tick % 10 == 0) *pad = tick % 20 ? 1 : 0x20;
     if (tick == 470) *pad = 0x100;
     if (tick == 350 || tick == 490) {
-      printf("ow chest t%u open %u records %u first stack %u\n", tick, g_ow.chests.menu[0].index,
+      int units = 0;  // In the chest and all packs: none may appear or go.
+      for (int i = 0; i < kChestSlots; i++) units += g_ow.chests.table.entries[0].count[i];
+      for (int p = 0; p < 4; p++)
+        for (int i = 0; i < kOwSlots; i++) units += g_ow.inv[p].count[i];
+      printf("ow chest t%u units %d open %u records %u first stack %u\n", tick, units, g_ow.chests.menu[0].index,
              g_ow.chests.table.used, g_ow.chests.table.entries[0].count[0]);
       fflush(stdout);
     }
@@ -2619,6 +2626,8 @@ error_reading:;
           continue;
         }
       }
+      if (!was_open && g_ow.active && event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE && OwInputBack())
+        continue;
       if (GameMenuEvent(&g_menu, &info, &event, mouse_x, mouse_y, &action)) {
         menu_dirty |= g_menu.open || was_open;
         if (was_open != g_menu.open)
