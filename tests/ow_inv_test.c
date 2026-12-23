@@ -1,11 +1,8 @@
 #include "test.h"
 #include "ow_craft.h"
-#include "ow_inv.h"
+#include "ow_pack_layout.h"
 #include "ow_items.h"
 #include <string.h>
-
-// Feeds `n` frames of the same held bits.
-static void Hold(OwInv *v, uint8_t lr, int n) { while (n--) OwInvInput(v, lr); }
 
 TEST_MAIN(
 	OwInv v; memset(&v, 0, sizeof(v));
@@ -27,29 +24,6 @@ TEST_MAIN(
 	v.item[9] = 2; v.count[9] = 5;
 	CHECK(OwInvAdd(&v, 2) && v.count[9] == 6 && v.item[8] == 0);
 	CHECK(OwInvAdd(&v, 1) && v.item[8] == 1);
-
-	// Chord timing.
-	memset(&v, 0, sizeof(v));
-	Hold(&v, kOwBtnR, 3); CHECK(v.selected == 0);            // Held: nothing yet.
-	Hold(&v, 0, 1); CHECK(v.selected == 1 && !v.open);       // Lone R moves right on release.
-	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1); CHECK(v.selected == 0);
-	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1); CHECK(v.selected == 7);  // Wraps.
-	// L then R 3 frames later: chord, opens, releases move nothing.
-	Hold(&v, kOwBtnL, 3); Hold(&v, kOwBtnL | kOwBtnR, 2);
-	CHECK(v.open == 1);
-	Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1); CHECK(v.selected == 7 && v.open == 1);  // Chorded: the release moves nothing.
-	// Both on the same frame: toggles closed.
-	Hold(&v, kOwBtnL | kOwBtnR, 1); Hold(&v, 0, 1);
-	CHECK(v.open == 0 && v.selected == 7);
-	// Exactly 4 frames apart still counts; 5 does not.
-	Hold(&v, kOwBtnL, 4); Hold(&v, kOwBtnL | kOwBtnR, 1); CHECK(v.open == 1);
-	Hold(&v, 0, 1);
-	Hold(&v, kOwBtnL, 5); Hold(&v, kOwBtnL | kOwBtnR, 1); CHECK(v.open == 1);  // Unchanged: too late.
-	Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1);                    // L then R released: the page flips twice, net zero.
-	CHECK(v.selected == 7 && v.open == 1 && v.page == 0);
-	// L released before R goes down is two lone presses, not a chord: each flips the page once (two, net zero).
-	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1); Hold(&v, kOwBtnR, 1); Hold(&v, 0, 1);
-	CHECK(v.open == 1 && v.selected == 7 && v.page == 0);
 
 	// Inventory screen: cursor wraps over 8x4; cursor 32 is the equip cell (ticket 030).
 	memset(&v, 0, sizeof(v));
@@ -118,21 +92,9 @@ TEST_MAIN(
 	v.equip = 0; OwInvPick(&v);
 	CHECK(v.hitem == 2 && v.hcount == 5 && v.equip == 0);
 
-	// Ticket 039: the crafting page. A lone L / R release while open flips the page (the hotbar
-	// selection stays put) and returns a held stack first; the recipe cursor wraps; Y crafts.
 	memset(&v, 0, sizeof(v));
-	v.item[0] = 3; v.count[0] = 8;  // 8 stone, 4 dirt: enough for the bench (recipe 0).
+	v.item[0] = 3; v.count[0] = 8;  // 8 stone, 4 dirt for the bench.
 	v.item[1] = 2; v.count[1] = 4;
-	Hold(&v, kOwBtnL, 2); Hold(&v, kOwBtnL | kOwBtnR, 1); Hold(&v, 0, 1);
-	CHECK(v.open == 1 && v.page == 0 && v.selected == 0);
-	Hold(&v, kOwBtnR, 2); Hold(&v, 0, 1);
-	CHECK(v.page == 1 && v.selected == 0);  // A lone R release flipped the page, not the selection.
-	v.cursor = 0; OwInvPick(&v);            // Hold the 8 stone ...
-	CHECK(v.hitem == 3 && v.hcount == 8);
-	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1);   // ... and a lone L release returns it before flipping back.
-	CHECK(v.page == 0 && v.hcount == 0 && v.item[0] == 3 && v.count[0] == 8);
-	Hold(&v, kOwBtnL, 1); Hold(&v, 0, 1);   // One more flip: back on crafting.
-	CHECK(v.page == 1);
 	for (int tier = 0; tier < 5; tier++) {
 		OwInv armor = {0};
 		CHECK(OwInvAdd(&armor, 76 + tier) && OwInvAdd(&armor, 81 + tier));
@@ -162,11 +124,78 @@ TEST_MAIN(
 		w.cursor = 36; OwInvPick(&w); CHECK(w.acc[1] == kOwItemHeavyBoots && !w.hcount);
 		OwInvCursor(&w, 1, 0); CHECK(w.cursor == 32);
 	}
-	// The recipe cursor wraps over the recipe count, both ways.
+	OwPack pack = {0};
+	OwInv half = {0};
+	half.item[0] = 2;
+	half.count[0] = 9;
+	OwPackSplit(&half, &pack, kPackSplit);
+	OwPackPick(&half, &pack);
+	OwPackQuick(&half, &pack);
+	CHECK(!pack.amount && half.count[0] == 5 && half.count[8] == 4);
+	OwHudRect cells[256] = {0};
+	for (int small = 0; small <= 1; small++) {
+		OwHudRect b = OwPackBounds(256, 3, small);
+		for (int i = 0; i < 37; i++) cells[i + 1] = OwPackCell(b, i);
+		for (int i = 1; i <= 37; i++) {
+			OwHudRect r = cells[i];
+			CHECK(OwPackHit(cells, r.x, r.y) == i);
+			CHECK(OwPackHit(cells, r.x + r.w - 1, r.y + r.h - 1) == i);
+			CHECK(!OwPackHit(cells, r.x + r.w, r.y));
+		}
+	}
+	OwInv bag = {0};
+	bag.item[0] = bag.item[9] = 2;
+	bag.count[0] = 9;
+	bag.count[9] = 97;
+	OwPackSplit(&bag, &pack, kPackSplit);
+	CHECK(pack.amount == 4 && bag.count[0] == 9);
+	OwPackPick(&bag, &pack);
+	bag.cursor = 9;
+	OwPackPick(&bag, &pack);
+	CHECK(!pack.amount && bag.count[9] == 99 && bag.count[0] == 7);
+	bag.cursor = 0;
+	bag.count[9] = 98;
+	OwPackQuick(&bag, &pack);
+	CHECK(!bag.item[0] && bag.count[8] == 6 && bag.count[9] == 99);
+	bag.cursor = 8;
+	OwPackPick(&bag, &pack);
+	OwPackCancel(&pack);
+	CHECK(bag.count[8] == 6 && !pack.amount);
+	OwPackPick(&bag, &pack);
+	bag.count[8]--;
+	bag.cursor = 0;
+	OwPackPick(&bag, &pack);
+	CHECK(!bag.item[0] && bag.count[8] == 5 && !pack.amount);
+	bag.item[0] = kOwItemCape;
+	bag.count[0] = 1;
+	OwPackPick(&bag, &pack);
+	bag.cursor = 32;
+	OwPackPick(&bag, &pack);
+	CHECK(!bag.item[0] && bag.equip == kOwItemCape);
+	OwPackPick(&bag, &pack);
+	bag.cursor = 8;
+	OwPackPick(&bag, &pack);
+	CHECK(bag.count[8] == 5 && bag.equip == kOwItemCape && !pack.amount);
+	// Station-local wrapping, six-row pages and remembered focus, including locked rows.
 	OwInvRecipeMove(&v, 1); CHECK(v.rcursor == 1);
-	v.rcursor = (uint8_t)kOwRecipeCount - 1;
-	OwInvRecipeMove(&v, 1); CHECK(v.rcursor == 0);
-	OwInvRecipeMove(&v, -1); CHECK(kOwRecipes[v.rcursor].out == 18);
+	OwInvRecipeMove(&v, kPackRows); CHECK(v.rcursor == 7);
+	OwPackStation(&v, &pack, kStationAnvil);
+	OwInvRecipeMove(&v, 1);
+	OwPackStation(&v, &pack, kStationNone); CHECK(v.rcursor == 7);
+	OwInvRecipeMove(&v, -kPackRows); CHECK(v.rcursor == 1);
+	OwInvRecipeMove(&v, -1); CHECK(v.rcursor == 0);
+	OwInvRecipeMove(&v, -1); CHECK(kOwRecipes[v.rcursor].out == 119);
+	int seen = 0;
+	for (int station = 0; station < kStationCount; station++) {
+		OwPackStation(&v, &pack, station);
+		int first = v.rcursor;
+		do {
+			CHECK(kOwRecipes[v.rcursor].station == station);
+			OwInvRecipeMove(&v, 1);
+			seen++;
+		} while (v.rcursor != first && seen <= kOwRecipeCount);
+	}
+	CHECK(seen == kOwRecipeCount);
 	// Y crafts the recipe under the cursor: the bench needs 8 stone + 4 dirt and no station.
 	for (v.rcursor = 0; kOwRecipes[v.rcursor].out != kOwBench;) v.rcursor++;
 	OwInvCraftPick(&v, 0);
@@ -176,7 +205,7 @@ TEST_MAIN(
 	// The furnace needs a nearby bench.
 	for (int i = 0; i < kOwSlots; i++) { v.item[i] = 0; v.count[i] = 0; }
 	v.item[0] = 3; v.count[0] = 20;  // 20 stone: recipe 1 is the furnace, which needs a bench.
-	v.rcursor = 0; OwInvStationMove(&v, 1); CHECK(kOwRecipes[v.rcursor].out == 25);
+	v.rcursor = 0; OwPackStation(&v, &pack, 1); CHECK(kOwRecipes[v.rcursor].out == 25);
 	OwInvCraftPick(&v, 0);
 	CHECK(!OwInvCount(&v, 25));
 	OwInvCraftPick(&v, 1 << kStationBench);

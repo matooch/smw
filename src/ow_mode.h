@@ -10,6 +10,7 @@
 #include "ow_fort.h"
 #include <stdbool.h>
 #include "ow_inv.h"
+#include "ow_pack.h"
 #include "ow_pad.h"
 #include "ow_raid.h"
 #include "ow_throw.h"
@@ -40,9 +41,11 @@ typedef struct OwJar { int32_t x, y, n; uint32_t until; } OwJar;  // A bridge of
 enum { kOwCarrySlot = 15, kOwCarryThrow = 16, kOwCarryUp = 32, kOwCarryDrop = 64 };
 // One player's open-world buttons this frame (ticket 145), from their OwPad.
 typedef struct OwActs {
+  OwPack pack;
   uint8_t held, press;  // kOwAct* buttons; press is the first frame.
   uint8_t used;         // Buttons a screen, a talk or a tool has taken: ignored until released.
   uint8_t aimed;        // wx, wy is the target; otherwise it is the block in front.
+  uint8_t bed_question; // Pending sleep confirmation, rechecked at the bed.
   int32_t entry_x;
   int16_t entry_y;
   uint8_t room, fort;

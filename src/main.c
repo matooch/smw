@@ -956,6 +956,59 @@ static void ClickAt(int x, int y) {
   PushMouse(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT, x, y);
 }
 
+// SMW_OW_GIVE=1, seed 1. Move dirt, split it, quick-move the half,
+// equip the mushroom, make a bench and pin the map through real devices.
+static void PackScript(unsigned tick, bool mouse) {
+  if (tick < 260 || tick > 640) return;
+  if (mouse) {
+    switch (tick) {
+    case 260: ClickAt(10, 188); break;
+    case 280: PushMouse(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT, 20, 45); break;
+    case 300: PushMouse(SDL_MOUSEMOTION, 0, 64, 45); break;
+    case 310: PushMouse(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT, 64, 45); break;
+    case 320:
+      PushMouse(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT, 64, 45);
+      PushMouse(SDL_MOUSEBUTTONUP, SDL_BUTTON_RIGHT, 64, 45);
+      break;
+    case 330: ClickAt(216, 199); break;
+    case 340: ClickAt(86, 45); break;
+    case 350: ClickAt(195, 199); break;
+    case 400: ClickAt(20, 67); break;
+    case 440: ClickAt(200, 43); break;
+    case 450: ClickAt(107, 21); break;
+    case 470: ClickAt(162, 59); break;
+    case 480: ClickAt(153, 21); break;
+    case 490: ClickAt(156, 199); break;
+    case 500: ClickAt(211, 21); break;
+    // Reopen and close with the half-stack still picked up.
+    case 520: ClickAt(10, 188); break;
+    case 540: ClickAt(64, 45); break;
+    case 560: ClickAt(211, 21); break;
+    // Esc closes the map, not the game under it.
+    case 590: case 592: PushKey(SDLK_m, tick == 590); break;
+    case 620: case 622: PushKey(SDLK_ESCAPE, tick == 620); break;
+    }
+  } else {
+    static const int buttons[] = {
+      kGamepadBtn_X, kGamepadBtn_A, kGamepadBtn_DpadRight, kGamepadBtn_DpadRight, kGamepadBtn_A,
+      kGamepadBtn_X, kGamepadBtn_A, kGamepadBtn_DpadRight, kGamepadBtn_A, kGamepadBtn_Y,
+      kGamepadBtn_DpadLeft, kGamepadBtn_DpadLeft, kGamepadBtn_DpadLeft, kGamepadBtn_DpadDown,
+      kGamepadBtn_A, kGamepadBtn_DpadDown, kGamepadBtn_DpadDown, kGamepadBtn_DpadDown, kGamepadBtn_A,
+      kGamepadBtn_R1, kGamepadBtn_A, kGamepadBtn_R1, kGamepadBtn_A, kGamepadBtn_B
+    };
+    unsigned i = (tick - 260) / 10;
+    if (i < sizeof(buttons) / sizeof(*buttons) && tick % 10 <= 1)
+      HandleGamepadInput(&g_gamepad[0], buttons[i], tick % 10 == 0);
+  }
+  if (tick % 10 == 6) {
+    const OwInv *v = &g_ow.inv[0];
+    printf("ow pack %u open %d page %d cursor %d carry %d dirt %d/%d/%d total %d equip %d bench %d map %d pin %d menu %d\n",
+           tick, v->open, v->page, v->cursor, g_ow.acts[0].pack.amount, v->count[2], v->count[3], v->count[11],
+           OwInvCount(v, kOwDirt), v->equip, OwInvCount(v, kOwBench), g_ow.map.cursor[0].open, g_ow.map.explored.pin_y[0], g_menu.open);
+    fflush(stdout);
+  }
+}
+
 static void OwDeviceScript(unsigned tick) {
   enum { kPoint, kDown, kUp, kClickAt, kKeyDown, kKeyUp, kWheel, kShow };
   // kPoint: a tile from the player's. kClickAt: a picture pixel, left button.
@@ -965,9 +1018,9 @@ static void OwDeviceScript(unsigned tick) {
     {260, kPoint, 7, 2}, {262, kDown, SDL_BUTTON_LEFT}, {295, kUp, SDL_BUTTON_LEFT}, {296, kShow},      // Out of reach.
     {300, kPoint, 0, 4}, {302, kDown, SDL_BUTTON_LEFT}, {335, kUp, SDL_BUTTON_LEFT}, {336, kShow},      // Buried.
     {340, kWheel, -1}, {345, kShow}, {350, kKeyDown, SDLK_5}, {351, kKeyUp, SDLK_5}, {355, kShow},      // Slots 2 and 5.
-    {360, kKeyDown, SDLK_e}, {362, kKeyUp, SDLK_e}, {370, kClickAt, 72 + 7, 40 + 7}, {375, kShow},      // Takes slot 1.
-    {380, kClickAt, 72 + 14 * 2 + 7, 40 + 14 + 3 + 7}, {385, kShow}, {390, kKeyDown, SDLK_c}, {392, kKeyUp, SDLK_c},
-    {400, kClickAt, 128, 26 + 7}, {405, kShow}, {410, kWheel, -1}, {414, kWheel, -1}, {420, kShow},                        // Bench; two rows down.
+    {360, kKeyDown, SDLK_e}, {362, kKeyUp, SDLK_e}, {370, kClickAt, 20, 45}, {375, kShow},      // Takes slot 1.
+    {380, kClickAt, 64, 67}, {385, kShow}, {390, kKeyDown, SDLK_c}, {392, kKeyUp, SDLK_c},
+    {400, kClickAt, 160, 61}, {405, kShow}, {410, kWheel, -1}, {414, kWheel, -1}, {420, kShow},                        // Bench; two rows down.
     {430, kKeyDown, SDLK_c}, {432, kKeyUp, SDLK_c}, {440, kShow},
     {450, kKeyDown, SDLK_LSHIFT}, {450, kKeyDown, SDLK_d}, {490, kShow}, {500, kKeyUp, SDLK_d}, {500, kKeyUp, SDLK_LSHIFT},
     {520, kKeyDown, SDLK_SPACE}, {530, kShow}, {532, kKeyUp, SDLK_SPACE},
@@ -1590,8 +1643,9 @@ static uint32 OwGateScript(int script) {
     if (!since || t - since > 100) return 0;
     if (t - since == 95)
       printf("ow light script f%u p%d wears it again: %d\n", g_ow.clock, player, OwWears(&g_ow.inv[slot], kOwItemLastLight)), fflush(stdout);
-    if (t - since == 40 || t - since == 60) g_script_aim.cell = kOwSlots + 4;
-    return t - since == 20 || t - since == 80 ? kPadInv : t - since == 40 || t - since == 60 ? kPadBreak : 0;
+    bool click = t - since >= 40 && t - since <= 70 && (t - since) % 10 == 0;  // Off into the last slot, and back.
+    if (click) g_script_aim.cell = t - since == 40 || t - since == 70 ? kOwSlots + 4 : kOwSlots;
+    return t - since == 20 || t - since == 80 ? kPadInv : click ? kPadBreak : 0;
   }
   uint32 pad = 0;
   const OwFortMan *m = &g_ow.forts.man[player];
@@ -1618,7 +1672,7 @@ static uint32 OwGateScript(int script) {
 }
 
 // SMW_OW_SCRIPT=29: hold aims from SMW_OW_AIM; 30: synthetic mouse, wheel and keys; 31, 32: carry and throw with keys or
-//   with controller 1; 33: bridge a gap. SMW_OW_MOUSE=1: scripts 18 (shop) and 27 (chest) click their lists.
+//   with controller 1; 33: bridge a gap. SMW_OW_MOUSE=1: scripts 18 (shop), 27 (chest) and 187 (pipes) click their lists.
 static bool OwScriptPad(uint32 *pad) {
   static int script = -1;
   if (script < 0)
@@ -1631,6 +1685,10 @@ static bool OwScriptPad(uint32 *pad) {
     return OwBossScript(script, pad);
   if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83) || (script >= 100 && script <= 106) || script == 140 || (script >= 160 && script <= 166))  // SMW_OW_ARENA; see OwArenaScript.
     return OwArenaScript(script, tick, pad);
+  if (script == 158 || script == 159) {
+    PackScript(tick, script == 159);
+    return false;
+  }
   if (script == 185) {  // Map, pan east, pin, zoom twice, close and continue walking.
     unsigned t = tick % 900;
     *pad = t == 320 || t == 510 ? kPadMap : t >= 335 && t < 353 ? 0x80 :
@@ -1675,6 +1733,11 @@ static bool OwScriptPad(uint32 *pad) {
     if (tick >= 200 && tick < 390) *pad = (goal > x + 2 ? 0x80 : goal < x - 2 ? 0x40 : 0) | (tick < 240);
     if (tick == 400 || tick == 700 || tick == 740 || tick == 1000 || tick == 1030) *pad = 0x20;  // In, in, one down the list, in.
     if (tick == 460 || tick == 780 || tick == 1060) *pad = 1;
+    if (mouse && tick >= 420 && tick < 1200) {  // The same trips by a click on the row.
+      if (tick == 740 || tick == 1030 || *pad == 1) *pad = 0;
+      if (tick == 460 || tick == 780 || tick == 1060) ClickAt(60, tick == 780 ? 55 : 37);
+      if (!*pad && tick % 50) return false;
+    }
     if (tick >= 1250 && tick < 1800) *pad = kPadBreak, OwPadAim(&g_script_aim, 0, 1, 0, 0);
     if (tick % 50 == 0)
       printf("ow pipes t%u: at %d,%d air %d menu %d pipes %u held %d\n", tick, (x + 8) >> 4, g_ow.window_y0 + (((int16)player_ypos + 32) >> 4), player_in_air_flag,
@@ -1688,7 +1751,7 @@ static bool OwScriptPad(uint32 *pad) {
     else if (tick >= 150 && tick < 270) *pad = 0x80;
     else if (script == 180) *pad = tick >= 300 && tick < 320 ? 1 : tick >= 380 && tick < 420 ? 0x20 : tick >= 430 && tick < 640 ? 0x80 : tick >= 700 && tick < 1000 ? 0x40 : 0;
     else if (tick == 330 || tick == 370) *pad = kPadInv;
-    else if (tick == 350) *pad = kPadBreak, g_script_aim.cell = kOwSlots + 4;
+    else if (tick == 350 || tick == 360) *pad = kPadBreak, g_script_aim.cell = tick == 350 ? kOwSlots + 4 : kOwSlots;  // Into the last slot.
     else if (tick > 390 && script == 181) *pad = 0x80;
     const int16 *px = (int16 *)&player_xpos, *py = (int16 *)&player_ypos;
     if (tick % 20 == 0) printf("ow pool t%u: %d,%d hp %d air %d rides %d held %d acc %d state %d\n", tick, *px, *py, g_ow.hp[0].hp, player_in_air_flag, player_riding_yoshi_flag, g_ow.inv[0].hitem, g_ow.inv[0].acc[0], player_current_state), fflush(stdout);
@@ -1720,7 +1783,7 @@ static bool OwScriptPad(uint32 *pad) {
     }
     // Exercise real input handlers offline. With Wind, click the first village.
     if (mouse && tick == 390) {
-      ClickAt(50, g_ow.story.beaten & OwStoryBit(4) ? 43 : 27);
+      ClickAt(50, g_ow.story.beaten & OwStoryBit(4) ? 54 : 36);
     } else if (place || confirm) {
       for (int down = 1; down >= 0; down--) {
         if (tick < 450) PushKey(place ? SDLK_v : SDLK_SPACE, down);
@@ -1737,6 +1800,7 @@ static bool OwScriptPad(uint32 *pad) {
       *pad = (tick / 100 - 1) * kPadSlot | kPadPlace;
     }
     if (tick == 600) *pad = kPadPlace;
+    if (tick == 620) *pad = 1;  // Confirm sleep.
     if (tick == 700) {
       OwPadAim(&g_script_aim, side, 1, 0, 0);
       *pad = kPadSlot | kPadPlace;
@@ -1804,19 +1868,23 @@ static bool OwScriptPad(uint32 *pad) {
     if (tick >= 390 && tick <= 450 && tick % 10 == 0) *pad = tick % 20 ? 1 : 0x20;
     if (tick == 470) *pad = 0x100;
     if (tick == 350 || tick == 490) {
-      printf("ow chest t%u open %u records %u first stack %u\n", tick, g_ow.chests.menu[0].index,
+      int units = 0;  // In the chest and all packs: none may appear or go.
+      for (int i = 0; i < kChestSlots; i++) units += g_ow.chests.table.entries[0].count[i];
+      for (int p = 0; p < 4; p++)
+        for (int i = 0; i < kOwSlots; i++) units += g_ow.inv[p].count[i];
+      printf("ow chest t%u units %d open %u records %u first stack %u\n", tick, units, g_ow.chests.menu[0].index,
              g_ow.chests.table.used, g_ow.chests.table.entries[0].count[0]);
       fflush(stdout);
     }
-    if (tick == 490 && !mouse) {
+    if (tick == 490 && !mouse && (!g_coop || !CoopLocalPlayer(g_coop))) {
       OwSaveWrite();
       printf("ow chest reload empty: %s\n", !g_ow.chests.menu[0].index && OwCheckChestSave() ? "ok" : "FAILED");
       fflush(stdout);
     }
-    if (mouse && tick >= 390) {  // Take the second row, put it back from the first inventory row, close with E.
-      if (tick == 400) ClickAt(60, 6 + 14 + 16 + 7);
-      if (tick == 420) ClickAt(180, 6 + 14 + 7);
-      if (tick == 440 || tick == 442) PushKey(SDLK_e, tick == 440);
+    if (mouse && tick >= 390) {  // Take the second row, put it back from the first inventory row, click Close.
+      if (tick == 400) ClickAt(60, 54);
+      if (tick == 420) ClickAt(180, 36);
+      if (tick == 440) ClickAt(200, 202);
       if (tick % 20 == 10 && tick < 460)
         printf("ow chest t%u open %u side %u row %u, chest row 2 %dx%d, slot 1 %dx%d\n", tick, g_ow.chests.menu[0].index, g_ow.chests.menu[0].side,
                g_ow.chests.menu[0].row, g_ow.chests.table.entries[0].item[1], g_ow.chests.table.entries[0].count[1], g_ow.inv[0].item[0], g_ow.inv[0].count[0]), fflush(stdout);
@@ -1907,6 +1975,8 @@ static bool OwScriptPad(uint32 *pad) {
       } else if (tick - utick > 700) {
         exit(0);  // Stayed on for the self-check (frame 300 plus its 60 replay frames); done.
       }
+    } else if (tick - utick == 20) {
+      *pad = 1;  // Confirm sleep.
     } else if (tick - utick > 600) {
       printf("ow sleep t%u: FAIL using the bed did not skip the night (clock %u, sleeping %d)\n", tick,
              g_ow.clock, g_ow.sleeping[0]);
@@ -1924,6 +1994,12 @@ static bool OwScriptPad(uint32 *pad) {
     if (tick >= 100 && tick < 400 && g_ow.town.count > target) {
       int dx = (g_ow.town.left - g_ow.window_x0) * 16 + g_ow.town.actors[target].x - x;
       *pad = talk->line ? 0x80 : dx > 12 ? 0x80 : dx < -12 ? 0x40 : tick % 4 == 0 ? kPadPlace : 0;
+      if (script == 18 && *pad == kPadPlace) {
+        // Aim at the trader above the chest in the first house.
+        int cx, cy;
+        OwAimAnchor(x, y, &cx, &cy);
+        OwPadAim(&g_script_aim, OwTileOf(x + dx + 8), g_ow.town.floor - g_ow.window_y0 - 2, cx, cy);
+      }
     }
     if (script == 26) {
       if (tick == 410 || tick == 450 || tick == 680 || tick == 780) *pad = 1;
@@ -1933,10 +2009,11 @@ static bool OwScriptPad(uint32 *pad) {
                g_ow.inv[0].item[0], g_ow.inv[0].count[1]), fflush(stdout);
       return true;
     }
-    if (script == 18 && mouse && tick >= 500) {  // Buy the second row, sell it again, close with E.
-      if (tick == 550) ClickAt(60, 6 + 14 + 16 + 7);
-      if (tick == 680) ClickAt(180, 6 + 14 + 7);
-      if (tick == 740 || tick == 742) PushKey(SDLK_e, tick == 740);
+    if (script == 18 && mouse && tick >= 500) {  // Buy the second row, sell it again, click Close.
+      if (tick == 550) ClickAt(60, 54);
+      if (tick == 560 || tick == 680) ClickAt(60, 202);
+      if (tick == 600) ClickAt(90, 18);
+      if (tick == 740) ClickAt(200, 202);
       if (tick % 60 == 0)
         printf("ow trade t%u: line %u cursor %u coins %u slot0 %u x%u\n", tick, talk->line, talk->cursor, g_ow.coins[0],
                g_ow.inv[0].item[0], g_ow.inv[0].count[0]), fflush(stdout);
@@ -2541,9 +2618,15 @@ error_reading:;
       if (g_ow.active && !was_open && event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_START)
         event.cbutton.button = SDL_CONTROLLER_BUTTON_GUIDE;  // The Menu button opens the menu, like Esc.
       int mouse_x = -1, mouse_y = -1;
-      if (was_open && event.type == SDL_MOUSEBUTTONDOWN)
+      if ((was_open || g_ow.active) && event.type == SDL_MOUSEBUTTONDOWN) {
         MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
-      if (!was_open && g_ow.active && event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE && OwInputMapBack())
+        if (!was_open && event.button.button == SDL_BUTTON_LEFT && OwHudMenuHit(mouse_x, mouse_y)) {
+          g_menu.open = menu_dirty = true;
+          ClearInputState();
+          continue;
+        }
+      }
+      if (!was_open && g_ow.active && event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE && OwInputBack())
         continue;
       if (GameMenuEvent(&g_menu, &info, &event, mouse_x, mouse_y, &action)) {
         menu_dirty |= g_menu.open || was_open;

@@ -11,7 +11,8 @@
 #endif
 
 enum { kDisplay, kControls, kPlay, kOnline, kAbout, kTabCount };
-enum { kRowStart = 44, kRowHeight = 13 };
+enum { kRowStart = 44 };
+static int RowPitch(const GameMenu *m) { return m->tab == kControls ? 13 : 18; }
 static const char *const kTabs[] = {"Display", "Input", "Play", "Co-op", "About"};
 static const char *const kButtons[] = {
   "Up", "Down", "Left", "Right", "Select", "Start", "A", "B", "X", "Y", "L", "R",
@@ -328,10 +329,13 @@ bool GameMenuEvent(GameMenu *m, const GameMenuInfo *info, const SDL_Event *event
       *action = Select(m, info, key == SDLK_LEFT ? -1 : 1, key == SDLK_RETURN || key == SDLK_KP_ENTER);
     } else if (event->type == SDL_MOUSEBUTTONDOWN && event->button.button == SDL_BUTTON_LEFT &&
                mouse_x >= 10 && mouse_x < 246) {
-      if (mouse_y >= 26 && mouse_y < 40) {
+      if (mouse_y >= 10 && mouse_y < 24 && mouse_x >= 162) {
+        GameMenuClose(m);
+      } else if (mouse_y >= 26 && mouse_y < 40 && (mouse_x - 10) % 48 < 46) {
         SetTab(m, (mouse_x - 10) / 48);
-      } else if (mouse_y >= kRowStart && mouse_y < kRowStart + rows * kRowHeight) {
-        m->row = (mouse_y - kRowStart) / kRowHeight;
+      } else if (mouse_y >= kRowStart && mouse_y < kRowStart + rows * RowPitch(m) &&
+                 (mouse_y - kRowStart) % RowPitch(m) < RowPitch(m) - 1) {
+        m->row = (mouse_y - kRowStart) / RowPitch(m);
         *action = Select(m, info, 1, true);
       }
     }
@@ -342,22 +346,7 @@ bool GameMenuEvent(GameMenu *m, const GameMenuInfo *info, const SDL_Event *event
          event->type == SDL_CONTROLLERBUTTONUP || event->type == SDL_CONTROLLERAXISMOTION;
 }
 
-typedef struct MenuCanvas {
-  uint8 *pixels;
-  int pitch, scale, offset;
-} MenuCanvas;
-
-static void Fill(MenuCanvas *c, int x, int y, int w, int h, uint32 color) {
-  x = (x + c->offset) * c->scale;
-  y *= c->scale;
-  w *= c->scale;
-  h *= c->scale;
-  for (int row = 0; row < h; row++) {
-    uint32 *out = (uint32 *)(c->pixels + (y + row) * c->pitch) + x;
-    for (int col = 0; col < w; col++)
-      out[col] = color;
-  }
-}
+#include "ui_canvas.h"
 
 static const uint8 *Glyph(unsigned char ch) {
   static const uint8 upper[][5] = {
@@ -403,16 +392,6 @@ static const uint8 *Glyph(unsigned char ch) {
 }
 
 const uint8 *GameMenuGlyph(unsigned char ch) { return Glyph(ch); }  // For the open-world HUD.
-
-static void Text(MenuCanvas *c, int x, int y, const char *text, int count, int scale, uint32 color) {
-  for (; *text && count > 0; --count, ++text, x += 6 * scale) {
-    const uint8 *glyph = Glyph((unsigned char)*text);
-    for (int col = 0; col < 5; col++)
-      for (int row = 0; row < 7; row++)
-        if (glyph[col] & (1 << row))
-          Fill(c, x + col * scale, y + row * scale, scale, scale, color);
-  }
-}
 
 static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row, char *buf, size_t size) {
   switch (m->tab) {
@@ -480,45 +459,45 @@ static const char *RowLabel(const GameMenu *m, const GameMenuInfo *info, int row
 
 void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
                   int pitch, int width, int pixel_scale) {
-  MenuCanvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
-  const uint32 panel = 0xff111c2b, tab = 0xff1f2e42, focus = 0xff334761;
-  const uint32 primary = 0xfff3ebd9, muted = 0xffa7b6ca, highlight = 0xffffcc73;
-  Fill(&c, 8, 7, 240, 210, panel);
-  Fill(&c, 8, 7, 240, 2, highlight);
-  Text(&c, 15, 13, "Game menu", 16, 1, primary);
-  Text(&c, 175, 13, "Esc back", 12, 1, muted);
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  Plate(&c, 4, 5, 248, 214, false);
+  UiText(&c, 12, 14, info->online ? "MENU / ONLINE" : "MENU", 22, 1, Gold);
+  Fill(&c, 162, 10, 84, 14, Ink);
+  UiText(&c, 168, 14, "ESC / RESUME", 12, 1, Mint);
   for (int i = 0; i < kTabCount; i++) {
     int x = 10 + i * 48;
-    Fill(&c, x, 26, 46, 14, m->tab == i ? focus : tab);
-    Text(&c, x + 2, 30, kTabs[i], 7, 1, m->tab == i ? highlight : primary);
+    Fill(&c, x, 26, 46, 14, Ink);
+    if (m->tab == i) Fill(&c, x, 38, 46, 2, Gold);
+    UiText(&c, x + 2, 30, kTabs[i], 7, 1, m->tab == i ? Gold : Milk);
   }
   for (int row = 0; row < RowCount(m, info); row++) {
-    int y = kRowStart + row * kRowHeight;
+    int y = kRowStart + row * RowPitch(m);
     bool chosen = row == m->row;
-    if (chosen)
-      Fill(&c, 12, y, 232, kRowHeight - 1, focus);
-    Text(&c, 17, y + 3, RowLabel(m, info, row), 19, 1, chosen ? highlight : primary);
+    Fill(&c, 10, y, 236, RowPitch(m) - 1, chosen ? Gold : Ink);
+    y += (RowPitch(m) - 13) / 2;
+    if (chosen) UiText(&c, 12, y + 3, ">", 1, 1, Ink);
+    UiText(&c, 21, y + 3, RowLabel(m, info, row), 19, 1, chosen ? Ink : Milk);
     char value_buf[32];
     const char *value = RowValue(m, info, row, value_buf, sizeof(value_buf));
-    int x = m->tab == kOnline && !info->online ? 75 : m->tab == kControls ? 65 : 122;
+    int x = m->tab == kOnline && !info->online ? 84 : m->tab == kControls ? 65 : 122;
     int max_chars = (m->tab == kControls && m->edit != row ? 175 : 241) - x;
     max_chars /= 6;
     if (m->tab == kControls && m->edit != row)
-      Text(&c, 181, y + 3, PadName(PadBinding(m, row)), 10, 1, chosen ? primary : muted);
+      UiText(&c, 181, y + 3, PadName(PadBinding(m, row)), 10, 1, chosen ? Ink : Fog);
     size_t len = strlen(value);
     if (m->tab == kOnline && !info->online && m->edit == row && len > (size_t)max_chars)
       value += len - max_chars;
-    Text(&c, x, y + 3, value, max_chars, 1, chosen ? primary : muted);
+    UiText(&c, x, y + 3, value, max_chars, 1, chosen ? Ink : Fog);
   }
   if (m->tab == kAbout) {
     char value[40];
-    Text(&c, 17, 49, "Build " SMW_BUILD_VERSION, 37, 1, primary);
+    UiText(&c, 17, 49, "Build " SMW_BUILD_VERSION, 37, 1, Milk);
     snprintf(value, sizeof(value), "Co-op protocol %u", info->protocol);
-    Text(&c, 17, 66, value, 37, 1, muted);
+    UiText(&c, 17, 66, value, 37, 1, Fog);
   } else if (m->tab == kPlay && info->online && info->saved_frame) {
     char value[40];
     snprintf(value, sizeof(value), "Saved frame %u / turn %u", info->saved_frame, info->saved_turn);
-    Text(&c, 17, 77, value, 37, 1, muted);
+    UiText(&c, 17, 88, value, 37, 1, Fog);
   }
   bool completed = m->tab == kPlay && m->checkpoint_waiting && info->saved_frame > m->checkpoint_after;
   const char *hint = completed ? "Checkpoint saved to both players" : m->notice[0] ? m->notice : m->edit >= 0 ?
@@ -526,16 +505,16 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
       m->tab == kDisplay ? "Native view with level background" :
       m->tab == kControls ? "Keyboard and pad / Enter to change" :
       "Tab pages / Arrows / Enter select";
-  Text(&c, 15, 207, hint, 38, 1, m->notice[0] ? highlight : muted);
+  UiText(&c, 14, 206, hint, 38, 1, m->notice[0] ? Gold : Fog);
 }
 
 void GameMenuDrawPauseHint(uint8 *pixels, int pitch, int width, int pixel_scale, bool can_leave) {
-  MenuCanvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   static const char *const kHints[3][2] = {{"Start", " to play"}, {"Select", " to leave level"}, {"X", " to open menu"}};
   // One line when Select can't leave the level; otherwise Start and Select, then X below.
   int lines = can_leave ? 2 : 1, top = 224 - 4 - lines * 10;
-  Fill(&c, 0, top, 256, 224 - top, 0xff111c2b);
-  Fill(&c, 0, top, 256, 1, 0xffffcc73);
+  Fill(&c, 0, top, 256, 224 - top, Plum);
+  Fill(&c, 0, top, 256, 1, Gold);
   for (int line = 0; line < lines; line++) {
     int first = line == 0 ? 0 : 2, last = can_leave ? (line == 0 ? 1 : 2) : 2, chars = 0;
     for (int i = first; i <= last; i++)
@@ -547,9 +526,9 @@ void GameMenuDrawPauseHint(uint8 *pixels, int pitch, int width, int pixel_scale,
         continue;
       if (x != (256 - chars * 6) / 2)
         x += 3 * 6;
-      Text(&c, x, y, kHints[i][0], 16, 1, 0xffffcc73);
+      UiText(&c, x, y, kHints[i][0], 16, 1, Gold);
       x += 6 * (int)strlen(kHints[i][0]);
-      Text(&c, x, y, kHints[i][1], 32, 1, 0xfff3ebd9);
+      UiText(&c, x, y, kHints[i][1], 32, 1, Milk);
       x += 6 * (int)strlen(kHints[i][1]);
     }
   }
@@ -557,7 +536,7 @@ void GameMenuDrawPauseHint(uint8 *pixels, int pitch, int width, int pixel_scale,
 
 // The online lobby: each player's place, filled as they join. The game starts by itself when all are in.
 void GameMenuDrawLobby(uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby) {
-  MenuCanvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   int joined = 0;
   for (int p = 0; p < 4; p++)
     joined += lobby->joined >> p & 1;
@@ -566,34 +545,34 @@ void GameMenuDrawLobby(uint8 *pixels, int pitch, int width, int pixel_scale, con
   Fill(&c, 24, top, 208, 1, 0xffffcc73);
   Fill(&c, 24, top + h - 1, 208, 1, 0xffffcc73);
   const char *title = lobby->host ? "HOSTING ONLINE GAME" : "ONLINE GAME";
-  Text(&c, 128 - 3 * (int)strlen(title), top + 8, title, 32, 1, 0xffffcc73);
+  UiText(&c, 128 - 3 * (int)strlen(title), top + 8, title, 32, 1, 0xffffcc73);
   char line[40];
   if (lobby->starting)
     snprintf(line, sizeof(line), "STARTING...");
   else
     snprintf(line, sizeof(line), "WAITING FOR PLAYERS %d/%d", joined, lobby->players);
-  Text(&c, 128 - 3 * (int)strlen(line), top + 20, line, 40, 1, 0xfff3ebd9);
+  UiText(&c, 128 - 3 * (int)strlen(line), top + 20, line, 40, 1, 0xfff3ebd9);
   for (int p = 0; p < lobby->players; p++) {
     int y = top + 36 + 12 * p;
     bool in = lobby->joined >> p & 1;
     snprintf(line, sizeof(line), "P%d %s", p + 1, lobby->names[p]);
-    Text(&c, 40, y, line, 20, 1, in ? 0xfff3ebd9 : 0xff7d8590);
+    UiText(&c, 40, y, line, 20, 1, in ? 0xfff3ebd9 : 0xff7d8590);
     const char *state = !in ? "WAITING" : p == lobby->local_player ? "YOU" : "READY";
-    Text(&c, 216 - 6 * (int)strlen(state), y, state, 10, 1, p == lobby->local_player ? 0xffffcc73 : in ? 0xff8fd18a : 0xff7d8590);
+    UiText(&c, 216 - 6 * (int)strlen(state), y, state, 10, 1, p == lobby->local_player ? 0xffffcc73 : in ? 0xff8fd18a : 0xff7d8590);
   }
   static const char kLeave[] = " TO LEAVE";
   int x = 128 - 3 * (int)(1 + strlen(kLeave));
-  Text(&c, x, top + h - 12, "B", 1, 1, 0xffffcc73);
-  Text(&c, x + 6, top + h - 12, kLeave, 20, 1, 0xff7d8590);
+  UiText(&c, x, top + h - 12, "B", 1, 1, 0xffffcc73);
+  UiText(&c, x + 6, top + h - 12, kLeave, 20, 1, 0xff7d8590);
 }
 
 void GameMenuDrawJoinHint(uint8 *pixels, int pitch, int width, int pixel_scale, const char *host) {
-  MenuCanvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   char text[48];
   snprintf(text, sizeof(text), " to join %.32s", host);
   int top = 224 - 14, x = (256 - 6 * (1 + (int)strlen(text))) / 2;
   Fill(&c, 0, top, 256, 14, 0xff111c2b);
   Fill(&c, 0, top, 256, 1, 0xffffcc73);
-  Text(&c, x, top + 4, "X", 1, 1, 0xffffcc73);
-  Text(&c, x + 6, top + 4, text, 42, 1, 0xfff3ebd9);
+  UiText(&c, x, top + 4, "X", 1, 1, 0xffffcc73);
+  UiText(&c, x + 6, top + 4, text, 42, 1, 0xfff3ebd9);
 }

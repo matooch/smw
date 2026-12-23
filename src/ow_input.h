@@ -18,7 +18,8 @@ void OwInputClear(void);
 bool OwInputOnPad(void);  // Drawing only: name controller buttons, not keys.
 bool OwPromptOnPad(int player);
 void OwInputExtent(OwPad *pad);
-bool OwInputMapBack(void);
+bool OwInputBack(void);  // Esc: closes the first player's screen. False without one.
+int OwInputHover(void);
 bool OwInputZoom(void);  // True once for each press of the zoom button.
 
 // Local player `local` of `players` on this machine, who is player `player` in the game. Only reads, so it can run again

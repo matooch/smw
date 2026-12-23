@@ -12,9 +12,9 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
 
 // Ticket 145, for the mouse, as the last frame was drawn: the picture's width, and the row or slot of the local player's
 // open screen at picture position (x, y): its number + 1 as OwPlayerInput reads OwPad.cell, or 0.
+int OwHudMenuHit(int x, int y);
 int OwHudWidth(void);
 int OwHudClick(int x, int y);  // Script pad bits for the field controls, zero outside.
-enum { kOwCellTab = 250 };  // Cells from here are the inventory screen's tabs.
 int OwHudCell(int x, int y);
 
 // Inventory screen (ticket 017) of player p, if open. Display only.

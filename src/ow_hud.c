@@ -9,7 +9,7 @@
 #include "ow_edit.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
-#include "ow_belt.h"
+#include "ow_people.h"
 #include "ow_arena.h"
 #include "ow_folk_game.h"
 #include "ow_fort_game.h"
@@ -32,73 +32,27 @@
 #include "smw_rtl.h"
 #include "variables.h"
 
-const uint8_t *GameMenuGlyph(unsigned char ch);  // game_menu.c: 5 columns, bit n = row n.
-
 #include "assets/art/items.inc"
 
-enum { kCell = 16, kBarW = kOwHotbar * kCell };
-// A world canvas (width set) takes positions on the native screen and follows the zoom, clipped to the picture.
-typedef struct Canvas { uint8_t *pixels; int pitch, scale, offset, width, zoom_q8; } Canvas;
+#include "ui_canvas.h"
 
+enum { kCell = 16 };
 static Canvas WorldCanvas(uint8_t *pixels, int pitch, int width, int scale) {
   return (Canvas){pixels, pitch, scale, (width - 256) / 2, width, SmwLocalCoopZoomQ8()};
 }
 
-// A native position from the middle of the picture to output pixels.
-static int Zoomed(const Canvas *c, int from_middle, int size) {
-  int64_t d = 224 * 256, n = d + 2 * c->zoom_q8;
-  int64_t v = 2 * from_middle * d * c->scale + size * n * c->scale;
-  return v < 0 ? 0 : (int)(v / (2 * n));
-}
-
-static void Fill(const Canvas *c, int x, int y, int w, int h, uint32_t color) {
-  if (c->width) {
-    int right = IntMin(Zoomed(c, x + w - 128, c->width), c->width * c->scale);
-    int bottom = IntMin(Zoomed(c, y + h - 112, 224), 224 * c->scale);
-    x = Zoomed(c, x - 128, c->width), y = Zoomed(c, y - 112, 224);
-    w = right - x, h = bottom - y;
-  } else {
-    int right = IntMin(256 + c->offset, x + w), bottom = IntMin(224, y + h);
-    x = IntMax(-c->offset, x), y = IntMax(0, y);
-    w = right - x, h = bottom - y;
-    if (w <= 0 || h <= 0) return;
-    x = (x + c->offset) * c->scale, y *= c->scale, w *= c->scale, h *= c->scale;
-  }
-  for (int row = 0; row < h; row++) {
-    uint32_t *out = (uint32_t *)(c->pixels + (y + row) * c->pitch) + x;
-    for (int col = 0; col < w; col++)
-      out[col] = color;
-  }
-}
-
 static void Text(const Canvas *c, int x, int y, const char *text, uint32_t color) {
-  for (const char *p = text; *p; p++, x += 6) {
-    const uint8_t *g = GameMenuGlyph((unsigned char)*p);
-    for (int col = 0; col < 5; col++)
-      for (int row = 0; row < 7; row++)
-        if (g[col] & (1 << row))
-          Fill(c, x + col, y + row, 1, 1, color);
-  }
+  UiText(c, x, y, text, INT32_MAX, 1, color);
 }
-
-static const uint32_t Ink = 0xff211928, Plum = 0xff392839, Rim = 0xff754352, Milk = 0xfffff2d6,
-                      Mint = 0xff87e6bf, Gold = 0xffffcc6b, Rose = 0xffff957e, Fog = 0xffd7bdba;
 
 static int Measure(const char *s) { return *s ? 6 * (int)strlen(s) - 1 : 0; }
-
-static void Plate(const Canvas *c, int x, int y, int w, int h, bool focus) {
-  Fill(c, x + 2, y, w - 4, h, Ink);
-  Fill(c, x, y + 2, w, h - 4, Ink);
-  Fill(c, x + 1, y + 1, w - 2, h - 2, focus ? Gold : Rim);
-  Fill(c, x + 2, y + 2, w - 4, h - 4, Plum);
-  if (focus) Fill(c, x + w / 2 - 2, y, 5, 3, Gold);
-  else if (w >= 40) Fill(c, x + 5, y + 1, 8, 1, Gold);
-}
 
 // Rebuilt per displayed frame. Reserve the world before placing fixed-size labels.
 // Four avatar bounds and at most ten target rectangles per seat are
 // unconditional. Additional labels can only enter via Claim.
-static OwHudRect occupied[96], buttons[2];
+static OwHudRect menu_badge, occupied[96], buttons[3], kit_hits[256];
+static int hud_local, mouse_player;
+static bool compact;
 static int used, fixed;  // From `fixed` on: what a claim must avoid.
 static OwBelt mouse_belt;
 
@@ -117,12 +71,6 @@ static bool Label(const Canvas *c, int x, int y, const char *s, uint32_t color) 
   Plate(c, x, y, w, 13, false);
   Text(c, x + 5, y + 3, s, color);
   return true;
-}
-
-static void Number(const Canvas *c, int x, int y, int n, uint32_t color) {
-  char text[4];
-  snprintf(text, sizeof(text), "%d", n);
-  Text(c, x, y, text, color);
 }
 
 static uint32_t DimColor(uint32_t col);
@@ -364,9 +312,9 @@ static void HeldTool(const Canvas *c, int item, int x, int y, int dir, float t) 
 }
 
 // Two HP per heart. Leave a hollow outline for missing HP.
-static void Hearts(const Canvas *c, int x, int y, int hp) {
+static void Hearts(const Canvas *c, int x, int y, int hp, int count) {
   static const int inset[] = {1, 0, 0, 0, 1, 2, 3};
-  for (int i = 0; i < kOwMaxHp / 2; i++, x += 9) {
+  for (int i = 0; i < count; i++, x += 9) {
     for (int j = 0; j < 7; j++) {
       int a = inset[j];
       Fill(c, x + a, y + j, 7 - 2 * a, 1, Fog);
@@ -404,14 +352,6 @@ static void CoinIcon(const Canvas *c, int x, int y) {
   Fill(c, x + 3, y + 2, 1, 4, 0xffbc6300);
 }
 
-static void Coins(const Canvas *c, int x, int y, uint32_t balance) {
-  char text[11];
-  int digits = snprintf(text, sizeof(text), "%u", (unsigned)balance);
-  Fill(c, x - 2, y - 2, 13 + 6 * digits, 12, 0xff10141c);
-  CoinIcon(c, x, y);
-  Text(c, x + 10, y, text, 0xffffffff);
-}
-
 static const char *const kNpcNames[32] = {
     "PIP",    "MOSS",   "TANSY",  "BRAM",   "OLIVE",  "RUFUS",  "FERN",   "SAGE",
     "DAISY",  "CLOVER", "ROBIN",  "WREN",   "HAZEL",  "MAPLE",  "BIRCH",  "CEDAR",
@@ -419,55 +359,76 @@ static const char *const kNpcNames[32] = {
     "ROSE",   "LILY",   "VINE",   "OAK",    "ELM",    "ASH",    "WILLOW", "BRIAR",
 };
 
-static void DialogueBox(const Canvas *c, int player, int y) {
+static const char *const kNpcRoleWords[kNpcRoles] = {"TRADER", "SMITH", "GUIDE", "INNKEEPER"};
+
+// The same rectangles drive paint and the next mouse sample. Only the
+// keyboard/mouse seat publishes hit targets.
+static int KitButton(const Canvas *c, int player, int id, OwHudRect r, const char *label, bool active) {
+  bool mouse = player == mouse_player;
+  if (mouse) kit_hits[id] = r;
+  bool over = mouse && OwInputHover() == id;
+  Fill(c, r.x, r.y, r.w, r.h, over ? Gold : Ink);
+  Text(c, r.x + (r.w - Measure(label)) / 2, r.y + (r.h - 7) / 2, label, over ? Ink : active ? Gold : Mint);
+  if (active) Fill(c, r.x, r.y + r.h - 2, r.w, 2, Gold);
+  return r.x + r.w + 2;
+}
+
+static void DialogueBox(const Canvas *c, int player, OwHudRect b, bool bed) {
   const OwTown *town = &g_ow.town;
   const OwNpc *npc = OwTownFind(town, g_ow.dialogue.player[player].npc);
-  if (!npc) return;
-  Fill(c, 9, y, 226, 41, 0xff10141c);
-  Fill(c, 10, y + 1, 224, 39, Gold);
-  Fill(c, 11, y + 2, 222, 37, 0xff1e222c);
-  static const char *const levels[kLevels] = {"STRANGER", "ACQUAINTANCE", "FRIEND", "CLOSE FRIEND", "BEST FRIEND"};
-  bool hostile = OwHostile(&g_ow.folks, player, town->left);
-  const char *level = hostile ? "HOSTILE" : levels[OwFolkLevel(player, npc)];
-  Text(c, 58, y + 6, kNpcNames[npc->who % 32], Gold);
-  Text(c, 229 - 6 * (int)strlen(level), y + 6, level, hostile ? 0xffff8080 : Mint);
-  OwPersona who = OwFolkPersona(npc);
-  int lost = OwFolkFriend(g_ow.seed, town->left, npc->home, town->count);
-  char place[24], text[96];
-  OwVillageName(g_ow.seed, town->left, place);
-  const OwTalk *talk = &g_ow.dialogue.player[player];
-  int line = talk->line, fort = 0;
-  int number = line == kOwFortLine ? talk->cursor : 0;
-  static const char *const planned[kOwKeyCount + 1] = {[5] = "Haunted manor", "Old fortress", "Magma citadel"};
-  if (number) {
-    while (fort < OwFortCount() && OwFortDefAt(fort)->number != number) fort++;
-    if (fort == OwFortCount() || !OwFortHoused(fort)) line = kOwUnbuiltLine, fort = 0;
-  }
-  const OwFortSite *site = OwFortSiteAt(g_ow.seed, fort);
-  int way = site->stump - (town->left + npc->x / 16), egg_x, egg_y;
-  bool egg = line == kOwEggLine && OwEggChest(g_ow.seed, &egg_x, &egg_y);
-  if (egg) way = egg_x - (town->left + npc->x / 16);
-  OwTalkFill(text, sizeof(text), OwTalkText(line), &(OwTalkWords){
-    place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], OwItem(who.likes)->name, OwItem(who.dislikes)->name,
-    line == kOwFortLine || egg ? IntMax((abs(way) + 25) / 50 * 50, 50)
-                        : OwFine(&g_ow.folks, player, town->left, __builtin_popcount(g_ow.story.keys[player])),
-    line == kOwUnbuiltLine ? planned[number] : OwFortName(OwFortDefAt(fort)->number), way < 0 ? "left" : "right",
-    egg ? egg_y < 160 ? "not very deep" : "down deep" : site->y < site->ground ? "in the sky" : site->top < 230 ? "near the top" : site->top < 340 ? "halfway down" : "very deep"});
-  char label[] = "P1";
-  label[1] += player;
-  Text(c, 29, y + 6, label, Gold);
-  Text(c, OwPromptOnPad(player) ? 25 : 13, y + 28, OwPromptOnPad(player) ? "A/B" : "SPACE/E", Mint);
-  int x = 58;
-  y += 11;
-  for (const char *s = text; *s; s++) {
-    if (*s == '\n') {
-      x = 58;
-      y += 11;
-    } else {
-      char glyph[] = {*s, 0};
-      Text(c, x, y + 6, glyph, 0xffffffff);
-      x += 6;
+  if (!bed && !npc) return;
+  bool small = b.w == 128;
+  int x = b.x + 6, y = b.y + 7;
+  char text[96] = "Sleep until dawn?\nSet respawn here.";
+  int line = g_ow.dialogue.player[player].line;
+  if (bed) {
+    Text(c, x + 17, y, "BED", Gold);
+  } else {
+    char title[32];
+    snprintf(title, sizeof(title), small ? "%s/%s" : "%s / %s", kNpcNames[npc->who % 32], kNpcRoleWords[npc->role % kNpcRoles]);
+    Text(c, x + 17, y, title, Gold);
+    int points = OwFolkPoints(&g_ow.folks, town->left, npc->home, player);
+    Hearts(c, small ? x : x + 184, small ? y + 12 : y, points / 10, 5);
+    if (OwHostile(&g_ow.folks, player, town->left))
+      Text(c, small ? x + 52 : x + 134, small ? y + 12 : y, "HOSTILE", Rose);
+    OwPersona who = OwFolkPersona(npc);
+    int lost = OwFolkFriend(g_ow.seed, town->left, npc->home, town->count);
+    char place[24];
+    OwVillageName(g_ow.seed, town->left, place);
+    const OwTalk *talk = &g_ow.dialogue.player[player];
+    int fort = 0;
+    int number = line == kOwFortLine ? talk->cursor : 0;
+    static const char *const planned[kOwKeyCount + 1] = {[5] = "Haunted manor", "Old fortress", "Magma citadel"};
+    if (number) {
+      while (fort < OwFortCount() && OwFortDefAt(fort)->number != number) fort++;
+      if (fort == OwFortCount() || !OwFortHoused(fort)) line = kOwUnbuiltLine, fort = 0;
     }
+    const OwFortSite *site = OwFortSiteAt(g_ow.seed, fort);
+    int way = site->stump - (town->left + npc->x / 16), egg_x, egg_y;
+    bool egg = line == kOwEggLine && OwEggChest(g_ow.seed, &egg_x, &egg_y);
+    if (egg) way = egg_x - (town->left + npc->x / 16);
+    OwTalkFill(text, sizeof(text), OwTalkText(line), &(OwTalkWords){
+      place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], OwItem(who.likes)->name, OwItem(who.dislikes)->name,
+      line == kOwFortLine || egg ? IntMax((abs(way) + 25) / 50 * 50, 50)
+                          : OwFine(&g_ow.folks, player, town->left, __builtin_popcount(g_ow.story.keys[player])),
+      line == kOwUnbuiltLine ? planned[number] : OwFortName(OwFortDefAt(fort)->number), way < 0 ? "left" : "right",
+      egg ? egg_y < 160 ? "not very deep" : "down deep" : site->y < site->ground ? "in the sky" : site->top < 230 ? "near the top" : site->top < 340 ? "halfway down" : "very deep"});
+  }
+  y += small ? 24 : 18;
+  Fill(c, x, y - 5, b.w - 12, 1, Rim);
+  // Preserve the authored two lines. In a corner wrap each at a word.
+  for (char *p = text; *p; y += 11) {
+    int len = strcspn(p, "\n");
+    if (small && len > 19) {
+      len = 19;
+      while (len && p[len] != ' ') len--;
+      if (!len) len = 19;
+    }
+    char end = p[len];
+    p[len] = 0;
+    Text(c, x, y, p, Milk);
+    p[len] = end;
+    p += len + (end == ' ' || end == '\n');
   }
 }
 
@@ -492,155 +453,220 @@ static void Stack(const Canvas *c, int x, int y, int item, int count) {
   if (count > 1) StackCount(c, x, y, count);
 }
 
-// First row on screen of a list whose cursor stays in view.
-static int ListStart(int cursor, int rows) { return cursor >= rows ? cursor - rows + 1 : 0; }
-
-enum { kInvX = (256 - kBarW) / 2, kInvY = 40, kGearW = 38, kGearX = (256 - kOwGearCells * kGearW) / 2 };
-static void InvCell(int i, int *x, int *y) {  // Slot i of the inventory screen; from kOwSlots the worn things.
-  *x = i >= kOwSlots ? kGearX + (i - kOwSlots) * kGearW : kInvX + i % 8 * kCell;
-  *y = kInvY + i / 8 * kCell + (i >= kOwSlots ? 6 : i >= 8 ? 3 : 0);  // A gap under the hotbar row.
+// Only the mouse seat publishes row hits, in the same table as the pack.
+static void PeopleRow(const Canvas *c, int player, OwHudRect r, int cell, bool focus,
+                      int item, const char *name, const char *value) {
+  if (player == mouse_player) kit_hits[cell] = r;
+  Fill(c, r.x, r.y, r.w, r.h, focus ? Gold : Ink);
+  int x = r.x + 9, y = r.y + 4;
+  if (focus) Text(c, r.x + 2, y, ">", Ink);
+  if (item == kChestCoins) CoinIcon(c, x + 3, y);
+  else if (item) Icon(c, x, r.y, item, false);
+  if (item) x += 17;
+  if (name) Text(c, x, y, name, focus ? Ink : Milk);
+  if (value) Text(c, r.x + r.w - 3 - Measure(value), y, value, focus ? Ink : Mint);
 }
 
-enum { kCraftW = 236, kCraftX = (256 - kCraftW) / 2, kCraftY = 28, kCraftRows = 8 };
-static int CraftList(const OwInv *v, uint8_t *list, int *cursor) {  // The recipes shown, and the cursor's place in them.
-  int n = 0;
-  *cursor = 0;
-  for (int i = 0; i < kOwRecipeCount; i++) {
-    if (!OwRecipeVisible(kOwRecipes[i].out)) continue;
-    if (i == v->rcursor) *cursor = n;
-    list[n++] = i;
-  }
-  return n;
-}
-static int CraftStart(int n, int cursor) {  // 8 visible rows around the cursor, clamped to the list.
-  return IntMax(0, IntMin(cursor - 3, n - kCraftRows));
-}
-
-// The two pages are tabs, as on the pause menu.
-enum { kTabY = 8, kTabH = 14, kTabW = 96, kTabX = 128 - kTabW };
-static void Tabs(const Canvas *c, int page) {
-  static const char *const names[] = {"INVENTORY", "CRAFTING"};
-  for (int i = 0; i < 2; i++) {
-    Fill(c, kTabX + i * kTabW + 1, kTabY + 2, kTabW - 2, kTabH - 2, i == page ? Gold : 0xff3a4150);
-    Text(c, kTabX + i * kTabW + (kTabW - 6 * (int)strlen(names[i])) / 2, kTabY + 5, names[i], i == page ? 0xff10141c : 0xffffffff);
-  }
-  bool pad = OwInputOnPad();
-  Text(c, kTabX - 20, kTabY + 5, pad ? "LB" : "TAB", Mint);
-  if (pad) Text(c, kTabX + 2 * kTabW + 8, kTabY + 5, "RB", Mint);
-}
-
-static void ChestBox(const Canvas *c, int player, int slot, int y, int rows) {
+static void ChestBox(const Canvas *c, int player, const OwInv *v, OwHudRect b) {
   const OwChestMenu *m = &g_ow.chests.menu[player];
   const OwChest *box = &g_ow.chests.table.entries[m->index - 1];
-  const OwInv *v = &g_ow.inv[slot];
-  Fill(c, 9, y, 238, 28 + rows * 16, 0xff10141c);
-  char title[] = "P1  CHEST";
-  title[1] += player;
-  Text(c, 14, y + 3, title, Gold);
-  Text(c, 131, y + 3, "INVENTORY", 0xffffffff);
+  bool small = b.w == 128;
+  int rows = small ? 3 : 8;
+  char text[32];
   for (int side = 0; side < 2; side++) {
-    int x = 14 + side * 117;
-    int first = side == m->side ? ListStart(m->row, rows) : 0;
+    bool active = side == m->side;
+    int first = active ? OwPeopleStart(m->row, rows) : 0;
+    int n = side ? kOwSlots : kChestSlots;
+    const uint8_t *items = side ? v->item : box->item, *counts = side ? v->count : box->count;
+    int free_slots = 0;
+    for (int i = 0; i < n; i++) free_slots += !items[i];
+    int x = OwPeopleRow(b, side, 0, false).x;
+    snprintf(text, sizeof(text), small ? "%s" : "%s  %d FREE", side ? "PACK" : "CHEST", free_slots);
+    Text(c, x + (!side ? 17 : 0), b.y + 7, text, active ? Gold : Fog);
+    if (!small && active) {
+      snprintf(text, sizeof(text), "QUICK MOVE  %d/%d", m->row + 1, n);
+      Text(c, x, b.y + 169, text, Mint);
+    }
     for (int i = first; i < first + rows; i++) {
-      int sy = y + 14 + (i - first) * 16;
-      int id = side ? v->item[i] : box->item[i];
-      int n = side ? v->count[i] : box->count[i];
-      Fill(c, x, sy, 111, kCell, side == m->side && i == m->row ? Gold : 0xff3a4150);
-      Fill(c, x + 1, sy + 1, 109, kCell - 2, 0xff1e222c);
-      if (!id) continue;
-      if (id == kChestCoins) CoinIcon(c, x + 5, sy + 4);
-      else Icon(c, x + 1, sy, id, false);
-      Text(c, x + 17, sy + 4, id == kChestCoins ? "COINS" : OwItem(id)->name, 0xffffffff);
-      char amount[8];
-      snprintf(amount, sizeof(amount), "%d", n);
-      Text(c, x + 94, sy + 4, amount, Gold);
+      int id = items[i];
+      const char *name = !id ? "EMPTY" : id == kChestCoins ? "COINS" : OwItem(id)->name;
+      snprintf(text, sizeof(text), "%d", counts[i]);
+      bool focus = active && i == m->row;
+      PeopleRow(c, player, OwPeopleRow(b, side, i - first, false), 1 + i + side * kChestSlots,
+                focus, id, small && id ? NULL : name, id ? text : NULL);
+      if (focus && small) {
+        snprintf(text, sizeof(text), "%s %d/%d", name, i + 1, n);
+        Text(c, b.x + 6, b.y + 78, text, Mint);
+      }
     }
   }
-  int footer = y + 16 + rows * 16;
-  char action[32];
-  snprintf(action, sizeof(action), "%s %s   %d/%d", OwPromptOnPad(player) ? "A" : "SPACE", m->side ? "STORE" : "TAKE", m->row + 1, m->side ? kOwSlots : kChestSlots);
-  Text(c, 14, footer, action, Mint);
-  Text(c, 195, footer, OwPromptOnPad(player) ? "B CLOSE" : "E CLOSE", Mint);
 }
 
-static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
-  const OwTalk *talk = &g_ow.dialogue.player[player];
-  const OwInv *v = &g_ow.inv[p];
-  char label[] = "P1";
-  label[1] += player;
-  Fill(c, 9, y, 238, 28 + rows * 16, 0xff10141c);
-  Text(c, 14, y + 3, label, Gold);
+static void TradeBox(const Canvas *c, int slot, int player, OwHudRect b, const char **action) {
+  const OwTalk *t = &g_ow.dialogue.player[player];
+  const OwInv *v = &g_ow.inv[slot];
+  bool smith = t->line == kOwUpgrade, sell = t->line == kOwSell, small = b.w == 128;
+  int x = b.x + 6, y = b.y + 4, rows = small ? 1 : 6;
+  uint32_t coins = g_ow.coins[slot];
+  char text[48];
+  if (smith) Text(c, x + 17, y + 3, "SMITH", Gold);
+  else {
+    KitButton(c, player, kPackTab, (OwHudRect){x + 17, y, 44, 14}, "BUY", !sell);
+    KitButton(c, player, kPackTab + 1, (OwHudRect){x + 64, y, 44, 14}, "SELL", sell);
+  }
+  snprintf(text, sizeof(text), "WALLET %u", coins);
+  Text(c, x + (small ? 0 : 125), small ? b.y + 41 : y + 3, text, Milk);
   if (OwRaidClosed(&g_ow.raids, g_ow.town.left, g_ow.clock)) {
-    Text(c, 34, y + 3, OwPromptOnPad(player) ? "CLOSED   B CLOSE" : "CLOSED   E CLOSE", Gold);
+    Text(c, x, b.y + 25, "CLOSED", Rose);
     return;
   }
-  Coins(c, talk->line == kOwUpgrade ? 170 : 64, y + 3, g_ow.coins[p]);  // The right half has the trader's own purse.
-  if (talk->line == kOwUpgrade) {
-    OwUpgrade list[kOwSlots];
-    int n = OwUpgrades(v, list);
-    int cursor = OwListMove(talk->cursor, 0, n);
-    int start = ListStart(cursor, rows);
-    Text(c, 34, y + 3, "UPGRADE", 0xffffffff);
-    if (n) {
-      char slot[16];
-      snprintf(slot, sizeof(slot), "SLOT %d", list[cursor].slot + 1);
-      Text(c, 95, y + 3, slot, Mint);
-    } else {
-      Text(c, 14, y + 18, "NO TOOLS TO UPGRADE", Mint);
-    }
-    for (int i = start; i < n && i < start + rows; i++) {
-      OwUpgrade u = list[i];
-      int sy = y + 14 + (i - start) * 16;
-      Fill(c, 14, sy, 228, kCell, i == cursor ? Gold : 0xff3a4150);
-      Fill(c, 15, sy + 1, 226, kCell - 2, 0xff1e222c);
-      Icon(c, 15, sy, v->item[u.slot], false);
-      Text(c, 31, sy + 4, OwItem(v->item[u.slot])->name, 0xffffffff);
-      char cost[32];
-      snprintf(cost, sizeof(cost), "%d %sS %d COINS", kOwUpgradeBars, OwItem(u.bar)->name, u.price);
-      Text(c, 106, sy + 4, cost, Gold);
-    }
-    const char *reason = n ? OwUpgradeRefusal(v, g_ow.coins[p], list[cursor]) : NULL;
-    int footer = y + 16 + rows * 16;
-    if (reason) Text(c, 14, footer, reason, 0xffff8080);
-    else if (n) Text(c, 14, footer, OwPromptOnPad(player) ? "A CONFIRM" : "SPACE CONFIRM", Mint);
-    Text(c, 195, footer, OwPromptOnPad(player) ? "B CLOSE" : "E CLOSE", Mint);
+  OwUpgrade tools[kOwSlots];
+  OwOffers o = {0};
+  if (!smith) o = OwTradeOffers(g_ow.seed, t->npc, v, g_ow.story.beaten);
+  int n = smith ? OwUpgrades(v, tools) : sell ? o.sells : o.buys;
+  int cursor = OwListMove(t->cursor, 0, n), first = OwPeopleStart(cursor, rows);
+  if (!n) {
+    Text(c, x, b.y + 25, smith ? "NO TOOLS" : "EMPTY", Fog);
     return;
   }
-  OwOffers o = OwTradeOffers(g_ow.seed, talk->npc, v, g_ow.story.beaten);
-  OwMarket market = {&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten};
-  int purse = OwPurseLeft(market, talk->npc);
-  Number(c, 167, y + 3, purse, Gold);
-  const OwNpc *npc = OwTownFind(&g_ow.town, talk->npc);
-  int off = npc ? OwLevelDiscount(OwFolkLevel(player, npc)) : 0;
-  Text(c, 34, y + 3, "BUY", 0xffffffff);
-  Text(c, 131, y + 3, "SELL", 0xffffffff);
-  for (int sell = 0; sell <= 1; sell++) {
-    int x = sell ? 131 : 14, n = sell ? o.sells : o.buys;
-    int cursor = talk->line == (sell ? kOwSell : kOwBuy) ? talk->cursor : -1;
-    int start = ListStart(cursor, rows);
-    if (!n)
-      Text(c, x + 3, y + 18, "EMPTY", cursor >= 0 ? Gold : Mint);
-    for (int i = start; i < n && i < start + rows; i++) {
-      int sy = y + 14 + (i - start) * 16;
-      int item = sell ? v->item[o.slots[i]] : o.stock[i];
-      int price = OwPrice(item, sell, off);
-      Fill(c, x, sy, 111, kCell, i == cursor ? Gold : 0xff3a4150);
-      Fill(c, x + 1, sy + 1, 109, kCell - 2, 0xff1e222c);
-      if (sell)
-        Stack(c, x + 1, sy, item, v->count[o.slots[i]]);
-      else
-        Icon(c, x + 1, sy, item, false);
-      Text(c, x + 17, sy + 4, OwItem(item)->name, 0xffffffff);
-      Number(c, x + 108 - 6 * (price >= 100 ? 3 : price >= 10 ? 2 : 1), sy + 4, price,
-             (sell ? price > purse : g_ow.coins[p] < (uint32_t)price) ? 0xffff8080 : Gold);
-    }
+  for (int i = first; i < n && i < first + rows; i++) {
+    int item = smith ? v->item[tools[i].slot] : sell ? v->item[o.slots[i]] : o.stock[i];
+    snprintf(text, sizeof(text), "%d", sell ? v->count[o.slots[i]] : 1);
+    PeopleRow(c, player, OwPeopleRow(b, 0, i - first, small), i + 1, i == cursor, item,
+              OwItem(item)->name, text);
   }
-  Text(c, 14, y + 16 + rows * 16, OwPromptOnPad(player) ? "A CONFIRM   B CLOSE" : "SPACE CONFIRM   E CLOSE", Mint);
-  if (o.sells > rows) {
-    char pos[12];
-    snprintf(pos, sizeof(pos), "%d/%d", talk->line == kOwSell ? talk->cursor + 1 : 1, o.sells);
-    Text(c, 201, y + 16 + rows * 16, pos, Mint);
+  if (small && !smith) {
+    snprintf(text, sizeof(text), "%d/%d", cursor + 1, n);
+    Text(c, x + 116 - Measure(text), b.y + 52, text, Fog);
   }
+  if (!small) {
+    Fill(c, x + 120, b.y + 21, 116, 106, Ink);
+    snprintf(text, sizeof(text), "%d/%d", cursor + 1, n);
+    Text(c, x, b.y + 138, text, Fog);
+    if (smith) snprintf(text, sizeof(text), "TOOL SLOT %d", tools[cursor].slot + 1);
+    else snprintf(text, sizeof(text), "LEFT BUY   RIGHT SELL");
+    Text(c, x, b.y + 155, text, Mint);
+    x += 125;
+  }
+  y = b.y + (small ? 52 : 28);
+  int step = small ? 10 : 18;
+  const char *reason = NULL;
+  if (smith) {
+    OwUpgrade u = tools[cursor];
+    int bars = OwInvCount(v, u.bar);
+    snprintf(text, sizeof(text), "> %s", OwItem(u.result)->name);
+    Text(c, x, y, text, Gold);
+    snprintf(text, sizeof(text), "%s %d/%d", OwItem(u.bar)->name, bars, kOwUpgradeBars);
+    Text(c, x, y + step, text, bars < kOwUpgradeBars ? Rose : Milk);
+    snprintf(text, sizeof(text), "COST %d COINS", u.price);
+    Text(c, x, y + 2 * step, text, coins < u.price ? Rose : Milk);
+    reason = OwUpgradeRefusal(v, coins, u);
+    *action = "UPGRADE";
+  } else {
+    OwMarket market = {&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten};
+    int purse = OwPurseLeft(market, t->npc);
+    const OwNpc *npc = OwTownFind(&g_ow.town, t->npc);
+    int item = sell ? v->item[o.slots[cursor]] : o.stock[cursor];
+    int price = OwPrice(item, sell, npc ? OwLevelDiscount(OwFolkLevel(player, npc)) : 0);
+    *action = sell ? "SELL ONE" : "BUY ONE";
+    Text(c, x, y, *action, Gold);
+    snprintf(text, sizeof(text), "%s %d COINS", sell ? "GET" : "PAY", price);
+    Text(c, x, y + step, text, Milk);
+    snprintf(text, sizeof(text), "PURSE %d", purse);
+    Text(c, x, y + 2 * step, text, Mint);
+    OwInv copy = *v;
+    if (sell && price > purse) reason = "PURSE LOW";
+    else if (sell && coins > UINT32_MAX - price) reason = "WALLET FULL";
+    else if (!sell && coins < price) reason = "NEED COINS";
+    else if (!sell && !OwInvAdd(&copy, item)) reason = "PACK FULL";
+  }
+  if (reason) {
+    Text(c, x, y + 3 * step, reason, Rose);
+    *action = NULL;
+  }
+}
+
+static void WellBox(const Canvas *c, int player, OwHudRect b) {
+  const OwWellMenu *m = &g_ow.well_menu[player];
+  bool small = b.w == 128;
+  int rows = small ? 3 : kWellRows, list[kWellRows];
+  int first = OwPeopleStart(m->cursor, rows);
+  int n = OwWellList(m->origin, first, list, rows);
+  Text(c, b.x + 23, b.y + 7, "STAR WELLS", Gold);
+  if (!n) Text(c, b.x + 6, b.y + 25, "NO WELLS AWAKE", Fog);
+  for (int i = 0; i < n; i++) {
+    int left, x = list[i], delta = first + i - m->cursor;
+    bool town = OwVillageSite(g_ow.seed, x, &left) != 0;
+    char name[kOwVillageNameSize], distance[32];
+    OwVillageName(g_ow.seed, town ? left : x, name);
+    snprintf(distance, sizeof(distance), "%d COL %s", abs(x - m->origin), x < m->origin ? "WEST" : "EAST");
+    PeopleRow(c, player, OwPeopleRow(b, 0, i, true), kWellClick + delta, !delta, 0, name, small ? NULL : distance);
+    if (!delta && small) Text(c, b.x + 6, b.y + 78, distance, Mint);
+  }
+}
+
+static void PipeBox(const Canvas *c, int player, OwHudRect b) {
+  const OwWellMenu *m = &g_ow.well_menu[player];
+  bool small = b.w == 128;
+  int rows = small ? 3 : kWellRows, first = OwPeopleStart(m->cursor, rows), n = (int)g_ow.wells.pipes - 1;
+  char text[40];
+  Text(c, b.x + 23, b.y + 7, "PIPES", Gold);
+  if (n < 1) {
+    Text(c, b.x + 6, b.y + 25, small ? "BUILD ANOTHER PIPE" : "BUILD ANOTHER PIPE TO TRAVEL TO", Fog);
+    return;
+  }
+  snprintf(text, sizeof(text), "%d/%d", m->cursor + 1, n);
+  Text(c, b.x + b.w - 6 - Measure(text), b.y + 7, text, Mint);
+  for (int i = first; i < first + rows && i < n; i++) {
+    const OwPipe *to = &g_ow.wells.pipe[OwPipeNth(m, i)];
+    bool open = OwPipeOpen(to, 2), focus = i == m->cursor;
+    int left, dx = to->x - m->origin, dy = to->y - m->origin_y;
+    char name[kOwVillageNameSize];
+    OwVillageName(g_ow.seed, OwVillageSite(g_ow.seed, to->x, &left) && abs(to->y - OwSurface2(g_ow.seed, to->x)) < 16 ? left : to->x + to->y * 7919, name);
+    int at = snprintf(text, sizeof(text), "%d %s", abs(dx), dx < 0 ? "WEST" : "EAST");
+    if (dy) snprintf(text + at, sizeof(text) - at, " %d %s", abs(dy), dy < 0 ? "UP" : "DOWN");
+    if (!open) strcpy(text, "BLOCKED");
+    OwHudRect r = OwPeopleRow(b, 0, i - first, true);
+    PeopleRow(c, player, r, kWellClick + i - m->cursor, focus, 0, name, small ? NULL : text);
+    if (!small && !open && !focus) Text(c, r.x + r.w - 3 - Measure(text), r.y + 4, text, Rose);
+    if (small && focus) Text(c, b.x + 6, b.y + 78, text, open ? Mint : Rose);
+  }
+}
+
+static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
+  bool well = g_ow.well_menu[player].open, chest = g_ow.chests.menu[player].index;
+  bool bed = g_ow.acts[slot].bed_question, small = b.w == 128;
+  int line = g_ow.dialogue.player[player].line;
+  if (!well && !chest && !line && !bed) return;
+  if (!small && !well && !chest && !OwShopOpen(line)) b.y = 104, b.h = 86;
+  Plate(c, b.x, b.y, b.w, b.h, false);
+  char seat[] = {'P', '1' + player, 0};
+  Text(c, b.x + 6, b.y + 7, seat, Mint);
+  const char *action = NULL;
+  if (well) {
+    bool pipe = g_ow.well_menu[player].pipe;
+    (pipe ? PipeBox : WellBox)(c, player, b);
+    action = pipe && g_ow.wells.pipes < 2 ? NULL : "TRAVEL";
+  } else if (chest) {
+    ChestBox(c, player, &g_ow.inv[slot], b);
+    action = g_ow.chests.menu[player].side ? "STORE" : "TAKE";
+  } else if (OwShopOpen(line)) {
+    TradeBox(c, slot, player, b, &action);
+  } else {
+    DialogueBox(c, player, b, bed);
+    action = bed ? "SLEEP" : line == kOwLiveLine ? "CLAIM" : line == kOwFineLine ? "PAY" :
+             line == kOwTradeLine ? "TRADE" : line == kOwUpgradeLine ? "SMITH" : "NEXT";
+  }
+  bool pad = OwPromptOnPad(player);
+  int y = b.y + b.h - 19, x = b.x + 6;
+  Fill(c, x, y - 2, b.w - 12, 1, Rim);
+  if (action) {
+    char text[24];
+    snprintf(text, sizeof(text), "%s%s", pad ? "A " : small ? "" : "SPACE ", action);
+    KitButton(c, player, kPackMove, (OwHudRect){x, y, small ? 63 : 120, 15}, text, false);
+  }
+  int w = small ? 48 : 80;
+  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, pad ? "B CLOSE" : "E CLOSE", false);
 }
 
 // Original stone ring and floating star, drawn in world pixels. Only the pool
@@ -711,150 +737,9 @@ static void DrawWells(const Canvas *c) {
   }
 }
 
-static void WellBox(const Canvas *c, const OwWellMenu *m, int top, int rows) {
-  int list[kWellRows + 1], cursor = m->cursor, first = ListStart(cursor, rows);
-  int n = OwWellList(m->origin, first, list, rows + 1);
-  int shown = IntMax(1, IntMin(n, rows));
-  Fill(c, 12, top, 232, 29 + shown * 16, 0xff10141c);
-  Fill(c, 14, top + 2, kTabW, 11, Gold);
-  Text(c, 32, top + 4, "STAR WELLS", 0xff10141c);
-  char line[40];
-  if (n > rows) snprintf(line, sizeof(line), "%d  MORE", cursor + 1);
-  else snprintf(line, sizeof(line), "%d/%d", n ? cursor + 1 : 0, first + n);
-  Text(c, 180, top + 4, line, Mint);
-  if (!n) Text(c, 22, top + 18, "NO OTHER WELLS AWAKE", 0xffffffff);
-  for (int i = first; i < first + rows && i < first + n; i++) {
-    int y = top + 14 + (i - first) * 16, x = list[i - first], left;
-    bool town = OwVillageSite(g_ow.seed, x, &left) != 0;
-    char name[kOwVillageNameSize];
-    OwVillageName(g_ow.seed, town ? left : x, name);
-    Fill(c, 14, y, 228, 15, i == cursor ? 0xff3a516c : 0xff222936);
-    Text(c, 20, y + 4, name, i == cursor ? Gold : 0xffffffff);
-    snprintf(line, sizeof(line), "%d COL %s", abs(x - m->origin), x < m->origin ? "WEST" : "EAST");
-    Text(c, 138, y + 4, line, Mint);
-  }
-  Text(c, 20, top + 17 + shown * 16, "JUMP TO TRAVEL    SPIN TO CLOSE", 0xffffffff);
-}
-
-static void PipeBox(const Canvas *c, const OwWellMenu *m, int top, int rows) {
-  int cursor = m->cursor, first = ListStart(cursor, rows), n = IntMax(0, (int)g_ow.wells.pipes - 1);
-  int shown = IntMax(1, IntMin(n - first, rows));
-  Fill(c, 12, top, 232, 29 + shown * 16, 0xff10141c);
-  Fill(c, 14, top + 2, kTabW, 11, Gold);
-  Text(c, 47, top + 4, "PIPES", 0xff10141c);
-  char line[40];
-  snprintf(line, sizeof(line), "%d/%d", n ? cursor + 1 : 0, n);
-  Text(c, 180, top + 4, line, Mint);
-  if (!n) Text(c, 22, top + 18, "BUILD ANOTHER PIPE TO TRAVEL TO", 0xffffffff);
-  for (int i = first; i < first + rows && i < n; i++) {
-    const OwPipe *to = &g_ow.wells.pipe[OwPipeNth(m, i)];
-    int y = top + 14 + (i - first) * 16, left, dx = to->x - m->origin, dy = to->y - m->origin_y;
-    char name[kOwVillageNameSize];
-    OwVillageName(g_ow.seed, OwVillageSite(g_ow.seed, to->x, &left) && abs(to->y - OwSurface2(g_ow.seed, to->x)) < 16 ? left : to->x + to->y * 7919, name);
-    Fill(c, 14, y, 228, 15, i == cursor ? 0xff3a516c : 0xff222936);
-    Text(c, 20, y + 4, name, i == cursor ? Gold : 0xffffffff);
-    int at = snprintf(line, sizeof(line), "%d %s", abs(dx), dx < 0 ? "WEST" : "EAST");
-    if (dy) snprintf(line + at, sizeof(line) - at, " %d %s", abs(dy), dy < 0 ? "UP" : "DOWN");
-    bool open = OwPipeOpen(to, 2);
-    Text(c, 112, y + 4, open ? line : "BLOCKED", open ? Mint : Rose);
-  }
-  Text(c, 20, top + 17 + shown * 16, "JUMP TO TRAVEL    SPIN TO CLOSE", 0xffffffff);
-}
-
-// The boxes of the players who talk, trade or have a chest open, from the top down: the top of slot `slot`'s box and the
-// rows each list shows. -1: no box.
-static int BoxTop(int first, int count, int slot, int *rows) {
-  int top = 6, found = -1, trades = 0, lines = 0;
-  for (int pass = 0; pass < 2; pass++) {
-    for (int i = first; i < first + count && i < 4; i++) {
-      int player = OwZonePlayer(i);
-      if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
-      int line = g_ow.dialogue.player[player].line;
-      bool list = g_ow.well_menu[player].open || g_ow.chests.menu[player].index || OwShopOpen(line);
-      if (!pass) {
-        trades += list;
-        lines += !list && line;
-      } else if (list || line) {
-        if (i == slot) found = top;
-        top += list ? 30 + *rows * 16 : 43;
-      }
-    }
-    // Share the screen vertically when multiple local players are talking.
-    *rows = trades ? IntMin(((200 - 43 * lines) / trades - 30) / 16, kOwStockMax) : 0;
-  }
-  return found;
-}
-
-// What the last frame showed, for the pointer.
-static int g_hud_width = 256, g_hud_first, g_hud_count = 1;
+static int g_hud_width = 256;
 int OwHudWidth(void) { return g_hud_width; }
-
-static int Row(int x, int y, int x0, int w, int y0, int start, int rows, int n) {
-  if (x < x0 || x >= x0 + w || y < y0 || (y - y0) / 16 >= rows)
-    return -1;
-  int i = start + (y - y0) / 16;
-  return i < n ? i : -1;
-}
-
-int OwHudCell(int x, int y) {
-  int slot = -1, rows, i;
-  for (int s = g_hud_first; s < g_hud_first + g_hud_count && s < 4 && slot < 0; s++)
-    if (!g_ow_zones || OwZonePlayer(s) == OwZoneLocalPlayer())
-      slot = s;
-  if (slot < 0)
-    return 0;
-  int player = OwZonePlayer(slot), top = BoxTop(g_hud_first, g_hud_count, slot, &rows);
-  const OwInv *v = &g_ow.inv[slot];
-  const OwTalk *talk = &g_ow.dialogue.player[player];
-  const OwChestMenu *m = &g_ow.chests.menu[player];
-  const OwWellMenu *well = &g_ow.well_menu[player];
-  if (well->open && well->pipe) {
-    int row = Row(x, y, 14, 228, top + 14, ListStart(well->cursor, rows), rows, (int)g_ow.wells.pipes - 1);
-    return row < 0 ? 0 : kWellClick + row - well->cursor;
-  }
-  if (well->open) {
-    int wells[kWellRows], cursor = well->cursor, first = ListStart(cursor, rows);
-    int n = OwWellList(well->origin, first, wells, rows);
-    int row = Row(x, y, 14, 228, top + 14, first, rows, first + n);
-    return row < 0 ? 0 : kWellClick + row - cursor;
-  }
-  if (m->index || OwShopOpen(talk->line)) {
-    int y0 = top + 14;
-    if (!m->index && talk->line == kOwUpgrade) {
-      OwUpgrade list[kOwSlots];
-      int n = OwUpgrades(v, list);
-      return Row(x, y, 14, 228, y0, ListStart(OwListMove(talk->cursor, 0, n), rows), rows, n) + 1;
-    }
-    OwOffers o = {0};
-    if (!m->index)
-      o = OwTradeOffers(g_ow.seed, talk->npc, v, g_ow.story.beaten);
-    int left = m->index ? kChestSlots : kOwStockMax;  // Numbers of the right-hand list go on after this.
-    for (int side = 0; side < 2; side++) {
-      bool here = m->index ? side == m->side : side == (talk->line == kOwSell);
-      int start = here ? ListStart(m->index ? m->row : talk->cursor, rows) : 0;
-      int n = m->index ? (side ? kOwSlots : kChestSlots) : side ? o.sells : o.buys;
-      if ((i = Row(x, y, 14 + side * 117, 111, y0, start, rows, n)) >= 0)
-        return i + 1 + side * left;
-    }
-    return 0;
-  }
-  if (!v->open)
-    return 0;
-  if (y >= kTabY && y < kTabY + kTabH && x >= kTabX && x < kTabX + 2 * kTabW)
-    return kOwCellTab + (x - kTabX) / kTabW;
-  if (v->page) {
-    uint8_t list[256];
-    int cursor, n = CraftList(v, list, &cursor), row = Row(x, y, kCraftX, kCraftW, kCraftY, CraftStart(n, cursor), kCraftRows, n);
-    return row < 0 ? 0 : list[row] + 1;
-  }
-  for (i = 0; i < kOwSlots + kOwGearCells; i++) {  // The worn things come last.
-    int sx, sy;
-    InvCell(i, &sx, &sy);
-    if (x >= sx && x < sx + kCell && y >= sy && y < sy + kCell)
-      return i + 1;
-  }
-  return 0;
-}
+int OwHudCell(int x, int y) { return OwPackHit(kit_hits, x, y); }
 
 static void Centered(const Canvas *c, int middle, int y, const char *text, uint32_t color) {
   int x = middle - (int)strlen(text) * 3;
@@ -1064,8 +949,21 @@ static void DrawSatchels(const Canvas *world, const Canvas *hud, int first, int 
 }
 
 
-// Ticket 172. Each open local map gets a horizontal strip on the shared display.
-enum { kMapWidth = 232, kMapLeft = 12, kMapCentre = 128, kMapHeader = 14, kMapFooter = 32 };
+static void KitHeader(const Canvas *c, int player, OwHudRect b, int page) {
+  Plate(c, b.x, b.y, b.w, b.h, false);
+  bool small = b.w == 128;
+  int x = b.x + (small ? 4 : 8), y = b.y + (small ? 4 : 6);
+  char seat[] = "P1";
+  seat[1] += player;
+  Text(c, x, y + (small ? 1 : 4), seat, Milk);
+  x += small ? 14 : 22;
+  const char *names[] = {"PACK", "CRAFT", "MAP"};
+  for (int i = 0; i < 3; i++)
+    x = KitButton(c, player, kPackTab + i, (OwHudRect){x, y, small ? Measure(names[i]) + 3 : 50, small ? 10 : 15}, names[i], page == i);
+  KitButton(c, player, kPackClose, (OwHudRect){x, y, small ? 15 : 54, small ? 10 : 15},
+            small ? "X" : OwPromptOnPad(player) ? "B BACK" : "CLOSE", false);
+}
+
 enum MapMark { You, Friend, Bed, Town, Well, Fort, Won, Bag, Pin, Pipes, Marks };
 static const char *const kMapNames[Marks] = {"YOU","PAL","BED","TOWN","WELL","FORT","WON","BAG","PIN","PIPE"};
 static const uint32_t kMapInk[Marks] = {
@@ -1074,7 +972,7 @@ static const uint32_t kMapInk[Marks] = {
 
 typedef struct {
   const Canvas *c;
-  int mid, height, scale, x, y;
+  int mid, height, scale, x, y, centre, width;
 } MapView;
 
 static void MapDot(const Canvas *c, int x, int y, int mark) {
@@ -1089,8 +987,8 @@ static void MapDot(const Canvas *c, int x, int y, int mark) {
 
 static void MapMarkAt(const MapView *v, int wx, int wy, int mark) {
   int64_t dx = ((int64_t)wx - v->x) * v->scale, dy = ((int64_t)wy - v->y) * v->scale;
-  if (llabs(dx) <= kMapWidth / 2 - 4 && llabs(dy) <= v->height / 2 - 4)
-    MapDot(v->c, kMapCentre + dx, v->mid + dy, mark);
+  if (llabs(dx) <= v->width / 2 - 4 && llabs(dy) <= v->height / 2 - 4)
+    MapDot(v->c, v->centre + dx, v->mid + dy, mark);
 }
 
 static uint32_t MapColour(int t) {
@@ -1106,7 +1004,7 @@ static uint32_t MapColour(int t) {
 }
 
 static void MapTerrain(const MapView *v, int *budget) {
-  int z = v->scale, half = kMapWidth / 2 / z, rows = v->height / 2 / z;
+  int z = v->scale, half = v->width / 2 / z, rows = v->height / 2 / z;
   int x0 = v->x - half, y0 = v->y - rows;
   for (int cy = y0 >> 5; cy <= (v->y + rows - 1) >> 5; cy++) {
     for (int cx = x0 >> 5; cx <= (v->x + half - 1) >> 5; cx++) {
@@ -1120,35 +1018,31 @@ static void MapTerrain(const MapView *v, int *budget) {
       for (int y = IntMax(y0, cy * 32); y < IntMin(v->y + rows, cy * 32 + 32); y++)
         for (int x = IntMax(x0, cx * 32); x < IntMin(v->x + half, cx * 32 + 32); x++) {
           int t = g_ow.arena ? OwWorldTile(&g_ow.edits, g_ow.seed, x, y) : OwTileAt(x, y - g_ow.window_y0);
-          Fill(v->c, kMapCentre + (x - v->x) * z, v->mid + (y - v->y) * z, z, z, MapColour(t));
+          Fill(v->c, v->centre + (x - v->x) * z, v->mid + (y - v->y) * z, z, z, MapColour(t));
         }
     }
   }
 }
 
-static void MapPanel(const Canvas *c, int p, int top, int height, int *budget) {
+static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
   const OwMap *map = &g_ow.map;
   const OwMapCursor *m = &map->cursor[p];
   const OwExplored *e = &map->explored;
-  int footer = top + height - kMapFooter;
-  MapView v = {c, (top + kMapHeader + footer) / 2, height - kMapHeader - kMapFooter, 1 << m->zoom, m->x, m->y};
-  Fill(c, kMapLeft - 2, top, kMapWidth + 4, height - 1, 0xff10141c);
-  Fill(c, kMapLeft, top + 2, kMapWidth, 10, 0xff3a516c);
-  char text[48];
-  snprintf(text, sizeof(text), "P%d MAP %dX X%d Y%d", p + 1, v.scale, v.x, v.y);
-  Text(c, kMapLeft + 2, top + 3, text, 0xffffffff);
-  bool pad = OwPromptOnPad(p);
-  Text(c, 169, top + 3, pad ? "A PIN B BACK" : "SPACE PIN", kMapInk[Pin]);
+  KitHeader(c, p, b, 2);
+  int top = b.y + (compact ? 16 : 27), footer = b.y + b.h - (compact ? 18 : 62);
+  MapView v = {c, (top + footer) / 2, footer - top, 1 << m->zoom, m->x, m->y,
+               b.x + b.w / 2, b.w - (compact ? 8 : 16)};
+  Fill(c, v.centre - v.width / 2, top, v.width, v.height, Ink);
   MapTerrain(&v, budget);
   for (unsigned i = 0; i < e->towns; i++) {
     int x = e->town_x[i], y = e->town_y[i];
     MapMarkAt(&v, x, y, Town);
-    if ((g_ow.story.beaten & OwStoryBit(4)) && llabs((int64_t)x - v.x) < kMapWidth && y < 192)
+    if ((g_ow.story.beaten & OwStoryBit(4)) && llabs((int64_t)x - v.x) < v.width && y < 192)
       MapMarkAt(&v, OwVillageWell(g_ow.seed, x), y, Well);
   }
   for (unsigned i = 0; i < g_ow.wells.count; i++) {
     int x = g_ow.wells.x[i];
-    if (llabs((int64_t)x - v.x) < kMapWidth)
+    if (llabs((int64_t)x - v.x) < v.width)
       MapMarkAt(&v, x, OwSurface2(g_ow.seed, x), Well);
   }
   for (unsigned i = 0; i < g_ow.wells.pipes; i++)
@@ -1179,26 +1073,35 @@ static void MapPanel(const Canvas *c, int p, int top, int height, int *budget) {
   }
   if (e->pin_y[p]) MapMarkAt(&v, e->pin_x[p], e->pin_y[p] - 1, Pin);
   for (int d = -1; d <= 1; d += 2) {
-    Fill(c, kMapCentre + 5 * d, v.mid - 2, 1, 5, kMapInk[Pin]);
-    Fill(c, kMapCentre - 2, v.mid + 5 * d, 5, 1, kMapInk[Pin]);
+    Fill(c, v.centre + 5 * d, v.mid - 2, 1, 5, kMapInk[Pin]);
+    Fill(c, v.centre - 2, v.mid + 5 * d, 5, 1, kMapInk[Pin]);
   }
-  Text(c, 192, footer + 21, pad ? "LB RB" : "ESC", Mint);
-  for (int i = 0; i < Marks; i++) {
-    int x = kMapLeft + 5 + i % 5 * 45, y = footer + 5 + i / 5 * 10;
-    MapDot(c, x, y, i);
-    Text(c, x + 7, y - 3, kMapNames[i], kMapInk[i]);
+  if (!compact) {
+    for (int i = 0; i < Marks; i++) {
+      int x = b.x + 13 + i % 5 * 45, y = footer + 6 + i / 5 * 10;
+      MapDot(c, x, y, i);
+      Text(c, x + 7, y - 3, kMapNames[i], kMapInk[i]);
+    }
+    char text[48];
+    snprintf(text, sizeof(text), "%dX  X%d Y%d", v.scale, v.x, v.y);
+    Text(c, b.x + 8, footer + 25, text, Milk);
   }
+  int x = b.x + (compact ? 4 : 8), y = b.y + b.h - (compact ? 17 : 24);
+  int w = compact ? 28 : 62, h = compact ? 13 : 16;
+  bool pad = OwPromptOnPad(p);
+  x = KitButton(c, p, kPackPrev, (OwHudRect){x,y,w,h}, compact ? "OUT" : pad ? "LT OUT" : "PGUP OUT", false);
+  x = KitButton(c, p, kPackNext, (OwHudRect){x,y,w,h}, compact ? "IN" : pad ? "RT IN" : "PGDN IN", false);
+  KitButton(c, p, kPackMove, (OwHudRect){x,y,compact ? 60 : 104,h}, compact ? "PIN" : pad ? "A PIN" : "ENTER PIN", false);
 }
 
 void OwMapDraw(uint8_t *pixels, int pitch, int width, int scale, int local, int players) {
   Canvas c = {pixels, pitch, scale, (width - 256) / 2};
   const OwMap *map = &g_ow.map;
-  // Reserve each local seat's strip even if another player keeps walking.
-  int height = 216 / (local < 0 ? players : 1), budget = 1;
+  int budget = 1;
   for (int p = 0; p < players; p++) {
     if (local >= 0 && p != local) continue;
     if (map->cursor[p].open) {
-      MapPanel(&c, p, 4 + height * (local < 0 ? p : 0), height, &budget);
+      MapPanel(&c, p, OwPackBounds(width, p, compact), &budget);
     } else if (map->explored.pin_y[p]) {
       int px, py;
       if (!OwZoneMapPosition(p, &px, &py)) continue;
@@ -1261,10 +1164,14 @@ static void RoofHud(const Canvas *c, const OwBoss *b) {
 }
 
 // Field controls use the last presented rectangles, including a lifted selection.
+int OwHudMenuHit(int x, int y) {
+  return menu_badge.w && OwHudOverlap(menu_badge, (OwHudRect){x, y, 1, 1});
+}
+
 int OwHudClick(int x, int y) {
-  for (int i = 0; i < 2; i++)
+  for (int i = 0; i < 3; i++)
     if (buttons[i].w && OwHudOverlap(buttons[i], (OwHudRect){x, y, 1, 1}))
-      return i ? kPadCraft : kPadInv;
+      return i == 2 ? kPadMap : i ? kPadCraft : kPadInv;
   return OwBeltHit(mouse_belt, x, y) * kPadSlot;
 }
 
@@ -1281,7 +1188,11 @@ static void Belt(const Canvas *c, int slot, int n, int seat) {
     Plate(c, left, y, 114, 14, false);
     char id[] = {'P', '1' + player, 0};
     Text(c, left + 4, y + 4, id, Mint);
-    Hearts(c, left + 21, y + 4, g_ow.hp[slot].hp);
+    if (player == mouse_player) {
+      menu_badge = (OwHudRect){left, y, 19, 14};
+      Fill(c, left + 4, y + 11, 11, 1, Mint);
+    }
+    Hearts(c, left + 21, y + 4, g_ow.hp[slot].hp, kOwMaxHp / 2);
   }
   char text[48];
   int digits = snprintf(text, sizeof(text), "%u", (unsigned)g_ow.coins[slot]);
@@ -1305,6 +1216,10 @@ static void Belt(const Canvas *c, int slot, int n, int seat) {
       int size = IntMin(16, r.w - 4);
       SizedIcon(c, r.x + (r.w - size) / 2, r.y + 2, item, size, false);
       if (count > 1) StackCount(c, r.x + r.w - 16, r.y + r.h - 16, count);
+    }
+    if (n > 1 && player == mouse_player && !g_ow.arena) {
+      int bx = b.x, by = top ? b.y + b.size + 2 : b.y - 17;
+      if (Label(c, bx, by, "PACK", Mint)) buttons[0] = (OwHudRect){bx, by, 34, 13};
     }
     if (n == 1 && !g_ow.arena) {
       bool pad = OwPromptOnPad(player);
@@ -1356,6 +1271,7 @@ static void ClockPlate(const Canvas *c, int n) {
   for (int y = 3; y < 85; y += 15) {
     if (!Claim((OwHudRect){x, y, w, 14})) continue;
     Plate(c, x, y, w, 14, false);
+    buttons[2] = (OwHudRect){x, y, w, 14};
     DayIcon(c, x + 4, y + 3);
     Text(c, x + 15, y + 3, text, Gold);
     break;
@@ -1381,10 +1297,18 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   DrawFood(&world);
   if (count > 4)
     count = 4;
-  g_hud_width = width, g_hud_first = first, g_hud_count = count;
+  g_hud_width = width;
+  menu_badge = (OwHudRect){0};
   used = fixed = 0;
   mouse_belt = (OwBelt){0};
   memset(buttons, 0, sizeof(buttons));
+  memset(kit_hits, 0, sizeof(kit_hits));
+  hud_local = local;
+  mouse_player = local >= 0 ? local : g_ow_zones ? OwZoneLocalPlayer() : 0;
+  bool reading = g_ow.map.cursor[mouse_player].open;
+  for (int i = first; i < first + count; i++)
+    if (OwZonePlayer(i) == mouse_player && g_ow.inv[i].open) reading = true;
+  compact = local < 0 && g_simultaneous_coop && g_simultaneous_players > 1;
   // Online has one local seat even when sharing a zone. Couch players keep
   // their global corners when another player leaves the visible zone.
   int locals = local < 0 && g_simultaneous_coop ? g_simultaneous_players : 1;
@@ -1401,10 +1325,14 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   for (int p = first; p < first + count && p < 4; p++) {
     int player = OwZonePlayer(p);
     if (local >= 0 && player != local) continue;
-    Belt(&c, p, locals, local < 0 ? player : 0);
+    bool panel = g_ow.chests.menu[player].index || g_ow.well_menu[player].open ||
+                 g_ow.dialogue.player[player].line || g_ow.acts[p].bed_question;
+    if (panel && player == mouse_player) reading = true;
+    if (!panel && !g_ow.inv[p].open && !g_ow.map.cursor[player].open)
+      Belt(&c, p, locals, local < 0 ? player : 0);
     DrawLoss(&c, player, p - first);
   }
-  if (!g_ow.arena) ClockPlate(&c, locals);
+  if (!g_ow.arena && (!reading || compact)) ClockPlate(&c, locals);
   for (int i = first; i < first + count && i < 4; i++)
     if (!g_ow_zones || OwZonePlayer(i) == OwZoneLocalPlayer()) {
       BossHud(&c, OwBossShown(OwZonePlayer(i)));
@@ -1435,16 +1363,9 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     }
   }
   for (int i = first; i < first + count && i < 4; i++) {
-    int player = OwZonePlayer(i), rows, top = BoxTop(first, count, i, &rows);
-    if (top < 0) continue;
-    if (g_ow.well_menu[player].open)
-      (g_ow.well_menu[player].pipe ? PipeBox : WellBox)(&c, &g_ow.well_menu[player], top, rows);
-    else if (g_ow.chests.menu[player].index)
-      ChestBox(&c, player, i, top, rows);
-    else if (OwShopOpen(g_ow.dialogue.player[player].line))
-      TradeBox(&c, player, i, top, rows);
-    else
-      DialogueBox(&c, player, top);
+    int player = OwZonePlayer(i);
+    if (local >= 0 && player != local) continue;
+    PeoplePanel(&c, i, player, OwPackBounds(width, player, compact));
   }
   const char *cam = OwCamText();
   if (cam) {  // SMW_OW_CAMTUNE: the live camera values, with lines showing the up/down thresholds.
@@ -1456,8 +1377,6 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
 // Ticket 137: name tags above the heads of the villagers near the local player, "PIP - TRADER"
 // on the dark plate, in the overlay pass after the world and before the HUD. Render only: reads
 // g_ow.town and the camera, writes pixels; nothing enters the snapshot or the hash.
-static const char *const kNpcRoleWords[kNpcRoles] = {"TRADER", "SMITH", "GUIDE", "INNKEEPER"};
-
 // Ticket 160: a feeling over a villager's head. 7x7: fear, anger, love, sorrow.
 static void Emote(const Canvas *c, int x, int y, int emote) {
   static const struct { uint32_t color; uint8_t row[7]; } art[] = {
@@ -1628,95 +1547,147 @@ static uint32_t DimColor(uint32_t col) {
          (uint32_t)(((col >> 8) & 0xff) * 40 / 100) << 8 | (uint32_t)((col & 0xff) * 40 / 100);
 }
 
-// Inventory screen (tickets 017, 030) of player p, with its two pages (ticket 039): Inventory
-// is 4 rows x 8, hotbar on top, cursor, held stack, info strip below, and the equip cell under
-// the grid. Crafting lists the recipes (8 visible rows around the recipe cursor): output icon +
-// name, inputs as icon + count, dimmed when they cannot be made yet, the cursor row highlighted.
-void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p) {
+static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
+  OwInv view = g_ow.inv[slot];
+  bool small = b.w == 128, pad = OwPromptOnPad(player);
+  int x = b.x + (small ? 4 : 8), y = b.y + (small ? 16 : 27);
+  int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8) / 16;
+  int ty = (*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 16) / 16;
+  int stations = OwStationsNear(tx, ty, OwTileAt);
+  uint8_t list[256];
+  int row = 0, n = OwPackList(&view, list, &row), start = row / kPackRows * kPackRows;
+  int hover = player == mouse_player ? OwInputHover() : 0;
+  for (int i = start; i < n && i < start + kPackRows; i++)
+    if (hover == list[i] + 1) view.rcursor = list[i];
+  const OwRecipe *r = &kOwRecipes[view.rcursor];
+  char text[48];
+  if (!small) {
+    for (int i = 0; i < kStationCount; i++) {
+      bool near = !i || (stations & (1 << i));
+      snprintf(text, sizeof(text), "%s%s", near ? "" : "X ", OwStationName(i));
+      KitButton(c, player, kPackStation + i, (OwHudRect){x, y + i * 18, 102, 16}, text, i == r->station);
+    }
+    for (int i = start; i < n && i < start + kPackRows; i++) {
+      int id = list[i], yy = y + (i - start) * 18;
+      const OwRecipe *out = &kOwRecipes[id];
+      OwInv test = view;
+      bool ready = OwRecipeVisible(out->out) && OwCraft(&test, out, stations);
+      bool focus = id == view.rcursor;
+      OwHudRect box = {x + 106, yy, 126, 16};
+      if (player == mouse_player) kit_hits[id + 1] = box;
+      Fill(c, box.x, yy, box.w, 16, focus ? Gold : Ink);
+      SizedIcon(c, box.x + 10, yy, out->out, 16, false);
+      snprintf(text, sizeof(text), "%s X%d", OwItem(out->out)->name, out->out_count);
+      Text(c, box.x + 28, yy + 4, text, focus ? Ink : ready ? Milk : Fog);
+      Text(c, box.x + 2, yy + 4, focus ? ">" : ready ? "" : "X", focus ? Ink : Rose);
+    }
+    y += 110;
+  } else {
+    snprintf(text, sizeof(text), "%s X%d", OwItem(r->out)->name, r->out_count);
+    Text(c, x, y, text, Gold);
+    KitButton(c, player, kPackStation + (r->station + 1) % kStationCount,
+              (OwHudRect){x, y + 9, 119, 11}, OwStationName(r->station), false);
+    y += 21;
+  }
+  bool missing = false;
+  for (int i = 0; i < 3 && r->in[i]; i++) {
+    int have = OwInvCount(&view, r->in[i]), need = r->in_count[i];
+    missing |= have < need;
+    snprintf(text, sizeof(text), "%s %d/%d", OwItem(r->in[i])->name, have, need);
+    Text(c, x, y + i * 10, text, have < need ? Rose : Milk);
+  }
+  const char *reason = !OwRecipeVisible(r->out) ? "LOCKED" :
+      r->station && !(stations & (1 << r->station)) ? "OUT OF RANGE" :
+      missing ? "NEED ITEMS" : !OwCraft(&view, r, stations) ? "PACK FULL" : NULL;
+  Text(c, x + (small ? 0 : 135), y + (small ? 30 : 0), reason ? reason : "READY", reason ? Rose : Mint);
+  if (!small) {
+    snprintf(text, sizeof(text), "PAGE %d/%d", start / kPackRows + 1, (n + kPackRows - 1) / kPackRows);
+    Text(c, x + 135, y + 14, text, Fog);
+    Text(c, x, y + 32, "LEFT RIGHT STATION", Fog);
+  } else {
+    snprintf(text, sizeof(text), "%d/%d", row + 1, n);
+    Text(c, x + 120 - Measure(text), y + 30, text, Fog);
+  }
+  y = b.y + b.h - (small ? 17 : 24);
+  int w = small ? 32 : 68, h = small ? 13 : 16;
+  x = KitButton(c, player, small ? kPackUp : kPackPrev, (OwHudRect){x,y,w,h}, small ? "<" : pad ? "LT PREV" : "PGUP PREV", false);
+  x = KitButton(c, player, small ? kPackDown : kPackNext, (OwHudRect){x,y,w,h}, small ? ">" : pad ? "RT NEXT" : "PGDN NEXT", false);
+  KitButton(c, player, kPackMove, (OwHudRect){x,y,small ? 52 : 92,h}, small ? "MAKE" : pad ? "A MAKE" : "ENTER MAKE", false);
+}
+
+void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int scale, int p) {
   const OwInv *v = &g_ow.inv[p];
-  if (!v->open)
-    return;
-  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
-  int x0 = kInvX, y0 = kInvY;
-  char info[48];  // World tile of the player, from the saved player context (p is a game player).
-  int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8) / 16, ty = (*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16) / 16;
-  snprintf(info, sizeof(info), "SEED %llu  X %d Y %d", (unsigned long long)g_ow.seed, tx, ty);
-  if (v->page) {  // Ticket 039: the crafting page.
-    uint8_t stations = OwStationsNear(tx, ty, OwTileAt);
-    int pw = kCraftW, px = kCraftX, py = kCraftY;
-    uint8_t visible[256];
-    int cursor, n = CraftList(v, visible, &cursor), rows = IntMin(n, kCraftRows), start = CraftStart(n, cursor);
-    Fill(&c, px - 5, kTabY, pw + 10, 40 + py - kTabY + 4 + rows * kCell, 0xff10141c);
-    Tabs(&c, 1);
-    for (int row = 0; row < rows; row++) {
-      int i = visible[start + row], y = py + row * kCell;
-      const OwRecipe *r = &kOwRecipes[i];
-      bool can = OwCanCraft(v, r, stations);
-      Fill(&c, px, y, pw, kCell, i == v->rcursor ? Gold : 0xff3a4150);
-      Fill(&c, px + 1, y + 1, pw - 2, kCell - 2, can ? 0xff1e222c : 0xff14161c);
-      Icon(&c, px + 1, y, r->out, !can);
-      Text(&c, px + 18, y + 4, OwItem(r->out)->name, can ? 0xffffffff : 0xff6a6e78);
-      if (r->out_count > 1) Number(&c, px + 90, y + 4, r->out_count, Gold);
-      bool near = !r->station || (stations & (1u << r->station));
-      Text(&c, px + 100, y + 4, r->station == kStationCharm ? "CHARM" : OwStationName(r->station), near ? 0xff9edcca : 0xffffb765);
-      for (int j = 0; j < 3 && r->in[j]; j++) {  // Inputs, right to left: icon + count.
-        int ix = px + pw - 29 * (j + 1);
-        bool have = OwInvCount(v, r->in[j]) >= r->in_count[j];
-        Icon(&c, ix, y, r->in[j], !have);
-        Number(&c, ix + 16, y + 4, r->in_count[j], have ? 0xffffffff : 0xff6a6e78);
-      }
-    }
-    int footer = py + 4 + rows * kCell;
-    const OwRecipe *selected = &kOwRecipes[v->rcursor];
-    for (int j = 0; j < 3 && selected->in[j]; j++) {
-      int id = selected->in[j], have = OwInvCount(v, id);
-      snprintf(info, sizeof(info), "%s %d/%d", OwItem(id)->name, have, selected->in_count[j]);
-      Text(&c, px, footer + j * 10, info, have >= selected->in_count[j] ? 0xff9edcca : 0xff9097a5);
-    }
-    snprintf(info, sizeof(info), "%s CRAFT  LEFT RIGHT STATION  %d/%d", OwInputOnPad() ? "A" : "SPACE", cursor + 1, n);
-    Text(&c, px, footer + 30, info, 0xffffffff);
+  int player = OwZonePlayer(p);
+  if (!v->open || (hud_local >= 0 && player != hud_local)) return;
+  Canvas canvas = {pixels, pitch, scale, (width - 256) / 2};
+  const Canvas *c = &canvas;
+  OwHudRect b = OwPackBounds(width, player, compact);
+  KitHeader(c, player, b, v->page);
+  if (v->page) {
+    CraftPanel(c, p, player, b);
     return;
   }
-  int key_y = y0 + 5 * kCell + 10;  // Under the worn things.
-  int info_y = key_y + kCell + 5;
-  Fill(&c, kCraftX - 5, kTabY, kCraftW + 10, info_y + 13 - kTabY, 0xff10141c);
-  Tabs(&c, 0);
-  for (int i = 0; i < kOwSlots; i++) {
-    int sx, sy;
-    InvCell(i, &sx, &sy);
-    Fill(&c, sx, sy, kCell, kCell, i == v->cursor ? Gold : 0xff3a4150);
-    Fill(&c, sx + 1, sy + 1, kCell - 2, kCell - 2, i == v->selected ? 0xff4a4220 : 0xff1e222c);
-    Stack(&c, sx, sy, v->item[i], v->count[i]);
+  const OwPack *pack = &g_ow.acts[p].pack;
+  int hover = player == mouse_player ? OwInputHover() : 0;
+  int focus = hover && hover <= kOwSlots + kOwGearCells ? hover - 1 : v->cursor;
+  const char *labels[] = {"POWER", "HELM", "VEST", "ACC 1", "ACC 2"};
+  for (int i = 0; i < kOwSlots + kOwGearCells; i++) {
+    OwHudRect r = OwPackCell(b, i);
+    if (player == mouse_player) kit_hits[i + 1] = r;
+    Plate(c, r.x, r.y, r.w, r.h, i == focus);
+    if (i == v->selected || (pack->amount && i == pack->source))
+      Fill(c, r.x + 2, r.y + r.h - 2, r.w - 4, 1, i == v->selected ? Gold : Mint);
+    int id = OwPackItem(v, i), count = i < kOwSlots ? v->count[i] : !!id;
+    if (i >= kOwSlots && !compact) Text(c, r.x + 19, r.y + 5, labels[i - kOwSlots], Milk);
+    if (!id) continue;
+    int size = compact ? 8 : i >= kOwSlots ? 14 : 16;
+    SizedIcon(c, r.x + (i >= kOwSlots ? 2 : (r.w - size) / 2), r.y + (compact ? 1 : 2), id, size, false);
+    if (count > 1 && !compact) StackCount(c, r.x + r.w - 16, r.y + r.h - 16, count);
   }
-  const uint8_t gear[kOwGearCells] = {v->equip, v->helm, v->vest, v->acc[0], v->acc[1]};
-  static const char *const labels[kOwGearCells] = {"PWR", "HLM", "VST", "AC1", "AC2"};
-  for (int i = 0; i < kOwGearCells; i++) {
-    int x, ey;
-    InvCell(kOwSlots + i, &x, &ey);
-    Fill(&c, x, ey, kCell, kCell, v->cursor == 32 + i ? Gold : 0xff3a4150);
-    Fill(&c, x + 1, ey + 1, kCell - 2, kCell - 2, 0xff1e222c);
-    Icon(&c, x, ey, gear[i], false);
-    Text(&c, x + 18, ey + 4, labels[i], 0xffffffff);
+  char text[64];
+  int x = b.x + (compact ? 4 : 8), y = b.y + (compact ? 72 : 119);
+  int id = OwPackItem(v, focus);
+  const OwItemDef *item = OwItem(id);
+  const char *name = id ? item->name : focus >= kOwSlots ? labels[focus - kOwSlots] : "EMPTY";
+  if (id) snprintf(text, sizeof(text), "%s X%d", name, focus < kOwSlots ? v->count[focus] : 1);
+  else snprintf(text, sizeof(text), "%s", name);
+  Text(c, x, y, text, Gold);
+  if (!compact) {
+    if (!id) snprintf(text, sizeof(text), "DEF %d", OwArmor(v));
+    else if (item->tool.damage) snprintf(text, sizeof(text), "DMG %d RANGE %d", item->tool.damage, item->tool.reach);
+    else snprintf(text, sizeof(text), "STACK %d  DEF %d", item->max_stack, OwArmor(v));
+    Text(c, x + 118, y, text, Milk);
+    int fort = OwStoryNextFort(g_ow.story.beaten);
+    if (fort) snprintf(text, sizeof(text), "%s FORT %d", g_ow.story.found & OwStoryBit(fort) ? "CLEAR" : "FIND", fort);
+    else snprintf(text, sizeof(text), "%s", g_ow.story.bowser_beaten ? "COMPLETE" : g_ow.story.gate_open ? "FACE BOWSER" : "OPEN THE GREAT GATE");
+    Text(c, x, y + 18, text, Mint);
+    for (int i = 0; i < kOwKeyCount; i++)
+      Icon(c, x + 118 + i * 16, y + 14, kOwItemKey1 + i, !OwStoryHasKey(player, i + 1));
   }
-  int focus = v->cursor >= 32 ? gear[v->cursor - 32] : v->item[v->cursor];
-  if (focus || v->hcount || v->cursor >= 32)
-    snprintf(info, sizeof(info), "%s DEF %d", OwItem(v->hcount ? v->hitem : focus)->name, OwArmor(v));
-  for (int i = 0; i < kOwKeyCount; i++) {
-    int x = (256 - kOwKeyCount * kCell) / 2 + i * kCell;
-    bool held = OwStoryHasKey(OwZonePlayer(p), i + 1);
-    Fill(&c, x, key_y, kCell, kCell, held ? 0xffffffff : 0xff3a4150);
-    Fill(&c, x + 1, key_y + 1, kCell - 2, kCell - 2, 0xff1e222c);
-    Icon(&c, x, key_y, kOwItemKey1 + i, !held);
+  if (compact && !pack->amount) {
+    int fort = OwStoryNextFort(g_ow.story.beaten);
+    if (fort) snprintf(text, sizeof(text), "FORT %d", fort);
+    else snprintf(text, sizeof(text), "%s", g_ow.story.bowser_beaten ? "COMPLETE" : "CASTLE");
+    Text(c, x, y + 10, text, Mint);
   }
-  if (v->hcount) {  // The held stack rides on the cursor, offset so the slot underneath stays visible.
-    int sx, sy;
-    InvCell(v->cursor, &sx, &sy);
-    sx += 5, sy += 5;
-    Fill(&c, sx, sy, kCell, kCell, Gold);
-    Fill(&c, sx + 1, sy + 1, kCell - 2, kCell - 2, 0xff2c3040);
-    Stack(&c, sx, sy, v->hitem, v->hcount);
+  if (pack->amount) {
+    snprintf(text, sizeof(text), "%s %d %s", pack->splitting ? "SPLIT" : "MOVE", pack->amount, compact ? "" : OwItem(pack->item)->name);
+    Text(c, x, y + (compact ? 10 : 37), text, Mint);
   }
-  Text(&c, x0, info_y, info, 0xffffffff);
+  bool pad = OwPromptOnPad(player);
+  y = b.y + b.h - (compact ? 17 : 24);
+  int h = compact ? 13 : 16;
+  if (pack->splitting) {
+    const char *names[] = {"<", ">", "ONE", "HALF", "OK"};
+    for (int i = 0; i < 5; i++)
+      x = KitButton(c, player, i == 4 ? kPackMove : kPackLess + i,
+                    (OwHudRect){x,y,compact ? (i < 2 ? 15 : 27) : 44,h}, names[i], false);
+  } else {
+    int w = compact ? 38 : 76;
+    x = KitButton(c, player, kPackMove, (OwHudRect){x,y,w,h}, compact ? "MOVE" : pad ? "A MOVE" : "ENTER MOVE", false);
+    x = KitButton(c, player, kPackSplit, (OwHudRect){x,y,w,h}, compact ? "SPLIT" : "X SPLIT", false);
+    KitButton(c, player, kPackQuick, (OwHudRect){x,y,w,h}, compact ? "QUICK" : pad ? "Y QUICK" : "Q QUICK", false);
+  }
 }
 
 // The level table index of window tile (tx, ty), or -1 outside the world: the dig code's AimTile.
