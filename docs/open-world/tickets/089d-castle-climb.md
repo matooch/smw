@@ -1,6 +1,6 @@
 # 089d — Bowser's castle, section III: Climb, the roof and the ending
 
-Phase: 7 · Depends on: 089c · Branch: ow/089d-castle-climb (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 089c · Branch: ow/089d-castle-climb (from ow/int-1222) · Status: done · Owner: Opus
 
 Design: [STRONGHOLDS.md](../STRONGHOLDS.md) sections 2-4 and 8 (section III), [BOSSES.md](../BOSSES.md) section 10,
 [SCRIPT.md](../SCRIPT.md) section 9 and the scene rules after it, [BALANCE.md](../BALANCE.md) sections 4-6. Pattern:
@@ -33,3 +33,10 @@ Part 2, **the roof and the ending**:
 - [ ] From the last lantern: win and see the ending through, win and skip it, lose and come back; alone and online, with one partner outside.
 - [ ] Quit and load in each room, during the fight, during the ending and after it. Worlds saved after 089c load. Self-check: 0 mismatches.
 - [ ] Strongholds 1-7 and scripts 190, 200 and 204 still pass. Frames of every room and every step of the ending viewed.
+
+## Result
+Done: rooms 13-16, the roof, the win, the ending and the trowel (item 140). Protocol 70, world file still 35. Scripts 211-217.
+- `story.home_at` holds when the ending set each player down; it isn't saved. Pictures: `src/ow_ending.c`, drawn from code.
+- Differs from the design: an orange light in place of the opening roof; skipping also skips the villagers' words and the credits; the
+  credits say "PLAYER 1"; the trowel comes to everyone's bag; with a stick the trowel's aim still reaches 5.
+- Open: nobody has played it by hand; Bowser's 9 HP for 3-4 players was not played through. Left over: 089e.
