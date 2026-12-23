@@ -70,6 +70,7 @@ bool OwInspectWorld(uint64_t seed, OwWorldInfo *out) {
     OwEdit *edits = malloc(sizeof(*edits) * kOwV4MaxEdits);
     uint32_t count;
     bool ok = bytes && edits && !OwSaveParseV4(bytes, size, seed, &data, edits, &count);
+    if (bytes && size > 5 && !memcmp(bytes, "SMWOW", 5) && bytes[5] < 4) out->problem = "TOO OLD TO OPEN";
     free(bytes);
     free(edits);
     if (!ok) return true;
