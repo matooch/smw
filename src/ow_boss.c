@@ -48,6 +48,8 @@ const OwBossDef kOwBossDefs[kOwBossKinds] = {
     "Mind the floor, dear.\nIt just did its nails.", "I'm fine! I meant\nto do that! Hmph!", 0xd3},
   [kOwBossLarry] = {"LARRY", 1, 12, 14, NULL, kRoomStates,
     "This is MY bridge now.\nI guard it. Very hard.", "They said hold the bridge.\nNobody said which end.", 0x96, 3},
+  [kOwBossBowser] = {"BOWSER", 6, 12, 16, NULL, kRoomStates,
+    "You dug all this way\nto lose? I'm touched.", "Fine! Keep your warm rock!\nIt gave me a headache!", 0x9b},
 };
 
 int OwBossHp(int base, int players) {  // BALANCE 4.4.

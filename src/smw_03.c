@@ -2416,7 +2416,7 @@ void Spr0A0_ActivateBowserBattle_Sub(uint8 k) {  // 03a279
   if (spr_decrementing_table1564[k])
     Spr0A0_ActivateBowserBattle_SmokeDraw(k);
   uint8 v1 = spr_table1594[k];
-  if (v1) {
+  if (v1 && !g_ow.arena) {  // The princess isn't in the open world's story.
     uint8 v2 = (uint8)(v1 - 1) >> 3;
     uint8 r2 = kSpr0A0_ActivateBowserBattle_DATA_03A8BE[v2];
     uint8 r3 = ((uint8)(v1 - 1) >> 2) & 3;
@@ -2715,7 +2715,8 @@ void Spr0A0_ActivateBowserBattle_State02_SwoopIn(uint8 k) {  // 03a84b
   uint8 v1 = spr_decrementing_table1540[k];
   if (v1) {
     if (v1 == 0xA0) {
-      Spr0A0_ActivateBowserBattle_03A8D6(k);
+      if (!g_ow.arena)
+        Spr0A0_ActivateBowserBattle_03A8D6(k);
       v1 = -96;
     }
     spr_xspeed[k] = 0;
@@ -2726,7 +2727,7 @@ void Spr0A0_ActivateBowserBattle_State02_SwoopIn(uint8 k) {  // 03a84b
       spr_yspeed[k] = 0;
       bowserbattle_var14b0 = 0x80;
     } else if (v1 >= 0x40) {
-      if (v1 == 0xE8)
+      if (v1 == 0xE8 && !g_ow.arena)
         io_sound_ch1 = 42;
       spr_table1594[k] = v1 - 63;
     } else {
@@ -2872,7 +2873,7 @@ void Spr0A0_ActivateBowserBattle_State05_ClownCarMalfunction(uint8 k) {  // 03ab
 
 void Spr0A0_ActivateBowserBattle_State06_DropPeachAndFlyOff(uint8 k) {  // 03ac03
   Spr0A0_ActivateBowserBattle_03A6AC(k);
-  if (spr_decrementing_table154c[k] == 1) {
+  if (spr_decrementing_table154c[k] == 1 && !g_ow.arena) {
     player_current_state = 11;
     ++spra0_bowser_end_of_battle_flag;
     palettes_background_color = 0;
@@ -2894,6 +2895,8 @@ void Spr0A0_ActivateBowserBattle_State06_DropPeachAndFlyOff(uint8 k) {  // 03ac0
       } else {
         LOBYTE(misc_m7_angle) = misc_m7_angle + 1;
         ++HIBYTE(misc_m7_angle);
+        if (g_ow.arena)
+          OwArenaCarFlies((uint8)misc_m7_angle);
       }
     }
   }

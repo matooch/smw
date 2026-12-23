@@ -55,7 +55,9 @@ static bool Is(int k, int state) {
   return spr_current_status[k] == 8 && spr_spriteid[k] == kKoopaling && spr_table151c[k] == state;
 }
 
-static bool Hall(void) { return (misc_nmito_use_flag & 0xc0) == 0xc0; }
+static bool Hall(void) { return (misc_nmito_use_flag & 0xc1) == 0xc0; }
+
+static bool Bowser(void) { return g_ow.arena && Fight()->kind == kOwBossBowser; }
 
 static bool Wendy(void) { return g_ow.arena && Fight()->kind == kOwBossWendy; }
 
@@ -110,6 +112,7 @@ void OwArenaEnter(int fight, int zone) {
   g_ow.window_x0 = kFarColumn + zone * kFarStep;
   g_ow.window_y0 = 0;
   misc_m7_rotation = counter_direction_to_tilt_platform = counter_tilting_platform_phase = 0;
+  bowserbattle_var14b0 = bowserbattle_var14b1 = bowserbattle_var14b5 = bowserbattle_var14b6 = bowserbattle_var14b8 = 0;  // Left over from a lost fight.
   LoadRoom(kOwBossDefs[b->kind].level, -1);
   if (Wendy()) {  // The stock room has seven pipes side by side.
     static const uint16_t kColumns[3][3] = {{0x133, 0x134, kMap16Blank}, {0x09d, 0x09e, 0x130}, {0x133, 0x134, kMap16Blank}};
@@ -822,6 +825,14 @@ bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int
   return touched;
 }
 
+// ---- Bowser. The game's own code flies, drops, burns, bounces and breaks down.
+
+bool OwArenaRoof(void) { return Bowser(); }
+
+void OwArenaCarFlies(int far) {
+  if (far >= 0x60) OwBossRoomOver(Fight(), OwZonePlayer(0));
+}
+
 bool OwArenaBlink(uint8_t k) { return !spr_table1570[k] && Fight()->flash & 2; }
 
 // Jumps on his head from the high side, or fights beside him there, and jumps the balls.
@@ -1031,8 +1042,9 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   static unsigned in_room;
   static bool held, won;  // Larry gives no key.
   *pad = 0;
-  bool idle = script == 140;  // Stands still in every fight.
+  bool idle = script == 140 || script == 164;  // Stands still in every fight.
   if (idle) script = 71;
+  if (script >= 160) script = script > 163 ? 70 : script - 90;
   bool camps = script == 105, mixed = script == 106;  // Stays on its pipe; stomps, throws and strikes.
   if (camps || mixed) script = 70;
   script -= script == 104 ? 0 : script >= 100 ? 30 : script >= 80 ? 10 : script >= 76 ? 6 : 0;

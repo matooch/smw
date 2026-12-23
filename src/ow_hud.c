@@ -8,6 +8,7 @@
 #include "ow_edit.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
+#include "ow_arena.h"
 #include "ow_edit.h"
 #include "ow_folk_game.h"
 #include "ow_fort_game.h"
@@ -970,13 +971,21 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   if (count > 4)
     count = 4;
   g_hud_width = width, g_hud_first = first, g_hud_count = count;
-  bool low = g_ow.arena && count > 2;  // Two rows below the floor of a boss room: only hearts and hotbar fit.
+  bool low = g_ow.arena && (count > 2 || OwArenaRoof());  // Two rows below the floor of a boss room: only hearts and hotbar fit.
   for (int i = 0; i < count && first + i < 4; i++) {
     DrawLoss(&c, OwZonePlayer(first + i), i);
     const OwInv *v = &g_ow.inv[first + i];
     // One bar is centred; two or more form a left/right column pair, filling rows upward.
     int x = count == 1 ? (256 - kBarW) / 2 : (i % 2) * kBarW;
     // Leave room for the lower player's day label and the two-pixel bar border.
+    if (OwArenaRoof() && count > 2) {  // There are only 32 px below that one: the item in hand and the hearts.
+      int top = 192 + i / 2 * 16;
+      Fill(&c, x, top, kBarW, 16, 0xff10141c);
+      Fill(&c, x, top, kCell, 16, 0xff4a4220);
+      Stack(&c, x, top, v->item[v->selected], v->count[v->selected]);
+      Hearts(&c, x + 10, top + 4, g_ow.hp[first + i].hp);
+      continue;
+    }
     int y = low ? 224 - kCell - i / 2 * (kCell + kHeartH + 1) : 224 - 4 - kCell - i / 2 * (kCell + 36);
     if (low) Hearts(&c, x, y - kHeartH - 1, g_ow.hp[first + i].hp);  // First: the bar covers the end of its plate.
     else Fill(&c, x, y - 2, kBarW, kCell + 4, 0xff10141c);

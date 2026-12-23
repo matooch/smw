@@ -50,6 +50,9 @@ int OwArenaLava(void);         // Drawing: the top of the lava, window px. 0: no
 int OwArenaRing(int *x);       // Drawing: its middle; returns its bottom, 0 = none.
 bool OwArenaShakes(int x);     // Drawing: the pipe at x.
 bool OwArenaBlink(uint8_t k);  // Drawing only.
+// Bowser's roof (084i). The stock battle, k is the car's slot.
+bool OwArenaRoof(void);  // Drawing.
+void OwArenaCarFlies(int far);  // Beaten and on his way: over once he is small.
 bool OwArenaScript(int script, unsigned tick, uint32_t *pad);
 
 #endif
