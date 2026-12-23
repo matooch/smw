@@ -35,6 +35,7 @@
 #include <SDL_timer.h>
 
 #include "coop.h"
+#include "ow_save.h"
 #include "ow_mode.h"
 #include "ow_zones.h"
 #include "ow_saveio.h"
@@ -56,13 +57,13 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 39,
+  kProtocolVersion = 33,
   kMaxLinks = 3,  // The host's connections: four players.
   kNoPlayer = 0xff,
   kBufferSize = 2 * 1024 * 1024,
   kIoChunk = 64 * 1024,
   kHeaderSize = 5,
-  kHelloSize = 16,
+  kHelloSize = 17,
   kWelcomeSize = 16,
   kFramePacketSize = 14,
   kHashInterval = 120,
@@ -620,6 +621,7 @@ static void Connected(CoopSession *s) {
     memcpy(hello, "SMWC", 4);
     Write32(hello + 4, kProtocolVersion);
     Write32(hello + 8, s->asset_hash);
+    hello[16] = kOwSaveVersion;  // Distinguish the earlier protocol 33 handshake.
     hello[12] = 0;
     hello[13] = s->campaign != NULL;
     hello[14] = SmwHasCharacter(2);  // Toad and Toadette: the alternating game differs without them.
@@ -1004,7 +1006,7 @@ static void RememberPeer(CoopSocket socket) {
 static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *data, size_t size) {
   if (s->host) {
     if (kind == kHelloPacket && l->state == kLinkHello && size == kHelloSize) {
-      if (memcmp(data, "SMWC", 4) || Read32(data + 4) != kProtocolVersion ||
+      if (memcmp(data, "SMWC", 4) || Read32(data + 4) != kProtocolVersion || data[16] != kOwSaveVersion ||
           Read32(data + 8) != s->asset_hash || data[14] != SmwHasCharacter(2)) {
         RejectLink(l, "Peer requires a matching co-op build and game assets");
         return false;
@@ -1028,7 +1030,7 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       welcome[1] = s->players;
       memcpy(welcome + 2, s->chars, 4);
       welcome[6] = s->simultaneous;
-      welcome[7] = g_ow.active | g_ow.folks.spare << 1;  // Open-world mode, its seed and its rules come from the host.
+      welcome[7] = g_ow.active | g_ow.folks.spare << 1 | g_ow.satchels.difficulty << 2;  // Open-world mode, its seed and its rules come from the host.
       for (int i = 0; i < 8; i++)
         welcome[8 + i] = (uint8)(g_ow.seed >> (8 * i));
       fprintf(stderr, "Co-op: player %d joined\n", player + 1);
@@ -1068,12 +1070,13 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     return false;
   }
   if (kind == kWelcomePacket && s->phase == kHello && size == kWelcomeSize &&
-      data[1] >= 2 && data[1] <= 4 && data[0] < data[1] && data[6] <= 1 && data[7] <= 3) {
+      data[1] >= 2 && data[1] <= 4 && data[0] < data[1] && data[6] <= 1 && (data[7] >> 2) <= kDeathHard) {
     s->local_player = data[0];
     s->players = data[1];
     memcpy(s->chars, data + 2, 4);
     s->simultaneous = data[6];
-    g_ow.folks.spare = data[7] >> 1;
+    g_ow.folks.spare = data[7] >> 1 & 1;
+    g_ow.satchels.difficulty = data[7] >> 2;
     g_ow.active = data[7] & 1;  // Before any checkpoint loads: its layout depends on it.
     g_ow.seed = 0;
     for (int i = 0; i < 8; i++)

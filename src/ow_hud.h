@@ -5,6 +5,8 @@
 // never writes game state. Draws the hotbars of players first .. first+count-1 (at most 4) along the bottom edge.
 #include <stdint.h>
 
+struct OwInv;
+void OwHudLoss(int player, uint32_t coins, const struct OwInv *before, const struct OwInv *after);
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count);
 
 // Ticket 145, for the mouse, as the last frame was drawn: the picture's width, and the row or slot of the local player's

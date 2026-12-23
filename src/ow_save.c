@@ -50,7 +50,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     return 0;
   size_t nfolk = 0;
   for (int i = 0; i < kFolkMax; i++) nfolk += d->folks.rec[i].used;
-  size_t n = kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t n = kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -154,6 +154,15 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p, m->wait, 2), Put(p + 2, m->mining, 2), Put(p + 4, m->armor, 2), Put(p + 6, m->frost, 2);
     p[8] = m->food, p[9] = m->eating;
   }
+  *p++ = d->satchels.difficulty;
+  *p++ = d->satchels.used;
+  for (int i = 0; i < kSatchelMax; i++, p += kBagBytes) {
+    const OwSatchel *b = &d->satchels.bag[i];
+    Put(p, (uint32_t)b->x, 4), Put(p + 4, b->born, 4), Put(p + 8, (uint16_t)b->y, 2);
+    p[10] = b->owner, p[11] = b->death;
+    memcpy(p + 12, b->item, kSatchelSlots);
+    memcpy(p + 12 + kSatchelSlots, b->count, kSatchelSlots);
+  }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -241,7 +250,9 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 21) regions += kOwAccBytes;
   size_t places = regions;
   if (in[5] >= 22) regions += kFortPlaceBytes;
+  size_t farm = regions;
   if (in[5] >= 23) regions += kFarmBytes;
+  if (in[5] >= 24) regions += kSatchelBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -461,7 +472,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     }
   }
   if (in[5] >= 23) {
-    const uint8_t *q = in + regions - kFarmBytes;
+    const uint8_t *q = in + farm;
     for (int i = 0; i < kFarmMax; i++, q += 16) {
       OwPlot a = {(int32_t)(uint32_t)Get(q, 4), Get(q + 4, 4), Get(q + 8, 4), Get(q + 12, 2), q[14], q[15]};
       if (a.x < kOwGen2MinCx * kOwChunk || a.x >= (kOwGen2MaxCx + 1) * kOwChunk ||
@@ -473,6 +484,23 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwMeal m = {Get(q, 2), Get(q + 2, 2), Get(q + 4, 2), Get(q + 6, 2), q[8], q[9]};
       if (m.eating > 40 || (m.eating && !OwFoodHeal(m.food))) return "bad meal";
       out->farm.meals[i] = m;
+    }
+  }
+  if (in[5] >= 24) {
+    const uint8_t *q = in + regions - kSatchelBytes;
+    OwSatchels *s = &out->satchels;
+    s->difficulty = *q++, s->used = *q++;
+    if (s->difficulty > kDeathHard || s->used > kSatchelMax) return "bad satchel header";
+    for (int i = 0; i < s->used; i++, q += kBagBytes) {
+      OwSatchel *b = &s->bag[i];
+      b->x = (int32_t)Get(q, 4), b->born = Get(q + 4, 4), b->y = (int16_t)Get(q + 8, 2);
+      b->owner = q[10], b->death = q[11];
+      if (b->owner >= 4 || b->death > 1) return "bad satchel";
+      for (int j = 0; j < kSatchelSlots; j++) {
+        uint8_t id = b->item[j] = q[12 + j], n = b->count[j] = q[12 + kSatchelSlots + j];
+        if (!id != !n || (id && OwItem(id)->kind == kKindNone) || OwItem(id)->kind == kKindKey || n > OwItem(id)->max_stack)
+          return "bad satchel stack";
+      }
     }
   }
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))

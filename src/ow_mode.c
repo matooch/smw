@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "ow_hud.h"
 #include "ow_craft.h"
 #include "ow_trade.h"
 #include "ow_cam.h"
@@ -55,7 +56,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm); X(satchels);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -77,7 +78,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(farm); X(satchels);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -222,7 +223,7 @@ void OwBoot(void) {
       OwInvAdd(&g_ow.inv[0], kOwIronBar);
     g_ow.coins[0] = 40;
   }
-  if (trade_script)
+  if (trade_script || script == 167)
     g_ow.coins[0] = 150;
   if (getenv("SMW_OW_GIVE"))
     for (int p = 0; p < 4; p++) {
@@ -660,6 +661,27 @@ void OwRespawn(void) {
   OwMineCancel(p);
   int player = OwZonePlayer(p);
   g_ow.sleeping[player] = 0;  // Ticket 126: death ends the sleep.
+  OwActs *a = &g_ow.acts[p];
+  a->drop_frames = 0;
+  int x = g_ow.window_x0 + OwTileOf((int16)player_xpos + 8);
+  int y = g_ow.window_y0 + OwTileOf((int16)player_ypos + 24);
+  if (a->fort && a->room)
+    x = a->entry_x, y = a->entry_y;
+  for (int i = 0; i < kOwBossSlots; i++) {
+    const OwBoss *b = &g_ow.bosses[i];
+    if (OwBossFighting(b) && (OwBossAlive(b) & (1 << player))) {
+      x = b->arena.gate_in + (b->arena.lantern < b->arena.gate_in ? -1 : 1);
+      y = b->arena.floor - 1;
+      break;
+    }
+  }
+  OwInv before = g_ow.inv[p];
+  uint32_t loss = OwDeathLoss(&g_ow.satchels, &g_ow.inv[p], player, x, y, g_ow.clock,
+                              __builtin_popcount(g_ow.story.beaten), g_ow.coins[p]);
+  g_ow.coins[p] -= loss;
+  OwHudLoss(player, loss, &before, &g_ow.inv[p]);
+  if (OwHurtLog())
+    printf("ow death p%d at %d,%d lost %u coins, %d satchels\n", player, x, y, loss, g_ow.satchels.used), fflush(stdout);
   if (OwBossRespawn(p))
     return;
   // A bed point stores the world floor row. OwTileAt takes a window-relative row.
@@ -807,6 +829,7 @@ void OwBootStep(void) {
   for (int i = 0; i < jumps; i++)
     if (snes_frame_counter == (int)jump[i][0])
       g_ow.clock += (uint32_t)jump[i][1];
+  if (OwPrimaryZone()) OwExpire(&g_ow.satchels, g_ow.clock);
   if (g_ow.arena) OwArenaStep();
   OwRefillStep();
   OwShiftTestStep();
@@ -845,6 +868,7 @@ void OwBootStep(void) {
 // The game gets no input this frame, and buttons held now do nothing until they are pressed again.
 static void OwTakeInput(int p) {
   OwActs *a = &g_ow.acts[p];
+  a->drop_frames = 0;
   a->used |= a->held;
   a->held = a->press = 0;
   io_controller_hold1 = io_controller_hold2 = io_controller_press1 = io_controller_press2 = 0;
@@ -970,6 +994,13 @@ void OwPlayerInput(int p) {
     v->quiet = 0;
   int player = OwZonePlayer(p);
   OwTalk *talk = &g_ow.dialogue.player[player];
+  // Remember the actual doorway, including a return trip through the other end.
+  const OwFortMan *m = &g_ow.forts.man[player];
+  if (m->fort != a->fort || m->room != a->room) {
+    a->fort = m->fort, a->room = m->room;
+    a->entry_x = g_ow.window_x0 + OwTileOf((int16)player_xpos + 8);
+    a->entry_y = g_ow.window_y0 + OwTileOf((int16)player_ypos + 24);
+  }
   const char *kill_frame = getenv("SMW_OW_KILL");
   if (kill_frame && player == 0 && misc_game_mode == 20 && snes_frame_counter == strtoul(kill_frame, NULL, 10))
     DamagePlayer_Kill();
@@ -1009,6 +1040,7 @@ void OwPlayerInput(int p) {
         all = false;
     if (all) {
       g_ow.clock = OwRest(g_ow.clock, g_ow.hp, OwZoneSlots());
+      if (OwPrimaryZone()) OwExpire(&g_ow.satchels, g_ow.clock);
       for (int q = 0; q < OwZoneSlots(); q++)
         g_ow.sleeping[OwZonePlayer(q)] = 0;
     }
@@ -1139,6 +1171,31 @@ void OwPlayerInput(int p) {
   if (was || v->open || v->quiet) {  // The close frame and the frames until jump is up reach the game as no input.
     OwTakeInput(p);
     return;
+  }
+  if (!player_current_state && misc_game_mode == 20 && !g_ow.arena) {
+    int x = g_ow.window_x0 + OwTileOf((int16)player_xpos + 8);
+    int y = g_ow.window_y0 + OwTileOf((int16)player_ypos + 24);
+    int taken = OwCollect(&g_ow.satchels, v, player, x, y, g_ow.clock);
+    if (taken) {
+      io_sound_ch1 = 15;
+      if (OwHurtLog()) printf("ow pickup p%d x%d at %d,%d\n", player, taken, x, y), fflush(stdout);
+    }
+    if (a->press & kOwActDrop) {
+      a->drop_slot = v->selected, a->drop_item = OwInvSelectedItem(v);
+      a->drop_frames = 1;
+    } else if (a->drop_frames) {
+      if (a->drop_slot != v->selected || a->drop_item != OwInvSelectedItem(v))
+        a->drop_frames = 0;
+      else if (!(a->held & kOwActDrop) || ++a->drop_frames == kDropHold) {
+        int front = x + (player_facing_direction & 1 ? 1 : -1);
+        if (!OwPassable(OwTileAt(front, y - g_ow.window_y0))) front = x;
+        int n = OwDrop(&g_ow.satchels, v, player, front, y, g_ow.clock, a->drop_frames == kDropHold);
+        if (n && OwHurtLog()) printf("ow drop p%d x%d at %d,%d\n", player, n, front, y), fflush(stdout);
+        a->drop_frames = 0;
+      }
+    }
+  } else {
+    a->drop_frames = 0;
   }
   // Latch the held item's use until OwPlayerEdit runs with the updated position.
   uint8_t selected = OwInvSelectedItem(v), kind = OwItem(selected)->tool.kind;

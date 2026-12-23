@@ -1395,6 +1395,13 @@ static bool OwScriptPad(uint32 *pad) {
     return OwBossScript(script, pad);
   if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83) || (script >= 100 && script <= 104))  // SMW_OW_ARENA; see OwArenaScript.
     return OwArenaScript(script, tick, pad);
+  if (script == 167) {  // Drop one and later a stack. Local co-op sends the walk to controller two below.
+    bool join = g_coop && CoopLocalPlayer(g_coop);
+    unsigned walk = g_simultaneous_coop ? 324 : 380;
+    *pad = !join && (tick == 312 || (tick >= 660 && tick < 710)) ? kOwActDrop << 12 :
+           (!g_coop || join) && tick >= walk && tick < walk + 32 ? 0x80 : 0;
+    return true;
+  }
   if (script == 97 || script == 98) {
     *pad = OwJarScript(script == 98);
     return true;
@@ -1969,6 +1976,11 @@ int main(int argc, char** argv) {
 #endif
   ParseConfigFile(config_file);
   g_ow.folks.spare = g_config.spare_villagers;
+  // New worlds only. A save or the host replaces this choice.
+  const char *difficulty = getenv("SMW_OW_DIFFICULTY");
+  if (difficulty)
+    g_ow.satchels.difficulty = !strcmp(difficulty, "hard") ? kDeathHard :
+                               !strcmp(difficulty, "easy") ? kDeathEasy : kDeathNormal;
 #ifdef SMW_MOBILE
   g_config.output_method = kOutputMethod_SDL;  // OpenGL here is desktop GL; SDL's renderer uses GLES or Metal.
   g_config.fullscreen = 1;  // Hides the status and navigation bars.
@@ -2445,6 +2457,8 @@ error_reading:;
     uint32 script_pad;
     if (OwScriptPad(&script_pad) | OwWalkPad(&script_pad)) {
       inputs = script_pad & 0xfff;
+      if (g_simultaneous_coop && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 167)
+        inputs <<= 12;
       ow[0] = OwScriptRecord(script_pad);
     }
     inputs |= GetActiveControllers();

@@ -662,7 +662,7 @@ void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, const OwPad ow[4]
 
 static size_t SharedBytes(void) {
   return sizeof(g_ow.chests) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) +
-         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.jars) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.farm) + sizeof(g_ow.folks);
+         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.jars) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.satchels) + sizeof(g_ow.farm) + sizeof(g_ow.folks);
 }
 
 void OwZonesSave(ByteArray *out) {
@@ -685,6 +685,7 @@ void OwZonesSave(ByteArray *out) {
   memcpy(p, &g_ow.no_build, sizeof(g_ow.no_build)); p += sizeof(g_ow.no_build);
   memcpy(p, &g_ow.forts, sizeof(g_ow.forts)); p += sizeof(g_ow.forts);
   memcpy(p, &g_ow.refill, sizeof(g_ow.refill)); p += sizeof(g_ow.refill);
+  memcpy(p, &g_ow.satchels, sizeof(g_ow.satchels)); p += sizeof(g_ow.satchels);
   memcpy(p, &g_ow.farm, sizeof(g_ow.farm)); p += sizeof(g_ow.farm);
   memcpy(p, &g_ow.folks, sizeof(g_ow.folks));
 }
@@ -716,6 +717,7 @@ void OwZonesLoad(const ByteArray *in) {
   memcpy(&g_ow.no_build, p, sizeof(g_ow.no_build)); p += sizeof(g_ow.no_build);
   memcpy(&g_ow.forts, p, sizeof(g_ow.forts)); p += sizeof(g_ow.forts);
   memcpy(&g_ow.refill, p, sizeof(g_ow.refill)); p += sizeof(g_ow.refill);
+  memcpy(&g_ow.satchels, p, sizeof(g_ow.satchels)); p += sizeof(g_ow.satchels);
   memcpy(&g_ow.farm, p, sizeof(g_ow.farm)); p += sizeof(g_ow.farm);
   memcpy(&g_ow.folks, p, sizeof(g_ow.folks));
   g_live = -1;
@@ -763,6 +765,7 @@ uint32_t OwZonesHash(void) {
   h = Fnv(h, &g_ow.forts, sizeof(g_ow.forts));
   h = Fnv(h, &g_ow.dialogue, sizeof(g_ow.dialogue));
   h = Fnv(h, &g_ow.refill, sizeof(g_ow.refill));
+  h = Fnv(h, &g_ow.satchels, sizeof(g_ow.satchels));
   h = Fnv(h, &g_ow.farm, sizeof(g_ow.farm));
   h = Fnv(h, &g_ow.folks, sizeof(g_ow.folks));
   uint64_t store = OwStoreHash(&g_ow.edits);
