@@ -953,6 +953,56 @@ static void ClickAt(int x, int y) {
   PushMouse(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT, x, y);
 }
 
+// SMW_OW_GIVE=1, seed 1. Move dirt, split it, quick-move the half,
+// equip the mushroom, make a bench and pin the map through real devices.
+static void PackScript(unsigned tick, bool mouse) {
+  if (tick < 260 || tick > 580) return;
+  if (mouse) {
+    switch (tick) {
+    case 260: ClickAt(10, 188); break;
+    case 280: PushMouse(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT, 20, 45); break;
+    case 300: PushMouse(SDL_MOUSEMOTION, 0, 64, 45); break;
+    case 310: PushMouse(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT, 64, 45); break;
+    case 320:
+      PushMouse(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT, 64, 45);
+      PushMouse(SDL_MOUSEBUTTONUP, SDL_BUTTON_RIGHT, 64, 45);
+      break;
+    case 330: ClickAt(216, 199); break;
+    case 340: ClickAt(86, 45); break;
+    case 350: ClickAt(195, 199); break;
+    case 400: ClickAt(20, 67); break;
+    case 440: ClickAt(200, 43); break;
+    case 450: ClickAt(107, 21); break;
+    case 470: ClickAt(162, 59); break;
+    case 480: ClickAt(153, 21); break;
+    case 490: ClickAt(156, 199); break;
+    case 500: ClickAt(211, 21); break;
+    // Reopen and close with the half-stack still picked up.
+    case 520: ClickAt(10, 188); break;
+    case 540: ClickAt(64, 45); break;
+    case 560: ClickAt(211, 21); break;
+    }
+  } else {
+    static const int buttons[] = {
+      kGamepadBtn_X, kGamepadBtn_A, kGamepadBtn_DpadRight, kGamepadBtn_DpadRight, kGamepadBtn_A,
+      kGamepadBtn_X, kGamepadBtn_A, kGamepadBtn_DpadRight, kGamepadBtn_A, kGamepadBtn_Y,
+      kGamepadBtn_DpadLeft, kGamepadBtn_DpadLeft, kGamepadBtn_DpadLeft, kGamepadBtn_DpadDown,
+      kGamepadBtn_A, kGamepadBtn_DpadDown, kGamepadBtn_DpadDown, kGamepadBtn_DpadDown, kGamepadBtn_A,
+      kGamepadBtn_R1, kGamepadBtn_A, kGamepadBtn_R1, kGamepadBtn_A, kGamepadBtn_B
+    };
+    unsigned i = (tick - 260) / 10;
+    if (i < sizeof(buttons) / sizeof(*buttons) && tick % 10 <= 1)
+      HandleGamepadInput(&g_gamepad[0], buttons[i], tick % 10 == 0);
+  }
+  if (tick % 10 == 6) {
+    const OwInv *v = &g_ow.inv[0];
+    printf("ow pack %u open %d page %d cursor %d carry %d dirt %d/%d/%d total %d equip %d bench %d map %d pin %d\n",
+           tick, v->open, v->page, v->cursor, g_ow.acts[0].pack.amount, v->count[2], v->count[3], v->count[11],
+           OwInvCount(v, kOwDirt), v->equip, OwInvCount(v, kOwBench), g_ow.map.cursor[0].open, g_ow.map.explored.pin_y[0]);
+    fflush(stdout);
+  }
+}
+
 static void OwDeviceScript(unsigned tick) {
   enum { kPoint, kDown, kUp, kClickAt, kKeyDown, kKeyUp, kWheel, kShow };
   // kPoint: a tile from the player's. kClickAt: a picture pixel, left button.
@@ -1529,6 +1579,10 @@ static bool OwScriptPad(uint32 *pad) {
     return OwBossScript(script, pad);
   if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83) || (script >= 100 && script <= 106) || script == 140)  // SMW_OW_ARENA; see OwArenaScript.
     return OwArenaScript(script, tick, pad);
+  if (script == 158 || script == 159) {
+    PackScript(tick, script == 159);
+    return false;
+  }
   if (script == 172) {  // Map, pan east, pin, zoom twice, close and continue walking.
     unsigned t = tick % 900;
     *pad = t == 320 || t == 510 ? kPadMap : t >= 335 && t < 353 ? 0x80 :
@@ -2388,8 +2442,6 @@ error_reading:;
       int mouse_x = -1, mouse_y = -1;
       if (was_open && event.type == SDL_MOUSEBUTTONDOWN)
         MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
-      if (!was_open && g_ow.active && event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE && OwInputMapBack())
-        continue;
       if (GameMenuEvent(&g_menu, &info, &event, mouse_x, mouse_y, &action)) {
         menu_dirty |= g_menu.open || was_open;
         if (was_open != g_menu.open)

@@ -10,6 +10,7 @@
 #include "ow_fort.h"
 #include <stdbool.h>
 #include "ow_inv.h"
+#include "ow_pack.h"
 #include "ow_pad.h"
 #include "ow_raid.h"
 #include "ow_throw.h"
@@ -38,6 +39,7 @@ typedef struct OwJar { int32_t x, y, n; uint32_t until; } OwJar;  // A bridge of
 
 // One player's open-world buttons this frame (ticket 145), from their OwPad.
 typedef struct OwActs {
+  OwPack pack;
   uint8_t held, press;  // kOwAct* buttons; press is the first frame.
   uint8_t used;         // Buttons a screen, a talk or a tool has taken: ignored until released.
   uint8_t aimed;        // wx, wy is the target; otherwise it is the block in front.

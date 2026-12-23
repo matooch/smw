@@ -8,8 +8,7 @@
 #include <stdbool.h>
 #include "ow_world.h"
 
-enum { kOwHotbar = 8, kOwSlots = 32, kOwMaxStack = 99, kOwGearCells = 5, kOwChordFrames = 4 };
-enum { kOwBtnL = 1, kOwBtnR = 2 };
+enum { kOwHotbar = 8, kOwSlots = 32, kOwMaxStack = 99, kOwGearCells = 5 };
 // Power-up items (ticket 029): the SMW power-up each gives, through OwItemPowerUp. They never stack.
 enum { kOwItemMushroom = 16, kOwItemCape, kOwItemFlower };
 // Materials and tools used by tests and the dig code (ticket 037); ids from src/ow_items.c.
@@ -22,9 +21,7 @@ typedef struct OwInv {
   uint8_t count[kOwSlots];
   uint8_t selected;    // Hotbar index 0-7.
   uint8_t open;        // Inventory-open flag.
-  uint8_t prev;        // L/R held last frame (kOwBtn*).
-  uint8_t age[2];      // Frames since L / R went down (saturating).
-  uint8_t chorded;     // This L/R gesture was a chord: releases move nothing.
+  uint8_t reserved[4];  // Former L/R chord state. Keep the snapshot layout.
   uint8_t cursor;      // Inventory screen cursor, slot 0-31 (row = cursor / 8; row 0 is the hotbar) or 32..36 = power, helm, vest, two accessories.
   uint8_t hitem, hcount;  // Stack held by the screen's Y pick-up (hcount 0 = nothing held).
   uint8_t quiet;       // B closed the screen: the game gets no input until B is released (no jump).
@@ -48,10 +45,6 @@ bool OwInvAdd(OwInv *v, uint8_t item);
 uint8_t OwInvSelectedItem(const OwInv *v);
 // Removes one block from the selected slot. False if it is empty.
 bool OwInvTakeSelected(OwInv *v);
-// Once per frame with the held L/R bits. L+R pressed within kOwChordFrames of each other toggles `open` (on the
-// frame the second goes down); a lone L / R moves the selection left / right (wrapping) when released.
-void OwInvInput(OwInv *v, uint8_t lr);
-
 // Down from row 3 reaches the equipment row. Left/right cycle its cells.
 int OwArmor(const OwInv *v);
 bool OwWears(const OwInv *v, uint8_t accessory);
@@ -63,14 +56,11 @@ void OwInvCursor(OwInv *v, int dx, int dy);
 void OwInvPick(OwInv *v);
 // Puts a still-held stack back (first slots that take it; blocks that find no room are lost).
 void OwInvReturnHeld(OwInv *v);
-// Ticket 039: a lone L / R release while the screen is open flips `page` (the held stack is returned first).
-void OwInvPageFlip(OwInv *v);
 // Clamp after a list shrinks, then wrap one row in either direction.
 int OwListMove(int cursor, int dy, int count);
-// Ticket 039: Up / Down on the crafting page move `rcursor`, wrapping over the recipe count.
-void OwInvStationMove(OwInv *v, int dx);
+// Ticket 039: Up / Down on the crafting page move `rcursor`, wrapping within a station.
 void OwInvRecipeMove(OwInv *v, int dy);
-// Ticket 039: Y on the crafting page crafts the recipe at `rcursor` (see OwCraft).
+// Ticket 039: Confirm on the crafting page crafts the recipe at `rcursor` (see OwCraft).
 void OwInvCraftPick(OwInv *v, uint8_t stations);
 
 #endif
