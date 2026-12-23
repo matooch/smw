@@ -16,3 +16,13 @@ The owner wants to see armor on the character before deciding. Read [ART.md](../
 ## Acceptance
 - [ ] The sheet exists as PNG in `/private/tmp/ow151-armor-mockup/`, viewed by you, and improved at least once.
 - [ ] Only the original text pixel maps are in the worktree. Nothing ROM-derived.
+
+## Decided 2026-12-23: helm and vest (A), refitted
+The owner picked A but the fixed helm did not fit the heads. Refit, waiting for the owner's OK (private picture and script:
+`/private/tmp/ow151b/armor-refined.png`, `fit.py`):
+- The helm replaces the hat. At run time the hat's or cap's own pixels in the player's local graphics are recolored to the metal,
+  shaded from the upper left, so it fits every pose and nothing ROM-derived is stored. `plates.txt` is not used for the shapes.
+- The player's color stays: Mario's and Luigi's badge, Toad's and Toadette's spots.
+- A small original crest per metal: copper knob, iron ridge, silver plume in the player's color, gold crown, nova horns.
+- The vest recolors the shirt, Toad's vest or Toadette's dress; hands, face and braids stay.
+- Drawing only: no game state, no hash. Upside-down poses (17-19) get no crest.
