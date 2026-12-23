@@ -947,7 +947,10 @@ static void FortHud(const Canvas *c, int player) {
   if (s->last_key == kOwCastle) {
     if (since >= 150 && since < 630) Banner(c, 58, "The great gate is open!\nBowser stopped snoring.", Gold);
   } else if (OwFortName(s->last_key) && since >= 150 && since < 630) {
-    snprintf(text, sizeof(text), "%s has fallen!\n%d keys to go.", OwFortName(s->last_key), kOwKeyCount - __builtin_popcount(s->beaten));
+    int left = kOwKeyCount - __builtin_popcount(s->beaten);
+    int n = snprintf(text, sizeof(text), "%s has fallen!\n", OwFortName(s->last_key));
+    if (left) snprintf(text + n, sizeof(text) - n, "%d key%s to go.", left, left == 1 ? "" : "s");
+    else snprintf(text + n, sizeof(text) - n, "A pipe rose by the first village.");
     Banner(c, 58, since < 390 ? text : OwFortNews(s->last_key), Gold);
   }
   int fort = m->fort && m->room ? m->fort : 0;

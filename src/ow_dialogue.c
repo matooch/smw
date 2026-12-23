@@ -111,7 +111,7 @@ static const char *const kLines[kOwLineEnd] = {
   "Haunted manor. Half the\ndoors there are liars.",
   "The old fortress has teeth\nin the ceiling. Look up.",
   "Magma citadel. Know your\nway out before you go in.",
-  "That's all seven! The great\ngate is right below us.",
+  "That's all seven! Look for\na pipe with a keyhole.",
   [kOwCommonLine] = "My beans came up! All of\nthem! Overnight!",
   "The inn smells of bread.\nI'd forgotten that smell.",
   "The well is full again.\nI drank until I sloshed.",
