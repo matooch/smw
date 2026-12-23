@@ -209,3 +209,6 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 166 | [Raids that grow with the keys, and their captain](166-raids-by-keys.md) | 156, 160 | accepted, merged |
 | 167 | [Dropping items, and the satchel after death](167-dropped-items.md) | 145, 160 | accepted, merged |
 | 168 | [Star wells](168-star-wells.md) | 144, 086c | accepted, merged |
+| 169 | [Villagers know the story](169-villagers-know-the-story.md) | 160, 166 | Codex queue |
+| 170 | [Friends fight beside you in raids](170-friends-in-raids.md) | 160, 166 | Codex queue |
+| 150 | [Plants for every biome](150-biome-plants.md) | 144, 147, 162 | Codex queue |
