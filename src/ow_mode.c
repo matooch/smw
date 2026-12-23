@@ -1274,7 +1274,7 @@ void OwPlayerInput(int p) {
       if ((talk->line == kOwTradeLine || talk->line == kOwUpgradeLine) && back)
         *talk = (OwTalk){0};
       else
-        OwTalkAdvance(talk, OwTownFind(&g_ow.town, talk->npc)->role, OwFortNext() >= 0);
+        OwTalkAdvance(talk, OwTownFind(&g_ow.town, talk->npc)->role, OwStoryNextFort(g_ow.story.beaten));
       v->quiet = !talk->line;
     }
     if (talk->line || v->quiet) {

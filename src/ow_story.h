@@ -22,4 +22,11 @@ static inline uint8_t OwStoryBit(int n) {
   return n >= 1 && n <= kOwKeyCount ? 1u << (n - 1) : 0;
 }
 
+// The guide knows planned strongholds too. Zero means the great gate.
+static inline int OwStoryNextFort(uint8_t beaten) {
+  for (int n = 1; n <= kOwKeyCount; n++)
+    if (!(beaten & OwStoryBit(n))) return n;
+  return 0;
+}
+
 #endif
