@@ -51,7 +51,9 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   size_t nfolk = 0;
   for (int i = 0; i < kFolkMax; i++) nfolk += d->folks.rec[i].used;
   if (d->wells.count > kWellMax) return 0;
-  size_t n = 1 + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t nyoshi = 0;
+  for (int i = 0; i < kYoshiMax; i++) nyoshi += d->yoshis.rec[i].stage != kYoshiNone;
+  size_t n = 1 + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -170,6 +172,15 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   for (unsigned i = 0; i < kWellMax; i++, p += 4)
     Put(p, i < d->wells.count ? (uint32_t)d->wells.x[i] : 0, 4);
   *p++ = d->last_key;
+  Put(p, d->yoshis.last_id, 4), p[4] = nyoshi, p += 5;  // Ticket 171a: the dead too, so none comes back.
+  for (int i = 0; i < kYoshiMax; i++) {
+    const OwYoshi *a = &d->yoshis.rec[i];
+    if (!a->stage) continue;
+    Put(p, a->id, 4), Put(p + 4, a->born, 4), Put(p + 8, a->fed, 4), Put(p + 12, a->hurt, 4);
+    Put(p + 16, (uint32_t)a->home_x, 4), Put(p + 20, (uint32_t)a->home_y, 4), Put(p + 24, (uint32_t)a->x, 4), Put(p + 28, (uint32_t)a->y, 4);
+    p[32] = a->stage, p[33] = a->place, p[34] = a->owner, p[35] = a->color, p[36] = a->trait, p[37] = a->name, p[38] = a->meals, p[39] = a->wound;
+    p += kYoshiBytes;
+  }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -262,7 +273,13 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 24) regions += kSatchelBytes;
   size_t wells = regions;
   if (in[5] >= 25) regions += kWellBytes;
+  size_t last_key = regions;
   if (in[5] >= 27) regions++;
+  size_t yoshis = regions;
+  if (in[5] >= 31) {
+    if (n < yoshis + 5 || in[yoshis + 4] > kYoshiMax) return "bad Yoshi count";
+    regions += 5 + in[yoshis + 4] * kYoshiBytes;
+  }
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -443,7 +460,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     }
     out->key_clock = Get(q, 4);
     if (in[5] >= 27) {
-      out->last_key = in[regions - 1];
+      out->last_key = in[last_key];
       if (out->last_key && !(out->beaten & OwStoryBit(out->last_key))) return "bad last key";
     } else if (out->key_clock) {
       // Older worlds did not record order. Assume normal progression.
@@ -543,6 +560,18 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     if (nw > kWellMax) return "bad well count";
     for (unsigned i = 0; i < nw; i++)
       if (!OwWellWake(&out->wells, (int32_t)Get(in + wells + 4 + i * 4, 4))) return "bad well";
+  }
+  if (in[5] >= 31) {
+    const uint8_t *q = in + yoshis + 5;
+    out->yoshis.last_id = Get(in + yoshis, 4);
+    for (int i = 0; i < in[yoshis + 4]; i++, q += kYoshiBytes) {
+      out->yoshis.rec[i] = (OwYoshi){.id = Get(q, 4), .born = Get(q + 4, 4), .fed = Get(q + 8, 4), .hurt = Get(q + 12, 4),
+          .home_x = (int32_t)Get(q + 16, 4), .home_y = (int32_t)Get(q + 20, 4), .x = (int32_t)Get(q + 24, 4), .y = (int32_t)Get(q + 28, 4),
+          .stage = q[32], .place = q[33], .owner = q[34], .color = q[35], .trait = q[36], .name = q[37], .meals = q[38], .wound = q[39]};
+      const OwYoshi *a = &out->yoshis.rec[i];
+      if (!a->stage || (uint32_t)a->home_y >= kOwWorldRows || a->y < 0 || a->y > kOwWorldRows * 16) return "bad Yoshi";
+    }
+    if ((why = OwYoshiCheck(&out->yoshis))) return why;
   }
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))
     return "out of memory";
