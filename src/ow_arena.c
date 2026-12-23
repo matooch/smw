@@ -348,7 +348,8 @@ bool OwArenaWendy(uint8_t k) {
     if (timer) return true;
     spr_table151c[k] = kOut;
     spr_decrementing_table1540[k] = kWendyOut;
-    if (!spr_table1570[k]) b->step = OwBossThirds(b) && b->attacks & 1 && !ring->life;  // She holds up the ring.
+    if (!spr_table1570[k])  // She holds up the ring, if it can roll along the ledges before the lava covers them.
+      b->step = OwBossThirds(b) && b->attacks & 1 && !ring->life && b->spot[0] >= kTideFall && b->spot[0] + 140 < b->spot[1] - kTideHigh;
     return true;
   }
   if (spr_table151c[k] != kOut) return false;
@@ -805,23 +806,39 @@ static bool PipesBlock(int taken, int x, int to) {
   return false;
 }
 
-static bool FireComes(int x, int y) {  // To someone standing here, in the next 28 frames.
-  for (int i = 5; i <= 7; i += 2)
-    for (int t = 0; spr_current_status[i] == 8 && spr_spriteid[i] == kLooseFire && t <= 28; t += 4) {
+// Frames until something meets a player who walks, hops (speed -80) or steers to a place. 99: nothing soon. taken: pipes with someone on them.
+static int WendySafe(int x, int y, int to, int speed, int taken, int rise) {  // rise: frames until those on the taken pipes are up.
+  bool hop = speed;
+  int held_x, held = Fight()->step ? kRingHold - Fight()->step : 0;  // Frames until she lets go of her ring.
+  OwArenaRing(&held_x);
+  const OwBossShot *ring = &Fight()->shot[0];
+  for (int t = 0, py = y; t <= (hop ? 56 : 32); t += 2) {
+    int px = to < x ? IntMax(to, x - t * 5 / 4) : IntMin(to, x + t * 5 / 4);
+    if (hop) py = IntMin(IntMax(y, kPipeTop), py + speed / 8), speed += speed < 0 ? 6 : 12;  // Held on the way up.
+    if (t >= 8 && py > kPipeTop - 4 && OwArenaLava() < kLavaLow - 16 && abs((px - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2) > 18) return t;
+    for (int i = 5; i <= 7; i += 2) {
       int fx = GetSprXPos(i) + 8 + (int8)spr_xspeed[i] * t / 16, fy = GetSprYPos(i) + 16 + (int8)spr_yspeed[i] * t / 16;
-      if (fy > kPipeTop) fy = 2 * kPipeTop - fy;
-      if (abs(fx - x) < 18 && fy > y - 34) return true;
+      int floor = abs((fx - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2) < 16 ? kPipeTop : kLedgeTop;
+      if (fy > floor) fy = 2 * floor - fy;
+      if (spr_current_status[i] == 8 && spr_spriteid[i] == kLooseFire && abs(fx - px) < 17 && fy > py - 32 && fy - 15 < py) return t;
     }
-  return false;
+    int rx = ring->x + ring->vx * t * 3 / 2;
+    if (held && t > held + kRingLeaves) rx = held_x + (held_x < x ? 1 : -1) * (t - held) * 3 / 2;
+    if ((ring->life || (held && t > held + kRingLeaves)) && abs(rx - px) < 15 && py > kPipeTop - 15) return t;
+    for (int i = 0; i < kPipes; i++)
+      if ((taken >> i & 1) && abs(PipeAt(i) - px) < 20 && rise - t < 52 && py > kPipeTop - 30) return t;
+  }
+  return 99;
 }
 
 // Wendy's: stays on pipes nobody comes out of, and strikes from the ledge or pipe beside her.
 static uint32_t WendyPad(int slot, int x, int y, bool air, unsigned tick, int reach, bool power, bool camps) {
   enum { kRight = 0x80, kLeft = 0x40, kJump = 1 };
   static int held;
+  static bool full;
   const OwBoss *b = Fight();
-  int k = -1, taken = 0, to = x, best = 999, ring_x;
-  bool jump = false, wet = OwArenaLava() < 372, near = false;
+  int k = -1, taken = 0, to = x, best = 999;
+  bool jump = false, wet = OwArenaLava() < kLavaLow - 16, near = false;
   uint32_t pad = 0;
   for (int i = 0; i < 12; i++) {
     if (spr_current_status[i] != 8 || spr_spriteid[i] != kKoopaling) continue;
@@ -857,22 +874,28 @@ static uint32_t WendyPad(int slot, int x, int y, bool air, unsigned tick, int re
   }
   if (!camps && !near)
     for (int i = 0; i < 2 * kPipes - 1; i++) {  // Pipes, and the ledges between them.
-      int at = kPipeX + i * kPipeStep / 2, far = abs(at - x) + (PipesBlock(taken, x, at) ? 200 : 0) + (i & 1 ? 100 : 0) + (FireComes(at, y) ? 60 : 0);
+      int at = kPipeX + i * kPipeStep / 2, far = abs(at - x) + (PipesBlock(taken, x, at) ? 200 : 0) + (i & 1 ? 100 : 0);
       if (!(i & 1 ? wet : taken >> i / 2 & 1) && far < best) best = far, to = at;
     }
-  if (!camps && !air && !jump && !pad && FireComes(x, y)) {
-    int off = 0;
-    for (int d = 4; d <= 28 && !off; d += 4)
-      for (int side = -1; side <= 1; side += 2)
-        if (!FireComes(x + side * d, y) && (!wet || abs((x + side * d - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2) < 11)) off = side * d;
-    if (off) to = x + off + (off > 0 ? 4 : -4);
-    else jump = true;
-  }
   if (!air && !jump && !pad && abs(to - x) > 6) {  // Up from a ledge, or over it while the lava is there.
     int edge = abs((x - kPipeX + kPipeStep / 2) % kPipeStep - kPipeStep / 2);
     jump = y > kPipeTop + 4 || (wet && edge > 9);
   }
-  if (b->shot[0].life && OwArenaRing(&ring_x) && !air && abs(ring_x - x) < 26 && (ring_x - x) * b->shot[0].vx <= 0) jump = true;
+  int rise = state == kRising ? spr_decrementing_table1540[k] : 0;
+  if (near && state == kOut) taken &= ~(1 << home);
+  int speed = (int8)*SmwPlayerCtxByte(slot, &player_yspeed);
+  if (!speed) speed = 1;
+  int safe = WendySafe(x, y, to, air ? speed : jump ? -80 : 0, taken, rise);
+  if (!camps && !air && jump && safe < 99) jump = false, to = x, safe = WendySafe(x, y, x, 0, taken, rise);  // Not a good moment.
+  for (int i = 0; !camps && i < 10 && safe < (air ? 99 : 18); i++) {  // Late, so that a jump isn't wasted. Something better than the plan?
+    static const int8_t kSteer[5] = {0, -20, 20, -44, 44};
+    int end = IntMax(24, IntMin(232, x + kSteer[i % 5])), now = WendySafe(x, y, end, air ? speed : i < 5 ? 0 : -80, taken, rise);
+    if ((air && i >= 5) || now <= safe) continue;
+    safe = now, to = end, pad &= ~(uint32_t)(kLeft | kRight);
+    if (!air) jump = i >= 5;
+  }
+  if (!air) full = jump && !(near && state == kOut);  // A strike needs only a hop.
+  if (full && air) jump = speed < 0;
   held = jump ? air || held < 4 ? held + 1 : 0 : 0;  // A fresh press that lasts.
   if (held) pad |= kJump;
   if (!pad || !(pad & (kLeft | kRight))) pad |= to < x - 3 ? kLeft : to > x + 3 ? kRight : 0;
@@ -927,6 +950,10 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
     if (Wendy()) {
       int item = OwInvSelectedItem(&g_ow.inv[slot]);
       *pad = WendyPad(slot, x, y, air, tick, item == kOwItemHammer || item == kOwItemBoomerang ? 62 : blade || power ? 28 : 0, power, camps);
+      const OwMeal *meal = &g_ow.farm.meals[player];
+      bool hungry = !camps && g_ow.hp[slot].hp <= kOwMaxHp / 2 && OwFoodHeal(g_ow.inv[slot].item[1]) && !meal->eating && !meal->wait;
+      if (hungry) *pad |= g_ow.inv[slot].selected == 1 ? tick & 1 ? kPadPlace : 0 : 2 * kPadSlot;
+      else if (g_ow.inv[slot].selected == 1) *pad |= kPadSlot;
       return true;
     }
     if (OwArenaTilts()) {
