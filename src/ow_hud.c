@@ -732,8 +732,75 @@ static void FortHud(const Canvas *c, int player) {
   if (seen[player].frames && seen[player].frames--) Banner(c, 8, OwFortName(OwFortDefAt(fort - 1)->number), 0xffffffff);
 }
 
+// Display only. The contents are a copy at death, independent of later pickups.
+typedef struct LossNotice {
+  uint32_t clock, coins;
+  uint8_t active, stacks, item[kSatchelSlots], count[kSatchelSlots];
+} LossNotice;
+static LossNotice notices[4];
+
+void OwHudLoss(int player, uint32_t coins, const OwInv *before, const OwInv *after) {
+  LossNotice *n = &notices[player];
+  *n = (LossNotice){.clock = g_ow.clock, .coins = coins, .active = 1};
+  for (int i = 0; i < kOwSlots; i++)
+    if (before->count[i] && !after->count[i])
+      n->item[n->stacks] = before->item[i], n->count[n->stacks++] = before->count[i];
+  if (before->hcount && !after->hcount)
+    n->item[n->stacks] = before->hitem, n->count[n->stacks++] = before->hcount;
+}
+
+static void DrawLoss(const Canvas *c, int player, int row) {
+  LossNotice *n = &notices[player];
+  if (!n->active || g_ow.clock - n->clock >= 240) return;
+  int y = 28 + row * 30;
+  char line[40];
+  snprintf(line, sizeof(line), "P%d LOST %u COINS", player + 1, n->coins);
+  Fill(c, 16, y, 224, 27, 0xff161525);
+  Text(c, 20, y + 2, line, 0xffffce66);
+  int start = (g_ow.clock - n->clock) / 80 * 13;
+  if (start >= n->stacks) start = 0;
+  for (int i = start; i < n->stacks && i < start + 13; i++)
+    Stack(c, 20 + 16 * (i - start), y + 10, n->item[i], n->count[i]);
+}
+
+// Original ticket 167 pixel art. Leather flap, brass clasp and a red flap for deaths.
+static void SatchelIcon(const Canvas *c, int x, int y, bool death) {
+  static const char art[16][17] = {
+    "................", ".....111111.....", "....13444431....", "....11....11....",
+    "..111111111111..", ".13444444444431.", ".14333333333321.", ".13333355333321.",
+    ".12333166133221.", "..122215512221..", "..131111111121..", "..143332233321..",
+    "..133332233321..", "..122222222221..", "...1111111111...", "................",
+  };
+  const uint32_t colors[] = {0, 0xff291828, 0xff783633, death ? 0xffdb3941 : 0xffc76931,
+                             death ? 0xffff8871 : 0xffffb354, 0xffffce30, 0xfffff8ba};
+  for (int j = 0; j < 16; j++)
+    for (int i = 0; i < 16; i++)
+      if (art[j][i] != '.') Fill(c, x + i, y + j, 1, 1, colors[art[j][i] - '0']);
+}
+
+static void DrawSatchels(const Canvas *world, const Canvas *hud, int first, int count) {
+  if (g_ow.arena) return;
+  int left = -hud->offset, right = 240 + hud->offset;
+  for (int i = 0; i < g_ow.satchels.used; i++) {
+    const OwSatchel *b = &g_ow.satchels.bag[i];
+    int64_t dx = ((int64_t)b->x - g_ow.window_x0) * 16 - (int16)mirror_current_layer1_xpos;
+    int dy = (b->y - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    if (dx < -4096 || dx > 4096 || abs(dy) > 4096) continue;
+    int x, y;
+    OwScreenToCanvas(world->width, world->zoom_q8, dx, dy, &x, &y);
+    if (x >= left && x <= right && y >= 0 && y <= 208) {
+      SatchelIcon(world, dx, dy, b->death);
+    } else if (b->death) {
+      for (int j = first; j < first + count && j < 4; j++)
+        if (b->owner == OwZonePlayer(j) && (!g_ow_zones || b->owner == OwZoneLocalPlayer()))
+          SatchelIcon(hud, IntMax(left, IntMin(right, x)), IntMax(0, IntMin(208, y)), true);
+    }
+  }
+}
+
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
+  DrawSatchels(&world, &c, first, count);
   DrawCaps(&world);
   DrawJars(&world);
   DrawBombs(&world);
@@ -743,6 +810,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   g_hud_width = width, g_hud_first = first, g_hud_count = count;
   bool low = g_ow.arena && count > 2;  // Two rows below the floor of a boss room: only hearts and hotbar fit.
   for (int i = 0; i < count && first + i < 4; i++) {
+    DrawLoss(&c, OwZonePlayer(first + i), i);
     const OwInv *v = &g_ow.inv[first + i];
     // One bar is centred; two or more form a left/right column pair, filling rows upward.
     int x = count == 1 ? (256 - kBarW) / 2 : (i % 2) * kBarW;

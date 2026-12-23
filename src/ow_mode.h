@@ -20,6 +20,7 @@
 #include "ow_store.h"
 #include "ow_refill.h"
 #include "ow_farm.h"
+#include "ow_satchel.h"
 #include "ow_story.h"
 #include "ow_boss.h"
 
@@ -38,6 +39,10 @@ typedef struct OwActs {
   uint8_t held, press;  // kOwAct* buttons; press is the first frame.
   uint8_t used;         // Buttons a screen, a talk or a tool has taken: ignored until released.
   uint8_t aimed;        // wx, wy is the target; otherwise it is the block in front.
+  int32_t entry_x;
+  int16_t entry_y;
+  uint8_t room, fort;
+  uint8_t drop_frames, drop_slot, drop_item, pad;
   int32_t wx, wy;       // World tile under the pointer, set before anything moves in the frame.
 } OwActs;
 
@@ -79,6 +84,7 @@ typedef struct OwState {
   OwCap caps[4];            // Each global player's bounce cap (ticket 084d). Never saved to disk: it lasts 10 seconds.
   OwJar jars[4];            // Each global player's cloud bridge, kept like the caps.
   OwForts forts;            // Stronghold rooms, keys and lanterns (ticket 082).
+  OwSatchels satchels;
   OwFarm farm;
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).
