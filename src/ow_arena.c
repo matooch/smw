@@ -909,8 +909,8 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   static unsigned in_room;
   static bool held;
   *pad = 0;
-  bool camps = script == 105;
-  if (camps) script = 70;
+  bool camps = script == 105, mixed = script == 106;  // Stays on its pipe; stomps, throws and strikes.
+  if (camps || mixed) script = 70;
   script -= script == 104 ? 0 : script >= 100 ? 30 : script >= 80 ? 10 : script >= 76 ? 6 : 0;
   const OwArena *room = OwBossTestArena();
   if (!g_ow.booted || misc_game_mode != 20 || (!room->height && !g_ow.arena) || g_ow.clock < 200) return true;
@@ -949,12 +949,14 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
       return true;
     }
     if (Wendy()) {
-      int item = OwInvSelectedItem(&g_ow.inv[slot]);
-      *pad = WendyPad(slot, x, y, air, tick, item == kOwItemHammer || item == kOwItemBoomerang ? 62 : blade || power ? 28 : 0, power, camps);
+      int style = mixed ? Fight()->attacks & 3 : 2, hand = style == 1 ? 2 : 0;
+      int item = g_ow.inv[slot].item[hand];
+      blade = OwItem(item)->tool.kind == kToolMelee && (blade || mixed);
+      *pad = WendyPad(slot, x, y, air, tick, item == kOwItemHammer || item == kOwItemBoomerang ? 62 : style && (blade || power) ? 28 : 0, power, camps);
       const OwMeal *meal = &g_ow.farm.meals[player];
       bool hungry = !camps && g_ow.hp[slot].hp <= kOwMaxHp / 2 && OwFoodHeal(g_ow.inv[slot].item[1]) && !meal->eating && !meal->wait;
       if (hungry) *pad |= g_ow.inv[slot].selected == 1 ? tick & 1 ? kPadPlace : 0 : 2 * kPadSlot;
-      else if (g_ow.inv[slot].selected == 1) *pad |= kPadSlot;
+      else if (g_ow.inv[slot].selected != hand) *pad = (*pad & ~kPadBreak) | (hand + 1) * kPadSlot;
       return true;
     }
     if (OwArenaTilts()) {

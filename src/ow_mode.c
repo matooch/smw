@@ -243,6 +243,7 @@ void OwBoot(void) {
         int give = atoi(getenv("SMW_OW_GIVE")), tier = give == 5 ? 4 : give == 7 ? 3 : 0;
         g_ow.inv[p].item[0] = tier == 4 ? 72 : kOwItemCopperSword + tier, g_ow.inv[p].count[0] = 1;
         if (give >= 5) g_ow.inv[p].item[1] = 116, g_ow.inv[p].count[1] = 3;
+        if (script == 106) g_ow.inv[p].item[2] = kOwItemHammer, g_ow.inv[p].count[2] = 1;
         g_ow.inv[p].helm = 76 + tier, g_ow.inv[p].vest = 81 + tier;
         continue;
       }
