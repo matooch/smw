@@ -9,6 +9,7 @@
 #include "variables.h"
 #include <limits.h>
 #include "ow_arena.h"
+#include "ow_yoshi_game.h"
 #include <time.h>
 #include "common_cpu_infra.h"
 #include "consts.h"
@@ -1823,6 +1824,7 @@ static void SmwDrawCoopActorsLine(Ppu *ppu, int y, uint8 *dest, const CoopSprite
   uint32 *line = (uint32 *)dest + ppu->renderOrigin;
   if (g_ow.active) SmwDrawTownLine(ppu, line, y);
   if (g_ow.active) OwBossDrawLine(ppu, line, y);
+  if (g_ow.active) OwYoshiDrawLine(ppu, line, y);
   for (int i = 0; i < count; ++i) {
     const CoopSprite *s = &sprites[i];
     if (s->bubble)
@@ -2164,7 +2166,7 @@ void SmwDrawPpuFrame(void) {
   bool wide_smasher = wide_level && misc_level_tileset_setting == 1 && misc_level_layer3_settings == 2;
   CoopSprite coop_sprites[kSmwMaxPlayers];
   int coop_count = !g_ppu_skip_draw && SmwLocalCoopRoom() ? SmwPrepareCoopSprites(coop_sprites) : 0;
-  bool draw_actors = coop_count || (!g_ppu_skip_draw && g_ow.active && (g_ow.town.count || OwBossDrawn()));
+  bool draw_actors = coop_count || (!g_ppu_skip_draw && g_ow.active && (g_ow.town.count || OwBossDrawn() || g_ow.yoshis.last_id));
   for (int i = 0; i <= 224; i++) {
     if (wide_tide) {
       // The HUD uses Layer 3 with scroll zero. The level IRQ switches to the tide,

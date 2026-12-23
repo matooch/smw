@@ -35,9 +35,12 @@ typedef struct OwYoshi {
   uint8_t facing_left, walking, emote, emote_left, safe, pad;  // safe: frames no blow counts.
 } OwYoshi;
 
+typedef struct OwYoshiNote { uint32_t clock; uint8_t code, rec; uint16_t pad; } OwYoshiNote;  // What a player is told. Not saved.
+
 typedef struct OwYoshis {
   OwYoshi rec[kYoshiMax];
   uint32_t last_id;
+  OwYoshiNote note[4];  // Global player numbers.
 } OwYoshis;
 
 static inline uint32_t OwYoshiDay(uint32_t clock) { return clock / kOwDayFrames; }
@@ -55,6 +58,9 @@ void OwYoshiHome(OwYoshi *a);
 bool OwYoshiHatch(OwYoshi *a, uint32_t clock);  // True on the frame the shell breaks.
 int OwYoshiFeed(OwYoshi *a, int item, uint32_t clock);  // One of kFeed*. The caller takes the item.
 int OwYoshiFood(const OwYoshi *a, uint32_t clock);  // Days of food left; zero: hungry.
+static inline bool OwYoshiWantsFood(const OwYoshi *a, uint32_t clock) {
+  return a->stage == kYoshiBaby ? a->fed != OwYoshiDay(clock) + 1 : a->stage == kYoshiGrown && !OwYoshiFood(a, clock);
+}
 int OwYoshiHealth(const OwYoshi *a, uint32_t clock);
 bool OwYoshiWound(OwYoshi *a, int damage, uint32_t clock);  // True when it dies.
 const char *OwYoshiCheck(const OwYoshis *t);  // NULL when the table makes sense.

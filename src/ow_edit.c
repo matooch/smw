@@ -194,6 +194,7 @@ bool OwEditAllowed(int slot, int tx, int ty) {
   int x = g_ow.window_x0 + tx;
   if (g_ow.arena || OwTileAt(x, ty) == kMatCastleStone) return false;
   if (OwFortWall(x, g_ow.window_y0 + ty)) return OwTorchSpot(slot, x, ty);
+  if (OwYoshiEggAt(&g_ow.yoshis, x, g_ow.window_y0 + ty)) return false;
   OwVillage v = g_ow.window_y0 + ty > 200 ? OwOutpostAt(g_ow.seed, x) : OwVillageAt(g_ow.seed, x);
   return OwCanBuild(&g_ow.claims, OwZonePlayer(slot), &v, x, g_ow.window_y0 + ty);
 }

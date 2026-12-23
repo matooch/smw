@@ -33,6 +33,7 @@
 #include "ow_spawn.h"
 #include "ow_folk_game.h"
 #include "ow_fort_game.h"
+#include "ow_yoshi_game.h"
 #include "coop.h"
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
@@ -409,6 +410,7 @@ void OwBoot(void) {
       g_ow.inv[p] = (OwInv){.item = {kOwItemCopperPick, kOwItemCopperShovel, 51}, .count = {1, 1, 1}, .acc = {kOwItemWideGlove}};
     if (script == 146) g_ow.beds.x[0] = x, g_ow.beds.y[0] = 5, g_ow.beds.valid[0] = 1;  // Nobody can start this far up: the fall ends in this bed, with the camera in place.
   }
+  OwYoshiBoot();
   const char *box = getenv("SMW_OW_CASTLESTONE");
   if (box) CastleBox(box);
   if (getenv("SMW_OW_BOSS") && atoi(getenv("SMW_OW_BOSS"))) BossRoom();
@@ -932,6 +934,7 @@ void OwBootStep(void) {
     OwRaidStep();
     OwBossGameStep();
     OwFolkStep();
+    OwYoshiStep();
     if (!g_ow.arena) OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
     OwEnemyHpStep();    // Enemy HP per slot (ticket 053): set when a slot becomes alive, cleared when it goes to 0.
   }
@@ -1321,6 +1324,11 @@ void OwPlayerInput(int p) {
     io_controller_hold1 &= ~0x40;
     a->used |= kOwActBreak;
     a->held &= ~kOwActBreak, a->press &= ~kOwActBreak;
+  }
+  if (!was && !v->quiet && !player_current_state && misc_game_mode == 20 && (a->press & kOwActPlace) && OwYoshiUse(p)) {
+    OwMineCancel(p);
+    a->used |= kOwActPlace;
+    a->held &= ~kOwActPlace, a->press &= ~kOwActPlace;
   }
   // Give nearby parts priority over mining, bombs and held tools.
   if (!was && !v->quiet && !player_current_state &&

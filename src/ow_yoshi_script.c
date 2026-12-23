@@ -1,0 +1,104 @@
+// SMW_OW_SCRIPT=170 to 179: Yoshi plays (ticket 171a). Each is a list of steps, one per player with | between them; SMW_OW_RIDE
+// gives another list. A step is a letter and a number:
+//   g walk to that column from the start   a walk up to the Yoshi with that id (0: his own away or grown one)   s hotbar slot
+//   p place button   t tongue   w wait n*10 frames   r, l hold that way n*10 frames   R, L the same with jumps   u jump n*10 frames
+//   d hop off   m jump onto his own Yoshi   x until the Yoshi with that id is grown   k be killed by a debug hit
+//   z until both players are in one zone (0) or in two (1)   c until that clock day
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "ow_yoshi_game.h"
+#include "ow_mode.h"
+#include "ow_zones.h"
+#include "common_rtl.h"
+#include "smw_rtl.h"
+#include "variables.h"
+
+enum { kJump = 1, kRun = 2, kDown = 0x20, kLeft = 0x40, kRight = 0x80, kSpin = 0x100 };
+
+static const char *const kPlays[10] = {
+  [0] = "w20 g1 s1 p1 w10 p1 s2 x5 w20",  // An egg in the nest, a baby, three meals. Needs SMW_OW_CLOCK_JUMP.
+};
+
+static int Slot(void) {
+  for (int p = 0; p < OwZoneSlots(); p++)
+    if (OwZonePlayer(p) == OwZoneLocalPlayer()) return p;
+  return 0;
+}
+
+static uint8_t Ctx(int p, const void *var) { return *SmwPlayerCtxByte(p, var); }
+
+// Walks to world pixel x and stops there. True when he stands.
+static bool Walk(int p, int x, uint32_t *pad) {
+  int dx = x - (g_ow.window_x0 * 16 + (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8), speed = (int8)Ctx(p, &player_xspeed);
+  int stop = speed * abs(speed) / 512;  // Where he slides to.
+  if (abs(dx) <= 3 && !speed) return true;
+  if (abs(dx - stop) > 2) *pad |= dx - stop > 0 ? kRight : kLeft;
+  return false;
+}
+
+void OwYoshiScript(int script, uint32_t *pad) {
+  static const char *at;
+  static unsigned t, tick;
+  static int32_t start;
+  static char op;
+  static int n;
+  int p = Slot(), me = OwZoneLocalPlayer();
+  *pad = 0;
+  if (misc_game_mode != 20) return;
+  if (!tick++) {
+    at = getenv("SMW_OW_RIDE") ? getenv("SMW_OW_RIDE") : kPlays[script - 170];
+    if (me && at && strchr(at, '|')) at = strchr(at, '|') + 1;
+    start = g_ow.spawn_x;
+  }
+  int used;
+  if (!op) {
+    if (!at || sscanf(at, " %c%d%n", &op, &n, &used) != 2 || op == '|') {
+      op = 0;
+      return;
+    }
+    at += used, t = 0;
+  }
+  OwYoshi *mine = NULL;
+  for (int i = 0; i < kYoshiMax && !mine; i++)
+    if (g_ow.yoshis.rec[i].stage == kYoshiGrown && g_ow.yoshis.rec[i].owner == me) mine = &g_ow.yoshis.rec[i];
+  if (OwYoshiAway(&g_ow.yoshis, me)) mine = OwYoshiAway(&g_ow.yoshis, me);
+  OwYoshi *that = strchr("ax", op) && n ? OwYoshiFind(&g_ow.yoshis, n) : mine;
+  bool riding = Ctx(p, &player_riding_yoshi_flag) != 0, air = Ctx(p, &player_in_air_flag) != 0, done = false;
+  t++;
+  int x = g_ow.window_x0 * 16 + (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8;
+  switch (op) {
+  case 'g': done = Walk(p, (start + n) * 16 + 8, pad); break;
+  case 'a': done = !that || Walk(p, that->x + (that->x < x ? 14 : -14), pad); break;
+  case 's': *pad = n * kPadSlot, done = t > 1; break;
+  case 'p': *pad = t < 4 ? kPadPlace : 0, done = t > 20; break;
+  case 't': *pad = t < 4 ? kPadPower : 0, done = t > 40; break;
+  case 'w': done = t >= n * 10u; break;
+  case 'r': case 'l': *pad = op == 'r' ? kRight : kLeft, done = t >= n * 10u; break;
+  case 'R': case 'L': *pad = (op == 'R' ? kRight : kLeft) | (t % 40 < 24 ? kJump : 0), done = t >= n * 10u; break;
+  case 'u': *pad = kJump, done = t >= n * 10u; break;
+  case 'd': *pad = t % 30 == 5 ? kSpin | kJump : 0, done = !riding && !air && t > 5; break;
+  case 'm':  // Beside it, a jump over it, down onto its back.
+    if (riding) done = !air;
+    else if (that && !air && t % 200 < 160) {
+      if (abs(that->x - x) > 26 || abs(that->x - x) < 16) Walk(p, that->x + (that->x < x ? 20 : -20), pad);
+      else *pad = kJump | (that->x > x ? kRight : kLeft);
+    } else if (that) *pad = kJump | (abs(that->x - x) < 4 ? 0 : that->x > x ? kRight : kLeft);
+    break;
+  case 'x':  // Follows it with food in hand, a meal whenever it wants one.
+    done = that && that->stage == kYoshiGrown && t > 60;
+    if (that && !done && that->stage == kYoshiBaby && OwYoshiWantsFood(that, g_ow.clock) && Walk(p, that->x + (that->x < x ? 14 : -14), pad))
+      *pad = t % 40 < 4 ? kPadPlace : 0;
+    break;
+  case 'k': *pad = 0, done = t > 10; break;
+  case 'z': done = (OwZoneSlots() == 1) == (n == 1); break;
+  case 'c': done = OwYoshiDay(g_ow.clock) >= (unsigned)n; break;
+  default: done = true;
+  }
+  if (done || t == 1500) {
+    printf("ow yoshi script f%u p%d %c%d %s: at %d,%d riding %d hp %d\n", g_ow.clock, me, op, n, done ? "done" : "STUCK",
+           x - start * 16, g_ow.window_y0 * 16 + (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos), riding, g_ow.hp[p].hp);
+    fflush(stdout);
+    op = 0;
+  }
+}

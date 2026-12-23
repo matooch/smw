@@ -36,6 +36,7 @@ typedef enum OwMat {
 	kMatWater = 240, kMatLava,  // Generated in closed basins; they never flow.
 	kMatLedge,                  // Solid from above only: a walkway, mushroom cap or root, by biome. Mines as wood.
 	kMatStoneBrick = 99, kMatFence, kMatLamp, kMatSign, kMatRope, kMatAnvil, kMatPot, kMatCharmTable,
+	kMatTrough = 108, kMatNest,
 	kMatTuft = 160, kMatPlant, kMatBush,
 	// Ticket 164: surface scenery. Tops are solid from above only. A hill's number is how far back it stands.
 	kMatHillTop, kMatHillTop1, kMatHillTop2, kMatHill, kMatHill1, kMatHill2,
@@ -72,7 +73,7 @@ static inline int OwFoliage(int id) {
 
 static inline int OwCraftedBlock(int id) {
 	return (id >= kMatBench && id <= kMatGlass) || (id >= kMatPlank && id <= kMatChest) ||
-	       (id >= kMatStoneBrick && id <= kMatCharmTable);
+	       (id >= kMatStoneBrick && id <= kMatCharmTable) || id == kMatTrough || id == kMatNest;
 }
 
 static inline int OwNaturalMaterial(int id) {
