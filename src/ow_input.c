@@ -31,11 +31,9 @@ static bool g_mouse;        // The mouse was used last; false after its player u
 static bool g_zoom, g_map[kMaxLocalPlayers];
 static int g_drag_x, g_drag_y;
 
-bool OwInputMapBack(void) {
-  if (!g_map[0]) return false;
-  g_keys.tap |= kSpin;
-  return true;
-}
+static bool g_pack[kMaxLocalPlayers], crafting, dragging, release_pending;
+static int drag_x, drag_y, drop_cell, hover;
+int OwInputHover(void) { return g_mouse && !OwInputOnPad() ? hover : 0; }
 
 void OwInputExtent(OwPad *pad) {
   int half = 112 * 256 + SmwLocalCoopZoomQ8();
@@ -80,13 +78,19 @@ static void Press(Device *d, uint32_t bit, bool pressed) {
 bool OwInputKey(SDL_Keycode key, int mod, bool pressed) {
   if (pressed && (mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
     return false;  // The window and debug keys.
-  if (pressed) g_on_pad = false;
+  if (pressed) g_on_pad = false, hover = 0;
+  if (g_pack[0] && (key == SDLK_PAGEUP || key == SDLK_PAGEDOWN || key == SDLK_x || key == SDLK_RETURN)) {
+    if (pressed) g_keys.cell = key == SDLK_x ? kPackSplit : key == SDLK_RETURN ? kPackMove :
+                               key == SDLK_PAGEUP ? kPackPrev : kPackNext;
+    return true;
+  }
   if (pressed && key == SDLK_v) g_mouse = false;  // Place by proximity without a pointer.
   if (key == SDLK_TAB && g_screen[0]) {
     g_keys.tabs += pressed ? mod & KMOD_SHIFT ? -1 : 1 : 0;
     return true;
   }
   if (key >= SDLK_1 && key <= SDLK_8) {
+    if (g_pack[0]) return true;
     if (pressed)
       g_keys.slot = key - SDLK_1 + 1;
     return true;
@@ -114,12 +118,41 @@ void OwInputMouse(const SDL_Event *event, int x, int y) {
     static float turned;
     static uint32_t last;
 #if SDL_VERSION_ATLEAST(2, 0, 18)
+    hover = 0;
     float y_step = event->wheel.preciseY;
 #else
     float y_step = event->wheel.y;
 #endif
     g_keys.steps -= OwWheelStep(&turned, &last, SDL_GetTicks(), y_step);
     return;
+  }
+  if (g_screen[0] && !g_pack[0] && event->type == SDL_MOUSEMOTION)
+    hover = OwHudCell(x, y);
+  if (g_pack[0]) {
+    int cell = OwHudCell(x, y);
+    if (event->type == SDL_MOUSEMOTION) {
+      if (abs(x - g_mouse_x) > 3 || abs(y - g_mouse_y) > 3 || g_mouse) hover = cell;
+    } else if (event->type == SDL_MOUSEBUTTONDOWN) {
+      hover = cell;
+      if (event->button.button == SDL_BUTTON_LEFT) {
+        dragging = !g_map[0] && !crafting && cell > 0 && cell <= kOwSlots + kOwGearCells;
+        drag_x = x;
+        drag_y = y;
+        g_keys.cell = cell;
+        if (cell) g_keys.slot = kPackClick;
+        else if (!g_map[0] && !crafting) g_keys.slot = kPackRelease;
+      } else if (event->button.button == SDL_BUTTON_RIGHT) {
+        g_keys.cell = cell && cell <= kOwSlots + kOwGearCells && !g_map[0] && !crafting ? cell : kPackCancel;
+        g_keys.slot = kPackRight;
+        return;
+      }
+    } else if (event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_LEFT) {
+      if (dragging && (abs(x - drag_x) > 3 || abs(y - drag_y) > 3)) {
+        drop_cell = cell;
+        release_pending = true;
+      }
+      dragging = false;
+    }
   }
   g_mouse = true;
   if (event->type == SDL_MOUSEBUTTONDOWN && event->button.button == SDL_BUTTON_LEFT)
@@ -144,6 +177,7 @@ void OwInputMouse(const SDL_Event *event, int x, int y) {
       return;  // No world action from a field control.
     }
   }
+  if (g_pack[0] && pressed && (!g_map[0] || g_keys.cell)) return;
   if (pressed && bit == kPadBreak)  // The row under this click; a list may scroll before the button is up.
     g_keys.cell = OwHudCell(x, y);
   Press(&g_keys, bit, pressed);
@@ -161,9 +195,19 @@ void OwInputPadButton(int pad, int button, bool pressed) {
   int p = PadPlayer(pad);
   if (p == 0 && pressed)
     g_mouse = false, g_on_pad = true;
+  if (pressed && p < kMaxLocalPlayers && g_pack[p]) {
+    if (button == kGamepadBtn_L2 || button == kGamepadBtn_R2) {
+      d->cell = button == kGamepadBtn_L2 ? kPackPrev : kPackNext;
+      return;
+    }
+    if (!g_map[p] && (button == kGamepadBtn_X || button == kGamepadBtn_Y)) {
+      d->cell = button == kGamepadBtn_X ? kPackSplit : kPackQuick;
+      return;
+    }
+  }
   if (button >= kGamepadBtn_DpadUp && button <= kGamepadBtn_DpadRight) {
     uint32_t dir = kUp << (button - kGamepadBtn_DpadUp);
-    if (!pressed || (p < kMaxLocalPlayers && g_screen[p] && !(g_map[p] && button == kGamepadBtn_DpadRight))) {
+    if (!pressed || (p < kMaxLocalPlayers && g_screen[p])) {
       Press(d, dir, pressed);
       if (pressed)
         return;
@@ -189,6 +233,8 @@ void OwInputPadAxis(int pad, int axis, int value, int dpad) {
 
 void OwInputClear(void) {  // Everything held; a toggled run stays.
   g_drag_x = g_drag_y = 0;
+  dragging = release_pending = false;
+  hover = 0;
   g_keys = (Device){0};
   for (int i = 0; i < kMaxLocalPlayers; i++)
     g_pads[i] = (Device){ .run = g_pads[i].run };
@@ -221,10 +267,11 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   }
   *pad = OwPadFromScript(all.held & 0xfffff);
   OwInputExtent(pad);
-  g_map[local] = g_screen[local] = false;
+  g_pack[local] = g_map[local] = g_screen[local] = false;
   if (player >= 0 && player < 4 && g_ow.map.cursor[player].open) {
-    g_map[local] = g_screen[local] = true;
-    int zoom = all.tabs - all.steps;
+    g_pack[local] = g_map[local] = g_screen[local] = true;
+    pad->cell = all.tabs ? kPackTab + (2 + all.tabs % 3 + 3) % 3 : all.cell;
+    int zoom = (all.cell == kPackNext) - (all.cell == kPackPrev) - all.steps;
     pad->slot = zoom > 0 ? 1 : zoom < 0 ? 2 : 0;
     if (!local && (g_drag_x || g_drag_y)) {
       pad->act |= kOwActAim;
@@ -236,14 +283,19 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   int s = LocalSlot(player);
   if (s < 0 || misc_game_mode != 20)
     return all.held & 0xfff;
-  g_screen[local] = g_ow.inv[s].open || g_ow.dialogue.player[player].line || g_ow.chests.menu[player].index || g_ow.well_menu[player].open;
+  g_screen[local] = g_ow.acts[s].bed_question || g_ow.inv[s].open || g_ow.dialogue.player[player].line || g_ow.chests.menu[player].index || g_ow.well_menu[player].open;
   if (g_screen[local]) {
     pad->cell = all.cell;
     if (g_ow.inv[s].open) {
-      if (all.cell >= kOwCellTab)
-        pad->slot = all.cell - kOwCellTab + 1, pad->cell = 0;
-      else if (all.tabs)
-        pad->slot = ((g_ow.inv[s].page + all.tabs) & 1) + 1;
+      g_pack[local] = true;
+      if (!local) crafting = g_ow.inv[s].page;
+      if (all.tabs) pad->cell = kPackTab + (g_ow.inv[s].page + all.tabs % 3 + 3) % 3;
+      else if (all.cell && (all.slot == kPackClick || all.slot == kPackRight)) pad->slot = all.slot;
+      else if (!local && release_pending) {
+        pad->slot = kPackRelease;
+        pad->cell = drop_cell;
+      }
+      else if (!all.cell && all.slot == kPackRelease) pad->slot = kPackRelease;
     }
     if (all.steps && !(all.held & kDirs) && !g_row_gap)
       all.held |= all.steps > 0 ? kDown : kUp;
@@ -273,6 +325,9 @@ void OwInputDone(void) {
   } else {
     g_drag_x = g_drag_y = 0;
   }
+  if (!g_pack[0] || g_map[0] || crafting) dragging = release_pending = false;
+  if (!g_screen[0]) hover = 0;
+  if (!g_keys.cell) release_pending = false;
   bool rows = false;
   for (int i = -1; i < kMaxLocalPlayers; i++) {
     Device *d = i < 0 ? &g_keys : &g_pads[i];

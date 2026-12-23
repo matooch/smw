@@ -379,6 +379,9 @@ void OwBoot(void) {
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
+  for (int i = 0; i < kOwRecipeCount; i++)
+    if (kOwRecipes[i].out == kOwBench)
+      for (int p = 0; p < 4; p++) g_ow.inv[p].rcursor = i;
   OwFortBoot();
   if (script == 168 || script == 174) {
     g_ow.spawn_x = OwWellInRegion(g_ow.seed, OwSurfaceRegion(g_ow.seed, 16)) - 1;
@@ -650,6 +653,15 @@ bool OwLastLight(int slot) {
   return true;
 }
 
+static void ClosePack(int slot) {
+  OwInv *v = &g_ow.inv[slot];
+  OwMapCursor *map = &g_ow.map.cursor[OwZonePlayer(slot)];
+  if (v->open || map->open) v->quiet = 1;
+  v->open = 0;
+  *map = (OwMapCursor){0};
+  OwPackCancel(&g_ow.acts[slot].pack);
+}
+
 static void Hurt(int damage, bool lava) {
   if (player_current_state || timer_end_level || timer_star_power || timer_player_hurt)
     return;
@@ -657,6 +669,7 @@ static void Hurt(int damage, bool lava) {
   if (OwBossShield(p))
     return;
   OwMineCancel(p);
+  ClosePack(p);
   g_ow.hp[p].armor = lava ? 0 : OwArmor(&g_ow.inv[p]) + !!g_ow.farm.meals[OwZonePlayer(p)].armor;
   bool dead = OwHpDamage(&g_ow.hp[p], damage) && !OwLastLight(p);
   if (OwHurtLog())
@@ -786,6 +799,7 @@ void OwRespawn(void) {
   if (g_ow_zones) OwZoneChangeLives(p, -1);
   OwMineCancel(p);
   int player = OwZonePlayer(p);
+  g_ow.acts[p].bed_question = 0;
   g_ow.sleeping[player] = 0;  // Ticket 126: death ends the sleep.
   OwActs *a = &g_ow.acts[p];
   a->drop_frames = 0;
@@ -802,6 +816,7 @@ void OwRespawn(void) {
       break;
     }
   }
+  ClosePack(p);
   OwInv before = g_ow.inv[p];
   uint32_t loss = OwDeathLoss(&g_ow.satchels, &g_ow.inv[p], player, x, y, g_ow.clock,
                               __builtin_popcount(g_ow.story.beaten), g_ow.coins[p]);
@@ -1254,7 +1269,7 @@ static bool ChestInput(int player, int slot, bool open, uint8_t press, uint8_t c
     if (cell && cell <= kChestSlots + kOwSlots) {
       m->side = cell > kChestSlots;
       m->row = cell - 1 - (m->side ? kChestSlots : 0);
-    }
+    } else if (cell) confirm = false;  // Clicked on a screen that is gone by now.
     if (press & 3) m->side = press & 1;
     int n = m->side ? kOwSlots : kChestSlots;
     m->row = (m->row + n + (press >> 2 & 1) - (press >> 3 & 1)) % n;
@@ -1340,6 +1355,59 @@ static bool EggWaits(void) {
   return true;
 }
 
+static void PackInput(int p, const OwPad *in, int press, bool confirm, bool spin, bool use) {
+  OwInv *v = &g_ow.inv[p];
+  OwActs *a = &g_ow.acts[p];
+  OwPack *pack = &a->pack;
+  int cell = in->cell, dx = (press & 1) - (press >> 1 & 1), dy = (press >> 2 & 1) - (press >> 3 & 1);
+  confirm |= in->slot == kPackClick;
+  use |= in->slot == kPackRight;
+  if (spin || cell == kPackCancel || (use && !cell)) {
+    if (pack->amount) OwPackCancel(pack);
+    else ClosePack(p);
+    return;
+  }
+  if (v->page) {
+    if (cell >= kPackStation && cell < kPackStation + kStationCount) {
+      OwPackStation(v, pack, cell - kPackStation);
+      return;
+    }
+    if (dx) OwPackStation(v, pack, (kOwRecipes[v->rcursor].station + dx + kStationCount) % kStationCount);
+    if (cell && cell <= kOwRecipeCount) v->rcursor = cell - 1;
+    if (cell == kPackUp || cell == kPackDown) {
+      OwInvRecipeMove(v, cell == kPackUp ? -1 : 1);
+      return;
+    }
+    if (cell == kPackPrev || cell == kPackNext || use) confirm = false;
+    if (cell == kPackNext || cell == kPackPrev) dy = cell == kPackNext ? kPackRows : -kPackRows;
+    if (dy) OwInvRecipeMove(v, dy);
+    if (confirm || cell == kPackMove)
+      OwInvCraftPick(v, OwStationsNear(g_ow.window_x0 + (player_xpos + 8) / 16, (player_ypos + 16) / 16, OwTileAt));
+    return;
+  }
+  bool target = cell && cell <= kOwSlots + kOwGearCells;
+  if (in->slot == kPackRelease) {  // A drag release must never start another pick.
+    if (target && pack->amount && !pack->splitting) {
+      v->cursor = cell - 1;
+      OwPackPick(v, pack);
+    } else OwPackCancel(pack);
+    return;
+  }
+  if (pack->splitting) {
+    if (dx || dy) cell = dx > 0 || dy < 0 ? kPackMore : kPackLess;
+    if (cell == kPackPrev) cell = kPackOne;
+    if (cell == kPackNext) cell = kPackHalf;
+    if (cell >= kPackLess && cell <= kPackHalf) OwPackSplit(v, pack, cell);
+    else if (confirm || cell == kPackMove) OwPackPick(v, pack);
+    return;
+  }
+  if (target) v->cursor = cell - 1;
+  OwInvCursor(v, dx, dy);
+  if (cell == kPackQuick || (a->press & kOwActDrop)) OwPackQuick(v, pack);
+  else if (use || cell == kPackSplit) OwPackSplit(v, pack, cell);
+  else if (confirm || cell == kPackMove) OwPackPick(v, pack);
+}
+
 void OwPlayerInput(int p) {
   // Ticket 145: move and jump are SNES buttons (Y only runs), the rest comes in the player's OwPad.
   OwActs *a = &g_ow.acts[p];
@@ -1392,9 +1460,30 @@ void OwPlayerInput(int p) {
   const char *kill_frame = getenv("SMW_OW_KILL");
   if (kill_frame && player == 0 && misc_game_mode == 20 && snes_frame_counter == strtoul(kill_frame, NULL, 10))
     DamagePlayer_Kill();
-  bool toggle = (a->press & kOwActMap) && !was && !talk->line && !g_ow.chests.menu[player].index &&
-                !g_ow.well_menu[player].open && !g_ow.sleeping[player] && misc_game_mode == 20;
-  if (MapInput(player, in, toggle, back, (press & 0x80) && !spin)) {
+  OwMapCursor *map = &g_ow.map.cursor[player];
+  bool screen = was || map->open;
+  int tab = screen && in->cell >= kPackTab && in->cell < kPackTab + 3 ? in->cell - kPackTab : -1;
+  if (was && in->slot == kPackRelease && (v->page || in->cell > kOwSlots + kOwGearCells)) {
+    OwPackCancel(&a->pack);
+    OwTakeInput(p);
+    return;
+  }
+  if (screen && in->cell == kPackClose) {
+    ClosePack(p);
+    OwTakeInput(p);
+    return;
+  }
+  if (map->open && (tab == 0 || tab == 1 || (back && !spin))) {
+    ClosePack(p);
+    v->open = 1;
+    v->page = tab >= 0 ? tab : !!(a->press & kOwActCraft);
+    OwTakeInput(p);
+    return;
+  }
+  bool toggle = !a->bed_question && ((a->press & kOwActMap) || (tab == 2 && !map->open)) && !talk->line && !g_ow.chests.menu[player].index &&
+                !g_ow.well_menu[player].open && !g_ow.sleeping[player] && misc_game_mode == 20 && !player_current_state;
+  if (toggle && was) ClosePack(p);
+  if (MapInput(player, in, toggle, spin || use || in->cell == kPackCancel, ((press & 0x80) && !spin) || in->cell == kPackMove)) {
     player_xspeed = player_yspeed = 0;
     OwMineCancel(p);
     OwTakeInput(p);
@@ -1405,15 +1494,38 @@ void OwPlayerInput(int p) {
     OwTakeInput(p);
     return;
   }
+  // These controls share the existing cell byte. A receipt click confirms
+  // the current row without changing it. Tabs and focus clicks never spend.
+  int cell = in->cell;
+  if (cell == kPackClose) back = true;
+  if (cell == kPackMove || cell == kPackClose) cell = 0;
+  bool rest = false;
+  if (a->bed_question || (use && !was && !talk->line && !g_ow.sleeping[player] &&
+                          !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open && OwAimOn(p, kOwBed))) {
+    bool available = !player_current_state && misc_game_mode == 20 && OwIsNight(g_ow.clock) &&
+                     OwAtBed(&bed_col, &bed_row) &&
+                     !(g_ow.town.count && OwHostile(&g_ow.folks, player, g_ow.town.left));
+    if (available || a->bed_question) {
+      rest = available && a->bed_question && confirm && !back;
+      a->bed_question = available && !back && !rest;
+      if (back) v->quiet = 1;
+      if (!rest) {
+        player_xspeed = player_yspeed = 0;
+        OwTakeInput(p);
+        return;
+      }
+      use = false;
+    }
+  }
   bool free = !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index;
-  if (PipeInput(p, player, use && free, (press & 4) && free, press, in->cell, confirm, back) ||
-      WellInput(p, player, use && free, press, in->cell, confirm, back)) {
+  if (PipeInput(p, player, use && free, (press & 4) && free, press, cell, confirm, back) ||
+      WellInput(p, player, use && free, press, cell, confirm, back)) {
     player_xspeed = player_yspeed = 0;
     OwMineCancel(p);
     OwTakeInput(p);
     return;
   }
-  if (ChestInput(player, p, !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && use, press, in->cell, confirm, back)) {
+  if (ChestInput(player, p, !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && use, press, cell, confirm, back)) {
     player_xspeed = player_yspeed = 0;
     OwTakeInput(p);
     return;
@@ -1431,9 +1543,7 @@ void OwPlayerInput(int p) {
       OwTakeInput(p);
       return;
     }
-  } else if (!player_current_state && misc_game_mode == 20 && OwIsNight(g_ow.clock) &&
-             use && !was && OwAimOn(p, kOwBed) && OwAtBed(&bed_col, &bed_row) &&
-             !(g_ow.town.count && OwHostile(&g_ow.folks, player, g_ow.town.left))) {
+  } else if (rest) {
     // Ticket 133: the bed the player slept in becomes their bed respawn point (the innkeeper's bed
     // sets the respawn, VILLAGES.md §2). A claimed house still takes precedence on respawn (114).
     g_ow.beds.x[player] = bed_col, g_ow.beds.y[player] = bed_row, g_ow.beds.valid[player] = 1;
@@ -1456,7 +1566,7 @@ void OwPlayerInput(int p) {
     if (player_current_state == 9)
       *talk = (OwTalk){0};
   } else if (talk->line || (!was && !v->quiet && use)) {
-    bool click = confirm || (a->press & (kOwActBreak | kOwActPlace));  // A line of talk goes on with a click anywhere.
+    bool click = confirm || use;
     if (!talk->line) {
       const OwNpc *npc = VillagerAt(p, 0);
       if (npc)
@@ -1494,11 +1604,16 @@ void OwPlayerInput(int p) {
         *talk = (OwTalk){0};
         v->quiet = 1;
       } else if (!OwRaidClosed(&g_ow.raids, g_ow.town.left, g_ow.clock) && ((press & 15) || in->cell || confirm)) {
-        if (in->cell && talk->line == kOwUpgrade)
-          talk->cursor = in->cell - 1;
-        else if (in->cell)
-          talk->line = in->cell > kOwStockMax ? kOwSell : kOwBuy,
-          talk->cursor = in->cell - 1 - (in->cell > kOwStockMax ? kOwStockMax : 0);
+        if (cell == kPackTab || cell == kPackTab + 1) {
+          if (talk->line != kOwUpgrade) {
+            talk->line = cell == kPackTab ? kOwBuy : kOwSell;
+            talk->cursor = 0;
+          }
+          confirm = false;
+        } else if (cell) {
+          talk->cursor = cell - 1;
+          confirm = false;
+        }
         const OwNpc *npc = OwTownFind(&g_ow.town, talk->npc);
         uint32_t coins = g_ow.coins[p];
         OwTradeInput(talk, g_ow.seed, v, &g_ow.coins[p], (press & 1) - (press >> 1 & 1),
@@ -1508,8 +1623,8 @@ void OwPlayerInput(int p) {
         if (g_ow.coins[p] != coins)
           OwFolkTraded(p);
       }
-    } else if (click || back) {
-      if ((talk->line == kOwTradeLine || talk->line == kOwUpgradeLine) && back)
+    } else if (click || back || (a->press & kOwActBreak)) {  // A line of talk goes on with a click anywhere.
+      if (back)
         *talk = (OwTalk){0};
       else {
         bool told = talk->line == kOwEggLine;
@@ -1544,48 +1659,25 @@ void OwPlayerInput(int p) {
     a->used |= a->held & (kOwActBreak | kOwActPlace);
     a->held &= ~a->used, a->press &= ~a->used;
   }
-  if (in->slot && !was)
+  if (in->slot && !was && !in->cell)
     v->selected = (in->slot - 1) % kOwHotbar;
-  if (a->press & (kOwActInv | kOwActCraft)) {
-    uint8_t page = (a->press & kOwActCraft) != 0;
-    if (was && page && !v->page) {
-      OwInvPageFlip(v);
-    } else {
-      v->open = !was;
-      v->quiet = was;
-      if (!was) v->page = page;
+  if (tab >= 0 && tab < 2) {
+    if (tab != v->page) OwPackCancel(&a->pack);
+    v->page = tab;
+  } else if ((a->press & (kOwActInv | kOwActCraft)) && !player_current_state) {
+    int page = !!(a->press & kOwActCraft);
+    if (was && v->page == page) ClosePack(p);
+    else {
+      OwPackCancel(&a->pack);
+      v->open = 1;
+      v->page = page;
     }
+  } else if (was) {
+    bool cloak = OwWears(v, kOwItemEmberCloak);
+    PackInput(p, in, press, confirm, spin, use);
+    if (cloak && !OwWears(v, kOwItemEmberCloak) && OwOnLava(p))
+      timer_player_hurt = 127;  // Time to get out, or to put it on again.
   }
-  if (v->open && !was)  // Offline: one screen at a time.
-    for (int q = 0; q < 4; q++)
-      if (q != p && g_ow.inv[q].open)
-        v->open = 0;
-  if (v->open && was && in->slot && in->slot <= 2 && in->slot - 1 != v->page)  // On this screen the slot is a tab.
-    OwInvPageFlip(v);
-  if (was && v->open) {  // D-pad right 1, left 2, down 4, up 8.
-    if (v->page) {  // Crafting page (ticket 039).
-      if (in->cell && in->cell <= kOwRecipeCount && OwRecipeVisible(kOwRecipes[in->cell - 1].out))
-        v->rcursor = in->cell - 1;
-      OwInvStationMove(v, (press & 1) - (press >> 1 & 1));
-      OwInvRecipeMove(v, (press >> 2 & 1) - (press >> 3 & 1));
-      if (confirm)
-        OwInvCraftPick(v, OwStationsNear(g_ow.window_x0 + (player_xpos + 8) / 16, (player_ypos + 16) / 16, OwTileAt));
-    } else {
-      if (in->cell && in->cell <= kOwSlots + kOwGearCells)  // The gear cells come after the slots.
-        v->cursor = in->cell - 1;
-      OwInvCursor(v, (press & 1) - (press >> 1 & 1), (press >> 2 & 1) - (press >> 3 & 1));
-      if (confirm) {
-        bool cloak = OwWears(v, kOwItemEmberCloak);
-        OwInvPick(v);
-        if (cloak && !OwWears(v, kOwItemEmberCloak) && OwOnLava(p))
-          timer_player_hurt = 127;  // Time to get out, or to put it on again.
-      }
-    }
-    if (io_controller_press2 & 0x80)
-      v->open = 0, v->quiet = 1;
-  }
-  if (was && !v->open)
-    OwInvReturnHeld(v);
   if (was || v->open || v->quiet) {  // The close frame and the frames until jump is up reach the game as no input.
     OwTakeInput(p);
     return;

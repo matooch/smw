@@ -1,10 +1,40 @@
 #include "test.h"
 #include "ow_items.h"
 #include "ow_trade.h"
+#include "ow_people.h"
 #include <string.h>
 
 static OwDialogue dialogue;
 static OwMarket market = {&dialogue};
+
+static void TestPeopleLayout(void) {
+  for (int compact = 0; compact <= 1; compact++) {
+    OwHudRect b = OwPackBounds(398, 3, compact), hits[256] = {0};
+    hits[1] = OwPeopleRow(b, 0, 0, false);
+    hits[9] = OwPeopleRow(b, 1, 0, false);
+    hits[2] = OwPeopleRow(b, 0, 1, false);
+    int x = hits[1].x, y = hits[1].y;
+    CHECK(OwPackHit(hits, x, y) == 1 && OwPackHit(hits, x, y + 15) == 1);
+    CHECK(!OwPackHit(hits, x, y + 16) && !OwPackHit(hits, x + hits[1].w, y));
+    CHECK(OwPackHit(hits, x, y + 18) == 2 && OwPackHit(hits, hits[9].x, y) == 9);
+    hits[1] = OwPeopleRow(b, 0, 0, true);
+    CHECK(OwPackHit(hits, b.x + b.w - 7, y) == 1);
+    CHECK(!OwPackHit(hits, b.x + b.w - 6, y));
+  }
+  OwInv v = {0};
+  v.item[0] = v.item[31] = kOwItemCopperPick;
+  v.count[0] = v.count[31] = 1;
+  OwTalk t = {.line = kOwBuy};
+  uint32_t coins = 50;
+  OwTradeInput(&t, 1, &v, &coins, 1, 0, false, 0, market);
+  CHECK(t.line == kOwSell && !t.cursor);
+  OwTradeInput(&t, 1, &v, &coins, 0, -1, false, 0, market);
+  CHECK(t.cursor == 1 && OwPeopleStart(t.cursor, 1) == 1);
+  OwTradeInput(&t, 1, &v, &coins, 0, 1, false, 0, market);
+  CHECK(!t.cursor && !OwPeopleStart(t.cursor, 6));
+  OwTradeInput(&t, 1, &v, &coins, -1, 0, false, 0, market);
+  CHECK(t.line == kOwBuy && coins == 50 && v.count[31] == 1);
+}
 
 static void TestSmith(void) {
   OwUpgrade list[kOwSlots];
@@ -52,6 +82,7 @@ static void TestSmith(void) {
 }
 
 static void Run(void) {
+  TestPeopleLayout();
   TestSmith();
   for (int keys = 0; keys <= 7; keys++) {
     bool gear = false, power = false;

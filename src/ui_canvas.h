@@ -1,0 +1,58 @@
+#ifndef UI_CANVAS_H
+#define UI_CANVAS_H
+#include "common_rtl.h"
+
+// A world canvas (width set) takes positions on the native screen and follows the zoom, clipped to the picture.
+typedef struct Canvas { uint8_t *pixels; int pitch, scale, offset, width, zoom_q8; } Canvas;
+
+// A native position from the middle of the picture to output pixels.
+static int Zoomed(const Canvas *c, int from_middle, int size) {
+  int64_t d = 224 * 256, n = d + 2 * c->zoom_q8;
+  int64_t v = 2 * from_middle * d * c->scale + size * n * c->scale;
+  return v < 0 ? 0 : (int)(v / (2 * n));
+}
+
+static void Fill(const Canvas *c, int x, int y, int w, int h, uint32_t color) {
+  if (c->width) {
+    int right = IntMin(Zoomed(c, x + w - 128, c->width), c->width * c->scale);
+    int bottom = IntMin(Zoomed(c, y + h - 112, 224), 224 * c->scale);
+    x = Zoomed(c, x - 128, c->width), y = Zoomed(c, y - 112, 224);
+    w = right - x, h = bottom - y;
+  } else {
+    int right = IntMin(256 + c->offset, x + w), bottom = IntMin(224, y + h);
+    x = IntMax(-c->offset, x), y = IntMax(0, y);
+    w = right - x, h = bottom - y;
+    if (w <= 0 || h <= 0) return;
+    x = (x + c->offset) * c->scale, y *= c->scale, w *= c->scale, h *= c->scale;
+  }
+  for (int row = 0; row < h; row++) {
+    uint32_t *out = (uint32_t *)(c->pixels + (y + row) * c->pitch) + x;
+    for (int col = 0; col < w; col++)
+      out[col] = color;
+  }
+}
+
+static const uint32_t Ink = 0xff211928, Plum = 0xff392839, Rim = 0xff754352, Milk = 0xfffff2d6,
+                      Mint = 0xff87e6bf, Gold = 0xffffcc6b, Rose = 0xffff957e, Fog = 0xffd7bdba;
+
+static void Plate(const Canvas *c, int x, int y, int w, int h, bool focus) {
+  Fill(c, x + 2, y, w - 4, h, Ink);
+  Fill(c, x, y + 2, w, h - 4, Ink);
+  Fill(c, x + 1, y + 1, w - 2, h - 2, focus ? Gold : Rim);
+  Fill(c, x + 2, y + 2, w - 4, h - 4, Plum);
+  if (focus) Fill(c, x + w / 2 - 2, y, 5, 3, Gold);
+  else if (w >= 40) Fill(c, x + 5, y + 1, 8, 1, Gold);
+}
+
+const uint8_t *GameMenuGlyph(unsigned char ch);
+static void UiText(const Canvas *c, int x, int y, const char *text, int count, int scale, uint32_t color) {
+  for (; *text && count > 0; --count, ++text, x += 6 * scale) {
+    const uint8_t *glyph = GameMenuGlyph((unsigned char)*text);
+    for (int col = 0; col < 5; col++)
+      for (int row = 0; row < 7; row++)
+        if (glyph[col] & (1 << row))
+          Fill(c, x + col * scale, y + row * scale, scale, scale, color);
+  }
+}
+
+#endif

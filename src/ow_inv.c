@@ -1,5 +1,6 @@
 // Open-world inventory (ticket 015). Pure; see ow_inv.h.
 #include "ow_inv.h"
+#include "ow_pack.h"
 #include "ow_craft.h"  // Ticket 039: the recipe table for the crafting page.
 #include "ow_items.h"
 
@@ -38,28 +39,6 @@ bool OwInvTakeSelected(OwInv *v) {
   if (--v->count[s] == 0)
     v->item[s] = 0;
   return true;
-}
-
-void OwInvInput(OwInv *v, uint8_t lr) {
-  uint8_t down = lr & ~v->prev, up = v->prev & ~lr;
-  for (int b = 0; b < 2; b++)  // Ages count frames since the press; a held button keeps aging.
-    v->age[b] = (down >> b & 1) ? 0 : v->age[b] < 255 ? v->age[b] + 1 : 255;
-  // A new press joins a button that is held and went down at most kOwChordFrames ago (or went down this frame).
-  if (down && !v->chorded && lr == (kOwBtnL | kOwBtnR) && v->age[0] <= kOwChordFrames && v->age[1] <= kOwChordFrames) {
-    v->chorded = 1;
-    v->open ^= 1;
-  }
-  if (!v->chorded)  // A release after a chord moves nothing; the gesture ends when both are up.
-    for (int b = 0; b < 2; b++)
-      if (up >> b & 1) {
-        if (v->open)
-          OwInvPageFlip(v);  // Ticket 039: while the screen is open a lone L / R release flips the page.
-        else
-          v->selected = (v->selected + (b ? 1 : kOwHotbar - 1)) % kOwHotbar;
-      }
-  if (!lr)
-    v->chorded = 0;
-  v->prev = lr;
 }
 
 int OwArmor(const OwInv *v) {
@@ -126,12 +105,6 @@ void OwInvReturnHeld(OwInv *v) {
   v->hitem = v->hcount = 0;
 }
 
-void OwInvPageFlip(OwInv *v) {
-  if (v->hcount)
-    OwInvReturnHeld(v);  // Ticket 039: a held stack goes back before the page changes.
-  v->page ^= 1;
-}
-
 int OwListMove(int cursor, int dy, int count) {
   if (!count) return 0;
   if (cursor >= count) cursor = count - 1;
@@ -140,25 +113,130 @@ int OwListMove(int cursor, int dy, int count) {
 
 void OwInvRecipeMove(OwInv *v, int dy) {
   if (!dy) return;
-  do {
-    v->rcursor = OwListMove(v->rcursor, dy, kOwRecipeCount);
-  } while (!OwRecipeVisible(kOwRecipes[v->rcursor].out));
-}
-
-void OwInvStationMove(OwInv *v, int dx) {
-  if (!dx) return;
-  int station = kOwRecipes[v->rcursor].station;
-  for (int step = 1; step <= kStationCount; step++) {
-    int target = (station + step * dx + kStationCount) % kStationCount;
-    for (int i = 0; i < kOwRecipeCount; i++)
-      if (kOwRecipes[i].station == target && OwRecipeVisible(kOwRecipes[i].out)) {
-        v->rcursor = i;
-        return;
-      }
-  }
+  uint8_t list[256];
+  int row = 0, n = OwPackList(v, list, &row);
+  if (dy == kPackRows || dy == -kPackRows) {
+    int pages = (n + kPackRows - 1) / kPackRows;
+    row = OwListMove(row / kPackRows, dy / kPackRows, pages) * kPackRows + row % kPackRows;
+    if (row >= n) row = n - 1;
+  } else row = OwListMove(row, dy, n);
+  v->rcursor = list[row];
 }
 
 void OwInvCraftPick(OwInv *v, uint8_t stations) {
   if (v->rcursor < kOwRecipeCount && OwRecipeVisible(kOwRecipes[v->rcursor].out))
     OwCraft(v, &kOwRecipes[v->rcursor], stations);
+}
+
+int OwPackItem(const OwInv *v, int cell) {
+  const uint8_t gear[] = {v->equip, v->helm, v->vest, v->acc[0], v->acc[1]};
+  return cell < kOwSlots ? v->item[cell] : gear[cell - kOwSlots];
+}
+
+void OwPackCancel(OwPack *p) {
+  p->source = p->item = p->count = p->amount = p->splitting = 0;
+}
+
+static int PackCount(const OwInv *v, int i) {
+  return i < kOwSlots ? v->count[i] : !!OwPackItem(v, i);
+}
+
+void OwPackPick(OwInv *v, OwPack *p) {
+  int dst = v->cursor;
+  if (!p->amount) {
+    int id = OwPackItem(v, dst);
+    if (!id || OwItem(id)->kind == kKindKey) return;
+    p->source = dst;
+    p->item = id;
+    p->amount = p->count = PackCount(v, dst);
+    return;
+  }
+  if (p->splitting) {
+    p->splitting = 0;
+    return;
+  }
+  int src = p->source, amount = p->amount;
+  bool valid = OwPackItem(v, src) == p->item && PackCount(v, src) == p->count;
+  OwPackCancel(p);
+  if (!valid || src == dst) return;
+  // Try both sides of a swap on a copy. Gear kind and uniqueness checks
+  // apply on the return trip too. A partial stack can only merge.
+  OwInv next = *v;
+  next.cursor = src;
+  OwInvPick(&next);
+  int rest = next.hcount - amount;
+  if (rest && OwPackItem(v, dst) && OwPackItem(v, dst) != next.hitem) return;
+  next.hcount = amount;
+  next.cursor = dst;
+  OwInvPick(&next);
+  if (rest) {
+    if (next.hcount && next.hitem != v->item[src]) return;
+    next.hitem = v->item[src];
+    next.hcount += rest;
+  }
+  if (next.hcount) {
+    next.cursor = src;
+    OwInvPick(&next);
+  }
+  if (!next.hcount) {
+    next.cursor = dst;
+    *v = next;
+  }
+}
+
+void OwPackSplit(OwInv *v, OwPack *p, int command) {
+  if (!p->amount) OwPackPick(v, p);
+  if (p->count < 2) {
+    OwPackCancel(p);
+    return;
+  }
+  p->splitting = 1;
+  if (command == kPackOne) p->amount = 1;
+  else if (command == kPackLess) p->amount -= p->amount > 1;
+  else if (command == kPackMore) p->amount += p->amount + 1 < p->count;
+  else p->amount = p->count / 2;
+}
+
+void OwPackQuick(OwInv *v, OwPack *p) {
+  int src = p->amount ? p->source : v->cursor;
+  int remaining = p->amount ? p->amount : PackCount(v, src);
+  bool stale = p->amount && (OwPackItem(v, src) != p->item || PackCount(v, src) != p->count);
+  OwPackCancel(p);
+  if (stale || src >= kOwSlots || !v->item[src] || OwItem(v->item[src])->kind == kKindKey) return;
+  int start = src < kOwHotbar ? kOwHotbar : 0, end = start ? kOwSlots : kOwHotbar;
+  for (int empty = 0; empty <= 1; empty++)
+    for (int i = start; i < end && remaining; i++) {
+      if (empty ? v->item[i] != 0 : v->item[i] != v->item[src]) continue;
+      int room = OwItem(v->item[src])->max_stack - v->count[i];
+      if (room <= 0) continue;
+      int n = room < remaining ? room : remaining;
+      remaining -= n;
+      v->item[i] = v->item[src];
+      v->count[i] += n;
+      v->count[src] -= n;
+      if (!v->count[src]) v->item[src] = 0;
+    }
+}
+
+int OwPackList(const OwInv *v, uint8_t *list, int *row) {
+  int station = kOwRecipes[v->rcursor].station, n = 0;
+  for (int i = 0; i < kOwRecipeCount; i++)
+    if (kOwRecipes[i].station == station) {
+      if (i == v->rcursor) *row = n;
+      list[n++] = i;
+    }
+  return n;
+}
+
+void OwPackStation(OwInv *v, OwPack *p, int station) {
+  p->recipe[kOwRecipes[v->rcursor].station] = v->rcursor + 1;
+  if (p->recipe[station]) {
+    v->rcursor = p->recipe[station] - 1;
+    return;
+  }
+  for (int i = 0; i < kOwRecipeCount; i++)
+    if (kOwRecipes[i].station == station) {
+      v->rcursor = i;
+      return;
+    }
 }
