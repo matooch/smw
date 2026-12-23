@@ -256,7 +256,7 @@ static void StepRoom(OwBoss *b) {
   b->timer++;
   if (b->state == kBossIntro && b->timer >= kRoomStates[kBossIntro].frames[0]) Enter(b, kBossWalk);
   else if (b->state == kBossWalk && b->timer == 120) b->attacks = 1;  // He has had his say.
-  else if (b->state == kBossBeaten && b->timer >= kRoomStates[kBossBeaten].frames[0]) b->kind = kOwBossNone;
+  else if (b->state == kBossBeaten && b->timer >= (OwBossEnding(b) ? kEndLeaves : kRoomStates[kBossBeaten].frames[0])) b->kind = kOwBossNone;
 }
 
 void OwBossStep(OwBoss *b) {

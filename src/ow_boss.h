@@ -6,6 +6,7 @@
 // and drawing.
 #include <stdbool.h>
 #include <stdint.h>
+#include "ow_story.h"
 
 enum { kOwBossSlots = 4, kOwBossShots = 8, kOwBossSpots = 8 };
 enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossLarry, kOwBossBowser, kOwBossReznor, kOwBossKinds };
@@ -20,6 +21,9 @@ enum {
   kBossCountdownFrames = 300, kBossWipeFrames = 60, kBossFreezeFrames = 60, kBossNameFrames = 90, kBossDropFrames = 40,
   kBossSplitFrames = 90, kBossHopFrames = 24, kBossExitFrame = 75, kBossGoneFrames = 60,
   kBossRoomEndFrames = 150, kBossQuitFrames = 180,
+  // Bowser's: light, five pictures, and then the street of the first village, with what is said there and the credits.
+  kEndFrom = 900 - kBossRoomEndFrames, kEndLight = 180, kEndPicture = 180, kEndPictures = 5, kEndLeaves = kEndFrom + kEndLight + kEndPicture * kEndPictures,
+  kEndSkip = 45, kEndPage = 200, kEndPages = 5, kEndSign = 180,
   kBossHitWait = 20, kBossAwakeWait = 150, kBossBombWait = 90, kBossMaxMinions = 6,
 };
 
@@ -91,6 +95,10 @@ extern const OwBossDef kOwBossDefs[kOwBossKinds];
 static inline int OwBossWidth(const OwBoss *b) { return (b->arena.x1 - b->arena.x0 + 1) * 16; }
 static inline unsigned OwBossAlive(const OwBoss *b) { return b->players & ~b->dead; }
 static inline bool OwBossFighting(const OwBoss *b) { return b->kind && b->state > kBossWipe; }
+// Frames into the ending of the world's story, from 1; 0 = none. A fight from the command prompt has no such end.
+static inline int OwBossEnding(const OwBoss *b) {
+  return b->kind == kOwBossBowser && b->stronghold == kOwBowser && b->state == kBossBeaten && b->timer >= kEndFrom ? b->timer - kEndFrom + 1 : 0;
+}
 static inline bool OwBossHalves(const OwBoss *b) { return b->body[1].alive; }
 
 int OwBossHp(int base, int players);

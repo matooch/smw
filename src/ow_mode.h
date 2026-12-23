@@ -143,7 +143,7 @@ static inline void OwStoryFind(int n) {
 }
 
 static inline bool OwStoryBossBeaten(int n) {
-  return n == kOwCastle ? g_ow.story.gate_open : (g_ow.story.beaten & OwStoryBit(n)) != 0;
+  return n == kOwBowser ? g_ow.story.bowser_beaten : n == kOwCastle ? g_ow.story.gate_open : (g_ow.story.beaten & OwStoryBit(n)) != 0;
 }
 
 static inline bool OwStoryHasKey(int player, int n) {
@@ -157,6 +157,8 @@ static inline bool OwStoryCastleOpen(void) {
 // A boss awards its key once, even when revisited by a different player.
 static inline bool OwStoryGiveKey(int player, int n) {
   uint8_t bit = OwStoryBit(n);
+  if (n == kOwBowser && g_ow.story.gate_open && !g_ow.story.bowser_beaten)  // No key either.
+    return g_ow.story.bowser_beaten = 1;
   if (n == kOwCastle && OwStoryCastleOpen() && !g_ow.story.gate_open) {  // Larry has no key: the gate stays open, for everyone.
     g_ow.story.gate_open = 1;
     g_ow.story.last_key = n, g_ow.story.key_clock = g_ow.clock + 1;

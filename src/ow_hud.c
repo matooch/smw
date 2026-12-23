@@ -28,6 +28,7 @@
 #include "ow_mode.h"
 #include "ow_yoshi_game.h"
 #include "ow_zones.h"
+#include "ow_ending.h"
 #include "common_rtl.h"
 #include "snes/ppu.h"
 #include "smw_rtl.h"
@@ -772,7 +773,47 @@ static void Banner(const Canvas *c, int y, const char *text, uint32_t color) {
 // Ticket 084: the countdown at the gate, the name when the fight starts, and the HP bar with a mark at each phase.
 static void RoofHud(const Canvas *c, const OwBoss *b);
 
+// The light that comes up through the open roof, over the picture and under the words. From the first of these frames the fight's bar is gone.
+static void EndingLight(const Canvas *c, int t) {
+  for (int y = 0; y < 224 * c->scale; y++) {
+    int up = 224 - y / c->scale, in = t * 2 - up - (y / c->scale & 3) * 2, heat = IntMin(in * 2, 40 + t);
+    uint32_t *out = (uint32_t *)(c->pixels + y * c->pitch);
+    for (int x = 0; heat > 0 && x < (256 + 2 * c->offset) * c->scale; x++) {
+      uint32_t was = out[x], now = 0;
+      static const uint8_t kLight[3] = {0x60, 0xb8, 0xff};
+      for (int i = 0; i < 3; i++) {
+        int v = was >> 8 * i & 255;
+        now |= (uint32_t)(v + (kLight[i] - v) * heat / 256) << 8 * i;
+      }
+      out[x] = now | 0xff000000;
+    }
+  }
+}
+
+// The five pictures, over everything.
+static void EndingPictures(const Canvas *c, int player) {
+  const OwBoss *b = g_ow.arena ? &g_ow.bosses[g_ow.arena - 1] : NULL;
+  int t = b ? OwBossEnding(b) - 1 - kEndLight : -1;
+  if (t < 0) return;
+  int n = IntMin(t / kEndPicture, kEndPictures - 1), at = t - n * kEndPicture, dim = IntMin(16, IntMax(0, IntMin(at, kEndPicture - 1 - at)));
+  for (int y = 0; y < 224; y++)
+    for (int x = -c->offset; x < 256 + c->offset; x++) {
+      uint32_t p = OwEndingPixel(n, x, y);
+      Fill(c, x, y, 1, 1, 0xff000000 | (p >> 16 & 255) * dim / 16 << 16 | (p >> 8 & 255) * dim / 16 << 8 | (p & 255) * dim / 16);
+    }
+  char text[40];
+  snprintf(text, sizeof(text), "HOLD %s TO SKIP", OwPromptOnPad(player) ? OwPadName(player, kGamepadBtn_B) : "SPACE");
+  Plate(c, 248 - Measure(text), 207, Measure(text) + 8, 13, false);
+  Text(c, 252 - Measure(text), 210, text, b->quit[player] ? Gold : Fog);
+}
+
 static void BossHud(const Canvas *c, const OwBoss *b) {
+  int ending = b ? OwBossEnding(b) : 0;
+  if (ending) {
+    EndingLight(c, ending);
+    if (ending < kEndLight) Banner(c, 30, kOwBossDefs[b->kind].after, 0xffffffff);
+    return;
+  }
   if (b && b->kind == kOwBossBowser && b->state == kBossWipe) RoofHud(c, b);
   if (!b || b->state == kBossWipe) return;
   const char *name = kOwBossDefs[b->kind].name;
@@ -831,10 +872,59 @@ static void DrawLastLight(const Canvas *c, int first, int count) {
   }
 }
 
+// In the street of the first village: what they say, and then the credits, as signs over a village that goes on with its day.
+static void HomeHud(const Canvas *c, int player) {
+  uint32_t at = g_ow.story.home_at[player], t = g_ow.clock + 1 - at;
+  OwVillage v = {0};
+  if (!at || g_ow.arena || t > 3600 || !(v = OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, 16))).count) return;
+  int level, count = IntMin(v.count, 5), n = 0;
+  const OwFolk *f = OwFolkBest(&g_ow.folks, 1u << player, &level), *guide = OwFolkFind(&g_ow.folks, v.left, kNpcGuide);
+  int32_t left = f ? f->left : v.left;
+  int home = f ? f->home : kNpcInnkeeper, gen = f ? f->gen : 0;
+  const char *friend = kNpcNames[OwHash3(g_ow.seed + 111, left, home + 8 * gen) % 32];
+  const char *says = kNpcNames[OwHash3(g_ow.seed + 111, v.left, kNpcGuide + 8 * (guide ? guide->gen : 0)) % 32];
+  OwVillage theirs = OwVillageAt(g_ow.seed, left);
+  OwPersona who = OwPersonaOf(g_ow.seed, left, home, IntMin(theirs.count, 5), gen);
+  bool lost = false;
+  for (int i = 0; i < kFolkMax; i++) lost |= g_ow.folks.rec[i].used && g_ow.folks.rec[i].left == v.left && (g_ow.folks.rec[i].gen || g_ow.folks.rec[i].died);
+  char page[kEndPages + 4][80];
+  snprintf(page[n++], 80, OwHasTrait(&who, kTraitGruff) ? "%s: Took you long enough.\nSoup's hot. Sit down." : "%s: You're back! You smell of\nsmoke and very good news.", friend);
+  snprintf(page[n++], 80, "%s: The fire belongs to nobody\nnow. So, to everybody.", says);
+  snprintf(page[n++], 80, "%s: You came to us with empty\nhands. Look at them now.", says);
+  if (lost) snprintf(page[n++], 80, "%s: We set a place for those\nwho couldn't stay. Sit too.", says);
+  snprintf(page[n++], 80, "%s: So. What will you build\ntomorrow?", says);
+  if (t < (uint32_t)n * kEndPage) {
+    if (t >= 30) Banner(c, 60, page[t / kEndPage], 0xffffffff);
+    return;
+  }
+  t -= n * kEndPage, n = 0;
+  int len = snprintf(page[n], 80, "The fire was freed by\n");
+  for (int p = 0; p < (g_simultaneous_coop ? g_simultaneous_players : 1); p++) len += snprintf(page[n] + len, 80 - len, p ? ", PLAYER %d" : "PLAYER %d", p + 1);
+  char place[kOwVillageNameSize];
+  OwVillageName(g_ow.seed, v.left, place);
+  for (int i = 0, on = 0; i < count; i++) {
+    const OwFolk *a = OwFolkFind(&g_ow.folks, v.left, i);
+    if (a && a->died) continue;
+    if (on++ % 3 == 0) len = snprintf(page[++n], 80, "At home in %s\n", place);
+    snprintf(page[n] + strlen(page[n]), 80 - strlen(page[n]), "%s%s", on % 3 == 1 ? "" : ", ", kNpcNames[OwHash3(g_ow.seed + 111, v.left, i + 8 * (a ? a->gen : 0)) % 32]);
+  }
+  int days = at / kOwDayFrames + 1;
+  snprintf(page[++n], 80, "It took %d day%s.\nGoal: Live well.", days, days == 1 ? "" : "s");
+  if (t / kEndSign > (uint32_t)n) return;
+  const char *sign = page[t / kEndSign];
+  int w = IntMax(Measure(strchr(sign, '\n') + 1), (int)(strchr(sign, '\n') - sign) * 6) + 16;
+  if (t % kEndSign >= kEndSign - 10 || !Claim((OwHudRect){128 - w / 2, 36, w, 28})) return;
+  for (int i = -1; i <= 1; i += 2) Fill(c, 128 + i * (w / 2 - 9), 19, 2, 19, 0xff8c5434);  // Its ropes.
+  Plate(c, 128 - w / 2, 36, w, 28, false);
+  int split = strchr(sign, '\n') - sign;
+  UiText(c, 128 - split * 3, 42, sign, split, 1, Gold);
+  Text(c, 128 - Measure(sign + split + 1) / 2, 52, sign + split + 1, Milk);
+}
+
 // Ticket 085. A new key, for everyone wherever they are, once the boss has had his last word; the name of the stronghold
 // this player walked into; and what was in the reward chest. The last two are kept here and are only a picture.
 static void FortHud(const Canvas *c, int player) {
-  static struct { int fort, frames, gift, gift_of; unsigned rewards; } seen[4] = {{-1}, {-1}, {-1}, {-1}};
+  static struct { int fort, frames, gift, gift_of, news; unsigned rewards, free; } seen[4] = {{-1}, {-1}, {-1}, {-1}};
   const OwStory *s = &g_ow.story;
   const OwFortMan *m = &g_ow.forts.man[player];
   uint32_t since = g_ow.clock + 1 - s->key_clock;
@@ -856,13 +946,18 @@ static void FortHud(const Canvas *c, int player) {
                                       "Ghost lamp: shows what is hidden.\nGhosts take double damage.",
                                       "Wide glove: picks and shovels dig\n3 by 3, at the slowest one's pace.",
                                       "Ember cloak: lava can't burn you.\nWalk on it like on ground.",
-                                      "Last light: once a day, a hit that\nwould end you leaves you at 6 HP."};
+                                      "Last light: once a day, a hit that\nwould end you leaves you at 6 HP.",
+                                      "Trowel: on your belt it builds far,\nfast, and three blocks in a row."};
   for (int n = 1; n < countof(gifts); n++)
     if (s->rewards[player] & ~seen[player].rewards & OwStoryReward(n) && seen[player].fort >= 0) seen[player].gift = 300, seen[player].gift_of = n;
   seen[player].rewards = s->rewards[player];
   if (seen[player].gift && seen[player].gift--) Banner(c, 30, gifts[seen[player].gift_of], Gold);
   if (g_ow.clock - LightSaved(player) < 240) Banner(c, 30, "Your last light saved you!\nIt burns again tomorrow.", Gold);
-  // The gate and the shut door where the castle ends so far speak for themselves. Nobody has to press anything for it.
+  if (s->bowser_beaten && !seen[player].free && seen[player].fort >= 0 && !g_ow.arena) seen[player].news = 480;
+  seen[player].free = s->bowser_beaten;
+  if (seen[player].news && seen[player].news--) Banner(c, 58, "The Underhearth burns free!\nCome to the first village.", Gold);
+  HomeHud(c, player);
+  // The gate speaks for itself. Nobody has to press anything for it.
   const OwFortPart *door = m->fort == kFortCastle + 1 && m->room ? OwFortGateOf(kFortCastle, m->room) : NULL;
   if (m->alive && door && abs(m->x - door->x * 16) < 6 * 16 && !g_ow.arena && !seen[player].gift) {
     if (m->room == 1 && !s->castle_open) {
@@ -879,15 +974,15 @@ static void FortHud(const Canvas *c, int player) {
   torch[player].lit = lit;
   if (torch[player].frames && torch[player].frames--) Banner(c, 30, lines[torch[player].of], 0xffffffff);
   static struct { unsigned beaten, frames; } goal[4];
-  unsigned won = s->beaten | s->gate_open << 8;
+  unsigned won = s->beaten | s->gate_open << 8 | s->bowser_beaten << 9;
   if (goal[player].beaten != won || g_ow.clock == 1) {
     goal[player].beaten = won;
     goal[player].frames = 300;
   }
-  if (goal[player].frames && goal[player].frames-- && !s->bowser_beaten && !fort && !g_ow.arena) {
+  if (goal[player].frames && goal[player].frames-- && !fort && !g_ow.arena) {
     int next = OwStoryNextFort(s->beaten);
     const char *place = OwFortName(next);
-    snprintf(text, sizeof(text), !next ? s->gate_open ? "GOAL: FACE BOWSER" : "GOAL: OPEN THE GREAT GATE" : "GOAL: FIND %s", place ? place : "A STRONGHOLD");
+    snprintf(text, sizeof(text), s->bowser_beaten ? "GOAL: LIVE WELL" : !next ? s->gate_open ? "GOAL: FACE BOWSER" : "GOAL: OPEN THE GREAT GATE" : "GOAL: FIND %s", place ? place : "A STRONGHOLD");
     for (char *p = text; *p; p++)
       if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
     Banner(c, 18, text, Mint);
@@ -1385,6 +1480,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     if (local >= 0 && player != local) continue;
     PeoplePanel(&c, i, player, OwPackBounds(width, player, compact));
   }
+  EndingPictures(&c, mouse_player);
   const char *cam = OwCamText();
   if (cam) {  // SMW_OW_CAMTUNE: the live camera values, with lines showing the up/down thresholds.
     Fill(&c, 0, g_ow_cam.up, 6, 1, 0xff40ff40), Fill(&c, 0, g_ow_cam.down, 6, 1, 0xffff4040);
@@ -1679,7 +1775,7 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int scale, int p) {
     Text(c, x + 118, y, text, Milk);
     int fort = OwStoryNextFort(g_ow.story.beaten);
     if (fort) snprintf(text, sizeof(text), "%s FORT %d", g_ow.story.found & OwStoryBit(fort) ? "CLEAR" : "FIND", fort);
-    else snprintf(text, sizeof(text), "%s", g_ow.story.bowser_beaten ? "COMPLETE" : g_ow.story.gate_open ? "FACE BOWSER" : "OPEN THE GREAT GATE");
+    else snprintf(text, sizeof(text), "%s", g_ow.story.bowser_beaten ? "LIVE WELL" : g_ow.story.gate_open ? "FACE BOWSER" : "OPEN THE GREAT GATE");
     Text(c, x, y + 18, text, Mint);
     for (int i = 0; i < kOwKeyCount; i++)
       Icon(c, x + 118 + i * 16, y + 14, kOwItemKey1 + i, !OwStoryHasKey(player, i + 1));
@@ -1687,7 +1783,7 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int scale, int p) {
   if (compact && !pack->amount) {
     int fort = OwStoryNextFort(g_ow.story.beaten);
     if (fort) snprintf(text, sizeof(text), "FORT %d", fort);
-    else snprintf(text, sizeof(text), "%s", g_ow.story.bowser_beaten ? "COMPLETE" : "CASTLE");
+    else snprintf(text, sizeof(text), "%s", g_ow.story.bowser_beaten ? "LIVE WELL" : "CASTLE");
     Text(c, x, y + 10, text, Mint);
   }
   if (pack->amount) {

@@ -153,7 +153,7 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [kOwItemWideGlove] = { "WIDE GLOVE", kKindAccessory, 1, 0, 0, 0, 0, 0xffee8595u, 0xff463653u },
   [kOwItemEmberCloak] = { "EMBER CLOAK", kKindAccessory, 1, 0, 0, 0, 0, 0xffc08affu, 0xff463653u },
   [kOwItemLastLight] = { "LAST LIGHT", kKindAccessory, 1, 0, 0, 0, 0, 0xffe1d3acu, 0xff463653u },
-  [140] = { "TROWEL", kKindMaterial, 1, 0, 0, 0, 0, 0xffda9564u, 0xff463653u },
+  [kOwItemTrowel] = { "TROWEL", kKindMaterial, 1, 0, 0, 0, 0, 0xffda9564u, 0xff463653u },
   [141] = { "SPOTTED EGG", kKindMaterial, 1, 0, 0, 0, 0, 0xffa4db75u, 0xff463653u },
   [kOwItemWoodPick] = { "WOOD PICK", kKindTool, 1, 0, 0, 0, 0, 0xffb3784du, 0xff463653u, DIG(kDigPick, PICK) },  // Tier 0: digs stone at its base speed.
   [kOwItemPipe] = { "PIPE", kKindBlock, 99, 20, 0, 0, 0x15f, 0xfff23d55u, 0xff463653u, .dig_groups = STONE },  // Placed as 2 x 2 cells of kMatPipe.

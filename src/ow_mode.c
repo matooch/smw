@@ -961,6 +961,25 @@ static void OwRefillStep(void) {
   }
 }
 
+// Ticket 089d, SCRIPT 9: whoever lives in the first village stands around the players the ending has brought home, for as long as there is
+// something to say, and then walks back to where the day has them.
+static void Homecoming(OwTown *town) {
+  uint32_t last = 0;
+  for (int p = 0; p < 4; p++)
+    if (g_ow.story.home_at[p] > last) last = g_ow.story.home_at[p];
+  uint32_t t = g_ow.clock + 1 - last;
+  if (!last || t > 7200 || !town->count || town->left != OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, 16)).left) return;
+  int back = t > kEndPage * kEndPages ? (t - kEndPage * kEndPages) / 2 : 0, mid = (town->right - town->left) / 2 * 16;
+  static const int8_t kPlace[5] = {-52, 48, -28, 26, 72};
+  for (int i = 0; i < town->count; i++) {
+    OwNpc *a = &town->actors[i];
+    int to = mid + kPlace[i], far = a->x - to;
+    if (a->state > kNpcInside || (back && abs(far) <= back)) continue;  // In danger, dead, or home.
+    a->state = back ? kNpcWalk : kNpcIdle, a->facing_left = back ? far < 0 : to > mid;
+    a->x = to + (far < 0 ? -back : back);
+  }
+}
+
 // Ticket 145: the pointer is an offset from where each player stood when their machine drew the last frame, so it is
 // made a world tile here, before the window or anyone moves.
 static void OwAimLatch(void) {
@@ -1025,7 +1044,10 @@ void OwBootStep(void) {
     OwStepBombs();
     if (g_ow.clock == 390 && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21 && OwFlushWindow())
       OwLoadWindow(g_ow.window_x0);
-    if (!g_ow.arena) OwNpcStep(&g_ow.town, &g_ow.folks, g_ow.seed, g_ow.window_x0, g_ow.window_y0, g_ow.clock);
+    if (!g_ow.arena) {
+      OwNpcStep(&g_ow.town, &g_ow.folks, g_ow.seed, g_ow.window_x0, g_ow.window_y0, g_ow.clock);
+      Homecoming(&g_ow.town);
+    }
     OwRaidStep();
     OwBossGameStep();
     OwFolkStep();

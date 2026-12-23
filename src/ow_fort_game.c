@@ -92,7 +92,7 @@ static bool Rests(int f, int sx, int sy) {
 // Starts the boss of the room `den`, whose lantern room is the one before it. Nothing happens once he is beaten, or while a
 // fight is on.
 static bool StartBoss(int f, const OwFortRoom *den, int stronghold) {
-  bool away = OwFortArenaGate(f, den - OwFortDefAt(f)->room + 1);  // `den` is the lantern room itself: he is not in the keep.
+  bool away = stronghold == kOwBowser || OwFortArenaGate(f, den - OwFortDefAt(f)->room + 1);  // `den` is the lantern room itself: he is not in the keep.
   const OwFortDef *d = OwFortDefAt(f);
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
   const OwFortRoom *lobby = away ? den : den - 1;
@@ -111,7 +111,7 @@ static bool StartBoss(int f, const OwFortRoom *den, int stronghold) {
     arena.x0 = arena.x1 = arena.gate_out = arena.gate_in;
     arena.lobby_x1 = s->x + lobby->x + lobby->w - 1;
   }
-  return OwBossStart(d->number, stronghold, &arena);  // Boss kinds are numbered like the strongholds.
+  return OwBossStart(stronghold == kOwBowser ? kOwBossBowser : d->number, stronghold, &arena);  // Boss kinds are numbered like the strongholds.
 }
 
 static bool BossGate(int f, const OwFortRoom *den) {
@@ -343,6 +343,8 @@ static void Castle(void) {
     io_sound_ch3 = 9, timer_shake_layer1 = 40;
 }
 
+static bool TakeReward(int slot, int player, int number);
+
 void OwFortStep(void) {
   OwForts *s = &g_ow.forts;
   Castle();
@@ -356,6 +358,7 @@ void OwFortStep(void) {
       Bridge(slot);
     OwReznorRide(slot);
     Ember(slot, m);
+    if (g_ow.story.bowser_beaten && !g_ow.arena) TakeReward(slot, OwZonePlayer(slot), kOwBowser);  // He has no vault: it comes to everyone, as soon as the bag has room.
     if (!m->alive || !m->fort || !m->room || s->save[m->fort - 1].checkpoint >= m->room)
       continue;
     const OwFortRoom *r = &OwFortDefAt(m->fort - 1)->room[m->room - 1];
@@ -469,7 +472,7 @@ static bool Travel(int slot, int player, const OwFortMan *m) {
 
 // The boss's reward, once for each player: into the bag, or worn at once if there is a free place for it.
 static bool TakeReward(int slot, int player, int number) {
-  static const uint8_t kReward[kOwCastle + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove, [7] = kOwItemEmberCloak, [kOwCastle] = kOwItemLastLight};  // BALANCE 6.
+  static const uint8_t kReward[kOwBowser + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove, [7] = kOwItemEmberCloak, [kOwCastle] = kOwItemLastLight, [kOwBowser] = kOwItemTrowel};  // BALANCE 6.
   uint16_t *taken = &g_ow.story.rewards[player];
   if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryReward(number) ||
       !(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&g_ow.inv[slot], kReward[number]))
@@ -569,7 +572,7 @@ bool OwFortInteract(int slot, uint8_t press) {
     if (p->kind == kFortGate && f == kFortCastle) {  // From section to section.
       if (m->room < OwFortDefAt(f)->rooms && WarpToRoom(player, f, m->room + 1, kFortStart))
         Go(player);
-      else
+      else if (m->room < OwFortDefAt(f)->rooms || !g_ow.story.gate_open || g_ow.story.bowser_beaten || !StartBoss(f, r, kOwBowser))  // The last one, to the roof.
         io_sound_ch3 = 42;
       return true;
     }

@@ -1798,6 +1798,36 @@ static uint32 OwGateScript(int script) {
   return press ? kPadPlace : 0;
 }
 
+// 214 to 217 (ticket 089d), with SMW_OW_FINDFORT=8.16 SMW_OW_KEYS=0xff SMW_OW_GIVE=6: from the last lantern to Bowser and home. 215 skips the
+// ending, 216 first loses, 217 leaves the castle and stays outside.
+static uint32 OwRoofScript(int script) {
+  static unsigned t, came;
+  static int last = -1, tries;
+  if (!g_ow.booted || misc_game_mode != 20 || g_ow.clock < 200) return 0;
+  t++;
+  int player = g_coop ? CoopLocalPlayer(g_coop) : 0;
+  const OwFortMan *m = &g_ow.forts.man[player];
+  const OwBoss *b = g_ow.arena ? &g_ow.bosses[g_ow.arena - 1] : NULL;
+  int now = b ? 100 + (OwBossEnding(b) > 0) : m->fort == kFortCastle + 1 ? 1 + m->room : 0;
+  if (now != last) {
+    printf("ow roof script f%u p%d %s, won %d, reward %d, hp %d, at %d,%d\n", g_ow.clock, player, now == 101 ? "sees the ending" : now == 100 ? "on the roof" : now ? "in the castle" : "in the world",
+           g_ow.story.bowser_beaten, g_ow.story.rewards[player] >> 8, g_ow.hp[0].hp, m->x >> 4, (m->y + 31) >> 4), fflush(stdout);
+    last = now, came = t, tries += now == 100;
+  }
+  uint32 pad = 0;
+  if (b) {
+    if (now == 100) OwArenaScript(script == 216 && tries == 1 ? 164 : 160, t - came + 400 + (tries - 1) * 11, &pad);
+    return now == 100 ? pad : script == 215;
+  }
+  if (now != 17 || g_ow.story.bowser_beaten) return 0;
+  int goal = OwFortGateOf(kFortCastle, 16)->x * 16;
+  if (script == 217)
+    for (const OwFortPart *p = OwFortDefAt(kFortCastle)->parts; ; p++)
+      if (p->kind == kFortExit && OwFortRoomAt(kFortCastle, p->x, p->y) == 16) { goal = p->x * 16; break; }
+  if (abs(m->x - goal) > 5) return m->x < goal ? 0x80 : 0x40;
+  return t % 30 == 0 && (script == 217 || !g_ow.bosses[0].kind) ? kPadPlace : 0;
+}
+
 // SMW_OW_SCRIPT=29: hold aims from SMW_OW_AIM; 30: synthetic mouse, wheel and keys; 31, 32: carry and throw with keys or
 //   with controller 1; 33: bridge a gap. SMW_OW_MOUSE=1: scripts 18 (shop), 27 (chest) and 187 (pipes) click their lists.
 static bool OwScriptPad(uint32 *pad) {
@@ -1886,6 +1916,10 @@ static bool OwScriptPad(uint32 *pad) {
   }
   if (script >= 190 && script <= 194) {
     *pad = OwGateScript(script);
+    return true;
+  }
+  if (script >= 214 && script <= 217) {
+    *pad = OwRoofScript(script);
     return true;
   }
   if (script >= 200 && script <= 219) {

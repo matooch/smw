@@ -177,13 +177,13 @@ int main(void) {
 	// Ticket 089a: the gate as the last boss, his reward and the travel pipe, which nobody has before the seventh key.
 	for (int bad = 0; bad < 3; bad++) {
 		OwSaveData open = a;
-		open.found = open.beaten = kOwAllKeys, open.castle_open = 1, open.gate_open = bad != 1, open.last_key = kOwCastle, open.pipe_x = -2131, open.rewards[0] = 0xff;
+		open.found = open.beaten = kOwAllKeys, open.castle_open = 1, open.gate_open = bad != 1, open.last_key = kOwCastle, open.pipe_x = -2131, open.rewards[0] = 0x1ff, open.bowser_beaten = 1;
 		if (bad == 2) open.beaten = 0x3f, open.castle_open = open.gate_open = 0, open.last_key = 1, open.rewards[0] = 0;
 		for (int i = 0; i < 4; i++) open.player[i].keys = open.beaten;
 		CHECK(OwSaveSerialise(&open, again, sizeof(again)) == n);
 		const char *why = OwSaveParse(again, n, 1234, &b);
 		CHECK((why == NULL) == !bad);
-		if (!bad) CHECK(b.gate_open && b.last_key == kOwCastle && b.pipe_x == -2131 && b.rewards[0] == 0xff);
+		if (!bad) CHECK(b.gate_open && b.last_key == kOwCastle && b.pipe_x == -2131 && b.rewards[0] == 0x1ff && b.bowser_beaten);
 		if (!bad) OwSaveFree(&b);
 	}
 	// v34 lacks the castle's pipe and the days of the last light.

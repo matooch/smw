@@ -937,7 +937,26 @@ static void Friend(OwBoss *b) {
     if (b->shot[i].life && (b->shot[i].life > 255 - kFoodAir || g_ow.clock & 1)) b->shot[i].life--;  // On the ground it keeps twice as long.
 }
 
+// Whoever sees the ending wakes in the street of the first village, and is saved there from the frame of the win on.
+static void HomeFromRoof(void) {
+  OwVillage v = OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, 16));
+  int mid = (v.left + v.right) / 2;
+  g_ow.arena_x = mid, g_ow.arena_floor = v.floor;
+  for (int d = 0; d <= v.right - v.left; d++) {
+    int x = mid + (d & 1 ? -d / 2 - 1 : d / 2);
+    if (OwPassable(OwWorldTile(&g_ow.edits, g_ow.seed, x, v.floor)) || !OwPassable(OwWorldTile(&g_ow.edits, g_ow.seed, x, v.floor - 1)) ||
+        !OwPassable(OwWorldTile(&g_ow.edits, g_ow.seed, x, v.floor - 2))) continue;
+    g_ow.arena_x = x;
+    return;
+  }
+}
+
 static void RoofStep(OwBoss *b) {
+  if (b->stronghold == kOwBowser && b->state == kBossBeaten && g_ow.arena_x == b->arena.lantern) HomeFromRoof();
+  int ending = OwBossEnding(b);
+  for (int k = 0; k < 12 && ending; k++)
+    if (k != Car()) spr_current_status[k] = 0;  // The car is nearly gone, and draws the floor too.
+  for (int s = 0; s < OwZoneSlots() && ending == 1; s++) OwHpFill(&g_ow.hp[s]);
   for (int j = 0; j < 2; j++)
     if (spr_current_status[j] == 8) spr_table1534[j] = 0;  // Awake again.
   b->phase = IntMin(2, 3 * (b->hp_max - b->hp) / b->hp_max);
