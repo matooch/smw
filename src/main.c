@@ -1134,9 +1134,9 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
 // 150 (ticket 087e), with SMW_OW_FINDFORT=7: rooms 1-6 of stronghold 7 alone, up to the shut gate. 151 is a partner who follows.
 // 152 is first caught by the lava in rooms 1-3, 153 in rooms 4-6. L: wait for it in this column.
 // 154 goes off its apron, along the roof, and back in.
-// 155 and 156 (ticket 087f) go on from 150 and 151: Wendy, the vault and out by the pipe. 157: 155, but in every
+// 155 and 156 (ticket 087f) go on from 150 and 151: Wendy, the vault and out by the pipe. 157, with SMW_OW_CLOAK=1: 155, but in every
 // room an ember cloak first carries the player up the lava, and from there on towards the exit, as far as it lets them.
-// 184 does that in room 1 on a Yoshi (SMW_OW_SPAWN=53,3272,240).
+// 184 does that in room 1 on a Yoshi (SMW_OW_SPAWN=53,3288,240).
 // 180, at the pool of ow_mode.c: over the lava and back, with a rest, a jump and a duck on it. 181 takes the cloak off in the middle and
 // walks on, 182 stays there. 183 rides over it on a Yoshi (SMW_OW_SPAWN=53,2342,240).
 // 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
