@@ -1622,7 +1622,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = script == 42 ? OwShaftScript() : OwFortScript(script);
     return true;
   }
-  if (script == 29) {  // SMW_OW_AIM="x,y,act,frames ...": from step 200, aim at each tile offset in turn; act b(reak), p(lace) or n.
+  if (script == 29 || (script >= 145 && script <= 148)) {  // SMW_OW_AIM="x,y,act,frames ...": from step 200, aim at each tile offset in turn; act b(reak), p(lace) or n; 1 to 9 take that hotbar slot. 145-148: at the places of ow_mode.c.
     static const char *at;
     static int left, x, y;
     static char act;
@@ -1635,7 +1635,7 @@ static bool OwScriptPad(uint32 *pad) {
     if (tick >= 200 && act)
       OwPadAim(&g_script_aim, x, y, 0, 0);
     if (left > 0 && --left)  // The last frame of each step lets go.
-      *pad = act == 'b' ? kPadBreak : act == 'p' ? kPadPlace : 0;
+      *pad = act >= '1' && act <= '9' ? (act - '0') * kPadSlot : act == 'b' ? kPadBreak : act == 'p' ? kPadPlace : 0;
     return true;
   }
   if (script == 27) {  // Fresh world: open during the rollback check, empty four possible rows, close and reload.
