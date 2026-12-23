@@ -80,6 +80,8 @@ int OwLevelOf(int points);
 int OwLevelDiscount(int level);  // Percent off what they sell.
 int OwFolkPoints(const OwFolks *f, int32_t left, int home, int player);
 void OwFolkWarm(OwFolk *a, int player, int points);  // Negative cools.
+// Whoever likes one of these players most (a mask), if they are friends at least; NULL otherwise. level: how good.
+const OwFolk *OwFolkBest(const OwFolks *f, unsigned players, int *level);
 bool OwFolkFirst(OwFolk *a, int player, uint8_t did, uint32_t clock);  // True once a day.
 
 // One frame. plan_x, inside: where their day has them. width: the village, in pixels.

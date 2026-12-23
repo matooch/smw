@@ -8,6 +8,9 @@
 #include "ow_enemy.h"
 #include "ow_level.h"
 #include "ow_items.h"
+#include "ow_farm.h"
+#include "ow_npc.h"
+#include "ow_village.h"
 #include "ow_pad.h"
 #include "ow_rebase.h"
 #include "ow_rng.h"
@@ -107,6 +110,19 @@ static void LoadRoom(int level, int music) {
   io_music_ch1 = music < 0 ? misc_music_register_backup & 0x3f : music;
 }
 
+// Their face and name both come from this number (ow_npc.c, ow_villager.h).
+static void ChooseFriend(void) {
+  OwBoss *b = Fight();
+  int level;
+  const OwFolk *f = OwFolkBest(&g_ow.folks, b->players, &level);
+  int32_t left = f ? f->left : OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
+  int home = f ? f->home : kNpcGuide;
+  if (!f) f = OwFolkFind(&g_ow.folks, left, home);
+  b->spot[kFriendWho] = OwHash3(g_ow.seed + 111, left, home + 8 * (f ? f->gen : 0)) % 480;
+  b->spot[kFriendRole] = home % kNpcRoles;
+  b->spot[kFriendLevel] = level;
+}
+
 void OwArenaEnter(int fight, int zone) {
   const OwBoss *b = &g_ow.bosses[fight];
   g_ow.arena = fight + 1;
@@ -124,6 +140,7 @@ void OwArenaEnter(int fight, int zone) {
       blocks_map16_table_lo[at] = block, blocks_map16_table_hi[at] = block >> 8;
     }
   }
+  if (Bowser()) ChooseFriend();
   g_ow.arena_px = player_xpos, g_ow.arena_py = player_ypos;
 }
 
@@ -857,10 +874,50 @@ static int Car(void) {  // Or -1.
   return -1;
 }
 
+int OwArenaFood(int i, int *x, int *y) {
+  const OwBossShot *f = &Fight()->shot[i];
+  int t = IntMin(kFoodAir, 255 - f->life);
+  *x = kFriendX - 12 + (f->x - kFriendX + 12) * t / kFoodAir;
+  *y = kRoofY - 20 + 20 * t / kFoodAir - 56 * 4 * t * (kFoodAir - t) / (kFoodAir * kFoodAir);
+  return f->life ? f->pad : 0;
+}
+
+// He throws where the stock car threw a mushroom: while it hangs there with nobody in it. One thing for each living player.
+static void Friend(OwBoss *b) {
+  int k = Car(), n = 0;
+  if (b->step && ++b->step > kFriendGone) b->step = 0;
+  if (!b->step && k >= 0 && spr_table151c[k] == 2 && spr_decrementing_table1540[k] >= 0xf0) b->step = 1, b->spots = 0;  // spots: who has eaten.
+  for (int s = 0; s < OwZoneSlots(); s++) {
+    int player = OwZonePlayer(s), x = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos) + 8, feet = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos) + 32;
+    if (!(OwBossAlive(b) >> player & 1)) continue;
+    if (b->step == kFriendThrow + 12 * n++) {
+      int item = b->spot[kFriendLevel] >= kLevelFriend ? 116 : 115;  // A pie, or the guide's stew.
+      if (b->spot[kFriendLevel] == kLevelBest && g_ow.inv[s].equip < kOwItemCape) item = kOwItemFlower;
+      b->shot[player] = (OwBossShot){IntMax(20, IntMin(200, x)), 0, 255, 0, item};
+      io_sound_ch1 = 37;
+    }
+    for (int i = 0; i < 4 && !(b->spots >> player & 1); i++) {
+      int fx, fy, item = OwArenaFood(i, &fx, &fy);
+      if (!item || b->shot[i].life > 255 - kFoodAir / 2 || abs(fx - x) > 14 || fy < feet - 34 || fy > feet + 8) continue;
+      g_ow.hp[s].hp = IntMin(kOwMaxHp, g_ow.hp[s].hp + (item == kOwItemFlower ? 10 : OwFoodHeal(item)));
+      OwInv *v = &g_ow.inv[s];  // The flower is worn at once, over nothing or a mushroom.
+      if (item == kOwItemFlower && v->equip < kOwItemCape && (!v->equip || OwInvAdd(v, v->equip))) v->equip = item;
+      b->shot[i].life = 0;
+      b->spots |= 1 << player;
+      io_sound_ch1 = 10;
+      if (getenv("SMW_OW_LOG")) printf("ow food f%u p%d eats %d, hp %d\n", g_ow.clock, player, item, g_ow.hp[s].hp), fflush(stdout);
+    }
+  }
+  for (int i = 0; i < 4; i++)
+    if (b->shot[i].life && (b->shot[i].life > 255 - kFoodAir || g_ow.clock & 1)) b->shot[i].life--;  // On the ground it keeps twice as long.
+}
+
 static void RoofStep(OwBoss *b) {
   for (int j = 0; j < 2; j++)
     if (spr_current_status[j] == 8) spr_table1534[j] = 0;  // Awake again.
   b->phase = IntMin(2, 3 * (b->hp_max - b->hp) / b->hp_max);
+  if (b->shot[7].life) b->shot[7].life--;
+  Friend(b);
 }
 
 // Stock: under the top one is the car's body, which only pushes; Bowser himself and the propeller hurt.
