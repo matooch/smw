@@ -24,6 +24,7 @@
 #include "ow_gen2.h"
 #include "ow_village.h"
 #include "ow_clock.h"
+#include "ow_console.h"
 #include "ow_level.h"
 #include "ow_craft.h"
 #include "ow_world.h"
@@ -173,6 +174,35 @@ static bool CanStand(int x, int y) {  // For SMW_OW_FINDBIOME.
   return (!OwPassable(t) || OwOneWay(t)) && OwPassable(up) && !OwOneWay(up) && up != kOwLava;
 }
 
+bool OwFindBiome(int biome, int from, int want, int *spawn_x, int *row) {
+  if ((unsigned)biome < kBiomeIdLavaLayer || biome == kOwBiomeDesert || biome == kOwBiomeSnow) {
+    for (int i = 0; i < 20000; i++) {
+      int x = from + i;
+      int y = biome == kBiomeIdUpperCaverns ? 210 : biome == kBiomeIdDeepCaverns ? 340 : OwSurface2(g_ow.seed, x);
+      if (OwSpawnBiome(g_ow.seed, x, y - 1) != biome || !CanStand(x, y)) continue;
+      *spawn_x = x, *row = y;
+      return true;
+    }
+    return false;
+  }
+  for (int i = 0; (unsigned)biome < kBiomeIdCount && i < 20000; i++)
+    for (int cy = 0; cy <= kOwWorldRows / kOwBiomePocketH; cy++) {
+      int x = from + i * 8, y = cy * kOwBiomePocketH + 30, cx, k, depth;
+      OwPocketCell(x, y, &cx, &k);
+      x = cx * kOwBiomePocketW + kOwBiomePocketW / 2;
+      if (biome == kBiomeIdLavaLayer) y = 480;
+      if (y >= kOwWorldRows || OwDeepBiomeAt(g_ow.seed, x, y, &depth) != biome) continue;
+      *spawn_x = x, *row = y - 30 + want;
+      for (int d = 0; d < 60; d++) {  // The nearest column with somewhere to stand.
+        int c = x + (d & 1 ? -d / 2 - 1 : d / 2), r = y - 30 + want;
+        while (r < y - 10 + want && r < 500 && !CanStand(c, r)) r++;
+        if (CanStand(c, r)) { *spawn_x = c, *row = r; break; }
+      }
+      return true;
+    }
+  return false;
+}
+
 // SMW_OW_BOSS=1: a lantern room and Bramblebrow's den at the start. Up at the gate starts the fight, as often as you like.
 static void BossRoom(void) {
   int x = g_ow.spawn_x, y = OwStartY0(g_ow.seed, x) + 16;
@@ -303,37 +333,9 @@ void OwBoot(void) {
   // SMW_OW_FINDROW=n lands n rows below a pocket cell's top.
   const char *find = getenv("SMW_OW_FINDBIOME");
   int biome = find ? atoi(find) : -1, biome_row = 0;
-  if ((unsigned)biome < kBiomeIdLavaLayer || biome == kOwBiomeDesert || biome == kOwBiomeSnow) {
-    for (int i = 0; !biome_row && i < 20000; i++) {
-      int x = g_ow.spawn_x + i;
-      int y = biome == kBiomeIdUpperCaverns ? 210 : biome == kBiomeIdDeepCaverns ? 340 : OwSurface2(g_ow.seed, x);
-      if (OwSpawnBiome(g_ow.seed, x, y - 1) != biome || !CanStand(x, y)) continue;
-      g_ow.spawn_x = x;
-      g_ow.window_x0 = (x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
-      biome_row = y;
-      printf("ow biome %d: spawn column %d row %d\n", biome, x, biome_row);
-    }
-  }
-  if (biome >= kBiomeIdLavaLayer && biome < kBiomeIdCount) {
-    int want = getenv("SMW_OW_FINDROW") ? atoi(getenv("SMW_OW_FINDROW")) : 30;
-    for (int i = 0; !biome_row && i < 20000; i++)
-      for (int cy = 0; !biome_row && cy <= kOwWorldRows / kOwBiomePocketH; cy++) {
-        int x = g_ow.spawn_x + i * 8, y = cy * kOwBiomePocketH + 30, cx, k, depth;
-        OwPocketCell(x, y, &cx, &k);
-        x = cx * kOwBiomePocketW + kOwBiomePocketW / 2;
-        if (biome == kBiomeIdLavaLayer) y = 480;
-        if (y < kOwWorldRows && OwDeepBiomeAt(g_ow.seed, x, y, &depth) == biome) {
-          biome_row = y - 30 + want;
-          for (int d = 0; d < 60; d++) {  // The nearest column with somewhere to stand.
-            int c = x + (d & 1 ? -d / 2 - 1 : d / 2), r = biome_row;
-            while (r < biome_row + 20 && r < 500 && !CanStand(c, r)) r++;
-            if (CanStand(c, r)) { x = c, biome_row = r; break; }
-          }
-          g_ow.spawn_x = x;
-          g_ow.window_x0 = (x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
-          printf("ow biome %d: spawn column %d row %d\n", biome, x, biome_row);
-        }
-      }
+  if (find && OwFindBiome(biome, g_ow.spawn_x, getenv("SMW_OW_FINDROW") ? atoi(getenv("SMW_OW_FINDROW")) : 30, &g_ow.spawn_x, &biome_row)) {
+    g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+    printf("ow biome %d: spawn column %d row %d\n", biome, g_ow.spawn_x, biome_row);
   }
   // SMW_OW_FINDFORT=n (debug, ticket 082) starts on the apron of the nth stronghold in the table, under its shaft.
   int fort = getenv("SMW_OW_FINDFORT") ? atoi(getenv("SMW_OW_FINDFORT")) : 0;
@@ -706,7 +708,7 @@ static void OwReturnBed(int player) {
   int x = g_ow.beds.x[player], floor = g_ow.beds.y[player];
   bool fort = OwFortWarpCell(player, &x, &floor);  // Or to where a stronghold sends them (ticket 082).
   OwWellMenu *well = &g_ow.well_menu[player];
-  bool travel = well->pending, pipe = travel && well->pipe;
+  bool travel = well->pending, pipe = travel && well->pipe, spot = well->pipe == 2;  // 2: sent there by the command prompt.
   if (travel) {
     x = well->target;
     floor = pipe ? well->target_y : OwSurface2(g_ow.seed, x);
@@ -724,7 +726,7 @@ static void OwReturnBed(int player) {
       spr_current_status[k] = g_ow.spr_hp[k] = 0;
   }
   int row = floor - g_ow.window_y0;
-  player_xpos = player_current_xpos = (x - g_ow.window_x0) * 16 + (pipe ? 8 : 0);
+  player_xpos = player_current_xpos = (x - g_ow.window_x0) * 16 + (pipe && !spot ? 8 : 0);
   player_ypos = player_current_ypos = row * 16 - (player_riding_yoshi_flag ? 48 : 32);  // A rider's feet are lower: else they'd be stuck in the floor.
   if (reload || g_ow_zones || !g_simultaneous_coop) {
     mirror_current_layer1_xpos = misc_layer1_pos[0].x = player_xpos > 128 ? player_xpos - 128 : 0;
@@ -732,7 +734,7 @@ static void OwReturnBed(int player) {
     InitializeLevelLayer1And2Tilemaps();
   }
   if (OwHurtLog())
-    printf("ow respawn p%d %s at %d,%d\n", player, pipe ? "pipe" : travel ? "well" : fort ? "stronghold" : "bed", x, floor), fflush(stdout);
+    printf("ow respawn p%d %s at %d,%d\n", player, spot ? "prompt" : pipe ? "pipe" : travel ? "well" : fort ? "stronghold" : "bed", x, floor), fflush(stdout);
 }
 
 // Keep a nearby death in the current window. A distant home gets its own
@@ -1424,6 +1426,7 @@ static void PackInput(int p, const OwPad *in, int press, bool confirm, bool spin
 }
 
 void OwPlayerInput(int p) {
+  OwConsoleRun(p);
   // Ticket 145: move and jump are SNES buttons (Y only runs), the rest comes in the player's OwPad.
   OwActs *a = &g_ow.acts[p];
   const OwPad *in = RtlOwPad(p);

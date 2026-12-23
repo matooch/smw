@@ -454,7 +454,7 @@ void OwRaidStep(void) {
   }
   if (!r && players) {
     const char *force = getenv("SMW_OW_RAID");
-    if (force && atoi(force) && !g_ow.raids.forced)
+    if ((force && atoi(force) && !g_ow.raids.forced) || g_ow.raids.forced == 2)  // 2: the command prompt asked for it.
       g_ow.raids.forced = 1;
     else if (!OwRaidDue(g_ow.seed, left, day) || (g_ow.story.bowser_beaten && OwHash3(g_ow.seed, left, day) % 10))
       return;

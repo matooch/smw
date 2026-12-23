@@ -1,0 +1,446 @@
+#include "ow_console.h"
+#include "ow_mode.h"
+#include "ow_boss.h"
+#include "ow_clock.h"
+#include "ow_edit.h"
+#include "ow_level.h"
+#include "ow_fort.h"
+#include "ow_fort_game.h"
+#include "ow_hp.h"
+#include "ow_items.h"
+#include "ow_raid.h"
+#include "ow_spawn.h"
+#include "ow_village.h"
+#include "ow_yoshi.h"
+#include "ow_zones.h"
+#include "ui_canvas.h"
+#include "smw_rtl.h"
+#include "variables.h"
+#include <ctype.h>
+#include <stdarg.h>
+
+enum { kLines = 10, kWide = 39 };
+static bool g_open, g_done;  // g_done: the command shows in the world, so the prompt makes way for it.
+static char g_line[kLines][kWide + 1], g_input[kWide], g_last[kWide], g_queued[kWide];
+
+bool OwConsoleOpen(void) { return g_open; }
+bool OwConsolePending(void) { return g_queued[0] != 0; }
+
+// One answer, in as many rows as it needs.
+static void Say(const char *format, ...) {
+  char text[600];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(text, sizeof(text), format, args);
+  va_end(args);
+  if (getenv("SMW_OW_CONSOLE")) printf("ow console f%d: %s\n", snes_frame_counter, text), fflush(stdout);
+  for (const char *s = text; *s;) {
+    int n = (int)strlen(s);
+    if (n > kWide)
+      for (n = kWide; n > 1 && s[n] != ' '; n--) {}
+    memmove(g_line, g_line[1], sizeof(g_line) - sizeof(g_line[0]));
+    snprintf(g_line[kLines - 1], sizeof(g_line[0]), "%.*s", n, s);
+    s += n + (s[n] == ' ');
+  }
+}
+
+// ---- Names. One list: the items by id, then the enemies by sprite id, the bosses and a Yoshi.
+
+enum { kFirstEnemy = 256, kFirstBoss = 512, kYoshi = kFirstBoss + kOwBossKinds, kNames };
+
+static const char *const kEnemyNames[256] = {
+  [0x0F] = "GOOMBA", [0x04] = "KOOPA", [0x05] = "RED KOOPA", [0x06] = "BLUE KOOPA", [0x07] = "YELLOW KOOPA",
+  [0x09] = "PARAKOOPA", [0x10] = "PARAGOOMBA", [0xAB] = "REX", [0x71] = "SUPER KOOPA", [0xBD] = "SLIDING KOOPA",
+  [0x0D] = "BOB-OMB", [0x91] = "CHUCK", [0x4D] = "MONTY MOLE", [0x86] = "WIGGLER", [0x13] = "SPINY", [0x4F] = "PIRANHA",
+  [0x1E] = "LAKITU", [0x70] = "POKEY", [0x6F] = "DINO TORCH", [0x11] = "BUZZY BEETLE", [0xBE] = "SWOOPER", [0x2E] = "SPIKE TOP",
+  [0xBF] = "MEGA MOLE", [0x99] = "LOTUS", [0x9A] = "SUMO BRO", [0x15] = "CHEEP CHEEP", [0xC2] = "BLURP", [0xC3] = "PORCU-PUFFER",
+  [0x37] = "BOO", [0x38] = "EERIE", [0xAE] = "FISHIN BOO", [0x28] = "BIG BOO", [0x30] = "DRY BONES", [0x31] = "BONY BEETLE",
+  [0x1F] = "MAGIKOOPA",
+};
+
+static const char *Name(int i) {
+  if (i < kFirstEnemy) return OwItem(i)->kind == kKindNone ? NULL : OwItem(i)->name;
+  if (i < kFirstBoss) return kEnemyNames[i - kFirstEnemy];
+  return i == kYoshi ? "YOSHI" : i > kFirstBoss ? kOwBossDefs[i - kFirstBoss].name : NULL;
+}
+
+static void Append(char *list, size_t size, const char *name) {
+  size_t n = strlen(list);
+  snprintf(list + n, size - n, "%s%s", n ? ", " : "", name);
+}
+
+// The thing in first..end - 1 with this name, else the only one that starts with it, else the only one that has it. -1: said why.
+static int Find(const char *what, int first, int end) {
+  for (int pass = 0; pass < 3; pass++) {
+    int found = -1, n = 0;
+    char list[200] = "";
+    for (int i = first; i < end; i++) {
+      const char *name = Name(i), *at = name ? strstr(name, what) : NULL;
+      if (!at || (pass < 2 && at != name) || (!pass && strcmp(name, what))) continue;
+      if (!pass) return i;
+      found = i, n++;
+      Append(list, sizeof(list), name);
+    }
+    if (n == 1) return found;
+    if (n) {
+      Say("WHICH ONE? %s", list);
+      return -1;
+    }
+  }
+  Say("NOTHING IS CALLED %s", what);
+  return -1;
+}
+
+// Takes the number off the end of "TORCH 20". Without one, it is `otherwise`.
+static int Count(char *what, int otherwise) {
+  char *space = strrchr(what, ' ');
+  if (!space || !isdigit((unsigned char)space[1])) return otherwise;
+  *space = 0;
+  return IntMax(1, IntMin(atoi(space + 1), 99999));
+}
+
+// ---- Commands. `slot` is the loaded player in this zone, `player` the same one in the world.
+
+static int Column(void) { return g_ow.window_x0 + (((int16)player_xpos + 8) >> 4); }
+static int Floor(void) { return g_ow.window_y0 + (((int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32) + 8) >> 4); }
+
+static bool Open(int x, int y) {
+  int col = x - g_ow.window_x0, row = y - g_ow.window_y0;
+  return (unsigned)col < kOwWindowW && (unsigned)row < kOwWindowH && OwTileAt(x, row) == kMatAir;
+}
+
+static void GiveKey(int player, int n) {
+  if (OwStoryGiveKey(player, n)) Say("KEY %d. ITS BOSS COUNTS AS BEATEN", n);
+  else Say("YOU HAVE KEY %d ALREADY", n);
+}
+
+static void GiveItem(int slot, int player, int item, int count) {
+  if (OwItem(item)->kind == kKindKey) {
+    GiveKey(player, item - kOwItemKey1 + 1);
+    return;
+  }
+  int n = 0;
+  while (n < count && OwInvAdd(&g_ow.inv[slot], item)) n++;
+  if (n) Say("%d %s", n, OwItem(item)->name);
+  if (n < count) Say("YOUR PACK IS FULL");
+}
+
+static void GiveKit(int slot, const char *metal) {
+  static const char *const kMetals[] = {"COPPER", "IRON", "SILVER", "GOLD", "NOVA"};
+  for (int t = 0; t < 5; t++)
+    if (!strcmp(metal, kMetals[t])) {
+      OwInv *v = &g_ow.inv[slot];
+      bool all = true;
+      for (int tool = 0; tool < 4; tool++)  // Sword, shovel, axe, pick.
+        all &= OwInvAdd(v, t == 4 ? 72 + tool : kOwItemCopperSword + 4 * tool + t);
+      v->helm = 76 + t, v->vest = 81 + t;
+      Say("%s ARMOR AND TOOLS%s", metal, all ? "" : ". NOT ALL FIT IN YOUR PACK");
+      return;
+    }
+  Say("KIT COPPER, IRON, SILVER, GOLD OR NOVA");
+}
+
+static void SpawnEnemy(int id, int count) {
+  int way = player_facing_direction & 1 ? 1 : -1, feet = Floor() - 1, n = 0;
+  count = IntMin(count, 12);
+  for (int d = 4; d < 12 && n < count; d++)
+    for (int side = 0; side < 2 && n < count; side++) {
+      int x = Column() + (side ? -way : way) * d;
+      for (int y = feet; y > feet - 6; y--)
+        if (Open(x, y) && Open(x, y - 1)) {
+          if (!OwSpawnEnemy(id, (x - g_ow.window_x0) * 16, (y - g_ow.window_y0) * 16)) {
+            Say("%d %s. NO MORE FIT HERE", n, kEnemyNames[id]);
+            g_done = n > 0;
+            return;
+          }
+          n++;
+          break;
+        }
+    }
+  g_done = n > 0;
+  Say(n ? "%d %s" : "NO ROOM HERE", n, kEnemyNames[id]);
+}
+
+static void SpawnYoshi(int player) {
+  OwYoshi *a = OwYoshiLay(&g_ow.yoshis, g_ow.seed, player, Column() + 2, Floor() - 1, g_ow.clock);
+  if (!a) {
+    Say("THE WORLD HAS ALL THE YOSHIS IT CAN HOLD");
+    return;
+  }
+  a->stage = kYoshiGrown, a->place = kYoshiOut, a->meals = kYoshiMeals, a->born = OwYoshiDay(g_ow.clock);
+  a->fed = OwYoshiDay(g_ow.clock) + kYoshiFullDays;
+  g_done = true;
+  Say("A YOSHI OF YOUR OWN");
+}
+
+// A Koopaling fights in a room of his own, so his gate can be anywhere: here. Bramblebrow needs his den. No fight that starts
+// like this gives a key.
+static void Boss(int player, int kind) {
+  if (kind == kOwBossBramblebrow) {
+    g_done = OwFortBoss(player, 0);
+    Say(g_done ? "BRAMBLEBROW IS IN HIS DEN" : "NOT NOW");
+    return;
+  }
+  int x = Column(), floor = Floor(), gate = 0;
+  for (int d = 2; d < 8 && !gate; d++)
+    for (int side = -1; side <= 1; side += 2)
+      if (Open(x + side * d, floor - 1) && Open(x + side * d, floor - 2)) gate = x + side * d;
+  if (!gate) {
+    Say("NO ROOM FOR HIS GATE HERE");
+    return;
+  }
+  g_done = OwBossStart(kind, 0, &(OwArena){gate, gate, gate, gate, x - 8, x + 8, x, floor, 8});
+  Say(g_done ? "HERE COMES %s" : "NOT NOW", kOwBossDefs[kind].name);
+}
+
+static void Go(int player) {
+  player_xspeed = player_yspeed = 0;
+  g_done = true;
+  if (g_ow_zones) OwZoneReturnHome(player);
+  else OwReturnHome(player);
+}
+
+static void GoTo(int player, int x, int floor) {
+  g_ow.well_menu[player] = (OwWellMenu){.pending = 1, .pipe = 2, .target = x, .target_y = floor};
+  Say("COLUMN %d ROW %d", x, floor);
+  Go(player);
+}
+
+static bool Stands(int x, int floor) {
+  int ground = OwWorldTile(&g_ow.edits, g_ow.seed, x, floor);
+  if (OwPassable(ground) && !OwOneWay(ground)) return false;
+  for (int y = floor - 2; y < floor; y++) {
+    int t = OwWorldTile(&g_ow.edits, g_ow.seed, x, y);
+    if (!OwPassable(t) || t == kOwLava) return false;
+  }
+  return true;
+}
+
+static void Teleport(int player, char *to) {
+  static const struct { const char *name; int biome; } kBiomes[] = {
+    {"PLAINS", kBiomeIdPlains}, {"FOREST", kBiomeIdForest}, {"SKY", kBiomeIdSky}, {"NIGHT", kBiomeIdNight},
+    {"KINGDOM", kBiomeIdKingdom}, {"DESERT", kOwBiomeDesert}, {"SNOW", kOwBiomeSnow}, {"CAVERNS", kBiomeIdUpperCaverns},
+    {"DEEP", kBiomeIdDeepCaverns}, {"LAVA", kBiomeIdLavaLayer}, {"MAZE", kBiomeIdFloodedMaze}, {"LAVA CAVE", kBiomeIdLavaCave},
+    {"CELLAR", kBiomeIdGhostCellar}, {"RUINS", kBiomeIdCastleRuins}, {"GROTTO", kBiomeIdMushroomGrotto}, {"ROOTS", kBiomeIdRootHollow},
+  };
+  int x, y, n = sscanf(to, "%d %d", &x, &y), here = Column();
+  if (n >= 1) {
+    x = IntMax(-990000, IntMin(x, 990000));
+    if (n == 1) {
+      GoTo(player, x, OwSurface2(g_ow.seed, x));
+      return;
+    }
+    for (int d = 0; d < 80; d++) {  // The nearest place to stand, up or down.
+      int floor = y + (d & 1 ? -(d + 1) / 2 : d / 2);
+      if (floor > 3 && floor < kOwWorldRows - 4 && Stands(x, floor)) {
+        GoTo(player, x, floor);
+        return;
+      }
+    }
+    Say("NOWHERE TO STAND THERE");
+    return;
+  }
+  if (!strcmp(to, "HOME")) {
+    if (g_ow.claims.house[player] || g_ow.beds.valid[player]) Go(player);
+    else GoTo(player, g_ow.spawn_x, OwSurface2(g_ow.seed, g_ow.spawn_x));
+    return;
+  }
+  if (!strcmp(to, "VILLAGE")) {  // From one village, the next to the right.
+    int at = OwVillageAt(g_ow.seed, here).count ? here + 600 : here;
+    OwVillage v = OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, at));
+    for (x = v.left; x < v.right && !Stands(x, v.floor); x++) {}
+    GoTo(player, x, v.floor);
+    return;
+  }
+  if (!strcmp(to, "OUTPOST")) {
+    OwVillage v = OwNearestOutpost(g_ow.seed, here);
+    if (v.count) GoTo(player, v.houses[0].left + 2, v.floor);
+    else Say("NO OUTPOST NEAR HERE");
+    return;
+  }
+  int fort = !strcmp(to, "CASTLE") ? kFortCastle + 1 : 0;
+  if (fort || sscanf(to, "FORT %d", &fort) == 1) {
+    if (fort < 1 || fort > OwFortCount()) {
+      Say("FORT 1 TO %d", OwFortCount());
+      return;
+    }
+    g_ow.forts.warp[player] = (OwFortWarp){fort, fort == kFortCastle + 1 ? kFortCastlePipe + 1 : -4, OwFortDefAt(fort - 1)->entry};
+    Say(fort == kFortCastle + 1 ? "BOWSERS CASTLE" : "STRONGHOLD %d", fort);
+    Go(player);
+    return;
+  }
+  for (int i = 0; i < countof(kBiomes); i++)
+    if (!strcmp(to, kBiomes[i].name)) {
+      if (OwFindBiome(kBiomes[i].biome, here + (kBiomes[i].biome == kBiomeIdLavaLayer) * 200, 30, &x, &y)) GoTo(player, x, y);
+      else Say("NONE NEAR HERE");
+      return;
+    }
+  Say("YOU ARE AT COLUMN %d ROW %d. TP HOME, VILLAGE, OUTPOST, FORT 1-7, CASTLE, X, X Y, OR A PLACE:", here, Floor());
+  char list[200] = "";
+  for (int i = 0; i < countof(kBiomes); i++) Append(list, sizeof(list), kBiomes[i].name);
+  Say("%s", list);
+}
+
+// Always forward: crops, chests and wounds count in clock frames.
+static void SkipTo(uint32_t frame) { g_ow.clock += (frame + kOwDayFrames - g_ow.clock % kOwDayFrames) % kOwDayFrames; }
+
+static void Time(const char *when) {
+  static const struct { const char *name; int frame; } kTimes[] = {{"DAY", 9000}, {"DUSK", 19600}, {"NIGHT", 23000}, {"DAWN", 35400}};
+  for (int i = 0; i < countof(kTimes); i++)
+    if (!strcmp(when, kTimes[i].name)) {
+      SkipTo(kTimes[i].frame);
+      g_done = true;
+      Say("%s", when);
+      return;
+    }
+  Say("TIME DAY, DUSK, NIGHT OR DAWN");
+}
+
+static void Raid(void) {
+  if (!OwVillageAt(g_ow.seed, Column()).count) {
+    Say("GO TO A VILLAGE FIRST: TP VILLAGE");
+    return;
+  }
+  SkipTo(kRaidDusk - 150);
+  g_ow.raids.forced = 2;
+  g_done = true;
+  Say("THEY COME AT DUSK");
+}
+
+static void Help(void) {
+  Say("GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL");
+  Say("SPAWN GOOMBA 3, SPAWN YOSHI, BOSS LEMMY, RAID");
+  Say("TP HOME, VILLAGE, FORT 3, CASTLE, DESERT, 500");
+  Say("TIME DAY, DUSK, NIGHT, DAWN. SPAWN OR TP ALONE LISTS ALL");
+}
+
+static void Execute(int slot, char *text) {
+  int player = OwZonePlayer(slot);
+  char *rest = strchr(text, ' ');
+  if (rest) *rest++ = 0;
+  else rest = text + strlen(text);
+  bool give = !strcmp(text, "GIVE"), spawn = !strcmp(text, "SPAWN"), boss = !strcmp(text, "BOSS"), tp = !strcmp(text, "TP");
+  if (g_ow.arena && (spawn || boss || tp || !strcmp(text, "RAID"))) {
+    Say("NOT IN A BOSS ROOM");
+    return;
+  }
+  if (!strcmp(text, "HEAL")) {
+    OwHpFill(&g_ow.hp[slot]);
+    Say("FULL HEALTH");
+  } else if (!strcmp(text, "COINS")) {
+    int n = isdigit((unsigned char)*rest) ? IntMin(atoi(rest), 99999) : 100;
+    g_ow.coins[slot] = IntMin(g_ow.coins[slot] + n, 99999);
+    Say("YOU HAVE %u COINS", g_ow.coins[slot]);
+  } else if (!strcmp(text, "KEYS")) {
+    for (int i = 1; i <= kOwKeyCount; i++) OwStoryGiveKey(player, i);
+    Say("ALL SEVEN KEYS. THE CASTLE IS OPEN");
+  } else if (!strcmp(text, "KIT")) {
+    GiveKit(slot, rest);
+  } else if (!strcmp(text, "TIME")) {
+    Time(rest);
+  } else if (!strcmp(text, "RAID")) {
+    Raid();
+  } else if (tp) {
+    Teleport(player, rest);
+  } else if (boss || ((give || spawn) && !*rest)) {
+    char list[600] = "";
+    int first = boss ? kFirstBoss : kFirstEnemy, end = boss ? kYoshi : kNames;
+    int i = *rest ? Find(rest, first, end) : -1;
+    if (i >= 0) Boss(player, i - kFirstBoss);
+    if (*rest) return;
+    if (give) {
+      Say("GIVE AN ITEM: GIVE NOVA SWORD, GIVE TORCH 20. PART OF A NAME LISTS WHAT HAS IT");
+      return;
+    }
+    for (int j = first; j < end; j++)
+      if (Name(j) && (boss || j < kFirstBoss || j == kYoshi)) Append(list, sizeof(list), Name(j));
+    Say("%s", list);
+  } else if (give || spawn) {
+    int end = give ? kFirstEnemy : kNames;
+    // "KEY 3" is a name with its number, "TORCH 20" a name and a count.
+    int i = !strncmp(rest, "KEY ", 4) ? kOwItemKey1 - 1 + atoi(rest + 4) : -1, count = 1;
+    if (i < kOwItemKey1 || i >= kOwItemKey1 + kOwKeyCount) count = Count(rest, 1), i = Find(rest, 0, end);
+    if (i < 0) return;
+    if (i < kFirstEnemy) GiveItem(slot, player, i, count);
+    else if (i < kFirstBoss) SpawnEnemy(i - kFirstEnemy, count);
+    else if (i == kYoshi) SpawnYoshi(player);
+    else Boss(player, i - kFirstBoss);
+  } else {
+    if (strcmp(text, "HELP")) Say("NO COMMAND %s", text);
+    Help();
+  }
+}
+
+static void Start(int slot, const char *command) {
+  char text[kWide];
+  snprintf(text, sizeof(text), "%s", command);
+  g_done = false;
+  Execute(slot, text);
+}
+
+void OwConsoleRun(int slot) {
+  if (OwZonePlayer(slot)) return;
+  for (const char *s = getenv("SMW_OW_CONSOLE"); s; s = strchr(s, ';') ? strchr(s, ';') + 1 : NULL) {
+    int frame, n = 0;
+    if (sscanf(s, "%d:%n", &frame, &n) != 1 || !n || frame != snes_frame_counter) continue;
+    char command[kWide] = "";
+    for (int i = 0; i < kWide - 1 && s[n + i] && s[n + i] != ';'; i++) command[i] = toupper((unsigned char)s[n + i]);
+    Start(slot, command);
+  }
+  if (!g_queued[0]) return;
+  Start(slot, g_queued);
+  g_queued[0] = 0;
+  if (g_done && g_open) g_open = false, SDL_StopTextInput();
+}
+
+// ---- The prompt.
+
+bool OwConsoleEvent(const SDL_Event *event, bool online) {
+  SDL_Keycode key = event->type == SDL_KEYDOWN ? event->key.keysym.sym : SDLK_UNKNOWN;
+  bool tilde = event->type == SDL_KEYDOWN && (key == SDLK_BACKQUOTE || event->key.keysym.scancode == SDL_SCANCODE_GRAVE);
+  if (!g_open) {
+    if (!tilde || event->key.repeat || !g_ow.active || !g_ow.booted) return false;
+    if (online) return true;
+    g_open = true;
+    g_input[0] = 0;
+    if (!g_line[kLines - 1][0]) Help();
+    SDL_StartTextInput();
+    return true;
+  }
+  size_t length = strlen(g_input);
+  if (event->type == SDL_TEXTINPUT) {
+    for (const char *s = event->text.text; *s && length + 1 < sizeof(g_input); s++)
+      if (*s >= 32 && *s <= 126 && *s != '`' && *s != '~') g_input[length++] = toupper((unsigned char)*s);
+    g_input[length] = 0;
+  } else if (tilde || key == SDLK_ESCAPE || (event->type == SDL_CONTROLLERBUTTONDOWN)) {
+    if (event->type != SDL_KEYDOWN || !event->key.repeat) g_open = false, SDL_StopTextInput();
+  } else if (key == SDLK_BACKSPACE) {
+    g_input[length && !(event->key.keysym.mod & (KMOD_CTRL | KMOD_GUI)) ? length - 1 : 0] = 0;
+  } else if (key == SDLK_UP) {
+    strcpy(g_input, g_last);
+  } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+    while (length && g_input[length - 1] == ' ') g_input[--length] = 0;
+    const char *command = g_input;
+    while (*command == ' ' || *command == '/') command++;
+    if (*command) {
+      Say("> %s", command);
+      strcpy(g_last, g_input);
+      memmove(g_queued, command, strlen(command) + 1);
+      g_input[0] = 0;
+    }
+  }
+  return event->type == SDL_KEYDOWN || event->type == SDL_TEXTINPUT || event->type == SDL_TEXTEDITING ||
+         event->type == SDL_CONTROLLERBUTTONDOWN || event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEWHEEL;
+}
+
+void OwConsoleDraw(uint8_t *pixels, int pitch, int width, int pixel_scale) {
+  if (!g_open) return;
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  Plate(&c, 4, 0, 248, 26 + kLines * 10, false);  // Over the hearts and the clock.
+  for (int i = 0; i < kLines; i++)
+    UiText(&c, 10, 9 + i * 10, g_line[i], kWide, 1, g_line[i][0] == '>' ? Gold : Fog);
+  Fill(&c, 8, 10 + kLines * 10, 240, 12, Ink);
+  UiText(&c, 11, 13 + kLines * 10, ">", 1, 1, Mint);
+  UiText(&c, 20, 13 + kLines * 10, g_input, kWide, 1, Milk);
+  if (SDL_GetTicks() / 400 & 1) UiText(&c, 20 + 6 * (int)strlen(g_input), 13 + kLines * 10, "_", 1, 1, Milk);
+}

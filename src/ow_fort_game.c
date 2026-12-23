@@ -91,14 +91,12 @@ static bool Rests(int f, int sx, int sy) {
 
 // Starts the boss of the room `den`, whose lantern room is the one before it. Nothing happens once he is beaten, or while a
 // fight is on.
-static bool BossGate(int f, const OwFortRoom *den) {
+static bool StartBoss(int f, const OwFortRoom *den, int stronghold) {
   bool away = OwFortArenaGate(f, den - OwFortDefAt(f)->room + 1);  // `den` is the lantern room itself: he is not in the keep.
   const OwFortDef *d = OwFortDefAt(f);
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
   const OwFortRoom *lobby = away ? den : den - 1;
   int in = 0, out = 0, lantern = 0;
-  if (OwStoryBossBeaten(d->number) || !OwFortHoused(f) || (d->number == kOwCastle && !OwStoryCastleOpen()))
-    return false;
   for (int i = lobby->first; i < den->first + den->count; i++) {
     if (d->parts[i].kind == kFortGate)
       *(i < den->first || away ? &in : &out) = d->parts[i].x;
@@ -113,7 +111,14 @@ static bool BossGate(int f, const OwFortRoom *den) {
     arena.x0 = arena.x1 = arena.gate_out = arena.gate_in;
     arena.lobby_x1 = s->x + lobby->x + lobby->w - 1;
   }
-  return OwBossStart(d->number, d->number, &arena);  // Boss kinds are numbered like the strongholds.
+  return OwBossStart(d->number, stronghold, &arena);  // Boss kinds are numbered like the strongholds.
+}
+
+static bool BossGate(int f, const OwFortRoom *den) {
+  int n = OwFortDefAt(f)->number;
+  if (OwStoryBossBeaten(n) || !OwFortHoused(f) || (n == kOwCastle && !OwStoryCastleOpen()))
+    return false;
+  return StartBoss(f, den, n);
 }
 
 // Brings the room's tiles to its state. Air comes at once; stone waits until nobody is in the cell.
@@ -405,6 +410,20 @@ static void Go(int player) {
     OwZoneReturnHome(player);
   else
     OwReturnHome(player);
+}
+
+// To the lantern before his den. No key for this fight.
+bool OwFortBoss(int player, int f) {
+  for (int room = 2; room <= OwFortDefAt(f)->rooms; room++)
+    if (OwFortBossRoom(f, room) && WarpToRoom(player, f, room - 1, kFortLantern)) {
+      if (!StartBoss(f, &OwFortDefAt(f)->room[room - 1], 0)) {
+        g_ow.forts.warp[player] = (OwFortWarp){0};
+        return false;
+      }
+      Go(player);
+      return true;
+    }
+  return false;
 }
 
 // The travel pipe between the first village and the castle's apron.

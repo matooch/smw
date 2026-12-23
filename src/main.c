@@ -39,6 +39,7 @@
 #include "ow_hud.h"
 #include "ow_aim.h"
 #include "ow_input.h"
+#include "ow_console.h"
 #include "ow_level.h"
 #include "ow_spawn.h"
 #include "ow_saveio.h"
@@ -550,6 +551,7 @@ static void DrawPpuFrameWithPerf(bool redraw) {
   } else if (g_found_name && !g_coop && SmwAtTitleScreens()) {
     GameMenuDrawJoinHint(&g_menu, pixel_buffer, pitch, g_snes_width, render_scale, g_found_name);
   }
+  OwConsoleDraw(pixel_buffer, pitch, g_snes_width, render_scale);
   // Frame dump (ticket 013): after the port overlays, so it shows what the player sees.
   if (FrameDumpOnDraw(pixel_buffer, (size_t)pitch, g_snes_width, g_snes_height, render_scale)) {
     OwSaveWrite();  // The :quit path skips the normal exit.
@@ -2704,6 +2706,16 @@ error_reading:;
           continue;
         }
       }
+      if (!was_open) {
+        bool prompt = OwConsoleOpen();
+        if (OwConsoleEvent(&event, g_coop != NULL)) {
+          if (prompt != OwConsoleOpen()) {
+            menu_dirty = true;
+            ClearInputState();
+          }
+          continue;
+        }
+      }
       if (!was_open && g_ow.active && event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE && OwInputBack())
         continue;
       if (GameMenuEvent(&g_menu, &info, &event, mouse_x, mouse_y, &action)) {
@@ -2912,8 +2924,8 @@ error_reading:;
         SDL_PauseAudioDevice(g_audio_device, audiopaused);
     }
 
-    if (g_paused || g_menu.open) {
-      if (g_menu.open || menu_dirty)
+    if (g_paused || g_menu.open || (OwConsoleOpen() && !OwConsolePending())) {
+      if (g_menu.open || OwConsoleOpen() || menu_dirty)
         DrawPpuFrameWithPerf(false);
       lastTick = SDL_GetTicks();
       SDL_Delay(16);
