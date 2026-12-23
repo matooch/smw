@@ -2087,6 +2087,7 @@ static void SmwDrawCoopHud(void) {
   static uint32 native[kPpuHudLines][kPpuXPixels];
   memcpy(native, g_coop_hud, sizeof(native));
   memset(g_coop_hud, 0, sizeof(g_coop_hud));
+  if (g_ow.active) return;  // The field HUD owns the entire strip, including player IDs.
   // The native timer, coins and score.
   for (int y = 0; y < kPpuHudLines; ++y)
     memcpy(&g_coop_hud[y][kHudNativeRightX + kHudRightShift], &native[y][kHudNativeRightX],
@@ -2116,8 +2117,6 @@ static void SmwDrawCoopHud(void) {
   HudTile(kHudStarX + (stars >= 10 ? 16 : 8), kHudRow1Y, stars % 10, digit);
 
   // The reserve, one slot per player: frames always, the selection in gold with a chevron above, the hold meter below.
-  if (g_ow.active)
-    return;  // Open world: the hotbar HUD replaces the reserve slots (draw side only).
   int slots_x = kHudSlotsCenter - (n * kHudSlotPitch - 1) / 2;
   for (int s = 0; s < n; ++s)
     HudSlot(slots_x + s * kHudSlotPitch, kHudSlotY, g_reserve[s], s == g_reserve_sel);

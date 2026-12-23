@@ -2,6 +2,7 @@
 #include "ow_mode.h"
 #include "ow_aim.h"
 #include "ow_hud.h"
+#include "ow_belt.h"
 #include "ow_zones.h"
 #include "common_rtl.h"
 #include "smw_rtl.h"
@@ -106,7 +107,9 @@ static int LocalSlot(int player) {  // The slot of a player in the zone on scree
 }
 
 void OwInputMouse(const SDL_Event *event, int x, int y) {
-  g_on_pad = false;
+  if (event->type == SDL_MOUSEMOTION && g_on_pad && abs(x - g_mouse_x) <= 3 && abs(y - g_mouse_y) <= 3)
+    return;
+  if (event->type != SDL_MOUSEBUTTONUP) g_on_pad = false;
   if (event->type == SDL_MOUSEWHEEL) {
 #if SDL_VERSION_ATLEAST(2, 0, 18)
     static float turned;  // Smooth wheels and trackpads send parts of a step.
@@ -132,6 +135,16 @@ void OwInputMouse(const SDL_Event *event, int x, int y) {
     return;
   uint32_t bit = event->button.button == SDL_BUTTON_LEFT ? kPadBreak : event->button.button == SDL_BUTTON_RIGHT ? kPadPlace : 0;
   bool pressed = event->type == SDL_MOUSEBUTTONDOWN;
+  if (pressed && !g_screen[0] && bit) {
+    int click = OwHudClick(x, y);
+    if (click) {
+      if (bit == kPadBreak) {
+        if (click >= kPadSlot) g_keys.slot = click / kPadSlot;
+        else g_keys.tap |= click;
+      }
+      return;  // No world action from a field control.
+    }
+  }
   if (pressed && bit == kPadBreak)  // The row under this click; a list may scroll before the button is up.
     g_keys.cell = OwHudCell(x, y);
   Press(&g_keys, bit, pressed);
@@ -239,9 +252,11 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   }
   pad->slot = all.slot;
   if (all.steps && !pad->slot)
-    pad->slot = ((g_ow.inv[s].selected + all.steps) % kOwHotbar + kOwHotbar) % kOwHotbar + 1;
+    pad->slot = OwBeltStep(g_ow.inv[s].selected, all.steps);
   OwPadStick(pad, all.rx, all.ry);
-  if (local == 0 && g_mouse && !(pad->act & kOwActAim)) {
+  // Hovering a field control must not retarget the selector onto the
+  // control itself, which would hide it before the click arrives.
+  if (local == 0 && g_mouse && !(pad->act & kOwActAim) && !OwHudClick(g_mouse_x, g_mouse_y)) {
     int sx, sy, cx, cy;
     OwCanvasToScreen(OwHudWidth(), SmwLocalCoopZoomQ8(), g_mouse_x, g_mouse_y, &sx, &sy);
     OwAimAnchor((int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos), (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos), &cx, &cy);
