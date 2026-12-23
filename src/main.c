@@ -1424,15 +1424,15 @@ static uint32 OwFortScript(int script) {
   static const Step halls[] = {
     {'w', 3}, {'R', 1}, {'w', 7}, {'w', 13}, {'p', 0}, {'t', 12}, {'R', 2}, {'w', 34}, {'p', 0}, {'t', 12},
     {'R', 3}, {'w', 4}, {'X', 7}, {'w', 9}, {'w', 15}, {'j', 13}, {'b', 0}, {'w', 15}, {'w', 20},
-    {'R', 4}, {'w', 21}, {'H', 23}, {'c', 23}, {'U', 19}, {'H', 20}, {'c', 20}, {'U', 23}, {'w', 27}, {'w', 30},
-    {'R', 5}, {'w', 40}, {'w', 42}, {'b', 0}, {'w', 38}, {'t', 14}, {'j', 40}, {'w', 47},
+    {'R', 4}, {'w', 21}, {'H', 23}, {'c', 23}, {'U', 19}, {'H', 21}, {'c', 21}, {'U', 23}, {'w', 27}, {'w', 30},
+    {'R', 5}, {'w', 40}, {'j', 42}, {'w', 42}, {'b', 0}, {'j', 39}, {'w', 38}, {'t', 14}, {'j', 42}, {'j', 42}, {'w', 47},
     {'R', 6}, {'K', 56}, {'j', 58}, {'j', 56}, {'K', 52}, {'j', 50}, {'j', 48}, {'b', 0}, {'w', 49}, {'j', 53}, {'K', 57}, {'j', 58}, {'h', 55},
     {'R', 7}, {'w', 54}, {'w', 49}, {'p', 0}, {'w', 44}, {'p', 0}, {'w', 42}, {'p', 0}, {'t', 12}, {'w', -2}, {'p', 0}, {'t', 12}, {'R', 7}, {'w', 49}, {'t', 60},
   };
   static const Step halls_partner[] = {
     {'w', 3}, {'r', 2}, {'w', 13}, {'p', 0}, {'t', 12}, {'r', 3}, {'w', 34}, {'p', 0}, {'t', 12}, {'r', 4}, {'j', 5}, {'w', 9}, {'w', 15}, {'w', 20},
-    {'r', 5}, {'w', 22}, {'c', 23}, {'U', 19}, {'c', 20}, {'U', 23}, {'w', 27}, {'w', 30}, {'r', 6}, {'w', 38}, {'j', 40}, {'w', 47},
-    {'r', 7}, {'w', 56}, {'j', 58}, {'j', 56}, {'w', 52}, {'j', 50}, {'j', 52}, {'w', 57}, {'j', 58}, {'h', 55}, {'w', 47}, {'t', 60},
+    {'r', 5}, {'w', 21}, {'H', 23}, {'c', 23}, {'U', 19}, {'H', 21}, {'c', 21}, {'U', 23}, {'w', 27}, {'w', 30}, {'r', 6}, {'w', 38}, {'t', 14}, {'j', 42}, {'j', 42}, {'w', 47},
+    {'r', 7}, {'w', 56}, {'j', 58}, {'j', 56}, {'w', 52}, {'j', 50}, {'j', 48}, {'w', 49}, {'j', 53}, {'w', 57}, {'j', 58}, {'h', 55}, {'w', 47}, {'t', 60},
   };
   static const Step magma_yoshi[] = {
     {'w', 0}, {'t', 24}, {'j', 2}, {'L', 7}, {'w', 2}, {'O', 10}, {'L', 7}, {'t', 60},
@@ -1534,21 +1534,30 @@ static uint32 OwFortScript(int script) {
     }
     break;
   }
-  case 'H': {  // The hatch over the column is open, and will be for a second.
+  case 'H': {  // The hatch over the column is open, and has only just opened.
     pad = 0, done = true;
     const OwFortRoom *r = &OwFortDefAt(m->fort - 1)->room[m->room ? m->room - 1 : 0];
     for (int i = r->first; use && i < r->first + r->count; i++) {
       const OwFortPart *p = &OwFortDefAt(m->fort - 1)->parts[i];
       if (p->kind == kFortBeat && p->x == s.n)
-        done &= (use->clock + p->c) % p->a >= p->b && (use->clock + p->c) % p->a < p->a - 85;
+        done &= (use->clock + p->c) % p->a >= p->b && (use->clock + p->c) % p->a < p->a - 105;
     }
     break;
   }
-  case 'U':  // Up from a cap, and to the side at the top.
+  case 'U': {  // Up from a cap: to the edge of the hole, and over it at the top.
     if (t == 1) from_y = m->y;
-    pad = from_y - m->y < 40 && t < 30 ? 1 : pad | 1;
+    int edge = (s.n + (pad & 2 ? 3 : -2)) * 16 + (pad & 2 ? 6 : -6);
+    if (from_y - m->y < 62 && t < 40 && (pad & 2 ? m->x <= edge : m->x >= edge)) pad = 0;
+    pad |= 1;
     done = !air && t > 2;
+    if ((done || m->y > from_y + 24) && from_y - m->y < 48) {  // The hatch was shut: once more, from the lower cap after a fall all the way.
+      for (int legs = m->y - from_y > 8 ? 2 : 1; legs; legs--)
+        while (at && steps[--at].op != 'H') {}
+      t = 0, rests = 0;
+      return 0;
+    }
     break;
+  }
   case 'K': {  // To the column, with a blow for every enemy on the way.
     int near = 999;
     for (int k = 0; k < 12; k++) {
@@ -1557,7 +1566,12 @@ static uint32 OwFortScript(int script) {
         near = ex;
     }
     done = !pad && !air;
-    if (script == 202 && at < 60 && !lost) pad = 0, done = false;  // Meets them with empty hands.
+    if (t == 1) from_y = m->y;
+    if (s.n == 52 && !air && m->y > from_y + 24) {  // Knocked down a storey: up again.
+      at -= 3, t = 0, rests = 0;
+      return 0;
+    }
+    if (script == 202 && !lost) done = false;  // Meets them with empty hands.
     else if (abs(near) < 40) pad = (t % 24 < 2 ? near > 0 ? 0x80 : 0x40 : 0) | (t % 24 == 4 ? kPadBreak : 0), done = false;
     break;
   }
@@ -1662,7 +1676,9 @@ static uint32 OwFortScript(int script) {
     lost = true, at = 1, t = 0;
     return 0;
   }
-  if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && t == (script == 135 || script == 157 || script == 184 ? 3000 : 900) && ++stuck)) {
+  if (steps == halls && done && s.op == 'R' && s.n == 5 && (use->channels & 1 || g_ow.forts.save[m->fort - 1].finished >> 4 & 1))
+    at += 5;  // The valve is turned already.
+  if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && t == (script == 135 || script == 157 || script == 184 || script == 202 ? 3000 : 900) && ++stuck)) {
     printf("ow fort script f%u step %u (%c %d) %s: room %d, %d.%d,%d\n", g_ow.clock, at, s.op, s.n, done ? "done" : "STUCK", m->room, m->x >> 4, m->x & 15, (m->y + 31) >> 4);
     fflush(stdout);
     at++, t = 0, rests = 0, seen = false;
