@@ -3,6 +3,7 @@
 // A fight is shared state. The players of one room can be in two zones (they split at 224 px and Bramblebrow's room is
 // 448 px wide), so the primary zone steps the fight once a frame, and each player's own context records where the player
 // stands and takes and gives hits. Each zone spawns and counts its own Goombas.
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_boss.h"
@@ -522,8 +523,82 @@ static void WendyLine(const Line *l) {
     for (int i = 0; i < 7; i++) Art(l, 24 + i * 31 + (i * 13 & 7), lava - (g_ow.clock / 2 + i * 9) % 24, kBubble, 4, 4, 1, i & 1);
 }
 
+// The drawbridge: timber over the tilting platform's own pixels, a chain at each end. Level, its top is at y 48 and it turns around (128, 80).
+static const char *const kLink[] = {  // One link from the front, one from the side.
+  ".####..", "#wsss#.", "#s##d#.", "#s##d#.", "#s##d#.", "#sddd#.", ".####..", "..#s#..", "..#s#..", "..#d#..", "..#d#..", "..#d#..",
+};
+static const char *const kShot[] = {  // An iron ball with a rivet.
+  "...####...", ".##dddd##.", ".#dwssdd#.", "#dwwsdddd#", "#dssddddd#", "#ddddddid#", "#dddddiid#", ".#ddiiid#.", ".##dddd##.", "...####...",
+};
+
+static uint32_t IronColor(char c) {
+  switch (c) {
+  case 'w': return 0xe4ecf4;
+  case 's': return 0x98a4b8;
+  case 'd': return 0x586078;
+  case 'i': return 0x383c54;
+  default: return 0x181420;
+  }
+}
+
+static void Iron(const Line *l, int x, int y, const char *const *rows, int h) {
+  if (l->y < y || l->y >= y + h) return;
+  for (const char *c = rows[l->y - y]; *c; c++, x++)
+    if (*c != '.') Dot(l, x, IronColor(*c));
+}
+
+static uint32_t Timber(int u, int v) {  // u from the middle, v down from the top.
+  int a = abs(u), plank = (a + 6) % 12, grain = (a * 7 + v * 5 + (a + 6) / 12 * 11) % 17;
+  if (v < 1) return 0x2c1810;
+  if (v < 11) {
+    if (plank == 0) return 0x3c2014;
+    if (v == 1) return 0xf0bc78;
+    if (v > 8) return 0x7c4824;
+    return plank == 1 ? 0xd89850 : grain < 3 ? 0x945828 : 0xb87838;
+  }
+  if (v < 16) {  // The iron band, with a rivet in every plank.
+    if (v == 11 || v == 15) return IronColor('#');
+    if (plank == 6 && (v == 13 || v == 12)) return IronColor(v == 12 ? 'w' : 's');
+    return IronColor(v == 12 ? 's' : 'd');
+  }
+  int w = v - 16, brace = (a + w) % 32;  // Crossed beams underneath.
+  if (a < 5) return a == 4 ? 0x24140e : u < -1 ? 0x9c6030 : 0x744020;
+  if (brace < 7) return brace == 0 || brace == 6 ? 0x24140e : brace < 3 ? 0x8c5428 : 0x68381c;
+  return (a + w * 3) % 23 == 0 ? 0x3c2418 : 0x301c18;
+}
+
+static void BridgeLine(const Line *l) {
+  float turn = (misc_m7_rotation & 0x1ff) * (6.2831853f / 512), c = cosf(turn), s = sinf(turn);
+  float dy = l->y - 80;
+  for (int x = 0; x < kPpuXPixels; x++) {
+    if (!(l->ppu->bgBuffers[0].data[x + kPpuExtraLeftRight] & 0xff)) continue;
+    int u = (int)floorf((x - 128) * c + dy * s), v = (int)floorf(-(x - 128) * s + dy * c) + 32;
+    Dot(l, x, Timber(u, v));
+  }
+  int fall, broken = OwArenaBroken(&fall);
+  for (int side = -1; side <= 1; side += 2) {
+    int ex = 128 + (int)(side * 91 * c + 32 * s), ey = 80 + (int)(side * 91 * s - 32 * c);
+    bool gone = side == broken;
+    int bottom = gone ? -40 : ey - 4, link = ((l->y + 112) % 12 + 12) % 12, sway = 0;
+    if (gone) sway = (int)(sinf(g_ow.clock * 0.05f) * (l->y + 112) / 12);
+    if (l->y < bottom) Iron(l, ex - 3 + sway, l->y - link, kLink, 12);
+    if (gone && fall && l->y >= bottom + fall && l->y < ey - 4 + fall) {  // The rest of it goes into the lava.
+      int part = (l->y - bottom - fall) % 12;
+      Iron(l, ex - 3 + side * fall / 6, l->y - part, kLink, 12);
+    }
+    if (l->y >= ey - 5 && l->y < ey + 3)  // The ring bolt.
+      for (int x = -5; x <= 5; x++)
+        if (abs(x) + abs(l->y - ey + 1) < 7) Dot(l, ex + x, IronColor(abs(x) + abs(l->y - ey + 1) == 6 ? '#' : x < 0 ? 's' : 'd'));
+  }
+  int px, balls = OwArenaHolds(&px);
+  for (int i = 0; i < balls; i++) {
+    int x = 128 + (int)((px - 128) * c + 32 * s), y = 80 + (int)((px - 128) * s - 32 * c);
+    Iron(l, x - 5 + (2 * i - balls + 1) * 6, y - 52 + (g_ow.clock >> 3 & 1), kShot, 10);
+  }
+}
+
 bool OwBossDrawn(void) {
-  if (g_ow.arena && OwArenaLava()) return true;
+  if (g_ow.arena && (OwArenaLava() || OwArenaBridge())) return true;
   for (int i = 0; i < kOwBossSlots; i++)
     if (g_ow.bosses[i].kind && g_ow.bosses[i].state != kBossCountdown && !kOwBossDefs[g_ow.bosses[i].kind].level) return true;
   return false;
@@ -533,6 +608,7 @@ void OwBossDrawLine(Ppu *ppu, uint32_t *line, int y) {
   int cam = (int16)mirror_current_layer1_xpos;
   Line l = {ppu, line, y + (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y)};
   if (g_ow.arena && OwArenaLava()) WendyLine(&l);
+  if (g_ow.arena && OwArenaBridge()) BridgeLine(&l);
   for (int i = 0; i < kOwBossSlots; i++) {
     const OwBoss *b = &g_ow.bosses[i];
     int64_t left = ((int64_t)b->arena.x0 - g_ow.window_x0) * 16 - cam;

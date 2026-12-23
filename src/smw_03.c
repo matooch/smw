@@ -3583,6 +3583,8 @@ void GameMode14_InLevel_03C0C6() {  // 03c0c6
 
 void GameMode14_InLevel_03C11E() {  // 03c11e
   if (!(timer_end_level | flag_sprites_locked)) {
+    if (g_ow.arena && OwArenaTilt())
+      return;
     if (timer_wait_before_next_tilting_platform_phase)
       --timer_wait_before_next_tilting_platform_phase;
     if (!(timer_wait_before_next_tilting_platform_phase | counter_global_frames & 1)) {

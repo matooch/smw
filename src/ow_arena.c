@@ -27,7 +27,12 @@ enum {
   kDuckFrames = 24, kFallHp = 4,
   // Iggy: the ends of the platform, and his way back up. Hanging, then up, then a run inwards at 1 px a frame.
   kEdgeLeft = 0x20, kEdgeRight = 0xd8, kEdgeHalf = (kEdgeRight - kEdgeLeft) / 2,
-  kClimbRun = 48, kClimbUp = 16, kClimbHang = 40, kIggyBall = 0xa7,
+  kClimbRun = 48, kClimbUp = 16, kClimbHang = 40, kIggyBall = 0xa7, kLavaBubble = 0x33,
+  // Larry: he hangs below the rim, climbs the chain, stays up there while it snaps, drops and runs in. His stomp starts with a
+  // jump on the spot. spot[]:
+  kChainHang = 30, kChainUp = 48, kSnapHang = 24, kChainDrop = 16, kChainLow = 32, kChainTop = 40,
+  kFarTilt = 0x28, kNearTilt = 0x18, kTiltWait = 64, kLeanWait = 240, kSlamSpeed = 3, kHopFrames = 30, kStompWait = 150,
+  kTiltTo = 0, kTiltHold = 1, kSlam = 2, kHop = 3, kHopSide = 4, kIdle = 5, kBroken = 6,  // Next angle, rest before it, fast; frames left of his jump and its way; frames to the next; the side without a chain.
   // The hall: he shakes, drops, and stays down. A shorter time down is an opening that ends early.
   kDropWarning = 30, kDropOpen = 70, kDropStun = 40, kDropUp = 2,
   kMorton = 0, kRoy = 1, kLudwig = 2,  // spr_table00c2.
@@ -54,6 +59,8 @@ static bool Hall(void) { return (misc_nmito_use_flag & 0xc0) == 0xc0; }
 
 static bool Wendy(void) { return g_ow.arena && Fight()->kind == kOwBossWendy; }
 
+static bool Larry(void) { return g_ow.arena && Fight()->kind == kOwBossLarry; }
+
 static int Koopaling(void) {  // His slot, or -1. For Lemmy's room see Is().
   for (int k = 0; k < 12; k++)
     if (spr_current_status[k] == 8 && spr_spriteid[k] == kKoopaling) return k;
@@ -63,7 +70,7 @@ static int Koopaling(void) {  // His slot, or -1. For Lemmy's room see Is().
 // Where he stands on the tilted floor: the middle of his feet, 16 px up. The game's point has rubbish above its low bytes.
 static void IggyAt(int k, int *x, int *y) {
   PointU16 pt = Spr029_KoopaKid_IggyLarry_01FD50(k);
-  *x = (uint8)pt.x, *y = (int8)pt.y;
+  *x = (uint8)pt.x, *y = (int8)pt.y - OwArenaHop();
 }
 
 static void ClearEndings(void) {
@@ -164,6 +171,8 @@ void OwArenaStep(void) {
     b->hp_max = kEdgeHalf;
     b->hp = b->state == kBossBeaten || k < 0 ? 0 : IntMin(kEdgeHalf, IntMax(1, IntMin(x - kEdgeLeft, kEdgeRight - x)));
     if (b->state == kBossIntro) timer_wait_before_next_tilting_platform_phase = 64;  // Level until the fight is on.
+    for (int i = 0; i < 12 && Larry(); i++)  // His stock room has fire leaping from the lava: too much with two balls.
+      if (spr_spriteid[i] == kLavaBubble) spr_current_status[i] = 0;
     return;
   }
   if (Hall()) {
@@ -396,14 +405,112 @@ bool OwArenaPlatform(int x, int y) { return CheckTiltingPlatformCollision(x, y).
 
 bool OwArenaIggyThrows(uint8_t k) {
   const OwBoss *b = Fight();
-  if (b->state != kBossWalk || ++spr_table1534[k] < (b->phase ? 72 : 128)) return false;
+  int wait = Larry() ? 96 : b->phase ? 72 : 128;
+  if (b->state != kBossWalk || OwArenaHop() || ++spr_table1534[k] < wait) return false;
   spr_table1534[k] = 0;
   return true;
+}
+
+// ---- Larry. Phase 1 is Iggy's; then the bridge has its own swing.
+
+bool OwArenaBridge(void) { return Larry(); }
+bool OwArenaTwoBalls(void) { return Larry() && Fight()->phase; }
+
+int OwArenaHop(void) {
+  int left = Larry() ? Fight()->spot[kHop] : 0;
+  return left * (kHopFrames - left) / 8;
+}
+
+static void Stomp(OwBoss *b, int side) {  // The bridge goes down on that side at once.
+  b->spot[kTiltTo] = side * kFarTilt;
+  b->spot[kTiltHold] = 0;
+  b->spot[kSlam] = 1;
+  io_sound_ch3 = 9;
+}
+
+static void LarryStomps(OwBoss *b) {
+  int16_t *s = b->spot;
+  int k = Koopaling();
+  if (k < 0 || !s[kBroken] || b->step || spr_decrementing_table1564[k] || spr_decrementing_table154c[k]) return;
+  if (s[kHop]) {
+    spr_table157c[k] = s[kHopSide] < 0;
+    if (!--s[kHop]) Stomp(b, s[kHopSide]);
+  } else if (++s[kIdle] >= kStompWait) {  // Towards the player he looks at.
+    s[kIdle] = 0;
+    s[kHop] = kHopFrames;
+    s[kHopSide] = spr_table157c[k] ? -1 : 1;
+    io_sound_ch3 = 37;
+  }
+}
+
+bool OwArenaTilt(void) {
+  if (!Larry() || !Fight()->phase) return false;
+  OwBoss *b = Fight();
+  int16_t *s = b->spot;
+  if (b->state != kBossWalk) return true;
+  LarryStomps(b);
+  if (!s[kTiltTo]) {  // On from where the game's own tilt is.
+    s[kTiltTo] = counter_direction_to_tilt_platform & 1 ? kFarTilt : -kFarTilt;
+    s[kTiltHold] = timer_wait_before_next_tilting_platform_phase;
+  }
+  if (s[kTiltHold]) {
+    s[kTiltHold]--;
+    return true;
+  }
+  if (!s[kSlam] && counter_global_frames & 1) return true;
+  int at = misc_m7_rotation & 0x100 ? misc_m7_rotation - 0x200 : misc_m7_rotation, speed = s[kSlam] ? kSlamSpeed : 1;
+  at += IntMax(-speed, IntMin(speed, s[kTiltTo] - at));
+  misc_m7_rotation = at & 0x1ff;
+  if (at != s[kTiltTo]) return true;
+  int lean = s[kBroken] * kFarTilt;
+  s[kSlam] = 0;
+  s[kTiltHold] = lean && at == lean ? kLeanWait : kTiltWait;
+  s[kTiltTo] = !lean ? -at : at == lean ? -s[kBroken] * kNearTilt : lean;
+  return true;
+}
+
+static int ChainFrames(const OwBoss *b) { return kChainHang + kChainUp + (b->phase == 2 ? kSnapHang : 0) + kChainDrop + kClimbRun; }
+
+static void LarryClimbs(int k) {
+  OwBoss *b = Fight();
+  int t = ChainFrames(b) - b->step--, side = spr_xpos_lo[k] < 128 ? -1 : 1;
+  int top = kChainHang + kChainUp, drop = top + (b->phase == 2 ? kSnapHang : 0), run = drop + kChainDrop, up = 0;
+  if (t < kChainHang) up = -IntMin(kChainLow, 4 * t) - (t >> 2 & 1);
+  else if (t < top) up = (t - kChainHang) * (kChainTop + kChainLow) / kChainUp - kChainLow;
+  else if (t < drop) up = kChainTop;
+  else if (t < run) up = kChainTop - kChainTop * (t - drop) * (t - drop) / (kChainDrop * kChainDrop);
+  else spr_xpos_lo[k] -= side;
+  spr_table157c[k] = side > 0;
+  spr_table1602[k] = t < kChainHang || (t >= top && t < run) ? 3 : t >> 2 & 1;
+  if (t == top) io_sound_ch1 = 37;
+  if (t == top && b->phase == 2) b->spot[kBroken] = side, io_sound_ch3 = 7;
+  if (t == run && b->phase == 2) Stomp(b, side);
+  PointU16 pt = Spr029_KoopaKid_IggyLarry_01FD50(k);
+  pt.y -= up;
+  Spr029_KoopaKid_IggyLarry_Draw(k, pt);
+}
+
+int OwArenaBroken(int *fall) {
+  const OwBoss *b = Fight();
+  int t = kClimbRun + kChainDrop + kSnapHang - b->step;
+  *fall = b->step && t < 40 ? 1 + t * t / 8 : 0;
+  return b->spot[kBroken];
+}
+
+int OwArenaHolds(int *x) {
+  int k = Koopaling(), t = k < 0 ? 0 : spr_decrementing_table1564[k], n = 1 + OwArenaTwoBalls();
+  if (!t || Fight()->state != kBossWalk || Fight()->step) return 0;
+  *x = spr_xpos_lo[k] + 8;
+  return t > 40 ? n : t > 10 ? n - 1 : 0;
 }
 
 bool OwArenaIggyClimbs(uint8_t k) {
   OwBoss *b = Fight();
   if (!b->step) return false;
+  if (Larry()) {
+    if (!flag_sprites_locked) LarryClimbs(k);
+    return true;
+  }
   int hang = --b->step - kClimbRun, side = spr_xpos_lo[k] < 128 ? 1 : -1;
   if (hang < 0) spr_xpos_lo[k] += side;
   uint8 y = spr_ypos_lo[k];
@@ -425,6 +532,7 @@ static void Pushed(int k, int slot, bool stomp) {
   b->target = player;
   if (spr_decrementing_table154c[k] < frames) spr_decrementing_table154c[k] = frames;
   spr_decrementing_table1564[k] = 0;
+  if (Larry()) b->spot[kHop] = b->spot[kIdle] = 0;  // Out of his jump, too.
   io_sound_ch3 = 40;
   if (getenv("SMW_OW_LOG"))
     printf("ow arena f%u p%d pushes for %d frames at %d, rotation %d\n", g_ow.clock, player, frames, spr_xpos_lo[k], misc_m7_rotation), fflush(stdout);
@@ -455,7 +563,7 @@ void OwArenaIggy(uint8_t k, int x, int y) {
     spr_decrementing_table154c[k] = 0;
     if (++b->phase < kOwBossDefs[b->kind].falls) {  // He has the rim.
       spr_xpos_lo[k] = spr_xpos_lo[k] < 128 ? kEdgeLeft : kEdgeRight - 1;
-      b->step = kClimbHang + kClimbRun;
+      b->step = Larry() ? ChainFrames(b) : kClimbHang + kClimbRun;
     } else {
       b->phase--;
       spr_xpos_lo[k] = x, spr_ypos_lo[k] = y;
@@ -798,7 +906,7 @@ static uint32_t HallPad(int x, int y, bool air, unsigned tick, int reach, bool p
 
 // SMW_OW_SCRIPT with SMW_OW_ARENA=lemmy. 70: go in and win. 71: lose the first fight on purpose, then win. 72: walk
 // outside meanwhile. 73: go in, fight for 10 seconds, leave with "go home". 76-79: the same with SMW_OW_ARENA=iggy;
-// 78 with SMW_OW_EQUIP=133 puts the bounce cap down and jumps on it. 80-83: SMW_OW_ARENA=morton. 100-103: SMW_OW_ARENA=ludwig or roy; 104: 100 with stomps only. 74, 75, 84, 85: only
+// 140: never fights back. 78 with SMW_OW_EQUIP=133 puts the bounce cap down and jumps on it. 80-83: SMW_OW_ARENA=morton. 100-103: SMW_OW_ARENA=ludwig or roy; 104: 100 with stomps only. 74, 75, 84, 85: only
 // the fight, for OwFortScript.
 static bool PipesBlock(int taken, int x, int to) {
   for (int i = 0; i < kPipes; i++)
@@ -907,8 +1015,10 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   enum { kRight = 0x80, kLeft = 0x40, kRun = 2, kJump = 1 };
   static int fights, was = -1;
   static unsigned in_room;
-  static bool held;
+  static bool held, won;  // Larry gives no key.
   *pad = 0;
+  bool idle = script == 140;  // Stands still in every fight.
+  if (idle) script = 71;
   bool camps = script == 105, mixed = script == 106;  // Stays on its pipe; stomps, throws and strikes.
   if (camps || mixed) script = 70;
   script -= script == 104 ? 0 : script >= 100 ? 30 : script >= 80 ? 10 : script >= 76 ? 6 : 0;
@@ -927,7 +1037,7 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
   if (script >= 74 && !g_ow.arena) return true;
   if (!g_ow.arena) {
     in_room = 0;
-    if (script != 72 && (g_ow.story.beaten || (script == 73 && fights))) return true;  // Stay.
+    if (script != 72 && (g_ow.story.beaten || won || (script == 73 && fights))) return true;  // Stay.
     int gate = (room->gate_in - g_ow.window_x0) * 16;
     to = gate - 24;
     if (script == 72 && !g_ow.story.beaten) to -= tick % 200 < 100 ? 170 : 210, jump = tick % 50 < 25;  // Then wait there for the others.
@@ -938,11 +1048,12 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
     }
     if (script != 72 && !g_ow.bosses[0].kind && abs(x - to) < 10 && tick % 30 == 0) *pad = kPadPlace;
   } else {
+    if (Larry() && Fight()->state == kBossBeaten) won = true;
     if (script == 73 && ++in_room > 600) {
       *pad = kPadInv;
       return true;
     }
-    if (script == 71 && fights == 1) return true;
+    if (script == 71 && (fights == 1 || idle)) return true;
     if (Hall()) {
       int item = OwInvSelectedItem(&g_ow.inv[slot]);
       *pad = HallPad(x, y, air, tick, item == kOwItemHammer || item == kOwItemBoomerang ? 62 : blade || power ? 28 : 0, power);
