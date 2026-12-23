@@ -530,6 +530,13 @@ bool OwFortInteract(int slot, uint8_t press) {
         io_sound_ch3 = 42;  // Nobody lives there yet, or the others are inside.
       return true;
     }
+    if (p->kind == kFortGate && f == kFortCastle) {  // From section to section.
+      if (m->room < OwFortDefAt(f)->rooms && WarpToRoom(player, f, m->room + 1, kFortStart))
+        Go(player);
+      else
+        io_sound_ch3 = 42;
+      return true;
+    }
     if ((p->kind == kFortExit || p->kind == kFortPipe) && abs(dx) <= 12) {  // In front of it: the boss's gate is two tiles on.
       WarpToApron(player, f);
       Go(player);

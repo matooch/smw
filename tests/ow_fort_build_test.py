@@ -43,9 +43,18 @@ BROKEN_CAPS = [
     ('a vault without a way out', '  H pipe', '  H lantern', 'a vault with a chest and a pipe'),
 ]
 BROKEN_CASTLE = [
-    ('solid castle over a room', 'shut "I Halls" at 40,0', 'shut "I Halls" at 39,0', '"I Halls" overlaps a room'),
+    ('solid castle over a room', 'shut "II Machines" at 60,0', 'shut "II Machines" at 59,0', '"II Machines" overlaps a room'),
     ('solid castle outside', 'shut "III Climb" at 120,0', 'shut "III Climb" at 121,0', '"III Climb" overlaps a room or leaves the sheet'),
     ('a section nobody mentions', 'shut "II Machines" at 60,0 60x30\n', '', 'leave a gap in the sheet'),
+    ('a great door to nowhere', '  s start\n', '  s exit\n', 'start'),
+    ('a welcome whose switch does nothing', '  a switch 0\nmap', '  a switch 1\nmap', 'cannot get into room 4'),
+    ('hatches that never open long enough', 'beat 240 120 0 ', 'beat 240 239 0 ', 'must be 30 to 210'),
+    ('a shaft without its upper caps', '#.^^...####', '#......####', 'hatches and other beats do not mix'),
+    ('a valve that opens nothing', '  v valve 0\n', '  v valve 1\n', 'cannot get into room 6'),
+    ('one notch too few', '######.#...#.####', '######.#...######', 'a push block ends inside a wall'),
+    ('a guard post nobody leaves', '  a switch 0               # away', '  a switch 1               # away', 'cannot get into room 7'),
+    ('a ceiling over the step', '####..########', '#..###########', 'cannot get into room 7'),
+    ('a section without its last door', '  Z gate                   # shut', '  Z exit                   # shut', 'after its gate comes one room'),
 ]
 BROKEN_WATER = [
     ('water that leaves its room', '  water 0 15 7 off\n', '  water 0 14 7 off\n', 'the water runs out at 17,14'),

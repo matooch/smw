@@ -269,7 +269,20 @@ static void Castle(void) {
       CHECK(OwFortAt(seed, s->x + x, s->y + y, &sx, &sy) == 8 && sx == x && sy == y);
       CHECK(t == OwFortTile(&fresh, kFortCastle, x, y));
     }
-  CHECK(solid == 180 * 30 - 2 * 20 * 15);
+  CHECK(solid == 2 * 60 * 30);  // Sections II and III.
+  int hatches = 0;
+  for (int r = 1; r <= d->rooms; r++) {
+    CHECK(OwFortArenaGate(kFortCastle, r) == (r == 1));  // Larry is behind the first gate only.
+    for (int i = d->room[r - 1].first; i < d->room[r - 1].first + d->room[r - 1].count; i++) {
+      const OwFortPart *p = &d->parts[i];
+      if (p->kind != kFortBeat) continue;
+      OwForts done = {0};
+      done.save[kFortCastle].finished = 1 << (r - 1);
+      CHECK(p->channel == 1 && !OwFortPartSolid(&done, kFortCastle, r, p));  // Or nobody could climb the shaft again.
+      hatches++;
+    }
+  }
+  CHECK(hatches);
   for (int y = -7; y < d->entry; y++)  // The whole yard over the apron is air.
     for (int x = -kFortApron; x < 0; x++) CHECK(OwPassable(Tile(s->x + x, s->y + y)));
   for (int f = 0; f < kFortCastle; f++) CHECK(OwFortSiteAt(seed, f)->y + 30 < s->y - 7);

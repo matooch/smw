@@ -17,7 +17,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADER = os.path.join(HERE, '..', '..', 'src', 'ow_fort_data.h')
-ENEMIES = {'goomba': 0x0F, 'paragoomba': 0x10, 'sumo': 0x9A, 'cheep': 0x15, 'parakoopa': 0x09, 'boo': 0x37, 'drybones': 0x30}  # SMW sprite ids.
+ENEMIES = {'goomba': 0x0F, 'paragoomba': 0x10, 'sumo': 0x9A, 'cheep': 0x15, 'parakoopa': 0x09, 'boo': 0x37, 'drybones': 0x30, 'bonybeetle': 0x31}  # SMW sprite ids.
 CHESTS = {'key': 0, 'supply': 1, 'reward': 2}
 TWO_HIGH = {'door', 'lock', 'gate', 'hatch', 'order'}
 KINDS = {'switch': 'Switch', 'block': 'Block', 'door': 'Door', 'lock': 'Lock', 'push': 'Push', 'timed': 'Timed',
@@ -194,6 +194,9 @@ def build_part(fort, room, letter, cells):
         elif kind == 'beat':  # beat PERIOD ON OFFSET, in frames.
             p.a, p.c = number(0, 240, 60), number(2, 239)
             p.b = number(1, p.a - 30, 30)
+            # A hatch: only air between it, or its neighbour, and a cap. A finished room leaves it open.
+            under = [next(c for c in [line[i - room.x] for line in room.map[y - room.y + 1:]] + ['#'] if c not in OPEN) for i, j in cells if j == y]
+            p.channel = int(any(room.decl.get(c, ' ')[0] == 'cap' for c in under))
             if CLOCK % p.a:
                 raise Bad(where + 'beat: the period must divide %d' % CLOCK)
         elif kind == 'plate':  # plate CHANNEL [SECONDS]: how long the channel stays on after the weight is gone.
@@ -298,6 +301,11 @@ def basin(fort, room, where):
         raise Bad(where + 'a shaft leads out in the middle of the lava')
 
 
+def begin_of(room):
+    """Where a gate leads in the room after it."""
+    return next((p for kind in ('start', 'chest') for p in room.parts if p.kind == kind), None)
+
+
 def past(room, x, key):
     """The lava runs for whoever is here."""
     start = room.lava[4]
@@ -338,6 +346,8 @@ def dark(room, where):
         raise Bad(where + 'a chest that falls and push blocks do not mix')
     lamps = {}
     for p in room.parts:
+        if p.kind == 'beat' and p.channel != next(q for q in room.parts if q.kind == 'beat').channel:
+            raise Bad(where + 'hatches and other beats do not mix')
         if p.kind == 'lamp' and lamps.setdefault(p.channel, p.a) != p.a:
             raise Bad(where + 'lamps on one channel must burn equally long')
 
@@ -433,7 +443,11 @@ def layout(fort, name):
     gates = [room for room in fort.rooms if any(p.kind == 'gate' for p in room.parts)]
     if not bosses and not gates:
         raise Bad(name + ': needs a boss, or a gate')
-    fort.goal = bosses[0] if bosses else gates[0]
+    # In the castle there are more gates: each leads to the start of the room after it, and the last is the goal.
+    fort.goal = bosses[0] if bosses else gates[-1]
+    fort.doors = [] if bosses else gates[:-1]
+    if any(not begin_of(fort.rooms[room.n]) for room in fort.doors):
+        raise Bad(name + ': the room after a gate needs a start or a chest')
     vault = fort.rooms[fort.goal.n:] if not bosses else []
     if len(vault) > 1 or any(not {'chest', 'pipe'} <= {p.kind for p in room.parts} for room in vault):
         raise Bad(name + ': after its gate comes one room, a vault with a chest and a pipe')
@@ -502,6 +516,8 @@ class Search:
         p = self.part_cells.get((x, y))
         if not p or (p.kind in ('cap', 'beat') and self.gone(p)):
             return False
+        if p.kind == 'beat' and p.channel:  # A hatch opens in time for whoever bounces under it.
+            return False
         on = room.n == here and channels >> p.channel & 1 and (p.kind != 'door' or not p.b or channels >> (p.b - 1) & 1)
         if p.kind in ('shy', 'ghost'):
             return bool(p.a) if finished else (room.n == here and self.lit(room, x, y, channels)) == (p.kind == 'ghost')
@@ -528,7 +544,8 @@ class Search:
         """The cell is a raft: solid from above only."""
         room = self.fort.owner.get((x, y))
         return bool(room) and any(p.kind == 'raft' and 0 <= x - p.x < RAFT and y == min(p.y, self.water(room, dyn)) or
-                                  p.kind == 'lift' and (x, y) in self.lift(p, dyn) for p in room.parts)
+                                  p.kind == 'lift' and (x, y) in self.lift(p, dyn) or
+                                  p.kind == 'beat' and p.channel and self.midair and (x, y) == (p.x, p.y) for p in room.parts)  # An expert lands on a hatch.
 
     def ride(self, x, y, dyn):
         """The cell holds a player: a raft, or the top of a crusher, which comes by at every height of its way."""
@@ -661,6 +678,9 @@ class Search:
     def doors(self, p, dyn):
         """Where a door that sends players away sends them now."""
         done, here, channels = dyn[:3]
+        if p.kind == 'gate' and p.room in self.fort.doors:
+            to = begin_of(self.fort.rooms[p.room.n])
+            yield to.x, to.y, self.enter(dyn, to.room.n)
         if p.kind == 'hatch' and (p.c or here > done):
             yield p.a, p.b, dyn
         if p.kind == 'order':
@@ -672,6 +692,11 @@ class Search:
             elif p is not self.without:
                 x, y = (p.a, p.b) if right else (start.x, start.y)
                 yield x, y, dyn[:2] + ((channels | 1 << (p.c - 1)) if right else 0,) + dyn[3:]
+
+    def enter(self, dyn, room):
+        done = max(dyn[0], room - 1) if room == dyn[1] + 1 else dyn[0]
+        key = dyn[5] and not any(runs_out(p) for p in self.fort.rooms[dyn[1] - 1].parts)
+        return done, room, 0, self.start[room], dyn[4], int(key), self.level[room]
 
     def moves(self, state):
         x, y, up, across, dyn = state
@@ -732,9 +757,7 @@ class Search:
                 continue
             new, room = dyn, self.fort.owner[nx, ny].n
             if room != dyn[1]:
-                done = max(dyn[0], room - 1) if room == dyn[1] + 1 else dyn[0]
-                key = dyn[5] and not any(runs_out(p) for p in self.fort.rooms[dyn[1] - 1].parts)
-                new = (done, room, 0, self.start[room], dyn[4], int(key), self.level[room])
+                new = self.enter(dyn, room)
             if self.solid(nx, ny + 1, new) or self.ride(nx, ny + 1, new) or ny >= self.water(self.fort.owner[nx, ny], new):
                 nup, nacross = 0, 0  # Standing states are all alike, and swimming ones.
             yield nx, ny, nup, nacross, new
@@ -843,7 +866,7 @@ def play(fort, name):
             continue  # These count as one part.
         if p.kind in ('lamp', 'plate') and p is not next(q for q in p.room.parts if q.kind == p.kind and q.channel == p.channel):
             continue
-        if p.spare:
+        if p.spare or p.kind == 'beat' and p.channel:  # A hatch is in the way, and never the way.
             continue
         if p.kind in ('switch', 'push', 'lock', 'cap', 'beat', 'lift', 'lamp', 'plate', 'order') or (p.kind == 'portrait' and p.a) or (p.kind == 'chest' and p.a == CHESTS['key']):
             if max(Search(fort, 1, 5, 9, True, (8, 12), (5, 9), p).run().rooms()) > p.room.n:

@@ -38,7 +38,7 @@ typedef struct OwFortPart {
                  // Lamp: a = seconds. Shy and ghost: a = 1 if a finished room keeps it. Hatch, order: a, b = the cell they lead to.
                  // Portrait: a = it is a switch. Ring: a = radius in cells, b = places left out of kFortRingSize.
                  // Crusher: a = period in frames, b = the row it comes down to. Plate: a = seconds its channel stays on afterwards.
-  uint8_t c;     // Beat: solid while (clock + c) % a < b. Lift: a, b = where it turns back, c = seconds until its channel goes off, or 0;
+  uint8_t c;     // Beat: solid while (clock + c) % a < b; channel 1: a hatch over a cap, which a finished room leaves open. Lift: a, b = where it turns back, c = seconds until its channel goes off, or 0;
                  // channel kFortChannels: it always runs. Chest: 1 = it falls like a push block, more = seconds its
                  // channel runs once the key is taken, and then the key goes back. Hatch: a real door. Order: its number.
                  // Ring: a quarter of its period in frames. Crusher: it is at clock + c in its period.
@@ -183,6 +183,7 @@ bool OwFortUnlock(OwForts *s, int f, int room, const OwFortPart *p, int player);
 // Moves push block i of the room one cell if nothing is there; `blocked` says someone is.
 bool OwFortMove(OwForts *s, int f, int room, int i, int dx, int dy, bool blocked);
 bool OwFortBossRoom(int f, int room);
+const OwFortPart *OwFortGateOf(int f, int room);  // Or NULL.
 bool OwFortHoused(int f);  // Its boss has moved in: he has a room, or a vault behind his gate.
 bool OwFortArenaGate(int f, int room);  // The room's gate leads to a boss with an arena of his own, and after him to the vault, the next room.
 bool OwFortCapAwake(const OwForts *s, int f, int room, const OwFortPart *cap);  // Its channel is on and no push block rests on it.

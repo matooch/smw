@@ -1,5 +1,7 @@
 # Bowser's castle, design: docs/open-world/STRONGHOLDS.md section 8. Three sections of 60x30: I Halls (rooms 1-4), II Machines (5-8),
-# III Climb (9-11). It lies straight below the first village. Built so far: the great gate and the first room behind it.
+# III Climb (9-11). It lies straight below the first village. Built so far: the great gate, the room behind it and section I.
+# A gate leads to the room after it, to its chest or its start; the last one is shut until there is such a room. In front of each great
+# door a section begins, so its last room has the lantern, the way out and the supplies. Section I runs right along the bottom and up.
 # "shut "Name" at X,Y WxH": solid castle that is no room yet. Nothing in a saved world depends on it, so rooms can take its place.
 fort 8 bowsers_castle 180x30
 
@@ -29,6 +31,7 @@ end
 room 2 at 20,0 20x15 "Behind the gate"
   S chest reward
   H pipe
+  Z gate                   # like the first one, and open: to section I
 map
 ####################
 ####################
@@ -42,12 +45,126 @@ map
 #..................#
 #..................#
 #..................#
-#..................#
-#..H..S............#
+#.............Z....#
+#..H..S.......Z....#
 ####################
 end
 
-shut "I Halls" at 40,0 20x15
-shut "I Halls, below" at 0,15 60x15
+room 3 at 0,15 18x15 "Welcome"
+  e exit
+  s start
+  A door 0                 # stronghold 1's first room again, but its switch is behind the door
+  X crusher 240 0          # and the way there is the gap under this one
+  a switch 0
+map
+##################
+#.....#.........##
+#.....#.........##
+#.....#.........##
+#.....A.........##
+#es...A.........##
+###..####.......##
+###..####.......##
+###..#####......##
+###..#####..a...##
+###....XX.......##
+###....XX.#####.##
+###.............A.
+###.............A.
+##################
+end
+
+room 4 at 18,15 11x15 "Spore shaft"
+  ^ cap
+  b beat 240 120 0         # hatches over the caps, shut half the time, and a little wider
+  c beat 240 120 120
+map
+###########
+#.........#
+#.........#
+#ccc####...
+#......#...
+#......####
+#......####
+#.^^...####
+####bbb####
+#......####
+#......####
+#......####
+.......####
+.....^^####
+###########
+end
+
+room 5 at 29,15 17x15 "Flood gate"
+  water 0 5 13 on          # high until the valve is turned
+  O push 12,5 6,5          # they fill the passage: the lower one drops into the first notch, the upper one crosses on the raft, at high water
+  v valve 0
+  D door 0                 # the lower way out, shut while it is under water; the second one holds the water back
+  R raft
+map
+#################
+#..####.........#
+#..####.........#
+.....O..........#
+.....O........v.#
+######.#...#.####
+########...######
+########...######
+########...######
+########...######
+########...D....D
+########...D....D
+########...######
+########RRR######
+#################
+end
+
+room 6 at 46,15 14x15 "Guard post"
+  b enemy bonybeetle
+  d enemy drybones
+  a switch 0               # away from the guards: a blow beside it would shut the door again
+  D door 0
+map
+##########...#
+#.......#....#
+#.......D...##
+#a....d.D...##
+####..########
+#............#
+#####........#
+#####..b.d...#
+###########..#
+#............#
+............##
+.........b..##
+##############
+##############
+##############
+end
+
+room 7 at 40,0 20x15 "Lantern hall"
+  P lantern
+  C chest supply
+  e exit
+  Z gate                   # shut: section II is not built yet
+map
+####################
+####################
+####################
+####################
+#..................#
+#..................#
+#..................#
+#..................#
+#..................#
+#..................#
+#..................#
+#..................#
+#........Z.........#
+#.e.C....Z....P....#
+################...#
+end
+
 shut "II Machines" at 60,0 60x30
 shut "III Climb" at 120,0 60x30
