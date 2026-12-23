@@ -176,6 +176,7 @@ Boss gear is never crafted.
 | Output (id) | Count | Station | Inputs | Status |
 |---|---|---|---|---|
 | WOOD PICK (142) | 1 | hand | 3 PLANK | new, 2026-12-22 |
+| PIPE (143), 2 | 1 | anvil | 6 IRON BAR + 4 COPPER BAR | new, 2026-12-23 |
 | COPPER PICK (48) | 1 | bench | 6 COPPER BAR | existing |
 | COP. SHOVEL (40) | 1 | bench | 2 COPPER BAR + 1 STONE | existing |
 | COPPER AXE (44) | 1 | bench | 2 COPPER BAR + 1 STONE | existing |
@@ -254,6 +255,7 @@ dyes. Add one only when something needs it.
 | Slingshot | 1 damage, flies straight for 10 tiles, uses 1 gravel, 30-frame cooldown |
 | Frost bomb | Freezes enemies for 3 seconds in the bomb's radius; turns water to ice and lava to stone. Breaks nothing |
 | Rope | Climbable, passable, hangs from any solid block, up to 16 long |
+| Pipe | 2 x 2 blocks on solid ground; down on top travels to the only other pipe, or opens a list; up to 64 a world; trader 150/50 |
 | Stone brick | Raiders need 135 ticks to break it, against 45 for other blocks [Code: 45] |
 | Lamp, lantern | Lamp: light radius 10, and a valid-house light. Lantern: light radius 5 while worn |
 | Fence | Walking enemies turn around; players jump over. Keeps Yoshis in and enemies off crops |
@@ -563,7 +565,7 @@ non-key id. Names are at most 12 letters.
 | 122-126 | 122 TREE SEED, 123 SPORE, 124 FIRE SEED, 125 ICE SEED, 126 ICE FLOWER |
 | 127-131 | 127 SWIFT SHOES, 128 LANTERN, 129 MINER CHARM, 130 REED MASK, 131 FROST CHARM |
 | 132-140 | 132 HEAVY BOOTS, 133 BOUNCE CAP, 134 TIDE CHARM, 135 CLOUD JAR, 136 GHOST LAMP, 137 WIDE GLOVE, 138 EMBER CLOAK, 139 LAST LIGHT, 140 TROWEL |
-| 141 | 141 SPOTTED EGG |
+| 141-143 | 141 SPOTTED EGG, 142 WOOD PICK, 143 PIPE |
 
 Put tile-only ids (liquids, puzzle looks) at **160 and up**. Free below 64 are only 23 and 31.
 
