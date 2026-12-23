@@ -1,6 +1,6 @@
 # 087f — Wendy moves into the Magma citadel
 
-Phase: 7 · Depends on: 087e, 084g · Branch: ow/087f-citadel-end (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 087e, 084g · Branch: ow/087f-citadel-end (from ow/int-1222) · Status: done, merged as 7fc5305 · Owner: Opus
 
 Design: [BOSSES.md](../BOSSES.md) section 8, [SCRIPT.md](../SCRIPT.md) (guide, key news, Wendy), [STRONGHOLDS.md](../STRONGHOLDS.md) 7
 (Stronghold 7), [BALANCE.md](../BALANCE.md) sections 2 and 6 (ember cloak). Pattern: [087d](087d-ruined-fortress-end.md).

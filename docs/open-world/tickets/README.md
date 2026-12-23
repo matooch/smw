@@ -177,11 +177,12 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 087c | [Stronghold 6, Ruined fortress: rooms 1-6](087c-ruined-fortress.md) | 087b | accepted, merged |
 | 087d | [Roy moves into the Ruined fortress](087d-ruined-fortress-end.md) | 087c, 084f | accepted, merged |
 | 087e | [Stronghold 7, Magma citadel: rooms 1-6](087e-magma-citadel.md) | 087c | accepted, merged |
-| 087f | [Magma citadel: Wendy and the ember cloak](087f-magma-citadel-end.md) | 087e, 084g | Opus running |
+| 087f | [Magma citadel: Wendy and the ember cloak](087f-magma-citadel-end.md) | 087e, 084g | Done, 7fc5305 |
 | 086 | Strongholds 2-4 (spore keep, sunken fort, cloud tower) | 085 | content — to write |
 | 087 | Strongholds 5-7 (haunted manor, ruined fortress, magma citadel) | 086 | content — to write |
 | 088 | Ghost houses and side strongholds (optional, puzzle-first, rewards) | 083, 084 | content — to write |
-| 089 | Bowser's castle: 7-key door, castle run, final fight | 087 | content — to write |
+| 089a | [Bowser's castle: the way down, the great gate, Larry](089a-great-gate.md) | 087f, 084i | Opus running |
+| 089b-d | Bowser's castle: halls, machines, climb; then the roof and the ending | 089a | content — to write |
 | 090 | Art requests: castle stone, puzzle blocks, doors, key icons | — | art (TILESET_PIPELINE §9) — to write |
 
 ## World gaps and PC controls (2026-12-22)
