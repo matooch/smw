@@ -350,6 +350,8 @@ void OwBoot(void) {
         g_ow.spawn_x = s->x + p->x, biome_row = s->y + p->y + 1;
         g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
       }
+      else if (p->kind == kFortLantern && OwFortRoomAt(fort - 1, p->x, p->y) < fort_room)
+        g_ow.forts.save[fort - 1].checkpoint = OwFortRoomAt(fort - 1, p->x, p->y);  // Its players have been there.
     printf("ow fort %d: at %d,%d, stump column %d, ground row %d\n", fort, s->x, s->y, s->stump, s->ground);
   }
   int egg_x, egg_y;
@@ -833,7 +835,7 @@ void OwRespawn(void) {
   SettleSatchel(&x, &y);
   for (int i = 0; i < kOwBossSlots; i++) {
     const OwBoss *b = &g_ow.bosses[i];
-    if (OwBossFighting(b) && (OwBossAlive(b) & (1 << player))) {
+    if (b->kind != kOwBossReznor && OwBossFighting(b) && (OwBossAlive(b) & (1 << player))) {
       x = b->arena.gate_in + (b->arena.lantern < b->arena.gate_in ? -1 : 1);
       y = b->arena.floor - 1;
       break;

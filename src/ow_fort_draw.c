@@ -803,7 +803,7 @@ uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
   if (look.number == 6)
     return RuinBackdrop(x, y, clock);
   if (look.number == 8)  // Before its door is the cavern.
-    return look.light == 3 ? OwPocketBackdrop(kBiomeIdLavaLayer, x, y) : Water(look, x, y, clock, Bright(look, x, y) ? CastleBackdrop(x, y, clock) : Dim(CastleBackdrop(x, y, clock)));
+    return look.light == 3 ? OwPocketBackdrop(kBiomeIdLavaLayer, x, y) : look.lava != kFortDry ? Lava(look, x, y, clock, CastleBackdrop(x, y, clock), true) : Water(look, x, y, clock, Bright(look, x, y) ? CastleBackdrop(x, y, clock) : Dim(CastleBackdrop(x, y, clock)));
   if (look.number == 7)
     return look.lava == kFortDry ? CitadelBackdrop(x, y, clock) : Lava(look, x, y, clock, CitadelBackdrop(x, y, clock), true);
   if (look.number != 2)
@@ -875,7 +875,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   }
   if (!lamps || (in > 0 && (OwFortDone(s, f, in) || (OwStoryBossBeaten(number) && OwFortArenaGate(f, IntMin(in, OwFortDefAt(f)->rooms - 1))))))  // Ludwig's own two rooms once he is gone. Of the castle's rooms only one is dark.
     look->light = 2;
-  if (number > 1 && !Open(f, sx, sy)) {
+  if (number > 1 && !Open(f, sx, sy) && !(number == kOwCastle && OwReznorHole(sx, sy))) {
     look->art = kArtWall;
     look->state = Open(f, sx, sy - 1) | Open(f, sx, sy + 1) << 1 | Open(f, sx - 1, sy) << 2 | Open(f, sx + 1, sy) << 3;
     return true;
@@ -929,8 +929,8 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
     int left = OwFortLavaLeft(s, f, room);
     look->lava = lava - sy * 16, look->mark = (r->on - sy) * 16, look->next = (lava + 15) / 16 * 16 - 16 - sy * 16;
     look->heat = (left > 0) | (left > 0 && left < 32) << 1 | (sx == r->start) << 2;
-    if (OwFortDone(s, f, room))
-      look->mark = 99, look->heat = 0;  // All over.
+    if (OwFortDone(s, f, room) || !r->rate)
+      look->mark = 99, look->heat = 0;  // All over, or it never moves.
   }
   if (level != kFortDry) {
     const OwFortRoom *r = &OwFortDefAt(f)->room[room - 1];

@@ -24,7 +24,7 @@ KINDS = {'switch': 'Switch', 'block': 'Block', 'door': 'Door', 'lock': 'Lock', '
          'chest': 'Chest', 'lantern': 'Lantern', 'exit': 'Exit', 'pipe': 'Pipe', 'gate': 'Gate', 'boss': 'Boss',
          'enemy': 'Enemy', 'cap': 'Cap', 'raft': 'Raft', 'beat': 'Beat', 'lift': 'Lift',
          'lamp': 'Lamp', 'shy': 'Shy', 'ghost': 'Ghost', 'hatch': 'Hatch', 'order': 'Order', 'start': 'Start', 'portrait': 'Portrait', 'ring': 'Ring',
-         'crusher': 'Crusher', 'plate': 'Plate'}
+         'crusher': 'Crusher', 'plate': 'Plate', 'guard': 'Guard'}
 ALIASES = {'valve': 'switch', 'passage': 'hatch', 'false': 'hatch'}
 RAFT = 3  # Cells wide, lifts too.
 CLOCK = 65520  # The room's clock starts over here (ow_fort.c).
@@ -150,7 +150,7 @@ def build_part(fort, room, letter, cells):
     if spare:
         args = args[:-1]
     if kind == 'cap' and len(args) > 1 or kind == 'plate' and len(args) not in (1, 2) or kind not in ('cap', 'door', 'lift', 'portrait', 'plate') and len(args) != {'switch': 1, 'beat': 3, 'block': 2, 'timed': 2, 'chest': 3 if args[0:1] == ['key'] and len(args) == 3 else 1 + (args[1:] == ['falls']), 'crusher': 2, 'enemy': 1, 'push': len(cells),
-                                                                                    'lamp': 2, 'shy': 1, 'ghost': 1, 'hatch': 1, 'order': 2, 'ring': 3}.get(kind, 0) or \
+                                                                                    'lamp': 2, 'shy': 1, 'ghost': 1, 'hatch': 1, 'order': 2, 'ring': 3, 'guard': 4}.get(kind, 0) or \
             kind == 'door' and len(args) not in (1, 2) or kind == 'portrait' and len(args) > 1 or kind == 'lift' and len(args) not in (1, 2, 3):
         raise Bad(where + '%s: wrong number of arguments' % kind)
     if kind in TWO_HIGH:
@@ -181,7 +181,7 @@ def build_part(fort, room, letter, cells):
     for i, (x, y) in enumerate(cells):
         p = Part(kind, room, x, y)
         p.spare = spare
-        if kind in ('switch', 'door', 'block', 'timed', 'lamp', 'plate') or kind == 'portrait' and args:
+        if kind in ('switch', 'door', 'block', 'timed', 'lamp', 'plate', 'guard') or kind == 'portrait' and args:
             p.channel = number(0, 3)
         if kind == 'switch':
             p.a = int(alias == 'valve')
@@ -201,6 +201,8 @@ def build_part(fort, room, letter, cells):
                 raise Bad(where + 'beat: the period must divide %d' % CLOCK)
         elif kind == 'plate':  # plate CHANNEL [SECONDS]: how long the channel stays on after the weight is gone.
             p.a = number(1, 60, 1) if len(args) > 1 else 0
+        elif kind == 'guard':  # guard CHANNEL FROM TO LAVA: Reznor, over a bridge from column to column, over a row of lava. The letter: the wheel's hub.
+            p.a, p.b, p.c = room.x + number(1, room.w - 2, 1), room.x + number(2, room.w - 2, 1), room.y + number(3, room.h - 2, 1)
         elif kind == 'crusher':  # crusher PERIOD OFFSET, in frames. b: the row it comes down to (presses).
             p.a, p.c = number(0, 240, 60), number(1, 239)
         elif kind == 'lift':
@@ -299,6 +301,23 @@ def basin(fort, room, where):
     room.span = min(x for x, y in inside), max(x for x, y in inside)
     if any(room.span[0] <= x <= room.span[1] and y >= top and fort.grid[y][x] != '#' and (x, y) not in inside for x, y in room.cells()):
         raise Bad(where + 'a shaft leads out in the middle of the lava')
+
+
+def bridge(fort, room, where):
+    """Reznor's bridge can fall: six pairs of tiles over lava that stays in its bed, with firm ground at both ends and a start on it."""
+    guards = [p for p in room.parts if p.kind == 'guard']
+    if not guards:
+        return
+    g = guards[0]
+    if len(guards) > 1 or any(p.kind not in ('guard', 'door', 'start') for p in room.parts) or not any(p.kind == 'start' for p in room.parts):
+        raise Bad(where + 'a guard needs a start, and nothing else but doors')
+    if g.x - g.a != 6 or g.b - g.x != 5 or g.y != g.c - 7:  # kReznorPairs in ow_boss.h, and the height of a jump under the wheel.
+        raise Bad(where + 'a guard needs a bridge of 12 tiles, 6 rows under the middle of his wheel')
+    rows = [''.join(fort.grid[y][g.a - 1:g.b + 2]) for y in range(g.y - 5, g.c + 2)]
+    if rows[-3:] != ['#' * 14, '#' + '.' * 12 + '#', '#' * 14] or any(set(row[1:-1]) != {'.'} for row in rows[:-3]):
+        raise Bad(where + 'the bridge is not whole, or its lava runs out')
+    if any(g.a <= p.x <= g.b for p in room.parts if p is not g):
+        raise Bad(where + 'nothing stands on a bridge that falls')
 
 
 def begin_of(room):
@@ -434,6 +453,7 @@ def layout(fort, name):
             basin(fort, room, where)
         ways(fort, room, where)
         dark(room, where)
+        bridge(fort, room, where)
         presses(fort, room, where)
     for block in fort.shut:
         for x, y in block.cells():
@@ -498,7 +518,7 @@ class Search:
         self.part_cells = {}
         for p in fort.parts:
             for i in range(2 if p.kind in TWO_HIGH else 1):
-                if p.kind not in ('push', 'raft', 'lift', 'ring', 'start', 'crusher') and not falls(p):
+                if p.kind not in ('push', 'raft', 'lift', 'ring', 'start', 'crusher', 'guard') and not falls(p):
                     self.part_cells[p.x, p.y - i] = p
             if p.kind == 'crusher':
                 self.part_cells.update({(p.x + i, p.y - j): p for i in (0, 1) for j in (0, 1)})
@@ -660,6 +680,8 @@ class Search:
         if here <= done:
             return
         for p in self.fort.rooms[here - 1].parts:
+            if p.kind == 'guard' and p is not self.without and p.a <= x <= p.b and y < p.c and not channels >> p.channel & 1:
+                yield done, here, channels | 1 << p.channel, push, locks, key, level
             px, py = push[0] if p.kind == 'chest' and p.c == 1 else (p.x, p.y)
             if p is self.without or abs(px - x) > 1:
                 continue
@@ -880,7 +902,7 @@ def play(fort, name):
             continue
         if p.spare or p.kind == 'beat' and p.channel:  # A hatch is in the way, and never the way.
             continue
-        if p.kind in ('switch', 'push', 'lock', 'cap', 'beat', 'lift', 'lamp', 'plate', 'order') or (p.kind == 'portrait' and p.a) or (p.kind == 'chest' and p.a == CHESTS['key']):
+        if p.kind in ('switch', 'push', 'lock', 'cap', 'beat', 'lift', 'lamp', 'plate', 'order', 'guard') or (p.kind == 'portrait' and p.a) or (p.kind == 'chest' and p.a == CHESTS['key']):
             expert, door = Search(fort, 1, 5, 9, True, (8, 12), (5, 9), p), max([d.n for d in fort.doors if d.n < p.room.n] + [0])
             seeds = None
             if door and not any(q.kind == 'lock' for q in fort.parts):  # Nobody gets there but through the door, and nothing comes along.

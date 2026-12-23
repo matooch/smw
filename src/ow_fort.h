@@ -26,7 +26,8 @@ enum {
   kFortRing,  // Boos on a circle around the cell's lower right corner.
   // Ticket 087c.
   kFortCrusher,  // Two cells wide and high, no tile: solid to players on all sides. x, y: its lower left cell when it is up.
-  kFortPlate     // Its channel is on while something rests in its cell.
+  kFortPlate,    // Its channel is on while something rests in its cell.
+  kFortGuard     // Ticket 089c: Reznor's wheel, its hub in the cell's upper left corner. Its channel goes on once he is beaten.
 };
 enum { kFortChestKey, kFortChestSupply, kFortChestReward };
 
@@ -38,6 +39,7 @@ typedef struct OwFortPart {
                  // Lamp: a = seconds. Shy and ghost: a = 1 if a finished room keeps it. Hatch, order: a, b = the cell they lead to.
                  // Portrait: a = it is a switch. Ring: a = radius in cells, b = places left out of kFortRingSize.
                  // Crusher: a = period in frames, b = the row it comes down to. Plate: a = seconds its channel stays on afterwards.
+                 // Guard: a, b = the first and last column of the bridge under him, c = the row of the lava under that.
   uint8_t c;     // Beat: solid while (clock + c) % a < b; channel 1: a hatch over a cap, which a finished room leaves open. Lift: a, b = where it turns back, c = seconds until its channel goes off, or 0;
                  // channel kFortChannels: it always runs. Chest: 1 = it falls like a push block, more = seconds its
                  // channel runs once the key is taken, and then the key goes back. Hatch: a real door. Order: its number.
@@ -133,6 +135,7 @@ void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 // State.
 int OwFortRoomAt(int f, int sx, int sy);  // Room number, 0 on the apron, -1 outside and in the castle's solid parts.
 static inline bool OwFortDone(const OwForts *s, int f, int room) { return room && s->save[f].finished >> (room - 1) & 1; }
+const OwFortPart *OwFortGuardOf(int f, int room);  // NULL without one.
 const OwFortUse *OwFortUseOf(const OwForts *s, int f, int room);
 // The part whose cells include (sx, sy) as things stand; NULL for enemies, the boss and bare cells. *push is its index
 // among the room's push blocks.

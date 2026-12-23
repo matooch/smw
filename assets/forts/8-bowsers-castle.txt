@@ -247,7 +247,9 @@ map
 end
 
 room 11 at 76,15 18x15 "Reznor's bridge"
-  s start
+  s start                  # whoever falls comes back here, and gets on the wheel from the pier beside it
+  R guard 0 3 14 13        # four on a wheel, over a bridge that breaks from the middle once two are gone (BOSSES 11.5)
+  A door 0                 # opens for good once all four are beaten
 map
 ##################
 #................#
@@ -255,14 +257,14 @@ map
 #................#
 #................#
 #................#
+#........R.......#
 #................#
 #................#
 #................#
 #................#
-#................#
-..................
-................s.
-##################
+.A#............#..
+.A##############s.
+###............###
 ##################
 end
 

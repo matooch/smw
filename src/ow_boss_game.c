@@ -10,6 +10,7 @@
 #include "ow_arena.h"
 #include "ow_edit.h"
 #include "ow_enemy.h"
+#include "ow_fort.h"
 #include "ow_items.h"
 #include "ow_level.h"
 #include "ow_mode.h"
@@ -61,6 +62,126 @@ bool OwBossStart(int kind, int stronghold, const OwArena *arena) {
 static void Gate(const OwArena *a, int x, bool shut) {
   for (int i = 1; i <= 2; i++)
     OwWriteCastleTile(x, a->floor - i, shut ? kMatCastleStone : kMatAir);
+}
+
+// ---- Reznor. The room is the castle's own: nobody is shut in, and the fight goes on as long as someone alive is there.
+
+static OwBoss *Reznor(void) {
+  for (int i = 0; i < kOwBossSlots; i++)
+    if (g_ow.bosses[i].kind == kOwBossReznor) return &g_ow.bosses[i];
+  return NULL;
+}
+
+static const OwFortPart *Guard(int *room) {
+  for (*room = 1; *room <= OwFortDefAt(kFortCastle)->rooms; ++*room)
+    if (OwFortGuardOf(kFortCastle, *room)) return OwFortGuardOf(kFortCastle, *room);
+  return NULL;
+}
+
+static void WatchReznor(void) {
+  int room;
+  const OwFortPart *g = Guard(&room);
+  OwBoss *b = Reznor();
+  unsigned inside = 0;
+  for (int p = 0; p < 4; p++) {
+    const OwFortMan *m = &g_ow.forts.man[p];
+    if (m->alive && m->fort == kFortCastle + 1 && m->room == room) inside |= 1 << p;
+  }
+  if (b) {
+    int step = b->step;
+    OwReznorStep(b, inside);
+    if (Log() && (b->step != step || !b->kind))
+      printf("ow reznor f%u %s, %d pairs gone, %d left, players %x\n", g_ow.clock, b->kind ? "bridge" : "over", b->step, b->hp, inside), fflush(stdout);
+    return;
+  }
+  if (!g || !inside || g_ow.story.minis & kOwMiniReznor || OwFortDone(&g_ow.forts, kFortCastle, room)) return;
+  for (int i = 0; i < kOwBossSlots && !b; i++)
+    if (!g_ow.bosses[i].kind) b = &g_ow.bosses[i];
+  if (!b) return;
+  const OwFortRoom *r = &OwFortDefAt(kFortCastle)->room[room - 1];
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, kFortCastle);
+  int start = 0;
+  for (int i = r->first; i < r->first + r->count; i++)
+    if (OwFortDefAt(kFortCastle)->parts[i].kind == kFortStart) start = s->x + OwFortDefAt(kFortCastle)->parts[i].x;
+  OwArena arena = {s->x + r->x, s->x + r->x + r->w - 1, start, start, start, start, start, s->y + g->c - 1, r->h - 3};
+  OwReznorBegin(b, &arena, (g->x - r->x) * 16, (g->y - g->c + 1) * 16);
+  if (Log())
+    printf("ow reznor f%u starts, players %x\n", g_ow.clock, inside), fflush(stdout);
+}
+
+bool OwReznorHole(int sx, int sy) {
+  const OwBoss *b = Reznor();
+  if (!b || !b->step) return false;
+  int room;
+  const OwFortPart *g = Guard(&room);
+  return g && sy == g->c - 1 && (sx < g->x ? g->x - 1 - sx : sx - g->x) < b->step;
+}
+
+static bool Holds(const OwBoss *b, int i) {
+  return b->spots >> i & 1 ? false : b->state != kBossBeaten || b->timer < kReznorHolds;
+}
+
+void OwReznorRide(int slot) {
+  const OwBoss *b = Reznor();
+  uint16 *xpos = (uint16 *)SmwPlayerCtxByte(slot, &player_xpos), *ypos = (uint16 *)SmwPlayerCtxByte(slot, &player_ypos);
+  if (!b || !(b->players >> OwZonePlayer(slot) & 1) || (int8)*SmwPlayerCtxByte(slot, &player_yspeed) < 0 || *SmwPlayerCtxByte(slot, &player_current_state)) return;
+  int x = (int16)*xpos + 8 - OriginX(b), feet = (int16)*ypos + 32 - OriginY(b);
+  for (int i = 0; i < kReznors; i++) {
+    int px, top, was, old;
+    OwReznorPlatform(b, i, 0, &px, &top);
+    OwReznorPlatform(b, i, 1, &was, &old);
+    if (!Holds(b, i) || abs(x - px) >= kReznorWide / 2 + 5 || feet < top - 3 || feet >= top + 8) continue;
+    *ypos += top + 1 - feet, *xpos += px - was;
+    *SmwPlayerCtxByte(slot, &player_yspeed) = 16;
+    *SmwPlayerCtxByte(slot, &misc_player_on_solid_sprite) = 1;
+    return;
+  }
+}
+
+static void HitReznor(OwBoss *b, int player, int i) {
+  if (!OwReznorHit(b, i)) return;
+  io_sound_ch1 = 3;
+  if (!b->hp) g_ow.story.minis |= kOwMiniReznor, io_sound_ch3 = 9;  // For everyone, and for good.
+  if (Log())
+    printf("ow reznor f%u p%d hits platform %d, %d left\n", g_ow.clock, player, i, b->hp), fflush(stdout);
+}
+
+static void MeetReznor(OwBoss *b, int player, int x, int feet) {
+  if (player_current_state || b->state != kBossWalk || !(b->players >> player & 1)) return;
+  int head = feet - (player_current_power_up && !player_ducking_flag ? 26 : 14);
+  for (int i = 0; i < kReznors; i++) {
+    int px, py;
+    if (OwReznorBall(b, i, &px, &py) && !(b->shot[i].hit >> player & 1) && abs(px - x) < 10 && py > head - 4 && py < feet + 4) {
+      b->shot[i].hit |= 1 << player;
+      OwPlayerHurt(kOwBossDefs[kOwBossReznor].touch);
+      if (player_current_state) return;
+    }
+    if (!(b->spots >> i & 1)) continue;
+    OwReznorPlatform(b, i, 0, &px, &py);
+    if (abs(px - x) < kReznorWide / 2 + 5 && (int8)player_yspeed < 0 && head >= py - 2 && head <= py + kReznorDeep) {
+      player_yspeed = 16;
+      io_sound_ch1 = 1;
+      HitReznor(b, player, i);
+    } else if (abs(px - x) < 17 && feet > py - kReznorHigh + 4 && head < py - 2) {
+      OwPlayerHurt(kOwBossDefs[kOwBossReznor].touch);
+      if (player_current_state) return;
+    }
+  }
+}
+
+// A blade or a hammer counts too, from under the platform.
+static bool StrikeReznor(OwBoss *b, int player, uint8_t item, int x, int y, int w, int h) {
+  int feet = (int16)player_ypos + 32 - OriginY(b);
+  x -= OriginX(b), y -= OriginY(b);
+  for (int i = 0; i < kReznors; i++) {
+    int px, py;
+    OwReznorPlatform(b, i, 0, &px, &py);
+    if ((item != kOwItemHammer && OwItem(item)->tool.kind != kToolMelee) || !(b->spots >> i & 1) || feet <= py + kReznorDeep || x >= px + kReznorWide / 2 || x + w <= px - kReznorWide / 2 || y >= py + kReznorDeep || y + h <= py)
+      continue;
+    HitReznor(b, player, i);
+    return true;
+  }
+  return false;
 }
 
 static void StepFight(OwBoss *b) {
@@ -128,9 +249,14 @@ static void ZoneMinions(OwBoss *b) {
 void OwBossGameStep(void) {
   // Offline, Start stops the fight too.
   if (flag_pause && !g_simultaneous_coop) return;
+  if (OwPrimaryZone()) WatchReznor();
   for (int i = 0; i < kOwBossSlots; i++) {
     OwBoss *b = &g_ow.bosses[i];
     if (!b->kind) continue;
+    if (b->kind == kOwBossReznor) {
+      if (b->events && ZoneNear(b)) *(b->events & kBossEvThud ? &io_sound_ch3 : &io_sound_ch1) = b->events & kBossEvThud ? 7 : 16;
+      continue;
+    }
     if (OwPrimaryZone()) StepFight(b);
     if (flag_pause)
       for (int s = 0; s < OwZoneSlots(); s++) b->away[OwZonePlayer(s)] = 0;
@@ -164,6 +290,7 @@ bool OwBossInput(int slot) {
       return true;
   }
   OwBoss *b = FightOf(player);
+  if (b && b->kind == kOwBossReznor) return false;
   if (b && kOwBossDefs[b->kind].level) {  // shortcut: the button that opens the menu, held, stands for its "go home"; move it there when there is one.
     b->quit[player] = RtlOwPad(slot)->act & kOwActInv && b->state != kBossBeaten ? b->quit[player] + 1 : 0;
     if (b->quit[player] >= kBossQuitFrames) b->players &= ~(1 << player);
@@ -226,6 +353,10 @@ void OwBossPlayer(int slot) {
     bool in = !kOwBossDefs[b->kind].level && OwBossAlive(b) >> player & 1;
     int x = (int16)player_xpos + 8 - OriginX(b), y = (int16)player_ypos + 32 - OriginY(b);
     b->px[player] = x, b->py[player] = y, b->away[player] = 0;
+    if (b->kind == kOwBossReznor) {
+      MeetReznor(b, player, x, y);
+      continue;
+    }
     if (!in || !OwBossFighting(b) || (OwBossFlags(b, 0) & kBossSafe) || player_current_state) continue;
     int head = y - (player_current_power_up && !player_ducking_flag ? 26 : 14);
     const OwBossDef *def = &kOwBossDefs[b->kind];
@@ -277,6 +408,7 @@ bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h) {
   int player = OwZonePlayer(slot);
   OwBoss *b = FightOf(player);
   if (!b || (OwBossFlags(b, 0) & kBossSafe)) return false;
+  if (b->kind == kOwBossReznor) return StrikeReznor(b, player, item, x, y, w, h);
   if (g_ow.arena) return OwArenaToolHit(slot, item, ToolDamage(item), x, y, w, h);
   x -= OriginX(b), y -= OriginY(b);
   bool touched = false;
@@ -295,7 +427,7 @@ bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h) {
 bool OwBossRespawn(int slot) {
   int player = OwZonePlayer(slot);
   OwBoss *b = FightOf(player);
-  if (!b) return false;
+  if (!b || b->kind == kOwBossReznor) return false;  // Back to the lantern, and free to come again.
   b->dead |= 1 << player;
   if (g_ow.arena) {  // ow_zones.c takes the player out after this frame.
     OwHpFill(&g_ow.hp[slot]);
@@ -328,7 +460,7 @@ bool OwBossQuiet(void) {
 bool OwBossGateTile(int i, int *x, int *y) {
   for (int j = 0; j < kOwBossSlots; j++) {
     const OwBoss *b = &g_ow.bosses[j];
-    int n = !b->kind || b->state == kBossCountdown ? 0 : b->state == kBossBeaten ? 4 : 2;
+    int n = !b->kind || b->kind == kOwBossReznor || b->state == kBossCountdown ? 0 : b->state == kBossBeaten ? 4 : 2;
     if (i >= n) {
       i -= n;
       continue;
@@ -644,10 +776,154 @@ static void RoofLine(const Line *l) {
   if (spark->life) Art(l, spark->x - 5, spark->pad - 5, kStar, 5, 5, 2, false);
 }
 
+// ---- Reznor's room: the bridge, the wheel and who sits on it.
+
+static const char *const kReznor[2][kReznorHigh + 2] = {
+  {
+    ".....#.....##.#####.............", "....#w##..#wy#YYRYY##...........", ".....#yy#.#wy#RRRRRRR#..........", ".....#wyy###wy#rrrRRRYY.........",
+    "......#wyy##wyy#rrrrRRR#........", "......#wwyy#wwy#rrrrrRR#........", "..##..##wwy#wwyy#rrrrRRYY.......", ".#wy##a#www#wwyy#rrrrrRR#.......",
+    ".#wyy#aa#w##w####rrrrrRR#.......", ".#wwyy#ab#bb#bbbc#rrrRRR#.......", "..#ww##ba###bbbcc#rrRRRYY.......", "..###yy#ww#ccbccc#RRRRRR#.......",
+    ".#yyyyy#bw#cccccc#RRRRRR##......", ".#yyyyy#cbccccdcd#RRRRR#bb#.###.", ".#ooooo#c###cdcdd#RRRRYYbbb#bbc#", ".#o######cdcdddd#RRRRR#bbbcb#c#.",
+    "..#####ccdcdddd#RRRRR#bbbcbc##..", "......###ddd###RRRYY#bbbcbcc#...", ".........####b#####bbbbcbccc#...", "............#yyyyyybcbcccccc#...",
+    "............#yyyyyycbccccdcd#...", "............######obc######d#...", "...........#aaaaab#c#aaaabb##...", "..........#aaabbbbc#aababbcb#...",
+    "..........#babbcbcc#abbbbccc#...", "..........#bbbccccd#bbcbccdd#...", "...........#wcwdwd#d#wcwcwd#....", "............######.####dd##.....",
+  },
+  {
+    "....#wy##.#w##YYRYY##...........", ".....#wyy##wy##RRRRRR#..........", "......#wyyy#wyy#rrrRRYY.........", "..##..#wwwy#wwyy#rrrRRR#........",
+    ".#wy##a#www#wwy#rrrrrRR#........", ".#wyy#aa#ww#ww#b#rrrrrRYY.......", ".#wwyy#a#w#b##bbb#rrrrRR#.......", "..#ww##ab###bbcbc#rrrrRR#.......",
+    "..###yy#ww#cbcccc#rrrRRR#.......", ".#yyyyy#bw#bccccd#rRRRRYY.......", ".#yyyyy#bccccccdc#RRRRRR#.......", ".#ooooo#ccccdcddd#RRRRRR#.......",
+    ".#oommmmmmmdcddd#RRRRRR#a#......", "..##mmmmmmmdddd#RRRRRRYYbb#.###.", "....mmrYrmm####RRRRRRR#bbbb#bbc#", "....#######b#RRRRRYY##bbbbcb#c#.",
+    "...#abbbbcbcc##RRR##bbbbbcbc##..", "...#bbccccddd#a###bbbbbbcbcc#...", "....##cdddd##boooobbbbbcbccc#...", "......#####.#yyyyyybcbcccccc#...",
+    "............#yyyyyycbccccdcd#...", "............######obc######d#...", "...........#aaaaab#c#aaaabb##...", "..........#aaabbbbc#aababbcb#...",
+    "..........#babbcbcc#abbbbccc#...", "..........#bbbccccd#bbcbccdd#...", "...........#wcwdwd#d#wcwcwd#....", "............######.####dd##.....",
+  },
+};
+static const char *const kFire[] = {
+  "...RR..R..", "..RrrRR...", ".RrYYrrRR.", "RrYYwYrrR.", "RrYwwwYrrR", "RrYwwwYYrR", "RrYYwYYrR.", ".RrYYYrrR.", "..RrrrrR..", "...RRRR...",
+};
+
+static uint32_t ReznorColor(char c) {
+  switch (c) {
+  case 'a': return 0xc8e870;
+  case 'b': return 0x78b848;
+  case 'c': return 0x3c783c;
+  case 'd': return 0x244c38;
+  case 'w': return 0xfff8e0;
+  case 'y': return 0xe0c088;
+  case 'o': return 0xa07850;
+  case 'r': return 0xf06030;
+  case 'R': return 0xb03028;
+  case 'Y': return 0xffc840;
+  case 'm': return 0x701828;
+  default: return 0x1c1420;
+  }
+}
+
+// w x h, top left at x, y; `flip` to the right, `over` upside down.
+static void Beast(const Line *l, int x, int y, const char *const *rows, int w, int h, bool flip, bool over, bool white) {
+  int row = l->y - y;
+  if (row < 0 || row >= h) return;
+  const char *s = rows[over ? h - 1 - row : row];
+  for (int i = 0; i < w; i++) {
+    char c = s[flip ? w - 1 - i : i];
+    if (c != '.') Dot(l, x + i, white && c != '#' ? 0xffffff : ReznorColor(c));
+  }
+}
+
+static uint32_t SeatRgb(int u, int v) {  // 32 x kReznorDeep: dressed stone in a golden frame.
+  if (!u || u == kReznorWide - 1 || !v || v == kReznorDeep - 1) return 0x1c1420;
+  if (v < 3) return v == 1 ? 0xffe888 : 0xe0a830;
+  if (v == 3 || v == kReznorDeep - 2) return 0x584058;
+  int s = (u - 1) % 10;
+  return s == 9 ? 0x584058 : s < 1 || v == 4 ? 0xc8c0d0 : v == kReznorDeep - 3 || s == 8 ? 0x787088 : 0x9890a8;
+}
+
+static bool ReznorNear(int *left, int *floor, int *hub_x, int *hub_y) {  // Window px of the room's corner, and the hub from there.
+  int room;
+  const OwFortPart *g = Guard(&room);
+  if (!g || g_ow.arena || !g_ow.active) return false;
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, kFortCastle);
+  const OwFortRoom *r = &OwFortDefAt(kFortCastle)->room[room - 1];
+  *left = (s->x + r->x - g_ow.window_x0) * 16, *floor = (s->y + g->c - 1 - g_ow.window_y0) * 16;
+  *hub_x = (g->x - r->x) * 16, *hub_y = (g->y - g->c + 1) * 16;
+  return abs(*left + 144 - (int16)mirror_current_layer1_xpos - 128) < 640 && abs(*floor - (int16)mirror_current_layer1_ypos - 112) < 400;
+}
+
+static void ReznorLine(const Line *in, int cam) {
+  int left, floor, hub_x, hub_y;
+  if (!ReznorNear(&left, &floor, &hub_x, &hub_y)) return;
+  Line line = {in->ppu, in->out, in->y - floor}, *l = &line;
+  int ox = left - cam;
+  if (l->y < hub_y - 80 || l->y >= 20) return;
+  OwBoss idle;
+  const OwBoss *b = Reznor();
+  if (!b) {
+    OwReznorBegin(&idle, &(OwArena){0}, hub_x, hub_y);
+    b = &idle;
+  }
+  bool gone = b == &idle && g_ow.story.minis & kOwMiniReznor;
+  int t = b->timer;
+  for (int i = 0; i < 2 * kReznorPairs; i++) {  // Larry's timber again, tile by tile.
+    int k = i < kReznorPairs ? kReznorPairs - 1 - i : i - kReznorPairs, u = (i - kReznorPairs) * 16, down = 0, shake = 0;
+    int since = b->step == kReznorPairs ? 99 : kReznorPair - b->bomb_wait;  // With more players the first half of the wait is a rest.
+    if (k == b->step && b->bomb_wait && b->bomb_wait <= 40) shake = b->bomb_wait & 4 ? 1 : -1;
+    if (k < b->step) {
+      if (k != b->step - 1 || since < 0 || since > 14) continue;
+      down = since * since / 8;
+    }
+    int v = l->y - down;
+    if (v < 0 || v > 15 || l->y > 18) continue;
+    for (int c = 0; c < 16; c++) Dot(l, ox + hub_x + u + c + shake, Timber(u + c, v));
+  }
+  int up = 0, px[kReznors], top[kReznors];
+  for (int i = 0; i < kReznors; i++) OwReznorPlatform(b, i, 0, &px[i], &top[i]);
+  up = (top[0] + top[2]) / 2 - hub_y;
+  if (!gone && l->y >= hub_y - 80) {
+    int cy = hub_y + up, dy = l->y - cy;
+    for (int dx = -52; dx <= 52; dx++) {
+      int r = dx * dx + dy * dy;
+      if (r < 100) {  // The hub, with a golden cap.
+        Dot(l, ox + hub_x + dx, r >= 81 ? IronColor('#') : r < 16 ? (dx + dy < -1 ? 0xffe888 : 0xc88820) : IronColor(r < 25 ? '#' : dx + dy < -4 ? 's' : 'd'));
+        continue;
+      }
+      char c = 0;
+      if (r >= 45 * 45 && r < 50 * 50) c = r < 46 * 46 || r >= 49 * 49 ? '#' : dx + dy < 0 ? 's' : 'd';
+      for (int i = 0; i < 2 && !c; i++) {
+        int sx = px[i] - hub_x, sy = top[i] - cy, d = dx * sy - dy * sx, a = abs(d) / kReznorRadius;
+        if (r < 46 * 46 && a < 3) c = a == 2 ? '#' : d < 0 ? 's' : 'd';
+      }
+      if (c) Dot(l, ox + hub_x + dx, IronColor(c));
+    }
+    for (int i = 0; i < kReznors; i++) {
+      bool sits = b->spots >> i & 1;
+      int bump = b->open_hits[i] && b->open_hits[i] < 10 ? (b->open_hits[i] < 5 ? b->open_hits[i] : 10 - b->open_hits[i]) : 0;
+      int near = -1;
+      for (int p = 0; p < 4; p++)
+        if (b->players >> p & 1 && (near < 0 || abs(b->px[p] - px[i]) < abs(b->px[near] - px[i]))) near = p;
+      bool open = b->state == kBossWalk && (b->spot[i] <= kReznorLift || b->spot[i] > kReznorEvery - 12);
+      if (sits)
+        Beast(l, ox + px[i] - 16, top[i] - kReznorHigh - 1 - (b != &idle && (t + i * 9) % 48 < 6), kReznor[open], 32, kReznorHigh + 2, near >= 0 && b->px[near] > px[i], false, open && b->spot[i] & 4 && b->spot[i] <= kReznorLift);
+      int v = l->y - top[i] + bump;
+      for (int u = 0; u < kReznorWide && (unsigned)v < kReznorDeep; u++) Dot(l, ox + px[i] - kReznorWide / 2 + u, SeatRgb(u, v));
+    }
+  }
+  if (gone || b == &idle) return;
+  for (int i = 0; i < kReznors; i++) {
+    int a = b->open_hits[i], x, y;
+    if (a && a < 90 && !(b->spots >> i & 1) && l->y < 18) {  // Over the edge, feet up, and into the lava.
+      OwReznorPlatform(b, i, a, &x, &y);
+      Beast(l, ox + x - 16, y - kReznorHigh - 4 * a + a * a / 8, kReznor[1], 32, kReznorHigh + 2, false, true, a < 6);
+    }
+    if (OwReznorBall(b, i, &x, &y)) Beast(l, ox + x - 5, y - 5, kFire, 10, 10, g_ow.clock & 4, g_ow.clock & 8, false);
+  }
+}
+
 bool OwBossDrawn(void) {
+  int unused[4];
+  if (ReznorNear(unused, unused + 1, unused + 2, unused + 3)) return true;
   if (g_ow.arena && (OwArenaRoof() || OwArenaLava() || OwArenaBridge())) return true;
   for (int i = 0; i < kOwBossSlots; i++)
-    if (g_ow.bosses[i].kind && g_ow.bosses[i].state != kBossCountdown && !kOwBossDefs[g_ow.bosses[i].kind].level) return true;
+    if (g_ow.bosses[i].kind && g_ow.bosses[i].state != kBossCountdown && g_ow.bosses[i].kind != kOwBossReznor && !kOwBossDefs[g_ow.bosses[i].kind].level) return true;
   return false;
 }
 
@@ -657,10 +933,11 @@ void OwBossDrawLine(Ppu *ppu, uint32_t *line, int y) {
   if (g_ow.arena && OwArenaLava()) WendyLine(&l);
   if (g_ow.arena && OwArenaBridge()) BridgeLine(&l);
   if (OwArenaRoof()) RoofLine(&l);
+  ReznorLine(&l, cam);
   for (int i = 0; i < kOwBossSlots; i++) {
     const OwBoss *b = &g_ow.bosses[i];
     int64_t left = ((int64_t)b->arena.x0 - g_ow.window_x0) * 16 - cam;
-    if (!b->kind || kOwBossDefs[b->kind].level || b->state == kBossCountdown || left > 1024 || left + OwBossWidth(b) < -512) continue;
+    if (!b->kind || b->kind == kOwBossReznor || kOwBossDefs[b->kind].level || b->state == kBossCountdown || left > 1024 || left + OwBossWidth(b) < -512) continue;
     int ox = (int)left, oy = OriginY(b);
     if (l.y > oy || l.y < oy - (b->arena.height + 2) * 16) continue;
     if (b->state == kBossTremble)
@@ -764,4 +1041,126 @@ bool OwBossScript(int script, uint32_t *pad) {
   if (jump) *pad |= kJump;
   if (b->kind && abs(to - px) > 30) *pad |= 2;  // Run.
   return true;
+}
+
+// ---- The test player for Reznor. SMW_OW_LAG=n: it takes what was n frames ago for the present.
+
+static bool Floor(const OwBoss *b, int x) {  // Px from the room's corner: something firm at the bridge's height or over it.
+  int hub = b->body[0].x >> 4, d = (x < hub ? hub - 1 - x : x - hub) / 16;
+  return x >= 34 && x < 2 * hub - 34 && d >= b->step;
+}
+
+void OwReznorScript(int slot, bool blade, uint32_t *pad) {
+  enum { kRight = 0x80, kLeft = 0x40, kJump = 1 };
+  static OwBoss seen[64];
+  static unsigned tick, air_for;
+  static int lag = -1, swing;
+  if (lag < 0) lag = getenv("SMW_OW_LAG") ? atoi(getenv("SMW_OW_LAG")) & 63 : 0;
+  *pad = 0;
+  tick++;
+  const OwBoss *now = Reznor(), *b = &seen[(tick - lag) & 63];
+  if (now) seen[tick & 63] = *now;
+  else memset(&seen[tick & 63], 0, sizeof(OwBoss));
+  if (!now || !b->kind || !now->px[OwZonePlayer(slot)]) return;
+  int hub = now->body[0].x >> 4, x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8 - OriginX(now), feet = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 32 - OriginY(now);
+  bool air = *SmwPlayerCtxByte(slot, &player_in_air_flag) != 0, big = *SmwPlayerCtxByte(slot, &player_current_power_up) != 0;
+  int vy = (int8)*SmwPlayerCtxByte(slot, &player_yspeed), head = big ? 26 : 14, reach = OwItem(OwInvSelectedItem(&g_ow.inv[slot]))->tool.reach;
+  air_for = air ? air_for + 1 : 0;
+  // The next place where someone's seat comes low enough over firm ground.
+  int best = 999, to = hub + (b->step ? 16 * b->step + 14 : 0) * (x < hub ? -1 : 1), seat = -1;
+  for (int i = 0; i < kReznors; i++) {
+    if (!(now->spots >> i & 1)) continue;
+    for (int soon = 0; soon < 420 && soon < best; soon += 4) {
+      int px, py;
+      OwReznorPlatform(b, i, -soon, &px, &py);
+      int rise = -(py + kReznorDeep) - head, at = px;
+      if (blade) at = px + (x < px ? -1 : 1) * (22 + reach / 2);
+      for (int d = 0; d < 26 && !Floor(now, at); d += 2)
+        at = Floor(now, px + d) ? px + d : Floor(now, px - d) ? px - d : at;
+      if (rise > 46 || !Floor(now, at) || (!blade && abs(at - px) > 24) || abs(at - x) > soon * 2 + 12) continue;
+      if (rise / 4 + 2 > soon + 4) continue;
+      best = soon, to = at, seat = i;
+    }
+  }
+  bool jump = false;
+  if (seat >= 0) {
+    int px, py;
+    OwReznorPlatform(b, seat, -best, &px, &py);
+    int rise = -(py + kReznorDeep) - head;
+    if (blade) {
+      jump = best <= 4 && abs(x - to) < 10;
+      if (jump && !air) swing = 5;
+    } else {
+      jump = best <= rise / 4 + 5 && abs(x - to) < 10;
+    }
+    if (!Floor(now, to + (to < hub ? 10 : -10)) && abs(x - to) < 4) to = x;
+  }
+  // Without firm ground: from the pier onto an empty seat, and from there straight up at whoever comes over it.
+  static int leap = -1;
+  int on = -1, beside = (now->spots << 1 | now->spots >> 3 | now->spots >> 1 | now->spots << 3) & 15 & ~now->spots;  // Empty, next to one who is left.
+  for (int i = 0; i < kReznors && !air; i++) {
+    int px, py;
+    OwReznorPlatform(now, i, 0, &px, &py);
+    if (!(now->spots >> i & 1) && abs(px - x) < 24 && abs(py - feet) < 6) on = i;
+  }
+  if (!air) leap = -1;
+  if (on >= 0 && !(beside >> on & 1)) {  // Nobody comes over this one.
+    to = x < hub ? 0 : 2 * hub, jump = tick & 8;
+  } else if (on >= 0) {
+    int px, py;
+    OwReznorPlatform(now, on, 0, &to, &py);
+    jump = false;
+    for (int i = 0; i < kReznors; i++) {
+      OwReznorPlatform(now, i, -8, &px, &py);
+      int rise = feet - head - (py + kReznorDeep);
+      if (now->spots >> i & 1 && abs(px - to) < 12 && rise > 8 && rise < 46) jump = true, leap = on;
+    }
+  } else if (!air && seat < 0 && b->step > 2) {
+    to = x < hub ? 42 : 2 * hub - 42;
+    for (int i = 0; i < kReznors; i++) {
+      int px, py;
+      OwReznorPlatform(b, i, -34, &px, &py);
+      if (beside >> i & 1 && abs(x - to) < 5 && feet - py < 56 && feet - py > 30 && abs(px - x) < 74) jump = true, leap = i;
+    }
+  }
+  if (air && leap >= 0) {
+    int py;
+    jump = vy < 0;
+    OwReznorPlatform(now, leap, 0, &to, &py);
+  } else if (air && vy < 0) {
+    jump = true;
+    if (!blade && seat >= 0) OwReznorPlatform(b, seat, 0, &to, &best);
+  } else if (air) {  // Down to firm ground, or to an empty seat.
+    int d = 0;
+    while (d < 60 && !Floor(now, x + d) && !Floor(now, x - d)) d += 2;
+    to = Floor(now, x + d) ? x + d + (d ? 6 : 0) : x - d - 6;
+  } else if (on < 0 && leap < 0) {  // Out of the way of a ball.
+    for (int i = 0; i < kReznors; i++) {
+      OwBoss later = *b;
+      int px, py;
+      for (int soon = 0; later.shot[i].life && soon < 28; soon += 4) {
+        later.shot[i].life = IntMin(255, b->shot[i].life + soon);
+        OwReznorBall(&later, i, &px, &py);
+        if (abs(px - x) < 15 && py > feet - head - 6 && py < feet + 4) {
+          int away = px + b->shot[i].vx >= x ? -30 : 30;
+          if (!Floor(now, x + away)) away = -away;
+          if (Floor(now, x + away)) to = x + away, jump = false;
+        }
+      }
+    }
+  }
+  if (feet > 0 && !air) {  // On the low step behind the pier.
+    to = hub, jump = tick & 16;
+  }
+  if (to < x - 2) *pad |= kLeft;
+  if (to > x + 2) *pad |= kRight;
+  if (abs(to - x) > 40) *pad |= 2;
+  if (jump) *pad |= kJump;
+  if (!air && tick % 24 == 0) *pad &= ~kJump;  // SMW wants a fresh press.
+  if (blade && swing && !--swing) {
+    int px, py;
+    *pad &= ~(kLeft | kRight);
+    if (seat >= 0) OwReznorPlatform(b, seat, 0, &px, &py), *pad |= px < x ? kLeft : kRight;
+    *pad |= kPadBreak;
+  }
 }

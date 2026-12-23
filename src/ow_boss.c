@@ -55,6 +55,8 @@ const OwBossDef kOwBossDefs[kOwBossKinds] = {
     "Mind the floor, dear.\nIt just did its nails.", "I'm fine! I meant\nto do that! Hmph!", 0xd3},
   [kOwBossLarry] = {"LARRY", 1, 12, 14, NULL, kRoomStates,
     "Nobody crosses my bridge!\nI counted. Nobody. Ever.", "Okay. One.\nOne person crossed.", 0x96, 3},
+  [kOwBossReznor] = {"REZNOR", 4, 10, 13, NULL, kRoomStates,
+    "Four of us, one bridge.\nGuess what breaks first!", "The wheel! Not the wheel!\nWe just had it oiled!"},
   [kOwBossBowser] = {"BOWSER", 6, 12, 16, NULL, kRoofStates,
     "You dug all this way\nto lose? I'm touched.", "Fine! Keep your warm rock!\nIt gave me a headache!", 0x9b},
 };

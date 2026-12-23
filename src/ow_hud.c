@@ -784,8 +784,9 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
   Fill(c, left, y, w, 6, 0xff4a2430);
   if (fill) Fill(c, left, y, fill, 6, b->flash ? 0xffffffff : Rose);
   if (fill) Fill(c, left, y, fill, 1, 0xffff98a0);
-  for (int i = 1; i < 3 && !falls; i++) Fill(c, left + w * i / 3, y, 1, 6, 0xffffffff);
-  for (int i = 1; i < b->hp_max && b->kind == kOwBossBowser; i++) Fill(c, left + w * i / b->hp_max, y + 4, 1, 2, 0xffffffff);  // His bar counts throws.
+  bool ticks = b->kind == kOwBossBowser || b->kind == kOwBossReznor;
+  for (int i = 1; i < 3 && !falls && !ticks; i++) Fill(c, left + w * i / 3, y, 1, 6, 0xffffffff);
+  for (int i = 1; i < b->hp_max && ticks; i++) Fill(c, left + w * i / b->hp_max, y + 4, 1, 2, 0xffffffff);  // Their bars count throws, and Reznors.
   for (int i = 0; i < falls; i++)  // One lamp for each time he must still go over.
     Fill(c, left + w + 4 + i * 8, y, 4, 6, i < falls - b->phase - (b->state == kBossBeaten) ? Gold : 0xff4a2430);
   if (b->kind == kOwBossBowser) RoofHud(c, b);  // Under the bar.

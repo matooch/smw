@@ -1,5 +1,6 @@
 // Strongholds (ticket 082): where they stand, that the world around them stays whole, and the parts' state.
 #include "test.h"
+#include "ow_boss.h"
 #include "ow_fort.h"
 #include "ow_village.h"
 #include "ow_world.h"
@@ -821,6 +822,24 @@ static int Lava(const OwForts *s, int room) {
   return OwFortLava(s, 6, room, r->left);
 }
 
+static void Guard(void) {  // Ticket 089c: Reznor's bridge lies over lava, and the door behind it opens on his channel alone.
+  static OwForts s;
+  enum { kRoom = 11 };
+  const OwFortPart *g = OwFortGuardOf(kFortCastle, kRoom), *door = Part(kFortCastle, kRoom, kFortDoor), *start = Part(kFortCastle, kRoom, kFortStart);
+  CHECK(g && !OwFortGuardOf(kFortCastle, kRoom - 1) && !OwFortBossRoom(kFortCastle, kRoom) && g->b - g->a + 1 == 2 * kReznorPairs);
+  s.save[kFortCastle].finished = (1 << (kRoom - 1)) - 1;
+  s.man[0] = (OwFortMan){kFortCastle + 1, kRoom, 1, 0, start->x * 16, start->y * 16 - 16};
+  OwFortTick(&s, 1);
+  for (int x = g->a - 1; x <= g->b + 1; x++) {
+    bool bridge = x >= g->a && x <= g->b;
+    CHECK(OwFortCell(&s, kFortCastle, x, g->c - 1) && OwFortCell(&s, kFortCastle, x, g->c) == !bridge);
+    CHECK(OwFortLava(&s, kFortCastle, kRoom, x) == (bridge ? 16 * g->c : kFortDry));
+  }
+  CHECK(OwFortCell(&s, kFortCastle, door->x, door->y));
+  s.use[0].channels |= 1 << g->channel;
+  CHECK(!OwFortCell(&s, kFortCastle, door->x, door->y));
+}
+
 static void Tide(void) {
   static OwForts s, copy;
   const OwFortDef *d = OwFortDefAt(6);
@@ -935,6 +954,7 @@ int main(void) {
   Press();
   Gallery();
   AgainRuins();
+  Guard();
   Tide();
   AgainCitadel();
   if (g_fail) { printf("%d failed\n", g_fail); return 1; }

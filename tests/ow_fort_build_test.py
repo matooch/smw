@@ -63,6 +63,11 @@ BROKEN_CASTLE = [
     ('a dark wall of air', '  W shy wall', '  W ghost wall', 'no way on from'),
     ('a shut door that keeps someone in', '  V passage 21,12', '  V false 9,12', 'no way on from'),
     ('teams that only wait', '  q plate 1\n  r plate 2', '  q plate 2\n  r plate 1', 'an expert gets past without the plate'),
+    ('a bridge with a hole', '.A##############s.', '.A######.#######s.', 'the bridge is not whole, or its lava runs out'),
+    ('a bridge nobody needs', '  A door 0                 # opens', '  A door 1                 # opens', 'cannot get into room 12'),
+    ('a lantern in his room', '  A door 0                 # opens', '  A lantern                # opens', 'nothing else but doors'),
+    ('a start on the bridge', '.A#............#..\n.A##############s.', '.A#.....s......#..\n.A##############..', 'nothing stands on a bridge that falls'),
+    ('a wheel out of reach', '  R guard 0 3 14 13 ', '  R guard 0 3 14 12 ', 'a guard needs a bridge of 12 tiles'),
     ('a section without its last door', '  Z gate                   # shut', '  Z exit                   # shut', 'after its gate comes one room'),
 ]
 BROKEN_WATER = [

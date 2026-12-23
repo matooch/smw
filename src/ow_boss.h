@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 enum { kOwBossSlots = 4, kOwBossShots = 8, kOwBossSpots = 8 };
-enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossLarry, kOwBossBowser, kOwBossKinds };
+enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossLarry, kOwBossBowser, kOwBossReznor, kOwBossKinds };
 
 enum {
   kBossCountdown, kBossWipe, kBossIntro, kBossWalk, kBossCrouch, kBossLeap, kBossLand, kBossStun, kBossTremble,
@@ -46,6 +46,10 @@ typedef struct OwBossShot {  // A floor wave, in px; y is always the floor. Wend
   uint8_t pad;
 } OwBossShot;
 
+// Ticket 089c, Reznor: four on a wheel over a bridge, in the same bytes. spots: who is still up, a bit each. spot[0..3]: frames until each
+// fires; spot[4]: the wheel's angle. open_hits: frames since each of them was hit. minions: frames without a player. step: how many pairs
+// of the bridge's tiles are gone, from the middle; bomb_wait: frames until the next. shot[i]: his ball, life = its age, x where it
+// started; shot[i + 4]: the same for y.
 // No implicit padding: the raw bytes are in the snapshot and the hash.
 typedef struct OwBoss {
   OwArena arena;
@@ -102,6 +106,15 @@ void OwBossStep(OwBoss *b);
 // Damage by one player. body: which half. Returns the HP taken; 0 = nothing (waiting, safe or not a fighter).
 int OwBossHit(OwBoss *b, int player, int body, int damage, bool bomb);
 
+// ---- Reznor, ow_reznor.c.
+enum { kReznors = 4, kReznorTurn = 512, kReznorRadius = 48, kReznorWide = 32, kReznorDeep = 12, kReznorHigh = 26, kReznorLift = 32,
+       kReznorEvery = 320, kReznorPairs = 6, kReznorPair = 64, kReznorEmpty = 50, kReznorHolds = 60 };
+void OwReznorBegin(OwBoss *b, const OwArena *arena, int hub_x, int hub_y);  // The hub, from the arena's corner.
+void OwReznorPlatform(const OwBoss *b, int i, int back, int *x, int *y);  // Its middle and its top, `back` frames ago.
+bool OwReznorBall(const OwBoss *b, int i, int *x, int *y);
+void OwReznorStep(OwBoss *b, unsigned inside);  // inside: the living players in the room.
+bool OwReznorHit(OwBoss *b, int i);  // From below. True if one was there.
+
 // ---- Game side, ow_boss_game.c.
 struct Ppu;
 // Starts a fight in the given room: a 5 s countdown, then every living player in the lantern room (or already inside)
@@ -116,6 +129,8 @@ bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h);  // Wind
 int OwBossRoomHit(OwBoss *b, int player, int damage, bool bomb);  // In a stock room, whose own code found the hit. The HP taken.
 void OwBossRoomWon(OwBoss *b, int player);   // He is beaten: the key, on this very frame.
 void OwBossRoomOver(OwBoss *b, int player);  // The stock room has ended the level.
+void OwReznorRide(int slot);          // An empty platform carries whoever comes down on it, as a raft does.
+bool OwReznorHole(int sx, int sy);    // This cell of the castle's sheet has fallen out of his bridge.
 bool OwBossQuiet(void);               // A fight is near this zone: no ordinary spawns.
 bool OwBossDrawn(void);
 void OwBossDrawLine(struct Ppu *ppu, uint32_t *line, int y);
@@ -124,6 +139,7 @@ void OwBossTestRoom(int kind, const OwArena *arena);  // SMW_OW_BOSS=1, SMW_OW_A
 const OwArena *OwBossTestArena(void);
 bool OwBossTestSpawn(uint16_t *x, uint16_t *y);
 bool OwBossScript(int script, uint32_t *pad);
+void OwReznorScript(int slot, bool blade, uint32_t *pad);  // Plays the fight: from below only, or with what is in the hand.
 bool OwBossGateTile(int i, int *x, int *y);        // Gate tiles that must be saved open: i = 0.. until false.
 bool OwBossSavedPlace(int player, int *x, int *y);  // A fighter is saved at the lantern: world px of its xpos, ypos.
 

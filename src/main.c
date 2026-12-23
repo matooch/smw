@@ -1195,7 +1195,8 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
 // 200 (ticket 089b), with SMW_OW_FINDFORT=8 SMW_OW_KEYS=0xff SMW_OW_GIVE=6: section I of the castle alone, from its apron to the lantern, out by its
 // door and back in by the one on the apron. 201 is a partner who follows. 202 first loses in the guard post. 203 goes on in the room
 // where a loaded world has the player. 204 (ticket 089c), with SMW_OW_FINDFORT=8.7: section II alone, from room 7 to its lantern.
-// 205 is a partner who follows, 206 goes on where a loaded world has the player. v: wait until the lift's top is at the row. H: wait until the hatch over the column opens. U: up through it, then to the column. K: there, sword in hand.
+// 205 is a partner who follows, 206 goes on where a loaded world has the player. 207 is 204 with the sword
+// against Reznor, 210 is 206 with it. 208 and 209 are 204 and 205, but first lose to him. SMW_OW_LAG=n: they see him n frames late. v: wait until the lift's top is at the row. H: wait until the hatch over the column opens. U: up through it, then to the column. K: there, sword in hand.
 // 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
 static uint32 OwShaftScript(void) {
   static int stage, t, dir = 1;
@@ -1441,14 +1442,14 @@ static uint32 OwFortScript(int script) {
     {'R', 9}, {'w', 97}, {'j', 101}, {'w', 105}, {'w', 99}, {'w', 107}, {'j', 110}, {'w', 113}, {'w', 102}, {'p', 0}, {'t', 4}, {'w', 117},
     {'R', 10}, {'j', 115}, {'j', 114}, {'w', 109}, {'w', 112}, {'j', 114}, {'w', 115}, {'w', 117}, {'w', 115}, {'w', 105}, {'w', 108}, {'j', 110}, {'w', 115}, {'j', 117}, {'j', 115}, {'j', 114},
     {'w', 109}, {'j', 107}, {'w', 98}, {'j', 96}, {'w', 95}, {'p', 0}, {'t', 4}, {'w', 105}, {'j', 103}, {'w', 92},
-    {'R', 11}, {'w', 78}, {'w', 74},
+    {'R', 11}, {'Z', 0}, {'j', 91}, {'w', 88}, {'w', 79}, {'j', 78}, {'j', 77}, {'w', 74},
     {'R', 12}, {'w', 67}, {'p', 0}, {'w', 62}, {'p', 0}, {'w', 61}, {'p', 0}, {'t', 12}, {'w', -2}, {'p', 0}, {'t', 12}, {'R', 12}, {'w', 67}, {'t', 60},
   };
   static const Step machines_partner[] = {
     {'r', 8}, {'w', 49}, {'p', 0}, {'t', 12},
     {'r', 9}, {'X', 65}, {'w', 68}, {'l', 69}, {'j', 70}, {'l', 81}, {'w', 84}, {'X', 85}, {'w', 88}, {'v', 10}, {'j', 90}, {'v', 4}, {'w', 95},
     {'r', 10}, {'w', 97}, {'w', 107}, {'j', 110}, {'w', 113}, {'w', 102}, {'p', 0}, {'t', 4}, {'w', 117},
-    {'r', 11}, {'w', 115}, {'w', 105}, {'j', 103}, {'w', 92}, {'r', 12}, {'w', 78}, {'w', 69}, {'t', 60},
+    {'r', 11}, {'w', 115}, {'w', 105}, {'j', 103}, {'w', 92}, {'Z', 0}, {'j', 91}, {'w', 88}, {'r', 12}, {'w', 79}, {'j', 78}, {'j', 77}, {'w', 69}, {'t', 60},
   };
   static const Step magma_yoshi[] = {
     {'w', 0}, {'t', 24}, {'j', 2}, {'L', 7}, {'w', 2}, {'O', 10}, {'L', 7}, {'t', 60},
@@ -1467,8 +1468,8 @@ static uint32 OwFortScript(int script) {
   bool fast;
   static int row, wet, longest, from_y, rests;
   static bool seen, lost;
-  const Step *steps = script == 205 ? machines_partner : script >= 204 ? machines : script == 201 ? halls_partner : script >= 200 ? halls : script == 184 ? magma_yoshi : script == 151 || script == 156 ? magma_partner : script >= 150 ? magma : script == 130 || script == 135 || script == 136 ? ruin : script == 131 || script == 137 ? ruin_partner : script == 138 ? ruin_big : script == 139 ? ruin_yoshi : script == 132 ? ruin_crush : script == 134 ? ruin_again : script == 110 || script == 114 ? manor : script == 111 || script == 115 ? manor_partner : script == 116 ? manor_ghost : script == 112 ? manor_dark : script == 90 || script == 92 || script == 95 || script == 99 ? tower : script == 91 || script == 96 ? tower_partner : script == 63 || script == 84 ? sunken : script == 64 || script == 85 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
-  unsigned count = script == 205 ? countof(machines_partner) : script >= 204 ? countof(machines) : script == 201 ? countof(halls_partner) : script >= 200 ? countof(halls) : script == 184 ? countof(magma_yoshi) : script == 151 || script == 156 ? countof(magma_partner) : script >= 150 ? countof(magma) : script == 130 || script == 135 || script == 136 ? countof(ruin) : script == 131 || script == 137 ? countof(ruin_partner) : script == 138 ? countof(ruin_big) : script == 139 ? countof(ruin_yoshi) : script == 132 ? countof(ruin_crush) : script == 134 ? countof(ruin_again) : script == 110 || script == 114 ? countof(manor) : script == 111 || script == 115 ? countof(manor_partner) : script == 116 ? countof(manor_ghost) : script == 112 ? countof(manor_dark) : script == 90 || script == 92 || script == 95 || script == 99 ? countof(tower) : script == 91 || script == 96 ? countof(tower_partner) : script == 63 || script == 84 ? countof(sunken) : script == 64 || script == 85 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
+  const Step *steps = script == 205 || script == 209 ? machines_partner : script >= 204 ? machines : script == 201 ? halls_partner : script >= 200 ? halls : script == 184 ? magma_yoshi : script == 151 || script == 156 ? magma_partner : script >= 150 ? magma : script == 130 || script == 135 || script == 136 ? ruin : script == 131 || script == 137 ? ruin_partner : script == 138 ? ruin_big : script == 139 ? ruin_yoshi : script == 132 ? ruin_crush : script == 134 ? ruin_again : script == 110 || script == 114 ? manor : script == 111 || script == 115 ? manor_partner : script == 116 ? manor_ghost : script == 112 ? manor_dark : script == 90 || script == 92 || script == 95 || script == 99 ? tower : script == 91 || script == 96 ? tower_partner : script == 63 || script == 84 ? sunken : script == 64 || script == 85 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
+  unsigned count = script == 205 || script == 209 ? countof(machines_partner) : script >= 204 ? countof(machines) : script == 201 ? countof(halls_partner) : script >= 200 ? countof(halls) : script == 184 ? countof(magma_yoshi) : script == 151 || script == 156 ? countof(magma_partner) : script >= 150 ? countof(magma) : script == 130 || script == 135 || script == 136 ? countof(ruin) : script == 131 || script == 137 ? countof(ruin_partner) : script == 138 ? countof(ruin_big) : script == 139 ? countof(ruin_yoshi) : script == 132 ? countof(ruin_crush) : script == 134 ? countof(ruin_again) : script == 110 || script == 114 ? countof(manor) : script == 111 || script == 115 ? countof(manor_partner) : script == 116 ? countof(manor_ghost) : script == 112 ? countof(manor_dark) : script == 90 || script == 92 || script == 95 || script == 99 ? countof(tower) : script == 91 || script == 96 ? countof(tower_partner) : script == 63 || script == 84 ? countof(sunken) : script == 64 || script == 85 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
   unsigned first = script == 45 ? 0 : script == 43 ? count - 4 : count;  // 40 ends by looking into the boss's room.
   if (script >= 43 && script <= 45)
     count = first + countof(ending);
@@ -1497,7 +1498,7 @@ static uint32 OwFortScript(int script) {
   const OwFortMan *m = &g_ow.forts.man[player < 0 ? 0 : player];
   if (at == count || (!m->fort && !g_ow.arena))
     return 0;
-  if ((script == 203 || script == 206) && !at && !t)
+  if ((script == 203 || script == 206 || script == 210) && !at && !t)
     while (at < count && (steps[at].op != 'R' || steps[at].n != m->room)) at++;
   Step s = at < first ? steps[at] : script == 62 ? again[at - first] : script == 92 ? tower_again[at - first] : script >= 155 ? wendy[at - first] : script >= 114 ? ludwig[at - first] : script >= 84 ? morton[at - first] : script >= 74 ? iggy[at - first] : ending[at - first];
   bool air = *SmwPlayerCtxByte(slot, &player_in_air_flag) != 0, done = false;
@@ -1647,6 +1648,10 @@ static uint32 OwFortScript(int script) {
     from = m->x;
     break;
   }
+  case 'Z':  // Reznor. 208 and 209 first stand still until he has won.
+    pad = 0, done = g_ow.story.minis & kOwMiniReznor;
+    if (!done && (script < 208 || script > 209 || lost)) OwReznorScript(slot, script == 207 || script == 210, &pad);
+    break;
   case 'q': pad = 0, done = over || (use && use->clock % 720 / 10 == s.n); break;
   case 'h':  // Up through a hole, and then to the side.
     if (t < 3) from_y = m->y;
@@ -1700,9 +1705,14 @@ static uint32 OwFortScript(int script) {
     lost = true, at = 1, t = 0;
     return 0;
   }
+  if ((steps == machines || steps == machines_partner) && m->alive && m->room == 7 && s.op == 'Z') {
+    printf("ow fort script f%u lost to Reznor, back at %d,%d\n", g_ow.clock, m->x >> 4, (m->y + 31) >> 4), fflush(stdout);
+    lost = true, at = steps == machines ? 0 : 1, t = 0;
+    return 0;
+  }
   if (steps == halls && done && s.op == 'R' && s.n == 5 && (!use || use->channels & 1))
     at += 5;  // The valve is turned already, or the room finished.
-  if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && t == (script == 135 || script == 157 || script == 184 || script == 202 ? 3000 : 900) && ++stuck)) {
+  if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && s.op != 'Z' && t == (script == 135 || script == 157 || script == 184 || script == 202 ? 3000 : 900) && ++stuck)) {
     printf("ow fort script f%u step %u (%c %d) %s: room %d, %d.%d,%d\n", g_ow.clock, at, s.op, s.n, done ? "done" : "STUCK", m->room, m->x >> 4, m->x & 15, (m->y + 31) >> 4);
     fflush(stdout);
     at++, t = 0, rests = 0, seen = false;

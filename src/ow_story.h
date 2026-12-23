@@ -5,6 +5,7 @@
 #include <stdbool.h>
 
 enum { kOwCastle = 8 };  // Bowser's castle, where a stronghold's number goes: its boss is Larry, his prize the open gate.
+enum { kOwMiniReznor = 1 };  // The bits of OwStory.minis.
 enum { kOwKeyTalkDays = 3, kOwKeyCount = 7, kOwAllKeys = (1 << kOwKeyCount) - 1, kOwAllRewards = (1 << (kOwKeyCount + 2)) - 1 };
 
 // Bit n-1 describes stronghold n. Neither bit = unfound, found only =
