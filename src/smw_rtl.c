@@ -1802,8 +1802,9 @@ static void ArmorInk(ArmorLook *a, int left, int top, const uint8 *gfx, bool lar
 
 // Player p's helm and vest over what is in a->pic.ink. palette: colors 6-15, or NULL for all from the PPU's row.
 static void ArmorDress(ArmorLook *a, int p, const uint16 *palette) {
-  int c = CoopPlayerCharacter(p) ? SmwCharacterOfPlayer(OwZonePlayer(p)) : 0;
+  int c = a->native ? SmwPlayerCharacter() : SmwCharacterOfPlayer(OwZonePlayer(p));  // Alone, the native player is Mario.
   const OwInv *v = &g_ow.inv[p];
+  if (!CoopCharacterOf(c)) c = 0;
   uint32 colors[16];
   for (int i = 0; i < 16; i++) {
     uint32 bgr = palette && i >= 6 ? palette[i - 6] : g_ppu->cgram[0x80 + i];
