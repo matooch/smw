@@ -1,5 +1,6 @@
 // Open-world generated world for the game (ticket 102): generator v2 behind a chunk cache. Pure, integers only.
 #include "ow_world.h"
+#include "ow_well.h"
 #include "ow_village.h"
 
 // The cache only speeds up OwWorldChunk (a pure function), so what it holds never changes an answer; slots are
@@ -26,6 +27,7 @@ void OwWorldForget(void) {
 		g_cache[i].used = 0;
 	g_last = -1;
 	OwOutpostForget();
+	OwWellForget();
 }
 
 uint8_t OwGenTile(uint64_t seed, int x, int y) {

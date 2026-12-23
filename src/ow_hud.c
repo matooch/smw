@@ -575,6 +575,99 @@ static void TradeBox(const Canvas *c, int player, int p, int y, int rows) {
   }
 }
 
+// Original stone ring and floating star, drawn in world pixels. Only the pool
+// and the front lip overlap a small player standing inside the ring.
+static void DrawWells(const Canvas *c) {
+  static const char *const ring[] = {
+    "....########....",
+    "..##hhh##hhh##..",
+    ".#hhsss##ssshh#.",
+    "#hs#~~~~~~~~#sh#",
+    "#s#~~******~~#s#",
+    "#s#~***++***~#s#",
+    "#dh#~~~~~~~~#hd#",
+    "#sshh######hhss#",
+    "#ds#hh####hh#sd#",
+    ".#d#ss#**#ss#d#.",
+    ".#ssdd#**#ddss#.",
+    "..#ddd####ddd#..",
+    "...##########...",
+  };
+  static const char *const star[] = {
+    ".....#.....",
+    "....#*#....",
+    "....#*#....",
+    "...#*+*#...",
+    ".##**+**##.",
+    "#**+++++**#",
+    ".##**+**##.",
+    "...#*+*#...",
+    "....#*#....",
+    "....#*#....",
+    ".....#.....",
+  };
+  if (!OwWorldOn()) return;
+  int camera = (int16)mirror_current_layer1_xpos;
+  int center = g_ow.window_x0 + ((camera + 128) >> 4);
+  int radius = c->width / 32 + 2 + c->zoom_q8 / 4096;
+  for (int col = center - radius; col <= center + radius; col++) {
+    if (!OwWellHere(col)) continue;
+    int x = (col - g_ow.window_x0) * 16 - camera;
+    int y = (OwSurface2(g_ow.seed, col) - g_ow.window_y0) * 16 -
+            (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    bool lit = OwWellAwake(&g_ow.wells, col) || OwVillageWell(g_ow.seed, col) == col;
+    int sy = y - 32 + (lit && (g_ow.clock & 32));
+    if (lit && OwIsNight(g_ow.clock)) {
+      for (int j = -11; j <= 11; j++)
+        for (int i = -11; i <= 11; i++) {
+          int d = i * i + j * j;
+          if (d < 122 && (d < 64 || ((i + j) & 1)))
+            Fill(c, x + 8 + i, sy + 5 + j, 1, 1, d < 42 ? 0xff5fe1ff : 0xff3861bc);
+        }
+    }
+    for (int part = 0; part < 2; part++) {
+      for (int j = 0; j < (part ? 11 : 13); j++) {
+        const char *row = part ? star[j] : ring[j];
+        for (int i = 0; row[i]; i++) {
+          char ch = row[i];
+          if (ch == '.') continue;
+          uint32_t color = ch == '#' ? 0xff201c39 : ch == 'd' ? 0xff464568 :
+                           ch == 's' ? 0xff8182a2 : ch == 'h' ? 0xffdbdcef :
+                           ch == '~' ? (lit ? 0xff1673cf : 0xff2e3453) :
+                           ch == '+' ? (lit ? 0xfffffff1 : 0xff9caac4) :
+                           !lit ? 0xff55638b : part ? 0xffffcb35 : 0xff55faff;
+          Fill(c, x + i + (part ? 3 : 0), (part ? sy : y - 13) + j, 1, 1, color);
+        }
+      }
+    }
+  }
+}
+
+static void WellBox(const Canvas *c, const OwWellMenu *m, int top, int rows) {
+  int list[kWellRows + 1], cursor = m->cursor, first = ListStart(cursor, rows);
+  int n = OwWellList(m->origin, first, list, rows + 1);
+  int shown = IntMax(1, IntMin(n, rows));
+  Fill(c, 12, top, 232, 29 + shown * 16, 0xff10141c);
+  Fill(c, 14, top + 2, kTabW, 11, 0xffffd23f);
+  Text(c, 32, top + 4, "STAR WELLS", 0xff10141c);
+  char line[40];
+  if (n > rows) snprintf(line, sizeof(line), "%d  MORE", cursor + 1);
+  else snprintf(line, sizeof(line), "%d/%d", n ? cursor + 1 : 0, first + n);
+  Text(c, 180, top + 4, line, 0xffa8d8f0);
+  if (!n) Text(c, 22, top + 18, "NO OTHER WELLS AWAKE", 0xffffffff);
+  for (int i = first; i < first + rows && i < first + n; i++) {
+    int y = top + 14 + (i - first) * 16, x = list[i - first], left;
+    bool town = OwVillageSite(g_ow.seed, x, &left) != 0;
+    char name[kOwVillageNameSize];
+    OwVillageName(g_ow.seed, town ? left : x, name);
+    Fill(c, 14, y, 228, 15, i == cursor ? 0xff3a516c : 0xff222936);
+    Text(c, 20, y + 4, name, i == cursor ? 0xffffd23f : 0xffffffff);
+    snprintf(line, sizeof(line), "%d COL %s", abs(x - m->origin), x < m->origin ? "WEST" : "EAST");
+    Text(c, 138, y + 4, line, 0xffa8d8f0);
+  }
+  Text(c, 20, top + 17 + shown * 16, "JUMP TO TRAVEL    SPIN TO CLOSE", 0xffffffff);
+}
+
 // The boxes of the players who talk, trade or have a chest open, from the top down: the top of slot `slot`'s box and the
 // rows each list shows. -1: no box.
 static int BoxTop(int first, int count, int slot, int *rows) {
@@ -584,7 +677,7 @@ static int BoxTop(int first, int count, int slot, int *rows) {
       int player = OwZonePlayer(i);
       if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
       int line = g_ow.dialogue.player[player].line;
-      bool list = g_ow.chests.menu[player].index || OwShopOpen(line);
+      bool list = g_ow.well_menu[player].open || g_ow.chests.menu[player].index || OwShopOpen(line);
       if (!pass) {
         trades += list;
         lines += !list && line;
@@ -621,6 +714,13 @@ int OwHudCell(int x, int y) {
   const OwInv *v = &g_ow.inv[slot];
   const OwTalk *talk = &g_ow.dialogue.player[player];
   const OwChestMenu *m = &g_ow.chests.menu[player];
+  const OwWellMenu *well = &g_ow.well_menu[player];
+  if (well->open) {
+    int wells[kWellRows], cursor = well->cursor, first = ListStart(cursor, rows);
+    int n = OwWellList(well->origin, first, wells, rows);
+    int row = Row(x, y, 14, 228, top + 14, first, rows, first + n);
+    return row < 0 ? 0 : kWellClick + row - cursor;
+  }
   if (m->index || OwShopOpen(talk->line)) {
     int y0 = top + 14;
     if (!m->index && talk->line == kOwUpgrade) {
@@ -734,6 +834,7 @@ static void FortHud(const Canvas *c, int player) {
 
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
+  DrawWells(&world);
   DrawCaps(&world);
   DrawJars(&world);
   DrawBombs(&world);
@@ -807,7 +908,9 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   for (int i = first; i < first + count && i < 4; i++) {
     int player = OwZonePlayer(i), rows, top = BoxTop(first, count, i, &rows);
     if (top < 0) continue;
-    if (g_ow.chests.menu[player].index)
+    if (g_ow.well_menu[player].open)
+      WellBox(&c, &g_ow.well_menu[player], top, rows);
+    else if (g_ow.chests.menu[player].index)
       ChestBox(&c, player, i, top, rows);
     else if (OwShopOpen(g_ow.dialogue.player[player].line))
       TradeBox(&c, player, i, top, rows);

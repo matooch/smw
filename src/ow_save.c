@@ -50,7 +50,8 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     return 0;
   size_t nfolk = 0;
   for (int i = 0; i < kFolkMax; i++) nfolk += d->folks.rec[i].used;
-  size_t n = kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  if (d->wells.count > kWellMax) return 0;
+  size_t n = kWellBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -154,6 +155,9 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p, m->wait, 2), Put(p + 2, m->mining, 2), Put(p + 4, m->armor, 2), Put(p + 6, m->frost, 2);
     p[8] = m->food, p[9] = m->eating;
   }
+  Put(p, d->wells.count, 4), p += 4;
+  for (unsigned i = 0; i < kWellMax; i++, p += 4)
+    Put(p, i < d->wells.count ? (uint32_t)d->wells.x[i] : 0, 4);
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -242,6 +246,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   size_t places = regions;
   if (in[5] >= 22) regions += kFortPlaceBytes;
   if (in[5] >= 23) regions += kFarmBytes;
+  size_t wells = regions;
+  if (in[5] >= 24) regions += kWellBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -461,7 +467,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     }
   }
   if (in[5] >= 23) {
-    const uint8_t *q = in + regions - kFarmBytes;
+    const uint8_t *q = in + wells - kFarmBytes;
     for (int i = 0; i < kFarmMax; i++, q += 16) {
       OwPlot a = {(int32_t)(uint32_t)Get(q, 4), Get(q + 4, 4), Get(q + 8, 4), Get(q + 12, 2), q[14], q[15]};
       if (a.x < kOwGen2MinCx * kOwChunk || a.x >= (kOwGen2MaxCx + 1) * kOwChunk ||
@@ -474,6 +480,12 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       if (m.eating > 40 || (m.eating && !OwFoodHeal(m.food))) return "bad meal";
       out->farm.meals[i] = m;
     }
+  }
+  if (in[5] >= 24) {
+    unsigned nw = Get(in + wells, 4);
+    if (nw > kWellMax) return "bad well count";
+    for (unsigned i = 0; i < nw; i++)
+      if (!OwWellWake(&out->wells, (int32_t)Get(in + wells + 4 + i * 4, 4))) return "bad well";
   }
   if (count && !(out->regions = malloc((size_t)count * sizeof(*out->regions))))
     return "out of memory";

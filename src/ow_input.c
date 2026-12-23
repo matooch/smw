@@ -36,7 +36,7 @@ static int g_players = 1;
 static const struct { SDL_Keycode key; uint32_t bit; } kKeys[] = {
   {SDLK_w, kUp}, {SDLK_s, kDown}, {SDLK_a, kLeft}, {SDLK_d, kRight}, {SDLK_SPACE, kJump},
   {SDLK_LSHIFT, kRun}, {SDLK_RSHIFT, kRun}, {SDLK_r, kSpin}, {SDLK_f, kPadPower},
-  {SDLK_e, kPadInv}, {SDLK_c, kPadCraft}, {SDLK_q, kDrop}, {SDLK_z, kZoom},
+  {SDLK_e, kPadInv}, {SDLK_c, kPadCraft}, {SDLK_q, kDrop}, {SDLK_z, kZoom}, {SDLK_v, kPadPlace},
 };
 
 static const uint32_t kPadBits[kGamepadBtn_Count] = {
@@ -63,6 +63,7 @@ bool OwInputKey(SDL_Keycode key, int mod, bool pressed) {
   if (pressed && (mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
     return false;  // The window and debug keys.
   if (pressed) g_on_pad = false;
+  if (pressed && key == SDLK_v) g_mouse = false;  // Place by proximity without a pointer.
   if (key == SDLK_TAB && g_screen[0]) {
     g_keys.tabs += pressed ? mod & KMOD_SHIFT ? -1 : 1 : 0;
     return true;
@@ -187,7 +188,7 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   int s = LocalSlot(player);
   if (s < 0 || misc_game_mode != 20)
     return all.held & 0xfff;
-  g_screen[local] = g_ow.inv[s].open || g_ow.dialogue.player[player].line || g_ow.chests.menu[player].index;
+  g_screen[local] = g_ow.inv[s].open || g_ow.dialogue.player[player].line || g_ow.chests.menu[player].index || g_ow.well_menu[player].open;
   if (g_screen[local]) {
     pad->cell = all.cell;
     if (g_ow.inv[s].open) {
