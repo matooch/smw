@@ -7,6 +7,7 @@
 #include "ow_enemy.h"
 #include "ow_mode.h"
 #include "ow_arena.h"
+#include "ow_yoshi_game.h"
 #include <string.h>
 
 void (*kUnk_18137[13])(uint8) = {
@@ -814,6 +815,7 @@ void ProcessNormalSprites() {  // 01808c
     player_relative_yposition_during_screen_shake = 0;
   }
   SmwCoopEndNormalSprites();
+  OwYoshiAfter();
 }
 
 uint8 CheckIfNormalSpriteOffScreen(uint8 k) {  // 0180cb

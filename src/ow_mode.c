@@ -368,7 +368,7 @@ void OwBoot(void) {
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
   OwFortBoot();
-  if (script == 168) {
+  if (script == 168 || script == 174) {
     g_ow.spawn_x = OwWellInRegion(g_ow.seed, OwSurfaceRegion(g_ow.seed, 16)) - 1;
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     g_ow.window_y0 = OwStartY0(g_ow.seed, g_ow.spawn_x);
@@ -647,7 +647,7 @@ static void OwReturnBed(int player) {
   }
   int row = floor - g_ow.window_y0;
   player_xpos = player_current_xpos = (x - g_ow.window_x0) * 16;
-  player_ypos = player_current_ypos = row * 16 - 32;
+  player_ypos = player_current_ypos = row * 16 - (player_riding_yoshi_flag ? 48 : 32);
   if (reload || g_ow_zones || !g_simultaneous_coop) {
     mirror_current_layer1_xpos = misc_layer1_pos[0].x = player_xpos > 128 ? player_xpos - 128 : 0;
     mirror_current_layer1_ypos = misc_layer1_pos[0].y = player_ypos > 112 ? player_ypos - 112 : 0;
@@ -684,7 +684,7 @@ void OwReturnHome(int player) {
         OwPassable(OwTileAt(c, row - 1)) && OwPassable(OwTileAt(c, row - 2)))
       best = abs(c - x), col = c;
   player_xpos = player_current_xpos = (col - g_ow.window_x0) * 16;
-  player_ypos = player_current_ypos = row * 16 - 32;
+  player_ypos = player_current_ypos = row * 16 - (player_riding_yoshi_flag ? 48 : 32);
   if (reload || g_ow_zones || !g_simultaneous_coop) {
     mirror_current_layer1_xpos = misc_layer1_pos[0].x = player_xpos > 128 ? player_xpos - 128 : 0;
     mirror_current_layer1_ypos = misc_layer1_pos[0].y = player_ypos > 112 ? player_ypos - 112 : 0;
@@ -730,6 +730,9 @@ void OwRespawn(void) {
   int p = SmwPlayerCtxLoaded();
   if (g_ow.arena && OwArenaFell(p))
     return;
+  if (player_riding_yoshi_flag && sprites_yoshi_slot_index)  // Killed without a hit. His Yoshi stays where he died.
+    spr_table00c2[sprites_yoshi_slot_index - 1] = 0;
+  player_riding_yoshi_flag = 0;
   if (g_ow_zones) OwZoneChangeLives(p, -1);
   OwMineCancel(p);
   int player = OwZonePlayer(p);
@@ -1013,11 +1016,11 @@ static bool WellInput(int p, int player, bool use, int press, int cell, bool con
   // Script 168 skips the long hike to the second sleeping well. Both
   // awakenings and both return trips use the normal controls.
   static int script = -1;
-  if (script < 0) script = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 168;
-  if (script) {
+  if (script < 0) script = getenv("SMW_OW_SCRIPT") ? atoi(getenv("SMW_OW_SCRIPT")) : 0;
+  if (script == 168 || script == 174) {  // 174: on a Yoshi.
     if (g_ow.clock % 100 == 0)
       printf("well f%u p%d column %d awake %u\n", g_ow.clock, player, col, g_ow.wells.count), fflush(stdout);
-    if (!player && g_ow.clock == 220) {
+    if (!player && g_ow.clock == (script == 174 ? 600 : 220)) {
       for (int r = 2; r < 100; r++) {
         int x = OwWellInRegion(g_ow.seed, r);
         if (x != kWellNone) {
@@ -1140,7 +1143,7 @@ static bool ChestInput(int player, int slot, bool open, uint8_t press, uint8_t c
 
 // The villager under the pointer or, without one, beside the loaded player; ahead: pixels further the way they face.
 static const OwNpc *VillagerAt(int p, int ahead) {
-  int x = (int16)player_xpos + 8 + (player_facing_direction & 1 ? ahead : -ahead), feet = (int16)player_ypos + 32, tx, ty;
+  int x = (int16)player_xpos + 8 + (player_facing_direction & 1 ? ahead : -ahead), feet = (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32), tx, ty;
   if (g_ow.acts[p].aimed) {
     if (!OwPlayerTarget(p, &tx, &ty)) return NULL;
     x = tx * 16 + 8, feet = ty * 16 + 16;
@@ -1168,7 +1171,8 @@ void OwPlayerInput(int p) {
   if (blow)
     OwPlayerHurt(blow);
   // Lava bypasses armor and burns twice a second.
-  if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + 28) >> 4) == kOwLava && !timer_player_hurt) {
+  if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + (player_riding_yoshi_flag ? 44 : 28)) >> 4) == kOwLava && !timer_player_hurt) {
+    OwYoshiScorch(OwZonePlayer(p));
     OwPlayerBurnt(2);
     if (timer_player_hurt)
       timer_player_hurt = 30;

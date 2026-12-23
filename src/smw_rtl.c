@@ -566,7 +566,7 @@ static void SmwBubblePlayer(int p, bool keep) {
                      .bubble_x = x * kLocalActorScale, .bubble_feet = feet * kLocalActorScale};
   // The slot is claimed each frame (stray flag = last frame's claim), so either may be the current one.
   uint8 yoshi = CTX8(p, sprites_yoshi_slot_index) ? CTX8(p, sprites_yoshi_slot_index) : CTX8(p, yoshi_stray_yoshi_flag);
-  if (keep && CTX8(p, player_riding_yoshi_flag) && yoshi) {
+  if (keep && !g_ow.active && CTX8(p, player_riding_yoshi_flag) && yoshi) {  // In the open world it waits where it is.
     // Yoshi waits with the rider and comes back with them.
     cp->had_yoshi = true;
     cp->yoshi_color = spr_table15f6[yoshi - 1];

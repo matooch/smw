@@ -287,6 +287,7 @@ static void Merge(int a, int b) {
     SmwPlayerCtxPut(s, img);
     *(uint16 *)SmwPlayerCtxByte(s, &player_xpos) = *(uint16 *)SmwPlayerCtxByte(s, &player_current_xpos) = src->wx[i] - dst->x0 * 16;
     *(uint16 *)SmwPlayerCtxByte(s, &player_ypos) = *(uint16 *)SmwPlayerCtxByte(s, &player_current_ypos) = src->wy[i] - dst->y0 * 16;
+    *SmwPlayerCtxByte(s, &sprites_yoshi_slot_index) = *SmwPlayerCtxByte(s, &yoshi_stray_yoshi_flag) = 0;  // His Yoshi's sprite stayed behind.
     g_ow.coins[s] = coins;
     g_ow.inv[s] = inv, g_ow.hp[s] = hp;
     g_ow.dig_cooldown[s] = cooldown, g_ow.acts[s] = acts;
