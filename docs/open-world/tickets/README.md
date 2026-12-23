@@ -171,7 +171,8 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 086c | [Stronghold 4, Cloud tower: floors 1-7](086c-cloud-tower.md) | 086b | accepted, merged |
 | 086d | [Lemmy moves into the Cloud tower](086d-cloud-tower-end.md) | 086c, 084b | accepted, merged |
 | 087a | [Stronghold 5, Haunted manor: rooms 1-7](087a-haunted-manor.md) | 086d | accepted, merged |
-| 087b | [Ludwig moves into the Haunted manor](087b-haunted-manor-end.md) | 087a, 084f, 169 | Opus running |
+| 087b | [Ludwig moves into the Haunted manor](087b-haunted-manor-end.md) | 087a, 084f, 169 | accepted, merged |
+| 087c | [Stronghold 6, Ruined fortress: rooms 1-6](087c-ruined-fortress.md) | 087b | Opus running |
 | 086 | Strongholds 2-4 (spore keep, sunken fort, cloud tower) | 085 | content — to write |
 | 087 | Strongholds 5-7 (haunted manor, ruined fortress, magma citadel) | 086 | content — to write |
 | 088 | Ghost houses and side strongholds (optional, puzzle-first, rewards) | 083, 084 | content — to write |

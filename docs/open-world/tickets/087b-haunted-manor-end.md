@@ -1,6 +1,6 @@
 # 087b — Ludwig moves into the Haunted manor
 
-Phase: 7 · Depends on: 087a, 084f, 169 · Branch: ow/087b-manor-end (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 087a, 084f, 169 · Branch: ow/087b-manor-end (from ow/int-1222) · Status: accepted, merged · Owner: Opus
 
 Design: [BOSSES.md](../BOSSES.md) (Ludwig), [SCRIPT.md](../SCRIPT.md) (guide, key news, Ludwig), [STRONGHOLDS.md](../STRONGHOLDS.md) 7
 (Stronghold 5), [BALANCE.md](../BALANCE.md) section 6 (ghost lamp). Pattern: [086d](086d-cloud-tower-end.md).
