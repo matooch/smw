@@ -262,6 +262,13 @@ static void DrawFortKey(const Canvas *c, int p) {
     for (int i = 0; i < 12; i++)
       if (art[j][i] != '.')
         Fill(c, x + i, y - 4 + j, 1, 1, art[j][i] == '#' ? 0xff5a3000 : 0xffffd020);
+  int left = OwFortKeyLeft(&g_ow.forts, g_ow.forts.key[OwZonePlayer(p)] - 1);
+  if (left > 0) {  // Ticket 087c: how much of its half minute is left.
+    int wide = IntMin(14, left * 14 / 1800 + 1);
+    Fill(c, x - 2, y - 9, 16, 4, 0xff000000);
+    if (left > 300 || g_ow.clock & 8)
+      Fill(c, x - 1, y - 8, wide, 2, left > 600 ? 0xff40d850 : 0xffff5020);
+  }
 }
 
 static void DrawThrows(const Canvas *c, int p) {

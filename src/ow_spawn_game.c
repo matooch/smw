@@ -108,6 +108,8 @@ bool OwSpawnEnemy(uint8_t id, int x, int y) {
   if (k == 0xff)
     return false;
   SpawnInSlot(k, id, x, y, g_ow.clock);
+  if (id == kOwSprDryBones)
+    spr_property_bits167a[k] |= 4;  // A room's guards stay at their plates while nobody looks.
   return true;
 }
 

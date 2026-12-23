@@ -23,6 +23,8 @@
 #include "smw_rtl.h"
 #include "variables.h"
 
+enum { kCrushDamage = 10 };  // BALANCE 2, a Thwomp's.
+
 static bool Log(void) {
   static int on = -1;
   if (on < 0)
@@ -63,6 +65,22 @@ static bool BodyIn(int f, int sx, int sy) {
   int x = (s->x + sx - g_ow.window_x0) * 16, y = (s->y + sy - g_ow.window_y0) * 16;
   for (int k = 0; k < 12; k++)
     if (spr_current_status[k] >= 8 && OwEnemyBySprite(spr_spriteid[k]) && !OwGhost(spr_spriteid[k]) && abs(GetSprXPos(k) - x) < 14 && abs(GetSprYPos(k) - y) < 16)
+      return true;
+  return false;
+}
+
+// Someone rests on the plate in the sheet cell: a player's feet, or an enemy that is no heap of bones.
+static bool Rests(int f, int sx, int sy) {
+  for (int p = 0; p < Players(); p++) {
+    const OwFortMan *m = &g_ow.forts.man[p];
+    if (m->alive && m->fort == f + 1 && m->x + 13 >= sx * 16 && m->x + 2 < sx * 16 + 16 && abs(m->y + 32 - (sy + 1) * 16) <= 4)
+      return true;
+  }
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
+  int x = (s->x + sx - g_ow.window_x0) * 16, y = (s->y + sy - g_ow.window_y0) * 16;
+  for (int k = 0; k < 12; k++)
+    if (spr_current_status[k] == 8 && OwEnemyBySprite(spr_spriteid[k]) && !(spr_spriteid[k] == kOwSprDryBones && spr_table1534[k]) &&
+        abs(GetSprXPos(k) - x) < 12 && abs(GetSprYPos(k) - y) <= 4)
       return true;
   return false;
 }
@@ -156,6 +174,11 @@ static void HostRoom(OwFortUse *u) {
     }
   }
   OwFortFlow(&g_ow.forts, f, room, BodyIn);
+  if (OwFortWeigh(&g_ow.forts, f, room, Rests)) {
+    io_sound_ch1 = 11;
+    if (Log())
+      printf("ow fort f%u room %d plates, channels %x\n", g_ow.clock, room, u->channels), fflush(stdout);
+  }
   if (u->dirty)
     Sync(u);
 }
@@ -316,7 +339,7 @@ bool OwFortInteract(int slot, uint8_t press) {
     int dx = p->x * 16 - m->x, dy = m->y + 32 - p->y * 16;  // dy: the feet under the part's top.
     // Parts keep their short reach (ticket 083); a pointer also has to be on the part.
     bool two = p->kind == kFortLock || p->kind == kFortGate || p->kind == kFortHatch || p->kind == kFortOrder;
-    if (p->kind == kFortChest && p->c && OwFortUseOf(s, f, m->room)) {  // Wherever it has fallen to.
+    if (p->kind == kFortChest && OwFortFalls(p) && OwFortUseOf(s, f, m->room)) {  // Wherever it has fallen to.
       const uint8_t *at = OwFortUseOf(s, f, m->room)->push[0];
       dx = at[0] * 16 - m->x, dy = m->y + 32 - at[1] * 16;
     }
@@ -353,7 +376,7 @@ bool OwFortInteract(int slot, uint8_t press) {
       return true;
     }
     if (p->kind == kFortChest && p->a == kFortChestKey && OwFortKeyThere(s, f, m->room)) {
-      s->key[player] = f + 1;
+      OwFortTakeKey(s, f, m->room, p, player);
       io_sound_ch1 = 15;
       if (Log())
         printf("ow fort f%u p%d has the key\n", g_ow.clock, player), fflush(stdout);
@@ -453,6 +476,73 @@ void OwFortHaunt(int slot) {
     for (int k = 0, x, y; p->kind == kFortRing && k < kFortRingSize; k++)
       if (OwFortRingBoo(&g_ow.forts, m->fort - 1, m->room, p, k, &x, &y) && abs(x - m->x - 8) < 12 && y > m->y + (m->big ? 2 : 10) && y < m->y + 38)
         OwPlayerHurt(OwContactDamage(0x37));
+  }
+}
+
+static bool Fits(int f, int x, int y, bool low) {
+  for (int row = (y + (low ? 20 : 6)) >> 4; row <= (y + 31) >> 4; row++)
+    if (OwFortCell(&g_ow.forts, f, (x + 2) >> 4, row) || OwFortCell(&g_ow.forts, f, (x + 13) >> 4, row))
+      return false;
+  return true;
+}
+
+// Puts the loaded player beside the crusher whose left edge is given, where there is room: the nearest place, at most three cells off.
+static void Aside(const OwFortMan *m, int left, int y, bool low) {
+  int best = 999;
+  for (int d = 0; d <= 48; d += 2)
+    for (int side = 0; side < 2; side++) {
+      int dx = (side ? left + 30 + d : left - 14 - d) - m->x;
+      if (abs(dx) < abs(best) && Fits(m->fort - 1, m->x + dx, y, low))
+        best = dx;
+    }
+  if (best == 999)
+    return;
+  player_xpos += best, player_ypos += y - m->y;
+  player_xspeed = 0;
+}
+
+// A crusher is solid on all sides. Whoever it catches on the ground gets hurt while it falls, and is put beside it at any time.
+void OwFortCrush(int slot) {
+  const OwFortMan *m = Note(slot);
+  if (!m->alive || !m->fort || !m->room || player_current_state)
+    return;
+  int f = m->fort - 1;
+  const OwFortRoom *r = &OwFortDefAt(f)->room[m->room - 1];
+  for (int i = r->first; i < r->first + r->count; i++) {
+    const OwFortPart *p = &OwFortDefAt(f)->parts[i];
+    if (p->kind != kFortCrusher)
+      continue;
+    bool low = !m->big || player_ducking_flag;
+    int act, left = p->x * 16, bottom = OwFortCrusherAt(&g_ow.forts, f, m->room, p, &act), top = bottom - 32, head = m->y + (low ? 20 : 6), feet = m->y + 32;
+    if (act == kFortCrushFall && bottom == (p->b + 1) * 16 && abs(m->x - left) < 160)
+      io_sound_ch3 = 9;
+    if (m->x + 13 < left || m->x + 2 >= left + 32)
+      continue;
+    if (feet >= top - 2 && feet < top + 8) {  // On its way up it takes nobody into the ceiling.
+      if (!Fits(f, m->x, m->y, low))
+        Aside(m, left, ((head >> 4) + 1) * 16 - (head - m->y), low);
+      continue;
+    }
+    if (head >= bottom || feet < top + 8)
+      continue;
+    int in = m->x + 14 - left, out = left + 32 - m->x - 2, y = bottom - (head - m->y);
+    if (in <= 8 && Fits(f, m->x - in, m->y, low)) {
+      player_xpos -= in;
+      if ((int8)player_xspeed > 0) player_xspeed = 0;
+    } else if (out <= 8 && Fits(f, m->x + out, m->y, low)) {
+      player_xpos += out;
+      if ((int8)player_xspeed < 0) player_xspeed = 0;
+    } else if (Fits(f, m->x, y, low)) {  // Against it from below, or taken down by it.
+      player_ypos += y - m->y;
+      player_yspeed = act == kFortCrushFall ? 64 : 0;
+    } else {
+      if (act == kFortCrushFall)
+        OwPlayerHurt(kCrushDamage);
+      if (Log() && act == kFortCrushFall)
+        printf("ow fort f%u room %d crusher caught p%d at %d,%d\n", g_ow.clock, m->room, OwZonePlayer(slot), m->x, m->y), fflush(stdout);
+      Aside(m, left, m->y, low);
+    }
+    return;
   }
 }
 

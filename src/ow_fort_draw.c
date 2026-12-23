@@ -6,6 +6,8 @@
 // Stronghold 4 (ticket 086c) is of pink and white brick, with clouds behind its windows. Blocks with a note come and go on a beat.
 // Stronghold 5 (ticket 087a) is of boards and purple brick, and so dark that only the outlines of its parts show; the light of a
 // lamp ends where the rules say it ends. Blocks with shut eyes are solid in the dark, those with a flame in the light.
+// Stronghold 6 (ticket 087c) is of worn stone with dead ivy on its ledges. Its crushers have teeth and hang on chains; dust
+// falls and a shadow grows on the floor before one comes down. Brass on the floor sinks under a weight.
 #include "ow_fort_draw.h"
 #include "ow_mode.h"
 #include "ow_level.h"
@@ -17,7 +19,7 @@
 
 enum { kArtNone, kArtSwitch, kArtDoor, kArtLock, kArtBlock, kArtTimed, kArtCrate, kArtChest, kArtLantern, kArtWayOut, kArtPipe, kArtGate,
        kArtCap, kArtStalk, kArtCoin, kArtWall, kArtValve, kArtRoom, kArtBeat, kArtBean,
-       kArtLamp, kArtShy, kArtGhost, kArtHatch, kArtPortrait };
+       kArtLamp, kArtShy, kArtGhost, kArtHatch, kArtPortrait, kArtPlate };
 
 #define RGB(r, g, b) (uint16_t)(0x8000 | (r) | (g) << 5 | (b) << 10)
 
@@ -399,6 +401,119 @@ static uint16_t ManorBackdrop(int x, int y) {
 
 uint16_t OwBooPixel(int x, int y, bool left) { return (unsigned)x < 16 && (unsigned)y < 16 ? Color(kBoo[y][left ? x : 15 - x]) : 0; }
 
+// ---- Stronghold 6.
+
+// Big worn blocks, chipped at the edges, with dead ivy hanging from every ledge.
+static uint16_t RuinPixel(int mask, int x, int y) {
+  int u = x & 15, v = y & 15, row = y >> 4, bx = (x + (row & 1) * 16) & 31;
+  uint32_t h = OwHash3(97, (x + (row & 1) * 16) >> 5, row);
+  if (mask & 1) {
+    int ivy = 2 + (int)(OwHash3(98, x >> 1, row) % 7) * (OwHash3(99, x >> 4, row) % 3 == 0);
+    if (v < ivy)
+      return v == 0 ? RGB(20, 18, 9) : (x + v) % 3 ? RGB(13, 11, 5) : RGB(9, 7, 4);
+    if (v == ivy)
+      return RGB(5, 4, 4);
+    if (v < ivy + 2)
+      return RGB(23, 21, 18);
+  }
+  if ((mask & 4 && !u) || (mask & 8 && u == 15) || (mask & 2 && v == 15))
+    return RGB(4, 3, 4);
+  if ((mask & 4 && u == 1) || (mask & 2 && v == 14))
+    return RGB(21, 19, 17);
+  int k = v == 15 || bx == 31 ? -5 : v == 0 || bx == 0 ? 3 : v > 12 || bx > 28 ? -2 : (int)(h % 3) - 1;
+  if (h >> 4 & 1 && abs(bx - 8 - (int)(h >> 6 & 7) - v / 3 - (v & 2)) < 1 && v > 2 && v < 13)
+    k = -4;  // A crack.
+  return mask ? RGB(16 + k, 14 + k, 13 + k) : RGB(8 + k / 2, 7 + k / 2, 7 + k / 2);
+}
+
+// A dim wall with arches, a red evening behind some of them, chains and torches.
+static uint16_t RuinBackdrop(int x, int y, uint32_t clock) {
+  int px = x & 127, py = y % 160, ax = abs(px * 2 - 127) / 2, ay = py - 58;
+  uint32_t h = OwHash3(100, x >> 7, y / 160);
+  int top = ax < 24 ? -(ax < 8 ? 30 : ax < 14 ? 27 : ax < 19 ? 22 : 14) : 99;
+  if (ay >= top && ay < 60) {
+    if (ay < top + 3 || ax > 20 || ay > 56)
+      return RGB(12, 10, 10);
+    if (h & 1)
+      return (ay & 15) == 15 || ((px + (ay >> 4 & 1) * 8) & 15) == 0 ? RGB(4, 3, 4) : RGB(6, 5, 6);  // Bricked up.
+    if (px % 10 < 2)
+      return RGB(3, 3, 5);
+    return ay < -8 ? RGB(9, 5, 11) : ay < 12 ? RGB(14, 6, 10) : ay < 30 ? RGB(19, 9, 8) : ay - 34 > (int)(OwHash3(101, x >> 3, 0) % 12) ? RGB(5, 3, 6) : RGB(23, 13, 7);
+  }
+  if (px < 4 && py < 70 + (int)(h >> 3 & 31))  // Chains.
+    return y % 6 < 4 ? (px == 1 || px == 2) && y % 6 > 0 && y % 6 < 3 ? RGB(4, 3, 4) : RGB(11, 10, 11) : px == 1 || px == 2 ? RGB(8, 7, 8) : RGB(8, 7, 7);
+  int tx = px - 24, ty = py - 84;
+  if (abs(tx) < 4 && ty >= -8 && ty < 10) {
+    int lick = (int)(clock / 6 + x / 128) & 3;
+    if (ty < 0 && abs(tx) <= (ty + 9) / 3 && ty > -8 + (lick & 1))
+      return ty > -4 && abs(tx) < 2 ? RGB(31, 30, 16) : lick & 2 ? RGB(31, 18, 3) : RGB(29, 14, 2);
+    if (ty >= 0 && abs(tx) < (ty < 3 ? 3 : 2))
+      return ty < 3 ? RGB(15, 13, 12) : RGB(12, 7, 4);
+  }
+  int glow = tx * tx + (ty + 4) * (ty + 4) < 500 ? 3 : tx * tx + (ty + 4) * (ty + 4) < 1100 ? 1 : 0, bx = (x + (y >> 4 & 1) * 16) & 31;
+  int k = (y & 15) == 15 || !bx ? -2 : 0;
+  return RGB(8 + k + glow, 7 + k + glow / 2, 7 + k);
+}
+
+// 32 x 32: an iron block with a face, and teeth below.
+static uint16_t CrusherPixel(int x, int y, bool awake) {
+  int side = x < 16 ? x : 31 - x;
+  if (y >= 26) {
+    int t = x % 8, half = (31 - y) / 2 + 1, d = abs(t * 2 - 7) / 2;
+    return d > half ? 0 : d == half ? RGB(4, 4, 6) : t < 4 ? RGB(28, 28, 29) : RGB(17, 18, 21);
+  }
+  if (!side || !y || y == 25)
+    return RGB(3, 3, 5);
+  if (side < 4 || y < 4 || y > 21) {  // A rim with rivets.
+    if (side == 2 && (y == 2 || y == 23))
+      return RGB(30, 29, 26);
+    return y == 1 || x == 1 ? RGB(25, 25, 27) : y == 24 || x == 30 || side == 3 || y == 3 || y == 22 ? RGB(7, 8, 11) : RGB(16, 17, 20);
+  }
+  int brow = 8 + (side - 6) * -1 / 3 + (awake ? 2 : 0);
+  if (side >= 7 && side <= 12 && y >= 9 && y <= 14) {
+    if (y <= brow + (side > 9))
+      return RGB(4, 3, 5);
+    return awake ? (side > 9 && y > 11 ? RGB(31, 28, 9) : RGB(30, 9, 3)) : y == 12 ? RGB(4, 3, 5) : RGB(11, 10, 12);
+  }
+  if (y >= 17 && y <= 19 && side >= 7)
+    return y == 18 && x % 4 ? RGB(24, 23, 21) : RGB(4, 3, 5);
+  return x + y < 24 ? RGB(15, 13, 14) : x + y > 42 ? RGB(9, 8, 10) : RGB(12, 11, 12);
+}
+
+// What there is to see of a crusher in its column and beside its foot, or 0. x, y: from its left and top edge.
+static uint16_t PressPixel(OwFortLook look, int x, int y, uint32_t clock) {
+  int act = look.press - 1, floor = look.floor, v = y & 15, u = x & 15, fx = u - look.lift_x;
+  if (act == kFortCrushWarn)
+    fx += clock & 2 ? 1 : -1;
+  int fy = v - look.lift_y, side = fx < 0 ? -1 - fx : fx - 32;
+  if ((unsigned)fx < 32 && (unsigned)fy < 32) {
+    uint16_t c = CrusherPixel(fx, fy, act != kFortCrushUp);
+    if (c)
+      return c;
+  }
+  if (fy < 0 && (fx == 7 || fx == 8 || fx == 23 || fx == 24))  // Its chains.
+    return (fy & 3) == 3 ? RGB(6, 6, 8) : RGB(18, 18, 20);
+  int up = floor - v;  // 1: the lowest row over the floor.
+  if (act == kFortCrushDown && up > 0 && up < 9 && look.lift_y + 32 >= floor && side >= 0 && side < 14) {
+    uint32_t h = OwHash3(102, (fx + 64) >> 2, up >> 1);
+    return (h + clock / 4) % 5 < 2 ? RGB(22, 20, 17) : 0;
+  }
+  if (act == kFortCrushWarn && fy >= 30 && (unsigned)fx < 32 && ((y - (int)clock * 2) & 15) == (int)(OwHash3(103, x, 0) & 15) && x % 3 == 0)
+    return RGB(23, 21, 18);
+  if ((act == kFortCrushWarn || act == kFortCrushFall) && (up == 1 || up == 2) && (unsigned)fx < 32 && ((fx + v) & 1 || act == kFortCrushFall))
+    return RGB(2, 1, 3);
+  return 0;
+}
+
+static uint16_t PlatePixel(int x, int y, bool down) {  // Brass, in a frame of stone.
+  int top = down ? 14 : 11;
+  if (y == 15 || ((x == 0 || x == 15) && y > 12))
+    return RGB(4, 4, 6);
+  if (y < top || x < 1 || x > 14)
+    return 0;
+  return y == top ? (down ? RGB(12, 26, 12) : RGB(31, 27, 12)) : y == top + 1 && !down ? RGB(24, 16, 4) : down ? RGB(5, 15, 7) : RGB(15, 9, 3);
+}
+
 static uint16_t BeanPixel(int part, int x, int y) {
   int u = x & 15, v = y & 15;
   if (part == 1) {  // The stem winds, with a lighter side.
@@ -423,6 +538,8 @@ uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
     return Water(look, x, y, clock, SunkenBackdrop(x, y));
   if (look.number == 5)
     return Bright(look, x, y) ? ManorBackdrop(x, y) : Dim(ManorBackdrop(x, y));
+  if (look.number == 6)
+    return RuinBackdrop(x, y, clock);
   if (look.number != 2)
     return OwPocketBackdrop(kBiomeIdCastleRuins, x, y);
   // Spores rise and sway.
@@ -495,9 +612,13 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   if (number > 2)
     look->art = kArtRoom;  // Also where nothing is: the water, the clouds and the lifts are drawn here.
   look->lift_y = kFortDry;
-  for (int i = 0; number == 4 && room > 0 && i < OwFortDefAt(f)->room[room - 1].count; i++) {
+  for (int i = 0; (number == 4 || number == 6) && room > 0 && i < OwFortDefAt(f)->room[room - 1].count; i++) {
     const OwFortPart *lift = &OwFortDefAt(f)->parts[OwFortDefAt(f)->room[room - 1].first + i];
     int left, top;
+    if (lift->kind == kFortCrusher && sx >= lift->x - 1 && sx <= lift->x + 2 && sy >= lift->y - 1 && sy <= lift->b) {
+      int act, bottom = OwFortCrusherAt(s, f, room, lift, &act);
+      look->lift_x = (lift->x - sx) * 16, look->lift_y = bottom - 32 - sy * 16, look->press = act + 1, look->floor = (lift->b + 1 - sy) * 16;
+    }
     if (lift->kind != kFortLift)
       continue;
     OwFortLiftAt(s, f, room, lift, &left, &top);
@@ -580,6 +701,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   case kFortExit: look->art = kArtWayOut, look->state = 0; break;
   case kFortPipe: look->art = kArtPipe; break;
   case kFortGate: look->art = kArtGate; break;
+  case kFortPlate: look->art = kArtPlate, look->state = OwFortOn(s, f, room, p->channel); break;
   case kFortCap:
     look->art = kArtCap, look->row = p->a, look->state = OwFortCapAwake(s, f, room, p);
     for (int i = 0; i < 4 && look->state == 1; i++) {  // Pressed down under the feet that touch it.
@@ -662,10 +784,11 @@ static uint16_t Shape(OwFortLook look, int x, int y, uint32_t clock) {
     c = kPortrait[v][u];
     c = c == 'e' ? (look.row && look.state ? 'R' : 'k') : c == 'Q' ? (look.row ? 'W' : 'Y') : c == 'q' ? (look.row ? 'S' : 'y') : c;
     break;
+  case kArtPlate: return PlatePixel(u, v, look.state);
   case kArtCap: return OwCapPixel(look.row * 16 + u, v, look.state, look.state == 3 ? 3 : 0);
   case kArtStalk: return StalkPixel(look.state == 1 ? u - 16 : u, y);
   case kArtCoin: return CoinPixel(u, v, clock);
-  case kArtWall: return look.number == 5 ? (Bright(look, x, y) ? ManorPixel(look.state, x, y) : Dim(ManorPixel(look.state, x, y))) : look.number == 4 ? CloudBrickPixel(look.state, x, y) : look.number == 3 ? CrystalPixel(look.state, x, y) : WallPixel(look.state, x, y);
+  case kArtWall: return look.number == 6 ? RuinPixel(look.state, x, y) : look.number == 5 ? (Bright(look, x, y) ? ManorPixel(look.state, x, y) : Dim(ManorPixel(look.state, x, y))) : look.number == 4 ? CloudBrickPixel(look.state, x, y) : look.number == 3 ? CrystalPixel(look.state, x, y) : WallPixel(look.state, x, y);
   }
   return Color(c);
 }
@@ -679,6 +802,10 @@ uint16_t OwFortPixel(OwFortLook look, int x, int y, uint32_t clock) {
     int lx = (x & 15) - look.lift_x, ly = (y & 15) - look.lift_y;
     uint16_t cloud = (unsigned)lx < 48 && (unsigned)ly < 16 ? LiftPixel(lx, ly) : 0;
     c = cloud ? cloud : c;
+  }
+  if (look.press) {
+    uint16_t press = PressPixel(look, x, y, clock);
+    c = press ? press : c;
   }
   if (!c && look.crate && v < 0 && v >= -16)
     c = Color(kCrate[v + 16][x & 15]);
