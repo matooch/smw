@@ -162,18 +162,23 @@ bool OwSetTile(int x, int y, uint16_t map16) {
 
 // Every living player's body (bubbled, absent and dying players are skipped), not only the placer's: the others' positions sit in their saved contexts.
 // A foot or a hand over the tile beside the player is moved back into their own, which always has room for them.
-static void StepClear(int tx) {
-  int col = ((int16)player_xpos + 8) >> 4, x = (int16)player_xpos;
-  if (tx == col + 1 && x + 13 >= tx * 16) player_xpos = tx * 16 - 14;
-  if (tx == col - 1 && x + 2 < tx * 16 + 16) player_xpos = tx * 16 + 14;
+static int StepClear(int x, int tx) {
+  int col = (x + 8) >> 4;
+  if (tx == col + 1 && x + 13 >= tx * 16) return tx * 16 - 14;
+  if (tx == col - 1 && x + 2 < tx * 16 + 16) return tx * 16 + 14;
+  return x;
 }
 
-static bool BodyInTile(int tx, int ty) {
-  for (int p = 0; p < (g_simultaneous_coop ? g_simultaneous_players : 1); p++)
-    if (SmwCoopPlayerAlive(p) && *SmwPlayerCtxByte(p, &player_current_state) != 9 &&
-        OwBodyOverlapsTile(*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), *(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + (*SmwPlayerCtxByte(p, &player_riding_yoshi_flag) ? 16 : 0),
-                           *SmwPlayerCtxByte(p, &player_current_power_up) || *SmwPlayerCtxByte(p, &player_riding_yoshi_flag), tx, ty))
+static bool BodyInTile(int tx, int ty, int stepping) {
+  for (int p = 0; p < (g_simultaneous_coop ? g_simultaneous_players : 1); p++) {
+    if (!SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9) continue;
+    int x = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos);
+    int y = *(uint16 *)SmwPlayerCtxByte(p, &player_ypos);
+    bool riding = *SmwPlayerCtxByte(p, &player_riding_yoshi_flag);
+    if (p == stepping) x = StepClear(x, tx);
+    if (OwBodyOverlapsTile(x, y + (riding ? 16 : 0), *SmwPlayerCtxByte(p, &player_current_power_up) || riding, tx, ty))
       return true;
+  }
   return false;
 }
 
@@ -205,8 +210,10 @@ static bool BlockSupport(int x, int y) {
   return AimSolid(o) && !OwTorchAt(g_ow.window_x0 + x, y);
 }
 
-// It is too wide to find a bare spot for in a meadow.
-static bool PipeOverPlant(int item, int o) { return item == kOwItemPipe && OwFoliage(AimedTile(o)); }
+// Small plants in a meadow yield to the foundation.
+static bool PlaceOverPlant(int item, int o) {
+  return OwFoliage(AimedTile(o)) && (item == kOwItemPipe || OwStationOf(item));
+}
 
 int OwPipeSpot(int tx, int ty) {
   for (int left = tx; left >= tx - 1; left--) {
@@ -219,7 +226,7 @@ int OwPipeSpot(int tx, int ty) {
         else if (y == ty + 1)
           fits = AimSolid(o) && (!OwPassable(AimedTile(o)) || OwOneWay(AimedTile(o))) && AimedTile(o) != kMatPipe;
         else
-          fits = o >= 0 && (!AimSolid(o) || PipeOverPlant(kOwItemPipe, o)) && !BodyInTile(x, y) && !OwIsNoBuild(g_ow.window_x0 + x, g_ow.window_y0 + y) &&
+          fits = o >= 0 && (!AimSolid(o) || PlaceOverPlant(kOwItemPipe, o)) && !BodyInTile(x, y, -1) && !OwIsNoBuild(g_ow.window_x0 + x, g_ow.window_y0 + y) &&
                  !OwPlotAt(&g_ow.farm, g_ow.window_x0 + x, g_ow.window_y0 + y + 1);
       }
     if (fits) return left;
@@ -303,7 +310,7 @@ static bool Trowel(int p) {
   uint8_t item = OwInvSelectedItem(v);
   bool has = false;
   for (int i = 0; i < kOwHotbar; i++) has |= v->item[i] == kOwItemTrowel && v->count[i];
-  return has && OwItemIsBlock(item) && item != kOwItemTorch && item != kOwItemPipe && item != kOwChest && item != kMatBanner;
+  return has && OwItemIsBlock(item) && !OwStationOf(item) && item != kOwItemTorch && item != kOwItemPipe && item != kOwChest && item != kMatBanner;
 }
 
 bool OwPlayerTarget(int p, int *tx, int *ty) {
@@ -433,6 +440,14 @@ static void OwMineContinue(int player, int tx, int ty) {
   }
 }
 
+// Preview the same sidestep as placement without moving anyone.
+bool OwStationFits(int slot, int x, int y) {
+  int o = AimTile(x, y);
+  return o >= 0 && (!AimSolid(o) || OwFoliage(AimedTile(o))) &&
+         !OwPlotAt(&g_ow.farm, g_ow.window_x0 + x, g_ow.window_y0 + y + 1) &&
+         !BodyInTile(x, y, g_ow.acts[slot].aimed == kOwAimStepped ? slot : -1);
+}
+
 bool OwPlaceTarget(int p, int *tx, int *ty) {
   if (!OwPlayerTarget(p, tx, ty))
     return false;
@@ -444,7 +459,7 @@ bool OwPlaceTarget(int p, int *tx, int *ty) {
     if (!AimSolid(AimTile(*tx, *ty)) && !OwPlaceSupported(*tx, *ty, item) && !(*SmwPlayerCtxByte(p, &io_controller_hold1) & 12) &&
         AimTile(*tx, *ty + 1) >= 0 && !AimSolid(AimTile(*tx, *ty + 1)) && OwPlaceSupported(*tx, *ty + 1, item))
       ++*ty;
-  } else if (a->aimed == kOwAimPointer && AimSolid(AimTile(*tx, *ty)) && (a->press & kOwActPlace) && !PipeOverPlant(item, AimTile(*tx, *ty))) {  // On a block: against its near side.
+  } else if (a->aimed == kOwAimPointer && AimSolid(AimTile(*tx, *ty)) && (a->press & kOwActPlace) && !PlaceOverPlant(item, AimTile(*tx, *ty))) {  // On a block: against its near side.
     int px = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8, py = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 24;
     int dx = *tx * 16 + 8 - px, dy = *ty * 16 + 8 - py, n = IntMax(abs(dx), abs(dy));
     int x = px >> 4, y = py >> 4;
@@ -463,9 +478,12 @@ bool OwPlaceTarget(int p, int *tx, int *ty) {
 // table, as at the window edges, counts as not solid), so no block floats in mid-air.
 static void OwPlace(int player, int tx, int ty) {
   int o = AimTile(tx, ty);
-  if (o < 0 || g_ow.dig_cooldown[player] || !OwEditAllowed(player, tx, ty))
-    return;
+  if (o < 0 || g_ow.dig_cooldown[player]) return;
   OwInv *inv = &g_ow.inv[player];
+  if (!OwEditAllowed(player, tx, ty)) {
+    if ((g_ow.acts[player].press & kOwActPlace) && OwItemIsBlock(OwInvSelectedItem(inv))) io_sound_ch3 = 42;
+    return;
+  }
   if (OwItemWall(OwInvSelectedItem(inv))) {
     if (!OwWallFits(player, tx, ty)) return;
     OwWallSet(&g_ow.edits, g_ow.window_x0 + tx, g_ow.window_y0 + ty, OwInvSelectedItem(inv));
@@ -475,11 +493,12 @@ static void OwPlace(int player, int tx, int ty) {
     g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
     return;
   }
-  if ((AimSolid(o) && !PipeOverPlant(OwInvSelectedItem(inv), o)) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029).
+  if ((AimSolid(o) && !PlaceOverPlant(OwInvSelectedItem(inv), o)) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029).
     return;
   if (OwPlotAt(&g_ow.farm, g_ow.window_x0 + tx, g_ow.window_y0 + ty + 1)) return;
   if (OwInvSelectedItem(inv) == kOwItemTorch ? OwMaskHas(&g_ow.no_build, g_ow.window_x0 + tx, g_ow.window_y0 + ty)
                                               : OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty)) {
+    if (g_ow.acts[player].press & kOwActPlace) io_sound_ch3 = 42;
     if (OwMineLog() || getenv("SMW_OW_TRACE"))
       printf("ow place refused (no-build) at %d,%d\n", g_ow.window_x0 + tx, g_ow.window_y0 + ty);
     return;
@@ -489,12 +508,14 @@ static void OwPlace(int player, int tx, int ty) {
       printf("ow place refused (no neighbour) p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
     return;
   }
-  if (g_ow.acts[player].aimed == kOwAimStepped) StepClear(tx);
-  if (OwInvSelectedItem(inv) != kOwItemTorch && OwInvSelectedItem(inv) != kMatRope && BodyInTile(tx, ty)) {
+  bool step = g_ow.acts[player].aimed == kOwAimStepped;
+  if (OwInvSelectedItem(inv) != kOwItemTorch && OwInvSelectedItem(inv) != kMatRope && BodyInTile(tx, ty, step ? player : -1)) {
+    if ((g_ow.acts[player].press & kOwActPlace) && OwStationOf(OwInvSelectedItem(inv))) io_sound_ch3 = 42;
     if (getenv("SMW_OW_TRACE"))
       printf("ow place blocked p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
     return;
   }
+  if (step) player_xpos = StepClear((int16)player_xpos, tx);
   if (getenv("SMW_OW_TRACE"))
     printf("ow place p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
   if (OwInvSelectedItem(inv) == kOwItemPipe) {
@@ -853,9 +874,9 @@ bool OwDoorToggle(int tx, int ty) {
   int tile = OwTileAt(g_ow.window_x0 + tx, ty), top, bottom;
   if (!OwDoor(tile)) return false;
   DoorEnds(tx, ty, &top, &bottom);
-  if (tile == kMatDoor) StepClear(tx);
+  if (tile == kMatDoor) player_xpos = StepClear((int16)player_xpos, tx);
   for (int y = top; y <= bottom && tile == kMatDoor; y++)
-    if (BodyInTile(tx, y)) return io_sound_ch3 = 42, true;
+    if (BodyInTile(tx, y, -1)) return io_sound_ch3 = 42, true;
   for (int y = top; y <= bottom; y++) OwApplyTile(tx, y, OwTileToMap16(tile == kMatDoor ? kMatDoorShut : kMatDoor));
   io_sound_ch3 = 15;
   if (OwMineLog()) printf("ow door f%u %s at %d,%d\n", g_ow.clock, tile == kMatDoor ? "shut" : "open", g_ow.window_x0 + tx, g_ow.window_y0 + bottom), fflush(stdout);
@@ -906,6 +927,8 @@ void OwPlayerEdit(int player) {
   int tx, ty;
   if (!OwPlayerTarget(player, &tx, &ty))
     tx = ty = -1;  // Not a tile: nothing below acts on it, and a running mine stops.
+  OwInv *inv = &g_ow.inv[player];
+  int hand = inv->hand;
   if (g_ow.bombs[player].pending)
     PlaceBomb(player, tx, ty);
   if (OwItem(swing->item)->tool.kind == kToolMelee) {
@@ -926,14 +949,19 @@ void OwPlayerEdit(int player) {
     OwMineContinue(player, tx, ty);
   else if ((press || ((a->held & kOwActBreak) && !g_ow.dig_cooldown[player])) && !TakeWall(player, tx, ty))  // Held: on to the next block, after a gap.
     OwMineStart(player, tx, ty);
-  bool site = OwSitePick(player, tx, ty) >= 0;
-  if ((a->press & kOwActPlace) && !g_ow.inv[player].open && !site)
+  int site = OwSitePick(player, tx, ty);
+  if ((a->press & kOwActPlace) && !inv->open && site < 0 && hand == inv->hand)
     FarmAction(player, tx, ty);
-  if (site && (a->held & kOwActPlace) && !g_ow.inv[player].open) {  // The right block, whatever is in hand.
-    uint8_t was = g_ow.inv[player].selected;
-    g_ow.inv[player].selected = OwSitePick(player, tx, ty);
+  if (hand != inv->hand) {  // The last food or bomb already took this press.
+    g_ow.acts[player].used |= kOwActPlace;
+    return;
+  }
+  if (site >= 0 && (a->held & kOwActPlace) && !inv->open) {
+    int belt = inv->selected;
+    OwInvSelect(inv, site);
     OwPlace(player, tx, ty);
-    g_ow.inv[player].selected = was;
+    inv->selected = belt;
+    inv->hand = hand && inv->count[hand] ? hand : 0;
   } else if ((a->press & kOwActPlace) && OwInvSelectedItem(&g_ow.inv[player]) == kOwItemBounceCap)
     PlaceCap(player, tx, ty);
   else if ((a->press & kOwActPlace) && OwInvSelectedItem(&g_ow.inv[player]) == kOwItemCloudJar)
@@ -946,8 +974,11 @@ void OwPlayerEdit(int player) {
     for (int i = 0; i < row; i++) {
       if (row > 1) g_ow.dig_cooldown[player] = 0;
       OwPlace(player, tx + i * dx, ty + i * dy);
+      if (hand != inv->hand) break;
     }
   }
+  // Holding the trigger past the last bag item must not spend the belt stack.
+  if (hand && !inv->hand) g_ow.acts[player].used |= kOwActPlace;
 }
 
 // Ticket 037: a hit cancels the mining of the hit player (loaded context, as in OwPlayerHurt).

@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+bool OwStationFits(int slot, int x, int y);
 bool OwPlaceSupported(int x, int y, uint8_t item);
 int OwPipeSpot(int tx, int ty);  // The left column of a travel pipe with its foot at this cell, or -1: no room.
 bool OwEditAllowed(int slot, int tx, int ty);

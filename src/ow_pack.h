@@ -19,6 +19,7 @@ enum {
   kPackRows = 6
 };
 
+void OwPackHold(OwInv *v, const OwPack *p);
 void OwPackCancel(OwPack *p);
 void OwPackPick(OwInv *v, OwPack *p);
 void OwPackSplit(OwInv *v, OwPack *p, int command);

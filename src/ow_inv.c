@@ -30,14 +30,21 @@ bool OwInvAdd(OwInv *v, uint8_t item) {
   return false;
 }
 
-uint8_t OwInvSelectedItem(const OwInv *v) { return v->item[v->selected]; }
+void OwInvSelect(OwInv *v, int slot) {
+  if (slot < kOwHotbar) v->selected = slot;
+  v->hand = slot >= kOwHotbar ? slot : 0;
+}
+
+uint8_t OwInvSelectedItem(const OwInv *v) { return v->item[OwHandSlot(v)]; }
 
 bool OwInvTakeSelected(OwInv *v) {
-  int s = v->selected;
+  int s = OwHandSlot(v);
   if (!v->item[s] || OwItem(v->item[s])->kind == kKindKey)
     return false;
-  if (--v->count[s] == 0)
+  if (--v->count[s] == 0) {
     v->item[s] = 0;
+    v->hand = 0;
+  }
   return true;
 }
 
@@ -123,14 +130,22 @@ void OwInvRecipeMove(OwInv *v, int dy) {
   v->rcursor = list[row];
 }
 
-void OwInvCraftPick(OwInv *v, uint8_t stations) {
-  if (v->rcursor < kOwRecipeCount && OwRecipeVisible(kOwRecipes[v->rcursor].out))
-    OwCraft(v, &kOwRecipes[v->rcursor], stations);
+bool OwInvCraftPick(OwInv *v, uint8_t stations) {
+  return v->rcursor < kOwRecipeCount && OwRecipeVisible(kOwRecipes[v->rcursor].out) &&
+         OwCraft(v, &kOwRecipes[v->rcursor], stations);
 }
 
 int OwPackItem(const OwInv *v, int cell) {
   const uint8_t gear[] = {v->equip, v->helm, v->vest, v->acc[0], v->acc[1]};
   return cell < kOwSlots ? v->item[cell] : gear[cell - kOwSlots];
+}
+
+// Picking a stack only records an intent. Closing keeps the actual stack in place.
+void OwPackHold(OwInv *v, const OwPack *p) {
+  int slot = p->amount ? p->source : v->cursor;
+  if (slot >= kOwSlots || !v->item[slot] || OwItem(v->item[slot])->kind == kKindKey) return;
+  if (p->amount && (v->item[slot] != p->item || v->count[slot] != p->count)) return;
+  OwInvSelect(v, slot);
 }
 
 void OwPackCancel(OwPack *p) {
@@ -180,6 +195,7 @@ void OwPackPick(OwInv *v, OwPack *p) {
   }
   if (!next.hcount) {
     next.cursor = dst;
+    if (v->hand && next.item[v->hand] != v->item[v->hand]) next.hand = 0;
     *v = next;
   }
 }
@@ -214,7 +230,10 @@ void OwPackQuick(OwInv *v, OwPack *p) {
       v->item[i] = v->item[src];
       v->count[i] += n;
       v->count[src] -= n;
-      if (!v->count[src]) v->item[src] = 0;
+      if (!v->count[src]) {
+        v->item[src] = 0;
+        if (v->hand == src) v->hand = 0;
+      }
     }
 }
 

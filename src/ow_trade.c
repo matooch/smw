@@ -213,6 +213,7 @@ void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx
         OwInvRemove(v, u.bar, kOwUpgradeBars);
         *coins -= u.price;
         v->item[u.slot] = u.result;
+        v->hand = 0;
         talk->cursor = OwListMove(talk->cursor, 0, OwUpgrades(v, list));
       }
     }
@@ -242,6 +243,7 @@ void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx
       d->purse[d->used++] = (struct OwPurse){.npc = talk->npc, .left = market.left};
     d->purse[i].spent[market.player] += price;
     *coins += price;
+    v->hand = 0;
     if (!--v->count[slot]) {
       v->item[slot] = 0;
       talk->cursor = OwListMove(talk->cursor, 0, n - 1);
@@ -249,7 +251,9 @@ void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx
   } else {
     uint8_t item = o.stock[talk->cursor];
     uint32_t price = OwPrice(item, false, off);
-    if (price && *coins >= price && OwInvAdd(v, item))
+    if (price && *coins >= price && OwInvAdd(v, item)) {
       *coins -= price;
+      v->hand = 0;
+    }
   }
 }

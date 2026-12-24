@@ -73,7 +73,10 @@ void OwChestMove(OwChest *c, OwInv *v, uint32_t *coins, int side, int row) {
         *n -= moved;
       }
   }
-  if (!*n) *id = 0;
+  if (!*n) {
+    *id = 0;
+    if (side && v->hand == row) v->hand = 0;
+  }
 }
 
 void OwChestMine(OwChests *s, OwInv *v, uint32_t *coins, uint64_t seed, int x, int y) {

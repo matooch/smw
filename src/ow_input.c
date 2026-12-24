@@ -54,8 +54,15 @@ void OwInputExtent(OwPad *pad) {
 static bool g_on_pad;       // Player 1 used a controller last: prompts name its buttons.
 static bool g_screen[kMaxLocalPlayers];  // Local player has a screen open, as of the last frame.
 
+// Send the highlighted pack cell on close. Hover itself is local and never read by simulation.
+static void PackFocus(void) {
+  int cell = OwInputHover();
+  if (g_pack[0] && !g_map[0] && !crafting && cell && cell <= kOwSlots) g_keys.cell = cell;
+}
+
 bool OwInputBack(void) {
   if (!g_screen[0]) return false;
+  PackFocus();
   g_keys.tap |= kSpin;
   return true;
 }
@@ -93,6 +100,7 @@ static void Press(Device *d, uint32_t bit, bool pressed) {
 bool OwInputKey(SDL_Keycode key, int mod, bool pressed) {
   if (pressed && (mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
     return false;  // The window and debug keys.
+  if (pressed && (key == SDLK_e || key == SDLK_r)) PackFocus();
   if (pressed) g_on_pad = false, hover = 0;
   if (g_pack[0] && (key == SDLK_PAGEUP || key == SDLK_PAGEDOWN || key == SDLK_x || key == SDLK_RETURN)) {
     if (pressed) g_keys.cell = key == SDLK_x ? kPackSplit : key == SDLK_RETURN ? kPackMove :

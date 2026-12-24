@@ -4,7 +4,7 @@
 #include <stdbool.h>
 
 // World tile rectangles, top left first. Never stored in the world.
-enum { kUseNone, kUseDoor, kUseChest, kUseBed, kUseBanner, kUsePipe, kUseWell,
+enum { kUseNone, kUseDoor, kUseStation, kUseChest, kUseBed, kUseBanner, kUsePipe, kUseWell,
        kUsePlan, kUseYoshi, kUseNest, kUseFort, kUseTravel, kUseReturn, kUseTalk };
 typedef struct {
   int kind, x, y, w, h, index;

@@ -15,11 +15,16 @@ const char *OwStationName(uint8_t station) {
 
 uint8_t OwStationBlock(uint8_t station) { return kStationBlocks[station]; }
 
-uint8_t OwStationOf(uint8_t tile) {
+uint8_t OwStationIndex(uint8_t tile) {
   if (tile == kMatVillageBench) tile = kMatBench;
   for (unsigned i = 1; i < sizeof(kStationBlocks); i++)
-    if (tile == kStationBlocks[i]) return 1u << i;
+    if (tile == kStationBlocks[i]) return i;
   return 0;
+}
+
+uint8_t OwStationOf(uint8_t tile) {
+  int station = OwStationIndex(tile);
+  return station ? 1u << station : 0;
 }
 
 uint8_t OwStationsNear(int x, int y, uint8_t (*tile)(int, int)) {
@@ -196,6 +201,7 @@ bool OwCraft(OwInv *v, const OwRecipe *r, uint8_t stations) {
     return false;
   if (!OwRoomFor(v, r->out, r->out_count))  // Room first: the inputs stay until the output fits.
     return false;
+  v->hand = 0;
   for (int i = 0; i < 3 && r->in[i]; i++)
     OwInvRemove(v, r->in[i], r->in_count[i]);
   for (uint8_t n = 0; n < r->out_count; n++)  // Room was checked, so every block lands.

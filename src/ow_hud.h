@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 struct OwInv;
+void OwHudCraft(int player, int recipe);
 void OwHudLoss(int player, uint32_t coins, const struct OwInv *before, const struct OwInv *after);
 void OwHudReset(void);
 void OwMapDraw(uint8_t *pixels, int pitch, int width, int scale, int local, int players);

@@ -26,17 +26,19 @@ static OwSatchel *NewBag(OwSatchels *s, int player, int x, int y, uint32_t now, 
 }
 
 int OwDrop(OwSatchels *s, OwInv *v, int player, int x, int y, uint32_t now, bool stack) {
-  int slot = v->selected, n = v->count[slot];
+  int slot = OwHandSlot(v), n = v->count[slot];
   uint8_t item = v->item[slot];
   if (!n || !OwInvTakeSelected(v)) return 0;
   OwSatchel *b = NewBag(s, player, x, y, now, false);
   b->item[0] = item;
   b->count[0] = stack ? n : 1;
   if (stack) v->item[slot] = v->count[slot] = 0;
+  v->hand = 0;
   return b->count[0];
 }
 
 uint32_t OwDeathLoss(OwSatchels *s, OwInv *v, int player, int x, int y, uint32_t now, int keys, uint32_t coins) {
+  v->hand = 0;
   if (s->difficulty == kDeathEasy || (keys < 2 && s->difficulty != kDeathHard))
     return coins / 10;
   OwSatchel *b = NULL;

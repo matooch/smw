@@ -15,6 +15,7 @@ enum { kStationNone = 0, kStationBench = 1, kStationFurnace = 2, kStationAnvil, 
 uint8_t OwStationsNear(int x, int y, uint8_t (*tile)(int, int));
 const char *OwStationName(uint8_t station);
 uint8_t OwStationBlock(uint8_t station);
+uint8_t OwStationIndex(uint8_t tile);
 uint8_t OwStationOf(uint8_t tile);  // Its bit in the masks below, or 0.
 
 // One recipe: `out_count` of `out` from up to 3 inputs (in[i] 0 = unused). `station` is a

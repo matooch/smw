@@ -749,6 +749,13 @@ static void ClosePack(int slot) {
   OwPackCancel(&g_ow.acts[slot].pack);
 }
 
+// Only a deliberate close takes an item out to play. Damage and tab changes cancel.
+static void LeavePack(int slot) {
+  OwInv *v = &g_ow.inv[slot];
+  if (v->open && !v->page) OwPackHold(v, &g_ow.acts[slot].pack);
+  ClosePack(slot);
+}
+
 static void Hurt(int damage, bool lava) {
   if (player_current_state || timer_end_level || timer_star_power || timer_player_hurt)
     return;
@@ -1380,8 +1387,11 @@ OwUse OwUseTarget(int slot) {
   int item = OwInvSelectedItem(v);
   if (item == kOwItemBlueprint) return (OwUse){kUsePlan, q.tx, q.ty, 1, 1};
   for (int x = col - 1; x <= col + 1; x++) {
-    for (int y = row - 1; y <= row; y++) {
+    for (int y = row - 2; y <= row; y++) {
       int tile = OwTileAt(x, y - y0);
+      int station = OwStationIndex(tile);
+      if (station) OwConsider(&q, (OwUse){kUseStation, x, y, 1, 1, station});
+      if (y < row - 1) continue;
       if (tile == kOwChest && OwChestAccess(&g_ow.claims, player, g_ow.seed, x, y))
         OwConsider(&q, (OwUse){kUseChest, x, y, 1, 1});
       if (tile == kOwBed && OwIsNight(g_ow.clock) && !OwHauntAt(&g_ow.towns.haunts, x, y, 0) &&
@@ -1394,6 +1404,10 @@ OwUse OwUseTarget(int slot) {
   }
   if (q.pointer && OwTileAt(q.tx, q.ty - y0) == kOwChest && OwChestAccess(&g_ow.claims, player, g_ow.seed, q.tx, q.ty))
     OwConsider(&q, (OwUse){kUseChest, q.tx, q.ty, 1, 1});
+  // Include a station under the selector beyond the adjacent columns.
+  int station = OwStationIndex(OwTileAt(q.tx, q.ty - y0));
+  if (station && OwInReach(q.tx - col, q.ty - OwTileOf(q.feet - 8)))
+    OwConsider(&q, (OwUse){kUseStation, q.tx, q.ty, 1, 1, station});
   // Keep the existing selector reach for doors as well as the three adjacent columns.
   for (int i = -1; i <= 2; i++) {
     int x = i == 2 ? q.tx : col + i, y = i == 2 ? q.ty : OwTileOf(q.feet - 8);
@@ -1569,8 +1583,8 @@ static void PackInput(int p, const OwPad *in, int press, bool confirm, bool spin
   confirm |= in->slot == kPackClick;
   use |= in->slot == kPackRight;
   if (spin || cell == kPackCancel || (use && !cell)) {
-    if (pack->amount) OwPackCancel(pack);
-    else ClosePack(p);
+    if (pack->amount && !spin) OwPackCancel(pack);
+    else LeavePack(p);
     return;
   }
   if (v->page) {
@@ -1587,8 +1601,18 @@ static void PackInput(int p, const OwPad *in, int press, bool confirm, bool spin
     if (cell == kPackPrev || cell == kPackNext || use) confirm = false;
     if (cell == kPackNext || cell == kPackPrev) dy = cell == kPackNext ? kPackRows : -kPackRows;
     if (dy) OwInvRecipeMove(v, dy);
-    if (confirm || cell == kPackMove)
-      OwInvCraftPick(v, OwStationsNear(g_ow.window_x0 + (player_xpos + 8) / 16, (player_ypos + 16) / 16, OwTileAt));
+    if (confirm || cell == kPackMove) {
+      int stations = OwStationsNear(g_ow.window_x0 + (player_xpos + 8) / 16, (player_ypos + 16) / 16, OwTileAt);
+      bool made = OwInvCraftPick(v, stations);
+      io_sound_ch3 = made ? 10 : 42;
+      OwHudCraft(OwZonePlayer(p), made ? v->rcursor : -1);
+      if (OwHurtLog()) {
+        const OwRecipe *r = &kOwRecipes[v->rcursor];
+        printf("ow craft p%d %s %dx%s total %d\n", OwZonePlayer(p), made ? "made" : "refused",
+               r->out_count, OwItem(r->out)->name, OwInvCount(v, r->out));
+        fflush(stdout);
+      }
+    }
     return;
   }
   bool target = cell && cell <= kOwSlots + kOwGearCells;
@@ -1685,8 +1709,10 @@ void OwPlayerInput(int p) {
     OwTakeInput(p);
     return;
   }
+  if (was && !v->page && (spin || (a->press & kOwActInv)) && in->cell && in->cell <= kOwSlots)
+    v->cursor = in->cell - 1;
   if (screen && in->cell == kPackClose) {
-    ClosePack(p);
+    LeavePack(p);
     OwTakeInput(p);
     return;
   }
@@ -1717,7 +1743,8 @@ void OwPlayerInput(int p) {
   if (cell == kPackClose) back = true;
   if (cell == kPackMove || cell == kPackClose) cell = 0;
   bool aimed = a->aimed != kOwAimFront;
-  OwUse target = aimed && !hail && (pad ? run_press : use) ? OwUseTarget(p) : (OwUse){0};
+  OwUse target = !hail && (a->aimed == kOwAimPointer ? use : run_press) ? OwUseTarget(p) : (OwUse){0};
+  if (!aimed && target.kind != kUseStation) target = (OwUse){0};
   if (pad) use = target.kind != 0;
   bool rest = false;
   if (a->bed_question || (use && !was && !talk->line && !g_ow.sleeping[player] &&
@@ -1740,6 +1767,14 @@ void OwPlayerInput(int p) {
   }
   bool idle = !screen && !talk->line && !v->quiet && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open &&
               !player_current_state && misc_game_mode == 20 && !g_ow.arena;
+  if (target.kind == kUseStation) {
+    OwMineCancel(p);
+    OwPackCancel(&a->pack);
+    OwPackStation(v, &a->pack, target.index);
+    v->open = v->page = 1;
+    OwTakeInput(p);
+    return;
+  }
   // Without a pointer, Shift keeps its old door shortcut.
   if (idle && run_press && a->aimed == kOwAimFront) OwDoorUse(p);
   if (target.kind == kUseDoor && OwDoorToggle(target.x - g_ow.window_x0, target.y - g_ow.window_y0)) {
@@ -1908,13 +1943,13 @@ void OwPlayerInput(int p) {
     a->held &= ~a->used, a->press &= ~a->used;
   }
   if (in->slot && !was && !in->cell)
-    v->selected = (in->slot - 1) % kOwHotbar;
+    OwInvSelect(v, (in->slot - 1) % kOwHotbar);
   if (tab >= 0 && tab < 2) {
     if (tab != v->page) OwPackCancel(&a->pack);
     v->page = tab;
   } else if ((a->press & (kOwActInv | kOwActCraft)) && !player_current_state) {
     int page = !!(a->press & kOwActCraft);
-    if (was && v->page == page) ClosePack(p);
+    if (was && v->page == page) LeavePack(p);
     else {
       OwPackCancel(&a->pack);
       v->open = 1;
@@ -1939,10 +1974,10 @@ void OwPlayerInput(int p) {
       if (OwHurtLog()) printf("ow pickup p%d x%d at %d,%d\n", player, taken, x, y), fflush(stdout);
     }
     if (a->press & kOwActDrop) {
-      a->drop_slot = v->selected, a->drop_item = OwInvSelectedItem(v);
+      a->drop_slot = OwHandSlot(v), a->drop_item = OwInvSelectedItem(v);
       a->drop_frames = 1;
     } else if (a->drop_frames) {
-      if (a->drop_slot != v->selected || a->drop_item != OwInvSelectedItem(v))
+      if (a->drop_slot != OwHandSlot(v) || a->drop_item != OwInvSelectedItem(v))
         a->drop_frames = 0;
       else if (!(a->held & kOwActDrop) || ++a->drop_frames == kDropHold) {
         int front = x + (player_facing_direction & 1 ? 1 : -1);

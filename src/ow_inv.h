@@ -21,7 +21,8 @@ typedef struct OwInv {
   uint8_t count[kOwSlots];
   uint8_t selected;    // Hotbar index 0-7.
   uint8_t open;        // Inventory-open flag.
-  uint8_t reserved[4];  // Former L/R chord state. Keep the snapshot layout.
+  uint8_t hand;        // Bag slot 8-31 overrides the belt until put away. Rollback only.
+  uint8_t reserved[3];
   uint8_t cursor;      // Inventory screen cursor, slot 0-31 (row = cursor / 8; row 0 is the hotbar) or 32..36 = power, helm, vest, two accessories.
   uint8_t hitem, hcount;  // Stack held by the screen's Y pick-up (hcount 0 = nothing held).
   uint8_t quiet;       // B closed the screen: the game gets no input until B is released (no jump).
@@ -41,7 +42,9 @@ bool OwItemIsBlock(uint8_t item);
 // One block of `item` into a matching non-full stack (hotbar first), else the first empty slot (hotbar first).
 // False if everything is full (the block is lost).
 bool OwInvAdd(OwInv *v, uint8_t item);
-// Item of the selected hotbar slot (0 if empty).
+static inline int OwHandSlot(const OwInv *v) { return v->hand ? v->hand : v->selected; }
+void OwInvSelect(OwInv *v, int slot);
+// Item in hand (0 if empty).
 uint8_t OwInvSelectedItem(const OwInv *v);
 // Removes one block from the selected slot. False if it is empty.
 bool OwInvTakeSelected(OwInv *v);
@@ -61,6 +64,6 @@ int OwListMove(int cursor, int dy, int count);
 // Ticket 039: Up / Down on the crafting page move `rcursor`, wrapping within a station.
 void OwInvRecipeMove(OwInv *v, int dy);
 // Ticket 039: Confirm on the crafting page crafts the recipe at `rcursor` (see OwCraft).
-void OwInvCraftPick(OwInv *v, uint8_t stations);
+bool OwInvCraftPick(OwInv *v, uint8_t stations);
 
 #endif
