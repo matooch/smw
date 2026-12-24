@@ -116,7 +116,16 @@ bool OwStoreSeek(OwWorldEdits *s, uint32_t pos) {
 
 uint8_t OwWorldTile(const OwWorldEdits *s, uint64_t seed, int x, int y) {
   uint8_t t;
-  return OwStoreFind(s, x, y, &t) ? t : OwGenTile(seed, x, y);
+  return y < kOwWorldRows && OwStoreFind(s, x, y, &t) ? t : OwGenTile(seed, x, y);
+}
+
+uint8_t OwWallAt(const OwWorldEdits *s, int x, int y) {
+  uint8_t wall;
+  return (unsigned)y < kOwWorldRows && OwStoreFind(s, x, y + kOwWorldRows, &wall) ? wall : 0;
+}
+
+void OwWallSet(OwWorldEdits *s, int x, int y, uint8_t wall) {
+  if ((unsigned)y < kOwWorldRows) OwStoreSet(s, x, y + kOwWorldRows, wall ? wall : kOwNoEdit);
 }
 
 uint32_t OwStoreDiff(const OwWorldEdits *s, uint64_t seed, int x0, int y0, const uint8_t win[kOwWindowH][kOwWindowW], OwPend *out) {

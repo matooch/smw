@@ -121,9 +121,20 @@ int main(void) {
 		size_t size = OwRegionSerialise(1234, 0, 0, &put, 1, region, sizeof(region));
 		CHECK(size && !OwRegionParse(region, size, 1234, &rx, &ry, got, &count) && count == 1 && got[0].tile == put.tile);
 	}
+	// Walls have regions of their own below the world, and only there; a tile in one is refused.
+	for (int id = 1; id < 256; id++)
+		for (int ry = 0; ry < 5; ry++) {
+			OwEdit put = {3, ry * 256 + 4, id}, got[4];
+			uint8_t region[64];
+			int rx, at;
+			uint32_t count;
+			size_t size = OwRegionSerialise(1234, 0, ry, &put, 1, region, sizeof(region));
+			const char *why = OwRegionParse(region, size, 1234, &rx, &at, got, &count);
+			if (ry >= 2 || (id >= kOwItemStoneWall && id <= kOwItemWindow)) CHECK(!why == ((ry == 2 || ry == 3) && OwItemWall(id)));
+		}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 35);
+	CHECK(buf[5] == 36);
 	CHECK(n == kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
@@ -185,6 +196,18 @@ int main(void) {
 		CHECK((why == NULL) == !bad);
 		if (!bad) CHECK(b.gate_open && b.last_key == kOwCastle && b.pipe_x == -2131 && b.rewards[0] == 0x1ff && b.bowser_beaten);
 		if (!bad) OwSaveFree(&b);
+	}
+	// v35 has no walls, so no regions below the world.
+	for (int version = 35; version <= 36; version++) {
+		memcpy(again, buf, n);
+		again[5] = version;
+		SetChecksum(again, n);
+		CHECK(!OwSaveParse(again, n, 1234, &b) && b.pipe_x == a.pipe_x);
+		OwSaveFree(&b);
+		again[n - 8] = 3;
+		SetChecksum(again, n);
+		CHECK((OwSaveParse(again, n, 1234, &b) != NULL) == (version == 35));
+		OwSaveFree(&b);
 	}
 	// v34 lacks the castle's pipe and the days of the last light.
 	memmove(buf + n - tail - kOwLightBytes, buf + n - tail, tail);

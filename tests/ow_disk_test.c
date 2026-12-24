@@ -17,12 +17,12 @@
 static int step, limit;
 static bool Stop(void) { return ++step == limit; }
 static char dir[96];
-static int32_t first[][2] = {{0, 0}, {1, 0}, {-1, 0}};
+static int32_t first[][2] = {{0, 0}, {1, 0}, {-1, 2}};
 static int32_t changed[][2] = {{0, 0}, {1, 0}, {2, 0}};
 static OwPend pending = {512, 0, 3};
 
 static void Clean(void) {
-  const char *names[] = {"world.dat", "world.bak", "r_0_0.dat", "r_1_0.dat", "r_2_0.dat", "r_-1_0.dat"};
+  const char *names[] = {"world.dat", "world.bak", "r_0_0.dat", "r_1_0.dat", "r_2_0.dat", "r_-1_2.dat"};
   for (int i = 0; i < 6; i++) {
     char path[160];
     snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
@@ -37,7 +37,7 @@ static OwDisk Start(OwWorldEdits *s) {
   strcpy(disk.dir, dir);
   OwStoreSet(s, 0, 0, 1);
   OwStoreSet(s, 256, 0, 1);
-  OwStoreSet(s, -1, 0, 1);
+  OwWallSet(s, -1, 0, 54);
   OwSaveData d = {.seed = 42, .clock = 11};
   CHECK(OwDiskSave(&disk, &d, s, NULL, 0, first, 3));
   OwStoreSet(s, 0, 0, 3);
@@ -61,7 +61,7 @@ static OwDisk Reload(OwWorldEdits *s, bool newer) {
   CHECK(bundle && len && d.clock == (newer ? 22 : 11));
   CHECK(d.nregions == 3 && s->count == 3);
   uint8_t t;
-  CHECK(OwStoreFind(s, -1, 0, &t) && t == 1);
+  CHECK(OwWallAt(s, -1, 0) == 54);
   CHECK(OwStoreFind(s, 0, 0, &t) && t == (newer ? 3 : 1));
   CHECK(OwStoreFind(s, 256, 0, &t) == !newer && (newer || t == 1));
   CHECK(OwStoreFind(s, 512, 0, &t) == newer && (!newer || t == 3));
@@ -99,7 +99,7 @@ int main(void) {
   CHECK(Reload(&check, false).source == kDiskCurrent);
   OwStoreFree(&check);
   CHECK(Update(&disk, &s));
-  snprintf(path, sizeof(path), "%s/r_-1_0.dat", dir);
+  snprintf(path, sizeof(path), "%s/r_-1_2.dat", dir);
   FILE *f = fopen(path, "wb");
   if (!f) return 1;
   fputs("damage to a clean region", f);

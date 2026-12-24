@@ -55,6 +55,11 @@ void OwStoreLoad(const OwWorldEdits *s, uint64_t seed, int x0, int y0, uint8_t w
 // The world tile at (x, y): the stored edit if there is one, else generation (OwGenTile).
 uint8_t OwWorldTile(const OwWorldEdits *s, uint64_t seed, int x, int y);
 
+// Ticket 190: the wall behind cell (x, y), an OwItemWall id, or 0. Walls are edits of this store, kOwWorldRows further down,
+// where there is no world: so the journal, the hash, the region files and a joiner's bundle hold them too.
+uint8_t OwWallAt(const OwWorldEdits *s, int x, int y);
+void OwWallSet(OwWorldEdits *s, int x, int y, uint8_t wall);  // Journalled; 0 takes it away.
+
 // Regions (8x8 chunks) for saving. Region (rx, ry) covers x in [rx*256, rx*256+256).
 int OwRegionOf(int v);  // v >> 8, floored.
 // The regions that changed since they were last cleared, up to cap of them (rx, ry pairs); returns how many.

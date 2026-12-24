@@ -73,6 +73,22 @@ static void Run(void) {
             }
         }
     CHECK(checked > 100000);
+    {  // Ticket 190: walls follow the journal and the hash like tiles, and are never read as tiles.
+      OwWorldEdits s = {0};
+      uint32_t before = OwStoreHead(&s);
+      uint64_t hash = OwStoreHash(&s);
+      OwWallSet(&s, -7, 0, 54), OwWallSet(&s, -7, 511, 148), OwWallSet(&s, 3, -1, 54), OwWallSet(&s, 3, 512, 54);
+      CHECK(s.count == 2 && OwWallAt(&s, -7, 0) == 54 && OwWallAt(&s, -7, 511) == 148 && !OwWallAt(&s, -6, 0) && !OwWallAt(&s, -7, -1) && !OwWallAt(&s, -7, 512));
+      CHECK(OwWorldTile(&s, 1, -7, 0) == OwGenTile(1, -7, 0) && OwWorldTile(&s, 1, -7, 512) == kMatBedrock && OwWorldTile(&s, 1, -7, 1023) == kMatBedrock);
+      uint32_t after = OwStoreHead(&s);
+      CHECK(OwStoreSeek(&s, before) && !OwWallAt(&s, -7, 0) && OwStoreHash(&s) == hash);
+      CHECK(OwStoreSeek(&s, after) && OwWallAt(&s, -7, 511) == 148);
+      int32_t dirty[4][2];
+      CHECK(OwStoreDirtyRegions(&s, dirty, 4) == 2 && dirty[0][1] >= 2 && dirty[1][1] >= 2);
+      OwWallSet(&s, -7, 0, 0), OwWallSet(&s, -7, 511, 0);
+      CHECK(!s.count && OwStoreHash(&s) == hash);
+      OwStoreFree(&s);
+    }
     CHECK(OwGenTile(1, 100, -5) == kMatAir && OwGenTile(1, 100, kOwWorldRows) == kMatBedrock);
     CHECK(OwWorldTile(&none, 2, 1000, 300) == OwGenTile(2, 1000, 300) && OwWorldTile(&none, 1, 40, 120) == OwGenTile(1, 40, 120));
     CHECK(none.cap == 0 && none.count == 0);  // Reading allocates nothing.

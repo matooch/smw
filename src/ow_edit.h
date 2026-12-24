@@ -22,6 +22,9 @@ void OwWriteCastleTile(int wx, int wy, uint8_t tile);  // World cell: castle sto
 // Where place puts the held block: OwPlayerTarget, a bridge tile at an edge, or the near side of an aimed solid block.
 bool OwPlaceTarget(int p, int *tx, int *ty);
 bool OwPlayerTarget(int p, int *tx, int *ty);
+// Ticket 190: whether the selected item puts a wall behind window tile (tx, ty), or takes the one there away.
+bool OwWallFits(int p, int tx, int ty);
+bool OwWallComesOff(int p, int tx, int ty);
 uint8_t OwAimSide(int p);  // The pointer's side of the player: 1 left, 2 right, 0 without a pointer.
 
 // Replay the journal verbatim. Detached torches already have their own entries.

@@ -1850,7 +1850,11 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
   int o = SelTile(tx, ty), item = OwInvSelectedItem(v);
   bool solid = SelSolid(o);
   bool refused = !reachable || o < 0 || !OwEditAllowed(p, tx, ty);
-  if (!refused && solid) {
+  bool wall = !refused && OwWallComesOff(p, tx, ty);
+  if (!refused && OwWallFits(p, tx, ty)) solid = false, wall = true;
+  else if (wall) solid = true;
+  if (wall) {
+  } else if (!refused && solid) {
     refused = OwMineFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8), item) < 0;
   } else if (!refused && item != kOwItemBomb && item != kOwItemBounceCap && item != kOwItemCloudJar) {
     if (!OwItemIsBlock(item)) return;
@@ -1858,7 +1862,7 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
   }
   if (refused) return;
   int cells = 1 << 4, slowest;
-  if (solid)
+  if (solid && !wall)
     cells = OwMineCells(p, tx, ty, g_ow.mine_left[p] ? g_ow.mine_total[p] * 4 / 3 : 0xffff, &slowest);
   int bottom = 0, middle = 0;
   // The tile's screen position: world pixels minus the layer 1 scroll the frame was drawn with. The NMI copies

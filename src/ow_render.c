@@ -61,7 +61,11 @@ static bool FarmRun(bool passable, int wx, int wy, int n, uint16_t *colors) {
 }
 
 // The blend field samples the same few cells many times per pixel. Memoize material reads for this draw only.
-static struct { int x, y, id, biome, plant; bool wood, passable; OwFortLook fort; } cells[32][64];
+static struct { int x, y, id, biome, plant, wall, rim; bool wood, passable; OwFortLook fort; } cells[32][64];
+
+static bool Closes(int x, int y) {
+  return OwWallAt(&g_ow.edits, x, y) || !OwPassable(OwTileAt(x, y - g_ow.window_y0)) || OwTileAt(x, y - g_ow.window_y0) == kOwBackWall;
+}
 
 static int DrawTile(int x, int y) {
   int i = y & 31, j = x & 63;
@@ -71,6 +75,8 @@ static int DrawTile(int x, int y) {
     int tile = OwTileAt(x, y - g_ow.window_y0);
     cells[i][j].plant = OwFoliage(tile) ? OwPlantAt(g_ow.seed, x, y, tile) : -1;
     cells[i][j].passable = OwPassable(tile);
+    cells[i][j].wall = OwWallAt(&g_ow.edits, x, y);
+    cells[i][j].rim = !cells[i][j].wall ? 0 : !Closes(x - 1, y) | !Closes(x + 1, y) << 1 | !Closes(x, y - 1) << 2 | !Closes(x, y + 1) << 3;
     // Render only (ticket 144): the rock, ledges and stalks of an underground biome have its look.
     int depth;
     cells[i][j].biome = OwDeepBiomeAt(g_ow.seed, x, y, &depth);
@@ -93,6 +99,12 @@ static int DrawTile(int x, int y) {
 static int Material(int x, int y) {
   int tile = DrawTile(x, y);
   return tile == kOwTorch ? kOwAir : tile;  // Transparent to terrain blending.
+}
+
+// In front of a wall of its own, furniture doesn't carry on the boards beside it.
+static int Unboarded(int x, int y) {
+  int tile = DrawTile(x, y);
+  return tile == kMatBackWall ? kMatAir : tile;
 }
 
 // Air runs have no pack pixels. Cache their surface boundary per column for this draw.
@@ -133,12 +145,15 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
     for (int i = 0; i < n; i++)
       colors[i] = kCropColors[kWildPixels[plant][wy & 15][(wx + i) & 15]];
   }
+  int wall = cells[(wy >> 4) & 31][(wx >> 4) & 63].wall;
   bool drawn = (!torch && (OwSceneDrawRun(Material, wx, wy, n, colors, wild) || wild ||
                            OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors))) ||
-               OwTerrainRenderRun(DrawTile, wx, wy, n, g_ow.clock, colors);
+               OwTerrainRenderRun(wall && cells[(wy >> 4) & 31][(wx >> 4) & 63].passable ? Unboarded : DrawTile, wx, wy, n, g_ow.clock, colors);
   bool cave = (drawn || !id) && (cells[(wy >> 4) & 31][(wx >> 4) & 63].wood || part.art || Cave(wx >> 4, wy >> 4));
   if (!drawn)
     memset(colors, 0, n * sizeof(*colors));  // Air beyond the table must not wrap to a native tile.
+  wall = drawn || !id ? wall : 0;
+  if (wall) OwWallRender(wall, cells[(wy >> 4) & 31][(wx >> 4) & 63].rim, wx, wy, n, colors);
   if (cave) {
     OwBiomeId biome = cells[(wy >> 4) & 31][(wx >> 4) & 63].biome;
     for (int i = 0; i < n; ++i)
@@ -149,7 +164,7 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
     *in_front = false;
     return true;
   }
-  if (!drawn && !cave && inside)
+  if (!drawn && !cave && !wall && inside)
     return false;  // Leave native objects to the wide foreground renderer.
   *in_front = false;
   if (inside && !OwPassable(id) && id < kMatWater) {

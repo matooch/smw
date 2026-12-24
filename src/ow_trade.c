@@ -57,7 +57,7 @@ int OwPrice(uint8_t item, bool sell, int off) {
     [51] = { 600, 300 },  // GOLD PICK
     [52] = { 2, 0 },  // PLANK
     [53] = { 3, 0 },  // ROOF
-    [54] = { 1, 0 },  // BACK WALL
+    [54] = { 1, 0 },  // WOOD WALL
     [55] = { 14, 7 },  // DOOR
     [56] = { 30, 15 },  // BED
     [57] = { 44, 22 },  // CHEST
@@ -124,6 +124,11 @@ int OwPrice(uint8_t item, bool sell, int off) {
     [131] = { 330, 165 },  // FROST CHARM
     [kOwItemWoodPick] = { 6, 0 },
     [kOwItemPipe] = { 150, 50 },
+    [kOwItemStoneWall] = { 1, 0 },
+    [145] = { 3, 1 },  // BRICK WALL
+    [146] = { 3, 0 },  // S.BRICK WALL
+    [147] = { 1, 0 },  // SAND WALL
+    [kOwItemWindow] = { 3, 1 },
   };
   int buy = prices[item].buy;
   return sell ? prices[item].sell : (buy * (100 - off) + 50) / 100;

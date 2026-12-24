@@ -38,7 +38,12 @@ const OwRecipe kOwRecipes[] = {
   { 9, 1, kStationNone, { 8 }, { 4 } },  // ICE
   { 103, 4, kStationNone, { 90 }, { 3 } },  // ROPE
   { 121, 4, kStationNone, { 7, 90 }, { 2, 2 } },  // COMPOST
-  { 54, 2, kStationNone, { 52 }, { 1 } },  // BACK WALL
+  { 54, 2, kStationNone, { 52 }, { 1 } },  // WOOD WALL
+  { kOwItemStoneWall, 2, kStationNone, { 3 }, { 1 } },  // STONE WALL
+  { 145, 2, kStationNone, { 26 }, { 1 } },  // BRICK WALL
+  { 146, 2, kStationNone, { 99 }, { 1 } },  // S.BRICK WALL
+  { 147, 2, kStationNone, { 4 }, { 1 } },  // SAND WALL
+  { kOwItemWindow, 2, kStationNone, { 27 }, { 1 } },  // WINDOW
   { 88, 1, kStationNone, { 59, 90 }, { 3, 2 } },  // SLINGSHOT
   { 119, 1, kStationNone, { 110, 8 }, { 2, 2 } },  // SNOW CONE
   // Bench

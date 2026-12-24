@@ -39,6 +39,13 @@ l soil_mid 98553f
 M blue_light b2c3ff
 m blue_mid 5e70ec
 % blue_dark 363289
+S wall_stone_light 6c6f8d
+s wall_stone_mid 565973
+N wall_brick_light 93485a
+n wall_brick_mid 7a3747
+P wall_sand_light b08a64
+p wall_sand_mid 987253
+q wall_sand_dark 6f4f4a
 
 @ 1 GRASS
 ................
@@ -976,7 +983,7 @@ m blue_mid 5e70ec
 ................
 ................
 
-@ 54 BACK WALL
+@ 54 WOOD WALL
 ................
 ..############..
 .#LLLLLLLLLLLL#.
@@ -2522,4 +2529,94 @@ m blue_mid 5e70ec
 ...#hHhhhhh77#..
 ...#hHhhhhh77#..
 ...###########..
+................
+
+@ 144 STONE WALL
+................
+..############..
+.#SSSSSS2SSSSS#.
+.#ssssss2Sssss#.
+.#ssssss2sssss#.
+.#skksss2sssss#.
+.#sssssk2skkss#.
+.#ssssss2sssss#.
+.#222222222222#.
+.#SS2SSSSSSSSS#.
+.#ss2Ssssssssk#.
+.#ss2sssssssss#.
+.#sk2sskksssss#.
+.#222sssssssss#.
+..############..
+................
+
+@ 145 BRICK WALL
+................
+..############..
+.#NNNNNN?NNNNN#.
+.#nnnnnn?nnnnn#.
+.#nnnnnn?nnnnn#.
+.#????????????#.
+.#NN?NNNNNNN?N#.
+.#nn?nnnnnnn?n#.
+.#nn?nnnnnnn?n#.
+.#????????????#.
+.#NNNNNN?NNNNN#.
+.#nnnnnn?nnnnn#.
+.#nnnnnn?nnnnn#.
+.#????????????#.
+..############..
+................
+
+@ 146 S.BRICK WALL
+................
+..############..
+.#cccccccccccc#.
+.#SSSSSSSSSSSS#.
+.#SSSSSSSSSSSS#.
+.#SSSSSSSSSkkS#.
+.#SkkSSSSSSSSS#.
+.#SSSSSSSSSSSS#.
+.#kSSSSSSSSSSS#.
+.#222222222222#.
+.#cccccc2ccccc#.
+.#SSSSSk2cSSSS#.
+.#SSSSSS2SSSSS#.
+.#SSSSSS2SSkkS#.
+..############..
+................
+
+@ 147 SAND WALL
+................
+..############..
+.#PPPPPPPPPPPP#.
+.#pppppppppppp#.
+.#pppppppppppp#.
+.#qqqppppppppp#.
+.#pppqqqqqqppp#.
+.#ppppppppppqq#.
+.#pppppppppppp#.
+.#qqqqqqqqqqqq#.
+.#PPPPPPqPPPPP#.
+.#ppppppqPpppp#.
+.#pppppqqppppp#.
+.#ppppppqqqqqp#.
+..############..
+................
+
+@ 148 WINDOW
+................
+..############..
+.#aaaaaaaaaaa0#.
+.#a0000000000?#.
+.#a0JIIIIIIJ0?#.
+.#a0IIIIJIII0?#.
+.#a0IIIJIIII0?#.
+.#a0IIJIIIJI0?#.
+.#a0IIIIIJII0?#.
+.#a0IIIIIIII0?#.
+.#a0IIIIIIII0?#.
+.#a0JIIIIIIJ0?#.
+.#a0000000000?#.
+.#0??????????!#.
+..############..
 ................

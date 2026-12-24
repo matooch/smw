@@ -448,6 +448,27 @@ void OwBoot(void) {
         OwStoreSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, j >= 16 || (j == 5 && i >= 4) ? kMatStone : j > 5 && j < 15 && i == 4 ? kMatRope : kMatAir);
     for (int p = 0; p < 4; p++) g_ow.inv[p].item[0] = kMatRope, g_ow.inv[p].count[0] = 20;
   }
+  if (script == 188 || script == 189) {  // Ticket 190: a room of each wall to the right, and things to put walls behind on the left. 189: with a trowel. SMW_OW_WALLS=1: walls everywhere, to time.
+    for (int i = -14; i <= 46; i++)
+      for (int j = 0; j < 22; j++) {
+        OwStoreSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, j < 16 ? kMatAir : kMatStone);
+        if (getenv("SMW_OW_WALLS")) OwWallSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, 145);
+      }
+    for (int k = 0; k < 6; k++)
+      for (int i = 0; i < 7; i++)
+        for (int j = 10; j < 16; j++) {
+          static const uint8_t blocks[] = {kMatPlank, kMatStone, kMatBrick, kMatStoneBrick, kMatSand, kMatPlank};
+          int x = g_ow.spawn_x + 5 + 7 * k + i, y = g_ow.window_y0 + j;
+          uint8_t tile = j == 10 || (i == 6 && j < 14) ? blocks[k] : j == 15 && i == 1 ? kMatBed : j == 15 && i == 4 ? kMatBench : j == 12 && i == 2 ? kMatLamp : j == 12 && i == 4 ? kOwTorch : 0;
+          if (tile) OwStoreSet(&g_ow.edits, x, y, tile);
+          OwWallSet(&g_ow.edits, x, y, k ? kOwItemStoneWall + k - 1 : 54);
+        }
+    static const int8_t things[][3] = {{-3, 15, kMatBed}, {-2, 13, kMatLamp}, {2, 15, kMatStone}, {-6, 15, kMatChest}};
+    for (int i = 0; i < 4; i++)
+      OwStoreSet(&g_ow.edits, g_ow.spawn_x + things[i][0], g_ow.window_y0 + things[i][1], things[i][2]);
+    for (int p = 0; p < 4; p++)
+      g_ow.inv[p] = (OwInv){.item = {54, kOwItemHammer, kOwItemBomb, kOwItemStoneWall, script == 189 ? kOwItemTrowel : 0}, .count = {20, 1, 5, 20, script == 189}};
+  }
   if (script == 187) {  // Travel pipes far away and deep down, and two to build. SMW_OW_ONEPIPE=1: only the far one.
     for (int k = 0; k < (getenv("SMW_OW_ONEPIPE") ? 1 : 2); k++) {
       int x = g_ow.spawn_x + (k ? 40 : 3000), y = OwSurface2(g_ow.seed, x) + (k ? 60 : 0);
@@ -1512,6 +1533,10 @@ void OwPlayerInput(int p) {
     DamagePlayer_Kill();
   OwMapCursor *map = &g_ow.map.cursor[player];
   bool screen = was || map->open;
+  int tx, ty;  // A wall in hand goes behind a bed or a chest before that is used.
+  bool wall = use && !screen && !talk->line && !a->bed_question && !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open &&
+              OwPlayerTarget(p, &tx, &ty) && OwWallFits(p, tx, ty);
+  if (wall) use = false;
   int tab = screen && in->cell >= kPackTab && in->cell < kPackTab + 3 ? in->cell - kPackTab : -1;
   if (was && in->slot == kPackRelease && (v->page || in->cell > kOwSlots + kOwGearCells)) {
     OwPackCancel(&a->pack);
@@ -1697,7 +1722,7 @@ void OwPlayerInput(int p) {
     a->used |= kOwActBreak;
     a->held &= ~kOwActBreak, a->press &= ~kOwActBreak;
   }
-  if (!was && !v->quiet && !player_current_state && misc_game_mode == 20 && (a->press & kOwActPlace) && OwYoshiUse(p)) {
+  if (!was && !v->quiet && !player_current_state && misc_game_mode == 20 && (a->press & kOwActPlace) && !wall && OwYoshiUse(p)) {
     OwMineCancel(p);
     a->used |= kOwActPlace;
     a->held &= ~kOwActPlace, a->press &= ~kOwActPlace;

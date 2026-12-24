@@ -10,7 +10,7 @@ uint8_t OwItemPowerUp(uint8_t item) { return OwItem(item)->power_up; }
 // without one can be held and crafted but placing them does nothing).
 bool OwItemIsBlock(uint8_t item) {
   const OwItemDef *d = OwItem(item);
-  return d->kind == kKindBlock && d->map16 != 0;
+  return (d->kind == kKindBlock && d->map16 != 0) || OwItemWall(item);
 }
 
 bool OwInvAdd(OwInv *v, uint8_t item) {

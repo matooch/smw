@@ -632,7 +632,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   out->nregions = count;
   for (uint32_t i = 0; i < count; i++, p += 8) {
     out->regions[i][0] = (int32_t)(uint32_t)Get(p, 4), out->regions[i][1] = (int32_t)(uint32_t)Get(p + 4, 4);
-    if (out->regions[i][1] < 0 || out->regions[i][1] >= kOwWorldRows / kOwRegionTiles) {
+    if (out->regions[i][1] < 0 || out->regions[i][1] >= (in[5] >= 36 ? 2 : 1) * kOwWorldRows / kOwRegionTiles) {  // Walls lie below the world.
       OwSaveFree(out);
       return "bad region list";
     }
@@ -709,7 +709,7 @@ const char *OwRegionParse(const uint8_t *in, size_t n, uint64_t seed, int *rx, i
   if (Get(in + 6, 8) != seed)
     return "saved for a different seed";
   *rx = (int32_t)(uint32_t)Get(in + 14, 4), *ry = (int32_t)(uint32_t)Get(in + 18, 4);
-  if (*ry < 0 || *ry >= kOwWorldRows / kOwRegionTiles)
+  if (*ry < 0 || *ry >= 2 * kOwWorldRows / kOwRegionTiles)
     return "bad region";
   const uint8_t *p = in + 26;
   for (uint32_t i = 0; i < c; i++, p += 3) {
@@ -717,7 +717,9 @@ const char *OwRegionParse(const uint8_t *in, size_t n, uint64_t seed, int *rx, i
     // Region v1 used 63..65 for foliage. These are tile bytes, never story keys.
     if (e.tile >= 63 && e.tile <= 65) e.tile = kMatTuft + e.tile - 63;
     // Water: a valve in the Sunken fort writes it as edits.
-    if ((!OwFoliage(e.tile) && !OwHillBody(e.tile) && !OwNaturalMaterial(e.tile) && !OwCraftedBlock(e.tile) && e.tile != kOwTorch && e.tile != kMatCastleStone && e.tile != kMatWater && e.tile != kMatPipe && e.tile != kOwCoinBlock && e.tile != kOwUsedBlock) || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
+    bool known = *ry >= kOwWorldRows / kOwRegionTiles ? OwItemWall(e.tile) :
+        OwFoliage(e.tile) || OwHillBody(e.tile) || OwNaturalMaterial(e.tile) || OwCraftedBlock(e.tile) || e.tile == kOwTorch || e.tile == kMatCastleStone || e.tile == kMatWater || e.tile == kMatPipe || e.tile == kOwCoinBlock || e.tile == kOwUsedBlock;
+    if (!known || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
       return "bad edit list";
     out[i] = e;
   }

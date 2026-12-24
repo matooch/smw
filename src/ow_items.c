@@ -69,7 +69,7 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [51] = { "GOLD PICK", kKindTool, 1, 0, 0, 4, 0, 0xffe8c030u, 0xffa07808u, DIG(kDigPick, PICK) },
   [52] = { "PLANK", kKindBlock, 99, 15, 0, 0, 0x134, 0xff75c8eau, 0xff463653u, .dig_groups = WOOD },
   [53] = { "ROOF", kKindBlock, 99, 15, 0, 0, 0x135, 0xffee8595u, 0xff463653u, .dig_groups = WOOD },
-  [54] = { "BACK WALL", kKindBlock, 99, 15, 0, 0, 0x60, 0xffc08affu, 0xff463653u, .dig_groups = WOOD },
+  [54] = { "WOOD WALL", kKindBlock, 99, 15, 0, 0, 0x60, 0xffc08affu, 0xff463653u, .dig_groups = WOOD },
   [55] = { "DOOR", kKindBlock, 99, 15, 0, 0, 0x61, 0xffe1d3acu, 0xff463653u, .dig_groups = WOOD },
   [56] = { "BED", kKindBlock, 99, 15, 0, 0, 0x62, 0xffda9564u, 0xff463653u, .dig_groups = WOOD },
   [57] = { "CHEST", kKindBlock, 99, 15, 0, 0, 0x63, 0xffa4db75u, 0xff463653u, .dig_groups = WOOD },
@@ -157,6 +157,11 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [141] = { "SPOTTED EGG", kKindMaterial, 1, 0, 0, 0, 0, 0xffa4db75u, 0xff463653u },
   [kOwItemWoodPick] = { "WOOD PICK", kKindTool, 1, 0, 0, 0, 0, 0xffb3784du, 0xff463653u, DIG(kDigPick, PICK) },  // Tier 0: digs stone at its base speed.
   [kOwItemPipe] = { "PIPE", kKindBlock, 99, 20, 0, 0, 0x15f, 0xfff23d55u, 0xff463653u, .dig_groups = STONE },  // Placed as 2 x 2 cells of kMatPipe.
+  [kOwItemStoneWall] = { "STONE WALL", kKindMaterial, 99, 0, 0, 0, 0, 0xff5a5d78u, 0xff2d243eu },
+  [145] = { "BRICK WALL", kKindMaterial, 99, 0, 0, 0, 0, 0xff7d3646u, 0xff2d243eu },
+  [146] = { "S.BRICK WALL", kKindMaterial, 99, 0, 0, 0, 0, 0xff5a5d78u, 0xff2d243eu },
+  [147] = { "SAND WALL", kKindMaterial, 99, 0, 0, 0, 0, 0xffa07a58u, 0xff573143u },
+  [kOwItemWindow] = { "WINDOW", kKindMaterial, 99, 0, 0, 0, 0, 0xffc77a42u, 0xff74374au },
 };
 
 const OwItemDef *OwItem(uint8_t id) {

@@ -23,7 +23,7 @@ static void TestWorlds(void) {
     char path[64];
     snprintf(path, sizeof(path), "saves/ow_%d/world.dat", i);
     FILE *f = fopen(path, "wb");
-    fprintf(f, "SMWOW%c", i == 2 ? 36 : 35);
+    fprintf(f, "SMWOW%c", i == 2 ? kOwSaveVersion + 1 : 35);
     fclose(f);
     utime(path, &(struct utimbuf){i, i});
   }
