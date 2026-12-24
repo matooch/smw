@@ -24,6 +24,7 @@
 #include "ow_satchel.h"
 #include "ow_well.h"
 #include "ow_town.h"
+#include "ow_jobs.h"
 #include "ow_map.h"
 #include "ow_story.h"
 #include "ow_boss.h"
@@ -98,6 +99,8 @@ typedef struct OwState {
   OwMap map;
   OwWells wells;
   OwTowns towns;  // Ticket 190: founded by players. g_ow.town is where everyone near is.
+  OwJobs jobs;    // Ticket 191: what the people of players' towns work at,
+  OwPlans plans;  // and the blueprints and sites.
   OwWellMenu well_menu[4];
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).

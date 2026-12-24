@@ -123,6 +123,7 @@ int OwPrice(uint8_t item, bool sell, int off) {
     [130] = { 60, 30 },  // REED MASK
     [131] = { 330, 165 },  // FROST CHARM
     [kOwItemWoodPick] = { 6, 0 },
+    [kOwItemBlueprint] = { 10, 0 },
     [kOwItemPipe] = { 150, 50 },
     [kOwItemStoneWall] = { 1, 0 },
     [145] = { 3, 1 },  // BRICK WALL

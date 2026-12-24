@@ -105,8 +105,8 @@ static bool Stands(const OwWorldEdits *edits, uint64_t seed, int x, int floor) {
 
 void OwTownWalk(const OwWorldEdits *edits, uint64_t seed, OwResident *r) {
   r->west = r->east = 0;
-  while (r->west > -5 && Stands(edits, seed, r->door_x + r->west - 1, r->floor)) r->west--;
-  while (r->east < 5 && Stands(edits, seed, r->door_x + r->east + 1, r->floor)) r->east++;
+  while (r->west > -kTownWalk && Stands(edits, seed, r->door_x + r->west - 1, r->floor)) r->west--;
+  while (r->east < kTownWalk && Stands(edits, seed, r->door_x + r->east + 1, r->floor)) r->east++;
 }
 
 static int Check(const OwWorldEdits *edits, uint64_t seed, OwResident *r, int x, int y) {

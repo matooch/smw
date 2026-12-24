@@ -25,6 +25,20 @@ static int Destination(const OwNpc *a, const OwPersona *p, int phase, int bed, i
   return to < min ? min : to > max ? max : to;
 }
 
+// Half of the time where they work, else by their door: so no trip is longer than the others'.
+static int Workday(const OwNpc *a, int phase, int bed, int work, int min, int max) {
+  if (phase == 0 || phase >= bed) return a->door;
+  int to = phase % 4 < 2 ? work : a->door + (int)(OwHash3(a->id, phase, 191) % 33) - 16;
+  return to < min ? min : to > max ? max : to;
+}
+
+// Out from dusk to dawn: to one end of their walk, home, and to the other. In between a guard sleeps.
+enum { kGuardUp = 50, kGuardDown = 4 };
+static int Patrol(const OwNpc *a, int phase, int min, int max) {
+  if ((phase >= kGuardDown && phase < kGuardUp) || !(phase & 1)) return a->door;
+  return phase & 2 ? max : min;
+}
+
 // A record says where they really are: off their walk, hurt or gone.
 static void Overlay(OwNpc *a, const OwFolk *f, uint32_t clock) {
   if (f->died) {
@@ -45,7 +59,7 @@ static void Overlay(OwNpc *a, const OwFolk *f, uint32_t clock) {
 
 static int Far(int left, int right, int x) { return x < left ? left - x : x > right ? x - right : 0; }
 
-void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed, int x0, int y0, int near, uint32_t clock) {
+void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed, int x0, int y0, int near, uint32_t clock, const OwJobs *jobs) {
   memset(town, 0, sizeof(*town));
   bool cave = y0 + kOwWindowH > 200;
   OwVillage v = cave ? OwNearestOutpost(seed, x0 + kOwWindowW / 2) : FindTown(seed, x0);
@@ -93,19 +107,28 @@ void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed
     }
     a->door = ((r ? r->door_x : v.houses[i].left) - v.left) * 16;
     a->floor = r ? r->floor : v.floor;
-    int min = r ? a->door + 16 * r->west : 0, max = r ? a->door + 16 * r->east : (v.right - v.left) * 16;
+    const OwJob *job = r && jobs && !(f && f->died) ? OwJobOf(jobs, v.left, i) : NULL;
+    int stroll = job ? kTownWalk : 5;
+    int min = r ? a->door + 16 * (r->west < -stroll ? -stroll : r->west) : 0, max = r ? a->door + 16 * (r->east > stroll ? stroll : r->east) : (v.right - v.left) * 16;
     int centre = r ? a->door : (1 + i * kOwHousePitch + kOwHousePitch / 2) * 16;
     int bed = OwHasTrait(&p, kTraitNightOwl) ? 80 : 60;
     // Cave traders patrol the first hut continuously, including midnight.
     int from = cave ? a->door + (phase & 1 ? 80 : 0) : Destination(a, &p, phase, bed, centre, min, max);
     int to = cave ? a->door + (phase & 1 ? 0 : 80) : Destination(a, &p, phase + 1, bed, centre, min, max);
+    bool guard = job && job->job == kJobGuard, inside = guard ? phase >= kGuardDown && phase < kGuardUp - 1 : !cave && phase >= bed - 1;
+    if (guard) p.fights = a->persona.fights = 1, from = Patrol(a, phase, min, max), to = Patrol(a, phase + 1, min, max);
+    else if (job) from = Workday(a, phase, bed, (job->at - v.left) * 16, min, max), to = Workday(a, phase + 1, bed, (job->at - v.left) * 16, min, max);
     a->facing_left = to < from;
     if (travel < abs(to - from)) {
       a->x = from + (a->facing_left ? -travel : travel);
-      a->state = !cave && phase == bed - 1 ? kNpcGoHome : kNpcWalk;
+      a->state = !cave && !guard && phase == bed - 1 ? kNpcGoHome : kNpcWalk;
     } else {
       a->x = to;
-      a->state = !cave && phase >= bed - 1 ? kNpcInside : kNpcIdle;
+      a->state = inside ? kNpcInside : kNpcIdle;
+    }
+    if (job && !guard && !job->stop && a->state == kNpcIdle && phase && phase < bed - 1 && phase % 4 < 2) {  // The work itself is in OwJobsStep.
+      a->state = clock % 48 < 24 ? kNpcRaise : clock % 48 < 32 ? kNpcStrike : kNpcIdle;
+      a->facing_left = (job->at - v.left) * 16 < a->x;
     }
     a->hp_max = OwFolkMaxHp(&p);
     if (f && f->used) {

@@ -93,7 +93,7 @@ static void TestPeople(void) {
 	OwTown seen;
 	int out = 0;
 	for (int c = 0; c < kDay; c += 7) {
-		OwNpcStep(&seen, &f, &t, seed, 4800, 30, 5000, 2 * kDay + c);
+		OwNpcStep(&seen, &f, &t, seed, 4800, 30, 5000, 2 * kDay + c, NULL);
 		CHECK(seen.left == left && seen.count == 2 && seen.actors[0].role == kNpcTrader && seen.actors[1].role == kNpcGuide);
 		for (int i = 0; i < 2; i++) {
 			const OwNpc *a = &seen.actors[i];
@@ -121,7 +121,7 @@ static void TestPeople(void) {
 	CHECK(OwFolkPoints(&f, left, 2, 1) == 72 && OwFolkFind(&f, left, 2)->day == 9 && !OwFolkPoints(&f, v.left, 1, 1));
 	old = OwFolkFind(&f, v.left, 1);
 	CHECK(old->gen == 1 && old->away == 1 && !old->died);
-	OwNpcStep(&seen, &f, &t, seed, v.left - 100, v.floor - 16, v.left, 3 * kDay + 5);
+	OwNpcStep(&seen, &f, &t, seed, v.left - 100, v.floor - 16, v.left, 3 * kDay + 5, NULL);
 	CHECK(seen.left == v.left && seen.actors[1].state != kNpcGone && seen.actors[1].who != face && !seen.actors[1].graves);
 	// Four people and something to eat bring the smith.
 	CHECK(Morning(4)->level == 2 && town->home[3].state == kHomeLived);
@@ -131,12 +131,12 @@ static void TestPeople(void) {
 	CHECK(Morning(6)->level == 2);
 	OwStoreSet(&s, 5005, 44, kMatPot);
 	CHECK(Morning(7)->level == 3);
-	OwNpcStep(&seen, &f, &t, seed, 4800, 30, 5000, 7 * kDay + 5);
+	OwNpcStep(&seen, &f, &t, seed, 4800, 30, 5000, 7 * kDay + 5, NULL);
 	CHECK(seen.count == 4 && seen.actors[1].role == kNpcSmith && seen.actors[2].role == kNpcGuide && seen.actors[2].who == face);
 	// A broken wall: two days, then they leave, and what is left of the house stays. A mended one keeps them.
 	OwWallSet(&s, 4967, 41, 0), OwStoreSet(&s, 4976, 40, kOwAir);
 	CHECK(Morning(8)->home[0].bad == 1 && town->home[1].bad == 1);
-	OwNpcStep(&seen, &f, &t, seed, 4800, 30, 5000, 8 * kDay + 5);
+	OwNpcStep(&seen, &f, &t, seed, 4800, 30, 5000, 8 * kDay + 5, NULL);
 	CHECK(seen.actors[0].emote == kEmoteSad && !seen.actors[2].emote);
 	OwStoreSet(&s, 4976, 40, kOwPlank);
 	CHECK(Morning(9)->home[0].bad == 2 && !town->home[1].bad && !town->news);
@@ -147,7 +147,7 @@ static void TestPeople(void) {
 	// A death leaves the house empty for five days. Then a stranger may have it.
 	OwFolkGet(&f, left, 2)->died = 11 * kDay + 500;
 	for (int day = 12; day < 16; day++) CHECK(Morning(day)->home[2].from == v.left && !town->news);
-	OwNpcStep(&seen, &f, &t, seed, 4800, 30, 5000, 15 * kDay + 5);
+	OwNpcStep(&seen, &f, &t, seed, 4800, 30, 5000, 15 * kDay + 5, NULL);
 	CHECK(seen.actors[2].state == kNpcGone && seen.actors[2].graves == 1 && !OwTownFind(&seen, face));
 	CHECK(Morning(16)->home[2].from == left && town->news == kTownCame && !OwFolkFind(&f, left, 2));
 	OwFolkWarm(OwFolkGet(&f, left, 2), 0, 30);

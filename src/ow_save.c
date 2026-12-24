@@ -54,9 +54,12 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->wells.count > kWellMax || d->wells.pipes > kPipeMax) return 0;
   size_t nyoshi = 0;
   for (int i = 0; i < kYoshiMax; i++) nyoshi += d->yoshis.rec[i].stage != kYoshiNone;
+  static uint8_t work[kOwJobsBytes + kOwPlansBytes];
+  size_t nwork = OwJobsPut(work, &d->jobs);
+  nwork += OwPlansPut(work + nwork, &d->plans);
   size_t nhaunt = 0;
   for (int i = 0; i < kHauntMax; i++) nhaunt += d->towns.haunts.rec[i].state != kHauntFree;
-  size_t n = 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t n = 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -220,6 +223,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     p[20] = -h->west, p[21] = h->east, p[22] = -h->up, p[23] = h->down, p[24] = h->home, p[25] = h->state, p[26] = h->ghosts, p[27] = h->beaten, p[28] = h->helpers, p[29] = 0;
     p += kOwHauntBytes;
   }
+  Put(p, nwork, 4), memcpy(p + 4, work, nwork), p += 4 + nwork;
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -337,6 +341,11 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     if (n < haunts + 5 || in[haunts + 4] > kHauntMax) return "bad haunted home count";
     regions += 5 + in[haunts + 4] * kOwHauntBytes;
   }
+  size_t work = regions, nwork = 0;
+  if (in[5] >= 41) {
+    if (n < work + 4 || (nwork = Get(in + work, 4)) > n - work - 4) return "bad work";
+    regions += 4 + nwork;
+  }
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -377,7 +386,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwTalk *t = &talk->player[i];
       t->line = Get(q + 4, 2);
       t->cursor = Get(q + 6, 2);
-      int last = in[5] >= 37 ? kOwLineEnd - 1 : in[5] >= 27 ? kOwCastleLine : in[5] >= 21 ? kOwFortLine : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
+      int last = in[5] >= 41 ? kOwLineEnd - 1 : in[5] >= 40 ? kOwJobLine - 1 : in[5] >= 37 ? kOwComingLine : in[5] >= 27 ? kOwCastleLine : in[5] >= 21 ? kOwFortLine : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
       int limit = in[5] >= 19 ? kPages : 1;
       if (OwShopOpen(t->line)) limit = kOwSlots;
       if (t->line == kOwFortLine && in[5] >= 27) limit = kOwKeyCount + 1;
@@ -585,7 +594,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
                           .bed_y = Get(e + 12, 2), .floor = Get(e + 14, 2), .gen = Get(e + 16, 2),
                           .state = e[18], .home = e[19], .count = e[20], .bad = e[21], .west = -(int)e[22], .east = e[23]};
         bool lived = r->state == kHomeLived;
-        if (r->state > kHomeLived || r->home >= 5 || r->count < 1 || r->count > 5 || r->home >= r->count || r->bad > 2 || e[22] > 5 || e[23] > 5 ||
+        if (r->state > kHomeLived || r->home >= 5 || r->count < 1 || r->count > 5 || r->home >= r->count || r->bad > 2 || e[22] > kTownWalk || e[23] > kTownWalk ||
             (lived && (llabs((long long)r->bed_x - x) > 2 * kTownReach || llabs((long long)r->door_x - x) > 2 * kTownReach ||
                        r->bed_y < 4 || r->bed_y >= kOwWorldRows || r->floor < 4 || r->floor >= kOwWorldRows))) return "bad resident";
       }
@@ -601,6 +610,10 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
         (h.state >= kHauntHaunted ? h.ghosts < 2 || h.ghosts > 3 : h.ghosts > 3) || h.beaten >> 3 || h.helpers > 15 || (uint32_t)h.y >= kOwWorldRows ||
         h.x < h.left || (int64_t)h.x - h.left > 2 * kTownReach) return "bad haunted home";
     out->towns.haunts.rec[i] = h;
+  }
+  if (in[5] >= 41) {
+    size_t jobs = OwJobsGet(&out->jobs, in + work + 4, nwork, in[5] == 41 ? 21 : kOwJobBytes);
+    if (!jobs || jobs + (in[5] == 41 ? 0 : OwPlansGet(&out->plans, in + work + 4 + jobs, nwork - jobs)) != nwork) return "bad work";
   }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;

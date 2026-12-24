@@ -692,7 +692,7 @@ void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, const OwPad ow[4]
 
 static size_t SharedBytes(void) {
   return sizeof(g_ow.chests) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) +
-         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.jars) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.satchels) + sizeof(g_ow.wells) + sizeof(g_ow.well_menu) + sizeof(g_ow.map) + sizeof(g_ow.farm) + sizeof(g_ow.folks) + sizeof(g_ow.yoshis) + sizeof(g_ow.towns);
+         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.jars) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.satchels) + sizeof(g_ow.wells) + sizeof(g_ow.well_menu) + sizeof(g_ow.map) + sizeof(g_ow.farm) + sizeof(g_ow.folks) + sizeof(g_ow.yoshis) + sizeof(g_ow.towns) + sizeof(g_ow.jobs) + sizeof(g_ow.plans);
 }
 
 void OwZonesSave(ByteArray *out) {
@@ -722,7 +722,9 @@ void OwZonesSave(ByteArray *out) {
   memcpy(p, &g_ow.map, sizeof(g_ow.map)); p += sizeof(g_ow.map);
   memcpy(p, &g_ow.folks, sizeof(g_ow.folks)); p += sizeof(g_ow.folks);
   memcpy(p, &g_ow.yoshis, sizeof(g_ow.yoshis)); p += sizeof(g_ow.yoshis);
-  memcpy(p, &g_ow.towns, sizeof(g_ow.towns));
+  memcpy(p, &g_ow.towns, sizeof(g_ow.towns)); p += sizeof(g_ow.towns);
+  memcpy(p, &g_ow.jobs, sizeof(g_ow.jobs)); p += sizeof(g_ow.jobs);
+  memcpy(p, &g_ow.plans, sizeof(g_ow.plans));
 }
 
 void OwZonesLoad(const ByteArray *in) {
@@ -759,7 +761,9 @@ void OwZonesLoad(const ByteArray *in) {
   memcpy(&g_ow.map, p, sizeof(g_ow.map)); p += sizeof(g_ow.map);
   memcpy(&g_ow.folks, p, sizeof(g_ow.folks)); p += sizeof(g_ow.folks);
   memcpy(&g_ow.yoshis, p, sizeof(g_ow.yoshis)); p += sizeof(g_ow.yoshis);
-  memcpy(&g_ow.towns, p, sizeof(g_ow.towns));
+  memcpy(&g_ow.towns, p, sizeof(g_ow.towns)); p += sizeof(g_ow.towns);
+  memcpy(&g_ow.jobs, p, sizeof(g_ow.jobs)); p += sizeof(g_ow.jobs);
+  memcpy(&g_ow.plans, p, sizeof(g_ow.plans));
   g_live = -1;
   Enter(ShownZone());
 }
@@ -813,6 +817,8 @@ uint32_t OwZonesHash(void) {
   h = Fnv(h, &g_ow.folks, sizeof(g_ow.folks));
   h = Fnv(h, &g_ow.yoshis, sizeof(g_ow.yoshis));
   h = Fnv(h, &g_ow.towns, sizeof(g_ow.towns));
+  h = Fnv(h, &g_ow.jobs, sizeof(g_ow.jobs));
+  h = Fnv(h, &g_ow.plans, sizeof(g_ow.plans));
   uint64_t store = OwStoreHash(&g_ow.edits);
   h = Fnv(h, &store, sizeof(store));
   Enter(ShownZone());

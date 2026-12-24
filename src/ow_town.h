@@ -9,7 +9,7 @@
 // Towns that players found (ticket 190). A town is its banner: it claims kTownReach columns to each side, and is named after
 // the first of them, as a village is. Pure, unit-tested in tests/ow_town_test.c.
 // kTownGap: from a claim to the next village or town, so that nobody sees both at once: a zone has the people of only one.
-enum { kTownMax = 8, kTownReach = 48, kTownBeds = 8, kTownHomes = 5, kTownGap = 48 };
+enum { kTownMax = 8, kTownReach = 48, kTownBeds = 8, kTownHomes = 5, kTownGap = 48, kTownWalk = 10 };
 enum { kHomeEmpty, kHomeAsked, kHomeLived };  // Asked: a friend who comes when there is a house.
 enum { kTownQuiet, kTownCame, kTownLeft };
 

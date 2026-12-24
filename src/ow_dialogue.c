@@ -131,6 +131,8 @@ static const char *const kLines[kOwLineEnd] = {
   [kOwHauntLine] = "Nobody lives next door.\nNobody snores, too.",
   "Blue lights next door!\nI sleep with a pan now.",
   "Beat all of them in one\nnight, or they're back.",
+  [kOwJobLine] = "Is there work for me?\nI have the whole day.",
+  [kOwStopLine] = "I can't get on with it:\n{gift}.",
   [kOwEggLine] = "A cave hides a spotted egg.\n{n} {way}, {deep}.",
 };
 

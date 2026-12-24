@@ -118,6 +118,9 @@ int main(void) {
 	a.towns.site[0].home[1] = (OwResident){.from = -3048, .bed_x = -3010, .bed_y = 119, .door_x = -3012, .floor = 120, .gen = 7, .state = kHomeLived, .home = 1, .count = 5, .bad = 2, .west = -5, .east = 3};
 	a.towns.site[0].home[3] = (OwResident){.from = v.left, .gen = 1, .state = kHomeAsked, .home = 2, .count = 3};
 	OwTowns towns = a.towns;
+	a.jobs.tick = 8333, a.jobs.job[4] = (OwJob){.left = -3048, .from = -3048, .chest_x = -3020, .chest_y = 119, .at = -3020, .gen = 7, .home = 1, .who_home = 1, .job = kJobFarm, .stop = kStopSeeds, .linked = 1};
+	a.plans.slot[2][3] = *OwReadyPlan(2), a.plans.site[1] = (OwSite){-3040, 100, *OwReadyPlan(0)};
+	const size_t work_bytes = 4 + 5 + kOwJobBytes + 18 + (3 + 2 * 65) + (3 + 2 * 35 + 8);
 	a.towns.site[0].news = kTownCame, a.towns.site[0].news_who = 5;  // News is not saved.
 	a.light_day[1] = 1, a.light_day[3] = 0x12345678;
 	// Whatever can be placed must come back: one refused tile loses the whole world.
@@ -143,8 +146,8 @@ int main(void) {
 		}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 40);
-	CHECK(n == 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 42);
+	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(!memcmp(&a.explored, &b.explored, sizeof(a.explored)));
@@ -165,6 +168,8 @@ int main(void) {
 	CHECK(!memcmp(&a.satchels, &b.satchels, sizeof(a.satchels)));
 	CHECK(!memcmp(&wells, &b.wells, sizeof(wells)));
 	CHECK(!memcmp(&towns, &b.towns, sizeof(towns)));
+	CHECK(b.jobs.tick == 8333 && !memcmp(&a.jobs.job[4], &b.jobs.job[0], sizeof(OwJob)) && !b.jobs.job[1].job);
+	CHECK(!memcmp(&a.plans, &b.plans, sizeof(a.plans)));
 	CHECK(!memcmp(&a.farm, &b.farm, sizeof(a.farm)));
 	CHECK(!memcmp(&a.raids, &b.raids, sizeof(a.raids)));
 	CHECK(!memcmp(&a.claims, &b.claims, sizeof(a.claims)));
@@ -191,7 +196,7 @@ int main(void) {
 	a.dialogue.player[2] = (OwTalk){123, kOwSell, 17};
 	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
 	size_t start = 28 + 4 * 67;
-	size_t tail = 4 + a.nregions * 8 + 4 + 5;  // 5: no haunted homes, up to v38.
+	size_t tail = 4 + a.nregions * 8 + 4 + 5 + work_bytes;  // 5: no haunted homes, up to v38. Work: up to v40.
 	// Ticket 088c: empty and haunted homes, in the middle of a night too; damaged ones are refused.
 	{
 		OwSaveData h = a;
@@ -240,11 +245,26 @@ int main(void) {
 		else if (bad == 5) t[1 + 16 + kOwHomeBytes + 18] = 3;
 		else if (bad == 6) t[1 + 16 + kOwHomeBytes + 19] = 5;
 		else if (bad == 7) t[1 + 16 + kOwHomeBytes + 6] ^= 1;
-		else if (bad == 8) t[1 + 16 + kOwHomeBytes + 23] = 6;
+		else if (bad == 8) t[1 + 16 + kOwHomeBytes + 23] = kTownWalk + 1;
 		else t[1 + 16 + kOwHomeBytes + 12] = 0, t[1 + 16 + kOwHomeBytes + 13] = 9;
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}
+	// A job, a home and a chest there can't be, a job too many, a plan too wide or high and blocks that are none are refused.
+	for (int bad = 0; bad < 8; bad++) {
+		memcpy(again, buf, n);
+		uint8_t *j = again + n - tail + 5 + 4;
+		j[bad == 0 ? 5 + 18 : bad == 1 ? 5 + 16 : bad == 2 ? 5 + 10 : bad == 3 ? 4 : 5 + kOwJobBytes + 11 + (bad == 4 ? 0 : bad == 5 ? 1 : bad == 6 ? 4 : 3 + 65)] ^= bad < 4 ? 9 : 112;
+		SetChecksum(again, n);
+		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
+	}
+	// v40 has nobody at work.
+	memmove(buf + n - tail + 5, buf + n - tail + 5 + work_bytes, tail - 5 - work_bytes);
+	n -= work_bytes, tail -= work_bytes;
+	buf[5] = 40;
+	SetChecksum(buf, n);
+	CHECK(!OwSaveParse(buf, n, 1234, &b) && !memcmp(&towns, &b.towns, sizeof(towns)) && !b.jobs.job[0].job && b.nregions == 2);
+	OwSaveFree(&b);
 	// v38 has no list of empty homes: those in it that are empty for long stay as they are. v39 was never merged.
 	memmove(buf + n - tail, buf + n - tail + 5, tail - 5);
 	n -= 5, tail -= 5;

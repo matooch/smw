@@ -161,6 +161,8 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [145] = { "BRICK WALL", kKindMaterial, 99, 0, 0, 0, 0, 0xff7d3646u, 0xff2d243eu },
   [146] = { "S.BRICK WALL", kKindMaterial, 99, 0, 0, 0, 0, 0xff5a5d78u, 0xff2d243eu },
   [147] = { "SAND WALL", kKindMaterial, 99, 0, 0, 0, 0, 0xffa07a58u, 0xff573143u },
+  [149] = kNone,
+  [kOwItemBlueprint] = { "BLUEPRINT", kKindMaterial, 1, 0, 0, 0, 0, 0xff5e70ecu, 0xff363289u },
   [kOwItemWindow] = { "WINDOW", kKindMaterial, 99, 0, 0, 0, 0, 0xffc77a42u, 0xff74374au },
 };
 

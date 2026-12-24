@@ -31,7 +31,7 @@ TEST_MAIN(
 	CHECK(!OwStationsNear(0, 0, StationTile));
 	OwInv v; OwInv saved;
 	// Every recipe's ids exist in the registry.
-	CHECK(kOwRecipeCount == 90);
+	CHECK(kOwRecipeCount == 91);
 	for (int i = 0; i < kOwRecipeCount; i++) {
 		const OwRecipe *r = &kOwRecipes[i];
 		int cost = 0;

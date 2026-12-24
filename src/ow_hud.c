@@ -28,6 +28,8 @@
 #include "ow_rng.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_jobs_game.h"
+#include "ow_plan_game.h"
 #include "ow_yoshi_game.h"
 #include "ow_zones.h"
 #include "ow_ending.h"
@@ -41,6 +43,7 @@
 #include "ui_canvas.h"
 
 enum { kCell = 16 };
+static void Banner(const Canvas *c, int y, const char *text, uint32_t color);
 static Canvas WorldCanvas(uint8_t *pixels, int pitch, int width, int scale) {
   return (Canvas){pixels, pitch, scale, (width - 256) / 2, width, SmwLocalCoopZoomQ8()};
 }
@@ -420,8 +423,11 @@ static void DialogueBox(const Canvas *c, int player, OwHudRect b, bool bed) {
     if (egg) way = egg_x - (town->left + npc->x / 16);
     int to = line == kOwInviteLine ? OwFolkInviteTo(player, npc) : -1;
     if (to >= 0) OwVillageName(g_ow.seed, g_ow.towns.site[to].x - kTownReach, place);
-    char needs[16] = "";
-    for (int i = 0; line == kOwHouseLine && OwHouseNeeds(talk->cursor)[i]; i++) needs[i] = tolower((unsigned char)OwHouseNeeds(talk->cursor)[i]), needs[i + 1] = 0;
+    char needs[32] = "";
+    const OwJob *job = OwJobOf(&g_ow.jobs, town->left, npc->home);
+    if (line == kOwHouseLine) snprintf(needs, sizeof(needs), "%s", OwHouseNeeds(talk->cursor));
+    if (line == kOwStopLine) OwJobStopText(needs, sizeof(needs), job ? job : &(OwJob){0});
+    for (char *c = needs; *c; c++) *c = tolower((unsigned char)*c);
     OwTalkFill(text, sizeof(text), OwTalkText(line), &(OwTalkWords){
       place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], needs[0] ? needs : OwItem(who.likes)->name, OwItem(who.dislikes)->name,
       line == kOwFortLine || egg ? IntMax((abs(way) + 25) / 50 * 50, 50)
@@ -650,7 +656,7 @@ static void PipeBox(const Canvas *c, int player, OwHudRect b) {
 
 // What the banner knows. Only a picture, looked up twice a second.
 static void BannerBox(const Canvas *c, int player, OwHudRect b) {
-  static struct { OwTownBed beds[kTownHomes + kTownBeds]; const char *who[kTownHomes + kTownBeds]; int n, x; uint32_t at; } seen;
+  static struct { OwTownBed beds[kTownHomes + kTownBeds]; int8_t home[kTownHomes + kTownBeds]; const char *who[kTownHomes + kTownBeds]; int n, x; uint32_t at; } seen;
   const OwWellMenu *m = &g_ow.well_menu[player];
   int i = OwTownAt(&g_ow.towns, m->origin);
   bool small = b.w == 128;
@@ -666,6 +672,7 @@ static void BannerBox(const Canvas *c, int player, OwHudRect b) {
       OwPersona who;
       const OwFolk *f = OwFolkFind(&g_ow.folks, m->origin - kTownReach, h);
       seen.who[seen.n] = OwHauntAt(&g_ow.towns.haunts, r->bed_x, r->bed_y, 0) ? "HAUNTED" : f && f->died ? "EMPTY" : kNpcNames[OwWhoLives(&g_ow.towns, g_ow.seed, m->origin - kTownReach, h, 0, 0, &who) % 32];
+      seen.home[seen.n] = f && f->died ? -1 : h;
       seen.beds[seen.n++] = (OwTownBed){r->bed_x, r->bed_y, OwHouseCheck(&g_ow.edits, g_ow.seed, r->bed_x, r->bed_y, &room)};
     }
     OwTownBed beds[kTownBeds];
@@ -674,6 +681,7 @@ static void BannerBox(const Canvas *c, int player, OwHudRect b) {
       for (int j = 0; j < lived; j++) known |= seen.beds[j].x == beds[k].x && seen.beds[j].y == beds[k].y;
       if (known) continue;
       seen.who[seen.n] = OwHauntAt(&g_ow.towns.haunts, beds[k].x, beds[k].y, 0) ? "HAUNTED" : beds[k].needs ? NULL : OwPlayersHouse(&g_ow.edits, g_ow.seed, &g_ow.beds, beds[k].x, beds[k].y) ? "YOUR HOUSE" : "READY";
+      seen.home[seen.n] = -1;
       seen.beds[seen.n++] = beds[k];
     }
   }
@@ -697,8 +705,158 @@ static void BannerBox(const Canvas *c, int player, OwHudRect b) {
     const char *who = seen.who[k];
     if (needs) snprintf(text, sizeof(text), "%s%s%s", small ? "" : who ? who : "NEEDS", small ? "" : who ? ": " : " ", OwHouseNeeds(needs));
     else snprintf(text, sizeof(text), "%s", who);
+    if (!needs && seen.home[k] >= 0) {  // Their work, and under it what stops it.
+      const OwJob *j = OwJobOf(&g_ow.jobs, m->origin - kTownReach, seen.home[k]);
+      char stop[32] = "";
+      if (j && j->stop) OwJobStopText(stop, sizeof(stop), j);
+      if (!small) snprintf(text, sizeof(text), "%s: %s", who, OwJobName(j ? j->job : 0));
+      else if (!*stop) snprintf(stop, sizeof(stop), "%s", OwJobName(j ? j->job : 0));
+      Text(c, b.x + (small ? 6 : 66), y + 8, small && !strncmp(stop, "NEEDS ", 6) ? stop + 6 : stop, j && j->stop ? Rose : Fog);
+    }
     Text(c, b.x + (small ? 34 : 66), y, text, needs == kHouseGood && strcmp(who, "HAUNTED") ? Mint : Rose);
   }
+}
+
+// See-through: every other pixel of what is still to come. Red: no room there.
+static void DrawPlan(const Canvas *c, const OwPlan *plan, int x, int y, int slot) {
+  int zoom = 2 + c->zoom_q8 / 128;
+  for (int i = 0; i < plan->w * plan->h; i++) {
+    int wx = x + i % plan->w, wy = y + i / plan->w, sx = (wx - g_ow.window_x0) * 16 - (int16)mirror_current_layer1_xpos;
+    int sy = (wy - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    if (sx < -200 || sx > 440 || sy < -120 || sy > 330 || (!plan->cell[i] && !plan->wall[i])) continue;
+    bool blocked = slot >= 0 && !OwPlanSpot(slot, plan, i, wx, wy);
+    int state = OwPlanCell(plan, i, &g_ow.edits, g_ow.seed, wx, wy), item = OwPlanNext(plan, i, &g_ow.edits, g_ow.seed, wx, wy);
+    if (state == kCellDone) continue;
+    if (plan->cell[i] != kPlanClear && plan->cell[i]) item = plan->cell[i];
+    for (int j = 0; j < 16; j++)
+      for (int k = j % zoom; k < 16; k += zoom) {
+        uint32_t color = blocked || state == kCellBlocked ? 0xffff4040 : item ? kIconColors[kItemIcons[item][j][k]] : 0;
+        if (color) Fill(c, sx + k, sy + j, 1, 1, color);
+      }
+    if (state == kCellDig && !blocked)  // To be dug out first.
+      for (int k = 2; k < 14; k += 2) Fill(c, sx + k, sy + k, 1, 1, Gold), Fill(c, sx + 15 - k, sy + k, 1, 1, Gold);
+  }
+}
+
+// Twice: under the HUD, and what goes into it.
+static void DrawPlans(const Canvas *world, const Canvas *hud, int first, int count, int local) {
+  if (g_ow.arena) return;
+  for (int i = 0; world && i < kSiteMax; i++)
+    if (g_ow.plans.site[i].plan.w) DrawPlan(world, &g_ow.plans.site[i].plan, g_ow.plans.site[i].x, g_ow.plans.site[i].y, -1);
+  for (int p = first; p < first + count && p < 4; p++) {
+    int player = OwZonePlayer(p), x, y, tx, ty;
+    const OwPlanHand *h = &g_ow.plans.hand[player];
+    const OwPlan *plan;
+    char text[40];
+    if (!h->mode || (local >= 0 && player != local) || g_ow.well_menu[player].open) continue;
+    if (OwPlanHeld(p, &plan, &x, &y)) {
+      if (world) DrawPlan(world, plan, x, y, p);
+      snprintf(text, sizeof(text), "PLACE %s", OwPlanName(plan));
+      if (hud) Banner(hud, 30, text, Milk);
+      continue;
+    }
+    OwPlayerTarget(p, &tx, &ty);
+    x = g_ow.window_x0 + tx, y = g_ow.window_y0 + ty;
+    int left = h->mode == kHandSecond ? IntMin(x, h->x) : x, top = h->mode == kHandSecond ? IntMin(y, h->y) : y;
+    int w = h->mode == kHandSecond ? abs(x - h->x) + 1 : 1, tall = h->mode == kHandSecond ? abs(y - h->y) + 1 : 1;
+    bool big = w > kPlanW || tall > kPlanH;
+    int sx = (left - g_ow.window_x0) * 16 - (int16)mirror_current_layer1_xpos, sy = (top - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    for (int k = 0; world && k < 4; k++)
+      Fill(world, sx + (k == 1 ? w * 16 - 1 : 0), sy + (k == 3 ? tall * 16 - 1 : 0), k < 2 ? 1 : w * 16, k < 2 ? tall * 16 : 1, big ? 0xffff4040 : Gold);
+    if (h->mode == kHandFirst) snprintf(text, sizeof(text), "MARK ONE CORNER");
+    else snprintf(text, sizeof(text), "%s %d X %d", big ? "TOO BIG:" : "MARK THE OTHER:", w, tall);
+    if (hud) Banner(hud, 30, text, big ? Rose : Milk);
+  }
+}
+
+static void PlanBox(const Canvas *c, int player, OwHudRect b, const char **action) {
+  const OwWellMenu *m = &g_ow.well_menu[player];
+  bool small = b.w == 128;
+  int rows = small ? 3 : 8, count = OwPlanRows(m->target), first = OwPeopleStart(m->cursor, rows), y = b.y + (small ? 78 : 171);
+  const char *title[] = {"BLUEPRINTS", OwPlanName(OwPlanOf(player, m->origin % kPlanSlots)), "ITS NAME", "SITE"};
+  char text[48];
+  *action = "CHOOSE";
+  if (m->target == kPageSite) {
+    const OwSite *s = &g_ow.plans.site[m->origin];
+    uint16_t need[256] = {0};
+    int left = OwSiteLeft(s, &g_ow.edits, g_ow.seed, need), at = 0, most = small ? 5 : 16;
+    snprintf(text, sizeof(text), small ? "%s: %d" : "%s: %d TO GO", OwPlanName(&s->plan), left);
+    Text(c, b.x + 23, b.y + 7, text, Gold);
+    for (int id = 1; id < 256; id++) {
+      if (!need[id] || at >= most) continue;
+      snprintf(text, sizeof(text), "%d %s", need[id], id == kPlanClear ? "TO DIG OUT" : OwItem(id)->name);
+      Text(c, b.x + 6 + (small ? 0 : at / 8 * 118), b.y + 25 + (small ? at : at % 8) * (small ? 12 : 17), text, Milk);
+      at++;
+    }
+    *action = small ? "CANCEL" : "CANCEL SITE";
+    return;
+  }
+  Text(c, b.x + 23, b.y + 7, title[m->target], Gold);
+  for (int i = first; i < first + rows && i < count; i++) {
+    const OwPlan *plan = m->target == kPagePlans ? OwPlanOf(player, i) : NULL;
+    const char *name = plan ? plan->w ? OwPlanName(plan) : "EMPTY" : m->target == kPageName ? OwPlanNameOf(i) : i ? "MARK ANEW" : "PLACE";
+    if (plan && plan->w) snprintf(text, sizeof(text), "%d X %d", plan->w, plan->h);
+    PeopleRow(c, player, OwPeopleRow(b, 0, i - first, true), 1 + i, i == m->cursor, 0, name, plan && plan->w ? text : NULL);
+  }
+  if (small) snprintf(text, sizeof(text), "%d/%d", m->cursor + 1, count);
+  else snprintf(text, sizeof(text), "%s", m->target == kPageName ? "WHAT IS IT CALLED?" : m->target == kPageSlot ? m->cursor ? "MARK TWO CORNERS OF SOMETHING ELSE" : "CHOOSE WHERE IT GOES" :
+                m->cursor < kPlanSlots && !OwPlanOf(player, m->cursor)->w ? "MARK TWO CORNERS OF A BUILDING" : m->cursor < kPlanSlots ? "ONE OF YOURS" : "READY TO BUILD");
+  Text(c, b.x + 6, y, text, Mint);
+}
+
+// What a crafter makes: the second page of the box below.
+static void MakeBox(const Canvas *c, int player, OwHudRect b, const char **action) {
+  const OwWellMenu *m = &g_ow.well_menu[player];
+  const OwJob *j = OwJobOf(&g_ow.jobs, m->origin, m->origin_y);
+  bool small = b.w == 128;
+  int rows = small ? 3 : 8, count = 0, n = 0;
+  while (OwJobRecipe(count)) count++;
+  int first = OwPeopleStart(m->cursor, rows);
+  char text[64] = "";
+  Text(c, b.x + 23, b.y + 7, "WHAT TO MAKE", Gold);
+  for (int i = first; i < first + rows && i < count; i++) {
+    const OwRecipe *r = OwJobRecipe(i);
+    PeopleRow(c, player, OwPeopleRow(b, 0, i - first, true), 1 + i, i == m->cursor, r->out, OwItem(r->out)->name, j && j->job == kJobCraft && j->make == r->out ? "NOW" : NULL);
+  }
+  const OwRecipe *r = OwJobRecipe(m->cursor);
+  for (int k = 0; r && k < 3 && r->in[k]; k++) n += snprintf(text + n, sizeof(text) - n, "%s%d %s", k ? ", " : "", r->in_count[k], OwItem(r->in[k])->name);
+  if (small) snprintf(text, sizeof(text), "%d/%d", m->cursor + 1, count);
+  Text(c, b.x + 6, b.y + (small ? 78 : 171), text, Mint);
+  *action = "CHOOSE";
+}
+
+static void JobBox(const Canvas *c, int player, OwHudRect b, const char **action) {
+  static const char *const does[] = {"TAKES LIFE AS IT COMES", "BRINGS WOOD, STONE AND MORE EACH DAY", "TENDS EVERY PLOT NEAR THE CHEST", "MAKES ONE THING FROM THE CHEST", "WALKS THE TOWN AT NIGHT AND FIGHTS", "BUILDS BLUEPRINTS FROM THE CHEST"};
+  static const char *const friend[] = {"", "MET", "FRIEND", "CLOSE FRIEND", "BEST FRIEND", "TOO TIMID"};
+  const OwWellMenu *m = &g_ow.well_menu[player];
+  const OwJob *j = OwJobOf(&g_ow.jobs, m->origin, m->origin_y);
+  bool small = b.w == 128;
+  int rows = small ? 3 : 8, first = OwPeopleStart(m->cursor, rows), needs;
+  char text[48];
+  if (m->origin_y >= g_ow.town.count) return;
+  if (m->target) {
+    MakeBox(c, player, b, action);
+    return;
+  }
+  snprintf(text, sizeof(text), "WORK FOR %s", kNpcNames[g_ow.town.actors[m->origin_y].who % 32]);
+  Text(c, b.x + 23, b.y + 7, text, Gold);
+  for (int i = first; i < first + rows && i < kJobRows; i++) {
+    int job = OwJobRow(player, i, &needs);
+    const char *value = needs ? friend[needs] : job >= 0 && job == (j ? j->job : 0) ? j && job == kJobCraft ? OwItem(j->make)->name : "NOW" : NULL;
+    if (job < 0 && j && j->linked) snprintf(text, sizeof(text), "%d %s", abs(j->chest_x - m->origin - kTownReach), j->chest_x < m->origin + kTownReach ? "WEST" : "EAST"), value = text;
+    if (job < 0 && !value) value = j ? "NONE" : NULL;
+    OwHudRect r = OwPeopleRow(b, 0, i - first, true);
+    PeopleRow(c, player, r, 1 + i, i == m->cursor, 0, job < 0 ? "CHEST" : OwJobName(job), needs ? NULL : value);
+    if (needs) Text(c, r.x + r.w - 3 - Measure(value), r.y + 4, value, i == m->cursor ? Ink : Rose);
+  }
+  int job = OwJobRow(player, m->cursor, &needs);
+  *action = needs || (job < 0 && !j) ? NULL : job < 0 ? "NEXT CHEST" : "CHOOSE";
+  if (small && !needs) *action = job < 0 ? "NEXT" : "CHOOSE";
+  int y = b.y + (small ? 78 : 171);
+  if (j && j->stop) OwJobStopText(text, sizeof(text), j);
+  else snprintf(text, sizeof(text), "%s", needs == kTooTimid ? "THEY WOULD ONLY RUN AWAY" : needs ? "THEY DON'T KNOW YOU WELL ENOUGH" : job < 0 ? "WHERE THEIR THINGS COME AND GO" : does[job]);
+  if (small && !(j && j->stop)) snprintf(text, sizeof(text), "%d/%d", m->cursor + 1, kJobRows);
+  Text(c, b.x + 6, y, text, j && j->stop ? Rose : Mint);
 }
 
 static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
@@ -713,8 +871,12 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   const char *action = NULL;
   if (well) {
     int kind = g_ow.well_menu[player].pipe;
-    (kind == 3 ? BannerBox : kind ? PipeBox : WellBox)(c, player, b);
-    action = kind == 3 || (kind && g_ow.wells.pipes < 2) ? NULL : "TRAVEL";
+    if (kind == kMenuJobs) JobBox(c, player, b, &action);
+    else if (kind == kMenuPlan) PlanBox(c, player, b, &action);
+    else {
+      (kind == 3 ? BannerBox : kind ? PipeBox : WellBox)(c, player, b);
+      action = kind == 3 || (kind && g_ow.wells.pipes < 2) ? NULL : "TRAVEL";
+    }
   } else if (chest) {
     ChestBox(c, player, &g_ow.inv[slot], b);
     action = g_ow.chests.menu[player].side ? "STORE" : "TAKE";
@@ -723,7 +885,7 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   } else {
     DialogueBox(c, player, b, bed);
     action = bed ? "SLEEP" : line == kOwLiveLine ? "CLAIM" : line == kOwFineLine ? "PAY" :
-             line == kOwInviteLine ? "INVITE" : line == kOwTradeLine ? "TRADE" : line == kOwUpgradeLine ? "SMITH" : "NEXT";
+             line == kOwInviteLine ? "INVITE" : line == kOwJobLine ? "GIVE WORK" : line == kOwTradeLine ? "TRADE" : line == kOwUpgradeLine ? "SMITH" : "NEXT";
   }
   bool pad = OwPromptOnPad(player);
   int y = b.y + b.h - 19, x = b.x + 6;
@@ -735,7 +897,7 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   }
   int w = small ? 48 : 80;
   char close[16];
-  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, Prompt(close, player, kGamepadBtn_A, "E", !small && !well && !chest && line == kOwInviteLine ? "NOT NOW" : "CLOSE"), false);
+  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, Prompt(close, player, kGamepadBtn_A, "E", !small && !well && !chest && (line == kOwInviteLine || line == kOwJobLine) ? "NOT NOW" : "CLOSE"), false);
 }
 
 // Original stone ring and floating star, drawn in world pixels. Only the pool
@@ -1471,6 +1633,7 @@ static void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel
 
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count, int local) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
+  DrawPlans(&world, NULL, first, count, local);
   DrawWells(&world);
   DrawSatchels(&world, &c, first, count);
   DrawCaps(&world);
@@ -1520,6 +1683,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     DrawLoss(&c, player, p - first);
   }
   if (!g_ow.arena && (!reading || compact)) ClockPlate(&c, locals);
+  DrawPlans(NULL, &c, first, count, local);
   for (int i = first; i < first + count && i < 4; i++)
     if (!g_ow_zones || OwZonePlayer(i) == OwZoneLocalPlayer()) {
       BossHud(&c, OwBossShown(OwZonePlayer(i)));

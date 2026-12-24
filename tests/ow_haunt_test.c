@@ -81,7 +81,7 @@ static void TestVillages(void) {
 	CHECK(!OwHauntHome(&t.haunts, o.left, 0));
 	// Nobody moves in or claims it; two ghosts one night and one the next are not enough.
 	OwTown town;
-	OwNpcStep(&town, &f, &t, 1234, v.left - 40, v.floor - 20, v.left, 9 * kDay);
+	OwNpcStep(&town, &f, &t, 1234, v.left - 40, v.floor - 20, v.left, 9 * kDay, NULL);
 	CHECK(town.actors[2].state == kNpcGone && town.actors[0].state != kNpcGone && town.actors[0].graves == 1);
 	memset(&claims, 0, sizeof(claims));
 	CHECK(OwClaim(&claims, 0, &v, v.houses[2].left, OwHauntedHomes(&t.haunts, v.left)) && claims.house[0] != 3);
@@ -92,10 +92,10 @@ static void TestVillages(void) {
 	Morning(1234, 10, 100);
 	CHECK(!OwHauntBeat(h, 2, 4, night + kDay) && h->beaten == 4 && h->helpers == 4);
 	CHECK(!OwHauntBeat(h, 0, 4, night + kDay) && OwHauntBeat(h, 1, 1, night + kDay) && h->state == kHauntCleared && h->helpers == 5);
-	OwNpcStep(&town, &f, &t, 1234, v.left - 40, v.floor - 20, v.left, night + kDay + 9);
+	OwNpcStep(&town, &f, &t, 1234, v.left - 40, v.floor - 20, v.left, night + kDay + 9, NULL);
 	CHECK(town.actors[2].state == kNpcGone && !OwHauntedHomes(&t.haunts, v.left));
 	Morning(1234, 11, 100);
-	OwNpcStep(&town, &f, &t, 1234, v.left - 40, v.floor - 20, v.left, 11 * kDay + 9);
+	OwNpcStep(&town, &f, &t, 1234, v.left - 40, v.floor - 20, v.left, 11 * kDay + 9, NULL);
 	CHECK(town.actors[2].state != kNpcGone && town.actors[2].graves == 1);
 	Morning(1234, 12, 100);
 	CHECK(!Count(kHauntHaunted));

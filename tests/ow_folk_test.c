@@ -120,7 +120,7 @@ static void Death(void) {
   int x0 = v.left - 100, y0 = v.floor - 16;
   OwTown t, before;
   uint32_t clock = 5 * kDay - 100;
-  OwNpcStep(&before, &f, &none, kSeed, x0, y0, 0, clock);
+  OwNpcStep(&before, &f, &none, kSeed, x0, y0, 0, clock, NULL);
   OwPersona p = OwPersonaOf(kSeed, v.left, 1, before.count, 0);
   OwFolk *a = OwFolkGet(&f, v.left, 1);
   OwFolkWarm(a, 0, 60);
@@ -133,11 +133,11 @@ static void Death(void) {
   CHECK(hits == (OwFolkMaxHp(&p) - 1) / 3);
   uint32_t died = clock;
   for (int day = 0; day < 5; day++) {  // The house stands empty for five days, whether or not anyone looks.
-    OwNpcStep(&t, &f, &none, kSeed, x0, y0, 0, (died / kDay + day) * kDay + (day ? 0 : died % kDay));
+    OwNpcStep(&t, &f, &none, kSeed, x0, y0, 0, (died / kDay + day) * kDay + (day ? 0 : died % kDay), NULL);
     CHECK(t.actors[1].state == kNpcGone && t.actors[1].graves == 1 && t.actors[1].who == before.actors[1].who);
     CHECK(!OwTownFind(&t, before.actors[1].id) && OwTownFind(&t, before.actors[0].id));
   }
-  OwNpcStep(&t, &f, &none, kSeed, x0, y0, 0, (died / kDay + 5) * kDay);
+  OwNpcStep(&t, &f, &none, kSeed, x0, y0, 0, (died / kDay + 5) * kDay, NULL);
   const OwNpc *n = &t.actors[1];
   CHECK(n->state != kNpcGone && n->graves == 1 && n->id != before.actors[1].id && n->role == before.actors[1].role && n->hp == n->hp_max);
   CHECK(!OwFolkPoints(&f, v.left, 1, 0) && OwFolkFind(&f, v.left, 1)->gen == 1);
