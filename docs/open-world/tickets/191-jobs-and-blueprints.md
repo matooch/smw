@@ -1,6 +1,6 @@
 # 191 — Villager jobs and blueprints
 
-Phase: villages · Depends on: 160, 162, 190 · Branch: ow/191-jobs-blueprints (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: villages · Depends on: 160, 162, 190 · Branch: ow/191-jobs-blueprints (from ow/int-1222) · Status: done, merged 2026-12-24 (4382e6d) · Owner: Opus
 
 Design: [RELATIONSHIPS.md](../RELATIONSHIPS.md) sections 2, 4, 5 and steps R7-R9, [FARMING.md](../FARMING.md), [UI.md](../UI.md) (resident,
 blueprint), [BALANCE.md](../BALANCE.md). The owner, 2026-12-24: "implement blueprints and villager 'automation'".
@@ -52,3 +52,11 @@ Each committed and tested before the next:
 - [ ] Scripts 18, 50-53, 195-198 and 218 still pass.
 
 Not here: blueprints carried between worlds; workers for hire in villages; bridges and roads between towns.
+
+## Result
+Merged 4382e6d: world file 42 (reads 41, step 1 as pushed; 39 is refused), protocol 77, scripts 223-226, item 150 BLUEPRINT. `src/ow_jobs*.c`, `src/ow_plan*.c`.
+Steps 1-2 and most of 3 by an Opus agent that hit its usage limit; step 4 written afterwards. A builder does about ten things a minute, from dawn to dusk.
+Different from the ticket: a slot's name is chosen from twelve; builders skip what is missing and go on with the rest; a chest in a blueprint is built empty.
+Open: controller and split screen not tried for the new screens; frame time and snapshot size (about 16 KB more) with 8 full towns not measured; a worker's
+death and a resident who loses the house only in unit tests; the whole chain from farmer to moving in only in parts; with a blueprint in hand,
+the place button opens blueprints instead of talking.
