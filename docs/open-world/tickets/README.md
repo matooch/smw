@@ -218,6 +218,7 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 159 | [The start screen: continue, new world, delete, host, join](159-ui-new-screens.md) | 158, 089d | done, merged |
 | 190 | [Found your own town: banner, valid houses, moving in](190-player-towns.md) | 159 | done |
 | 191 | [Villager jobs and blueprints (R7-R9)](191-jobs-and-blueprints.md) | 160, 162, 190 | done |
+| 192 | [Selector, talking, doors, music and trees](192-feel.md) | 190 | done |
 | 160 | [Villagers: personality, relationships, permanent death (R1-R3)](160-villager-lives.md) | 145, 146 | accepted, merged |
 | 161 | [Super Mario Biome as its own app (A1)](161-standalone-app.md) | 143, 145 | accepted, merged |
 | 162 | [Eating, planting and harvest (F1, F2, F4, F5)](162-farming-and-food.md) | 155 | accepted, merged |

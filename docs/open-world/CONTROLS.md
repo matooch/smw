@@ -15,7 +15,9 @@ bottom one goes back.
 | Jump | **Space** | B (bottom) |
 | Run | **Shift** (hold) | **Y (left, hold)**, or left stick click to stay running |
 | Break or hit | **Left click** | **Right trigger** |
-| Place or use the held item, talk, open | **Right click** | **Left trigger** |
+| Place or use the held item, open a chest | **Right click** | **Left trigger** |
+| Talk to the villager beside you | Right click or R | **A (right)** |
+| Open or shut a door | Right click | **Y (left)** |
 | Aim | Mouse pointer | Right stick ⓓ |
 | Hotbar | Wheel, 1-8 ⓓ | LB / RB |
 | Inventory | E ⓓ | **X (top)** |
@@ -36,8 +38,9 @@ game before finalizing. Y to run and X for the inventory are the owner's changes
 ### Rules
 - **Mouse.** Clicking acts on the exact block under the pointer, if it is within reach. Reach is 5 tiles from the
   player ⓓ. The outline shows the target, and turns red when it is out of reach or not allowed.
-- **Controller.** The right stick moves the outline inside the same reach. Released, it returns to the block in front
-  of the player, as today.
+- **Controller** (the owner, 2026-12-24). The selector keeps its place beside the player: one push of the right stick moves
+  it one tile, held it repeats, and it stays there when the stick is let go. It starts one tile ahead and swaps sides
+  when the player turns: two ahead and one up stays two ahead and one up. Reach is 2 tiles each way.
 - **Line of sight** ⓓ: a block fully behind other blocks can't be hit.
 - **Weapons** swing toward the pointer's side. Thrown tools fly toward the pointer.
 - **Shift only runs.** Today Y both runs and throws fire; the power-up gets its own button.
