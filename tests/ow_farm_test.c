@@ -2,6 +2,7 @@
 #include "ow_clock.h"
 #include "ow_craft.h"
 #include "ow_farm.h"
+#include "ow_items.h"
 #include "ow_save.h"
 #include <string.h>
 
@@ -92,6 +93,8 @@ static void Meals(void) {
   }
   for (int i = 0; i < kOwRecipeCount; i++) {
     const OwRecipe *r = &kOwRecipes[i];
+    if (r->out == kOwItemLantern || r->out == kOwItemSwiftShoes || r->out == kOwItemMinerCharm)
+      CHECK(OwRecipeVisible(r->out) && OwItem(r->out)->kind == kKindAccessory);
     if (r->out < 114 || r->out > 120) continue;
     CHECK(OwRecipeVisible(r->out));
     OwInv v = {0};

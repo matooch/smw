@@ -366,7 +366,7 @@ static bool OwMineStart(int player, int tx, int ty) {
   int slowest;
   OwMineCells(player, tx, ty, 0xffff, &slowest);
   if (frames >= 0) frames = IntMax(frames, slowest);
-  if (frames > 2 && g_ow.farm.meals[OwZonePlayer(player)].mining) frames = (frames * 3 + 3) / 4;
+  if (frames > 2 && (g_ow.farm.meals[OwZonePlayer(player)].mining || OwWears(&g_ow.inv[player], kOwItemMinerCharm))) frames = (frames * 3 + 3) / 4;
   if (frames < 0)
     return false;  // Undiggable (hardness 0).
   if (tile == kOwTorch && frames <= 2) {  // Not at the end of a sword's swing.

@@ -893,7 +893,7 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
   Fill(c, left, y, w, 6, 0xff4a2430);
   if (fill) Fill(c, left, y, fill, 6, b->flash ? 0xffffffff : Rose);
   if (fill) Fill(c, left, y, fill, 1, 0xffff98a0);
-  bool ticks = b->kind == kOwBossBowser || b->kind == kOwBossReznor;
+  bool ticks = b->kind == kOwBossBowser || OwBossOpenRoom(b);
   for (int i = 1; i < 3 && !falls && !ticks; i++) Fill(c, left + w * i / 3, y, 1, 6, 0xffffffff);
   for (int i = 1; i < b->hp_max && ticks; i++) Fill(c, left + w * i / b->hp_max, y + 4, 1, 2, 0xffffffff);  // Their bars count throws, and Reznors.
   for (int i = 0; i < falls; i++)  // One lamp for each time he must still go over.

@@ -20,6 +20,7 @@ bool OwOnLava(int slot);       // Their feet are on lava, or in it.
 bool OwFortLampAt(int x, int y);  // A lamp burns at this world cell. For the picture only: the rules ask OwFortLit.
 void OwCapLaunch(void);        // Throws the loaded player up.
 bool OwFortBoss(int player, int f);  // For the command prompt: the player goes to the boss of this stronghold, and the fight begins.
+bool OwFortBigBoo(int player);
 bool OwFortReznor(int player);  // For the command prompt too.
 bool OwFortNoSprint(void);     // The loaded player is inside: running is the top speed, and there is no take-off.
 bool OwFortRespawn(int slot);  // A death inside: marks the lantern or the apron as the way back.

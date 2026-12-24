@@ -9,7 +9,7 @@
 #include "ow_story.h"
 
 enum { kOwBossSlots = 4, kOwBossShots = 8, kOwBossSpots = 8 };
-enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossLarry, kOwBossBowser, kOwBossReznor, kOwBossKinds };
+enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossLarry, kOwBossBowser, kOwBossReznor, kOwBossBigBoo, kOwBossKinds };
 
 enum {
   kBossCountdown, kBossWipe, kBossIntro, kBossWalk, kBossCrouch, kBossLeap, kBossLand, kBossStun, kBossTremble,
@@ -54,6 +54,9 @@ typedef struct OwBossShot {  // A floor wave, in px; y is always the floor. Wend
 // fires; spot[4]: the wheel's angle. open_hits: frames since each of them was hit. minions: frames without a player. step: how many pairs
 // of the bridge's tiles are gone, from the middle; bomb_wait: frames until the next. shot[i]: his ball, life = its age, x where it
 // started; shot[i + 4]: the same for y.
+// Ticket 088a, Big Boo: step is his stage, timer the frames in it. body[0]: his middle. shot[i]: a block, x in 1/16 px, vx, pad = its vy,
+// life = kBlockLies and so on, hit = 1 + who carries it; spot[i]: its underside over the floor, 1/16 px. spots: who wears a ghost lamp. bomb_wait: the
+// angle of his ring. minions: frames without a player. minion_count: frames his target has been behind him.
 // No implicit padding: the raw bytes are in the snapshot and the hash.
 typedef struct OwBoss {
   OwArena arena;
@@ -123,6 +126,22 @@ bool OwReznorBall(const OwBoss *b, int i, int *x, int *y);
 void OwReznorStep(OwBoss *b, unsigned inside);  // inside: the living players in the room.
 bool OwReznorHit(OwBoss *b, int i);  // From below. True if one was there.
 
+// ---- Big Boo, ow_bigboo.c.
+enum { kBooHidden, kBooStill, kBooFadeIn, kBooOut, kBooHurt, kBooFadeOut };
+enum { kBlockLies = 1, kBlockFlies = 2, kBlockBack = kBlockFlies + 90 };  // Broken: counts down until it lies in its place again.
+enum { kBigBooHits = 3, kBooSolid = 16, kBooRing = 46, kBooEmpty = 50, kBooLamp = 120 };
+void OwBigBooBegin(OwBoss *b, const OwArena *arena, int house);  // house: kOwHouse + 0..2.
+void OwBigBooStep(OwBoss *b, unsigned inside);
+int OwBigBooShown(const OwBoss *b);          // How much of him there is to see, 0..kBooSolid. He hurts, and can be hurt, only while he is out.
+int OwBigBooRing(const OwBoss *b);           // The Boos that go round him; they come and go with him.
+void OwBigBooRinger(const OwBoss *b, int i, int *x, int *y);
+int OwBigBooHeld(const OwBoss *b, int player);  // The block in the player's hands, or -1.
+bool OwBigBooTake(OwBoss *b, int player, int x, int feet);
+void OwBigBooThrow(OwBoss *b, int player, int dir, int run, int way);  // run: the player's own speed. way: -1 up, 1 set down.
+
+// Fights in a stronghold's own room: nobody is shut in, and whoever dies comes back to them.
+static inline bool OwBossOpenRoom(const OwBoss *b) { return b->kind == kOwBossReznor || b->kind == kOwBossBigBoo; }
+
 // ---- Game side, ow_boss_game.c.
 struct Ppu;
 // Starts a fight in the given room: a 5 s countdown, then every living player in the lantern room (or already inside)
@@ -147,6 +166,7 @@ void OwBossTestRoom(int kind, const OwArena *arena);  // SMW_OW_BOSS=1, SMW_OW_A
 const OwArena *OwBossTestArena(void);
 bool OwBossTestSpawn(uint16_t *x, uint16_t *y);
 bool OwBossScript(int script, uint32_t *pad);
+void OwBigBooScript(int slot, uint32_t *pad);  // Plays the fight with him.
 void OwReznorScript(int slot, bool blade, uint32_t *pad);  // Plays the fight: from below only, or with what is in the hand.
 bool OwBossGateTile(int i, int *x, int *y);        // Gate tiles that must be saved open: i = 0.. until false.
 bool OwBossSavedPlace(int player, int *x, int *y);  // A fighter is saved at the lantern: world px of its xpos, ypos.

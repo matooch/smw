@@ -194,7 +194,7 @@ static void HostRoom(OwFortUse *u) {
   if (guard && g_ow.story.minis & kOwMiniReznor)
     u->channels |= 1u << guard->channel;
   for (int i = r->first; i < r->first + r->count; i++)
-    if (OwFortDefAt(f)->parts[i].kind == kFortBigBoo)
+    if (OwFortDefAt(f)->parts[i].kind == kFortBigBoo && OwStoryBossBeaten(OwFortDefAt(f)->number) && !(u->channels >> OwFortDefAt(f)->parts[i].channel & 1))
       u->channels |= 1u << OwFortDefAt(f)->parts[i].channel, u->dirty = 1;
   if (u->dirty)
     Sync(u);
@@ -449,6 +449,16 @@ bool OwFortReznor(int player) {
   return false;
 }
 
+// Big Boo's too, in his hall: to the lantern of the first house where he is not beaten yet.
+bool OwFortBigBoo(int player) {
+  for (int f = kFortHouse; f < OwFortCount(); f++)
+    if (!OwStoryBossBeaten(OwFortDefAt(f)->number) && WarpToRoom(player, f, OwFortDefAt(f)->rooms - 2, kFortLantern)) {
+      Go(player);
+      return true;
+    }
+  return false;
+}
+
 // The travel pipe between the first village and the castle's apron.
 static bool Travel(int slot, int player, const OwFortMan *m) {
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, kFortCastle);
@@ -475,7 +485,8 @@ static bool Travel(int slot, int player, const OwFortMan *m) {
 
 // The boss's reward, once for each player: into the bag, or worn at once if there is a free place for it.
 static bool TakeReward(int slot, int player, int number) {
-  static const uint8_t kReward[kOwBowser + 1] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove, [7] = kOwItemEmberCloak, [kOwCastle] = kOwItemLastLight, [kOwBowser] = kOwItemTrowel};  // BALANCE 6.
+  static const uint8_t kReward[kOwHouse + kOwHouses] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove, [7] = kOwItemEmberCloak, [kOwCastle] = kOwItemLastLight, [kOwBowser] = kOwItemTrowel,
+    [kOwHouse] = kOwItemLantern, [kOwHouse + 1] = kOwItemSwiftShoes, [kOwHouse + 2] = kOwItemMinerCharm};  // BALANCE 6.
   uint16_t *taken = &g_ow.story.rewards[player];
   if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryReward(number) ||
       !(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&g_ow.inv[slot], kReward[number]))
@@ -557,6 +568,8 @@ bool OwFortInteract(int slot, uint8_t press) {
     // shortcut: a mushroom for each player, once. The worn mushroom and berries of the design are not in the game yet.
     if (p->kind == kFortChest && p->a == kFortChestSupply && !(s->save[f].chests[player] >> p->b & 1) &&
         OwInvAdd(&g_ow.inv[slot], kOwItemMushroom)) {
+      if (OwIsHouse(OwFortDefAt(f)->number))  // What the house is full of. Without room for them there is still the mushroom.
+        for (int i = 0; i < 3; i++) OwInvAdd(&g_ow.inv[slot], kOwItemWisp);
       s->save[f].chests[player] |= 1u << p->b;
       io_sound_ch1 = 15;
       return true;
