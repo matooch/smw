@@ -1,6 +1,6 @@
 # 088c — Empty homes can become haunted
 
-Phase: 7 · Depends on: 088a, 190 · Branch: ow/088c-haunted-homes (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 088a, 190 · Branch: ow/088c-haunted-homes (from ow/int-1222) · Status: done, merged 2026-12-24 (537ebac) · Owner: Opus
 
 The owner, 2026-12-24: ghosts could appear at houses that have had no NPCs for 3 nights, with about a 15% chance that a house becomes a ghost house.
 
@@ -26,3 +26,9 @@ The owner, 2026-12-24: ghosts could appear at houses that have had no NPCs for 3
 - [ ] Played by script: a home in a village and one in a town become haunted, are cleared, and get someone new. Alone and online with delay: 0 diverged.
 - [ ] Quit and load at each stage; older worlds load. Raids on a village with a haunted home still work. Self-check: 0 mismatches.
 - [ ] Frames viewed by day and by night.
+
+## Result
+Merged 537ebac: world file 40 (39 is refused; it was the other branch's), protocol 75, scripts 240-243, prompt command `haunt`, `SMW_OW_HAUNT=percent`.
+`src/ow_haunt.c`, `src/ow_haunt_game.c`. One 15% roll per vacancy. Haunted homes can't be claimed or slept in; the caverns' huts never become haunted.
+Fixed on the way: a town did not know a house with a player's bed as theirs, so villagers could move into it.
+Open: how often it happens in real play; ghosts drift up to 3 blocks out of the house; cost of the look not measured; not played by 3-4 or in split screen.

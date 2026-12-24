@@ -182,7 +182,7 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 087 | Strongholds 5-7 (haunted manor, ruined fortress, magma citadel) | 086 | content — to write |
 | 088a | [Ghost houses and Big Boo](088a-ghost-houses.md) | 087a, 190 | done |
 | 088b | Side strongholds: lookout, wreck, cloud nest | 088a | content — to write |
-| 088c | [Empty homes can become haunted](088c-haunted-homes.md) | 088a, 190 | Opus running |
+| 088c | [Empty homes can become haunted](088c-haunted-homes.md) | 088a, 190 | done |
 | 089a | [Bowser's castle: the way down, the great gate, Larry](089a-great-gate.md) | 087f, 084i | done |
 | 089b | [Bowser's castle, section I: Halls](089b-castle-halls.md) | 089a | done |
 | 089c | [Bowser's castle, section II: Machines, Reznor](089c-castle-machines.md) | 089b | done |
