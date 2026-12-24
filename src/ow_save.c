@@ -54,7 +54,9 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->wells.count > kWellMax || d->wells.pipes > kPipeMax) return 0;
   size_t nyoshi = 0;
   for (int i = 0; i < kYoshiMax; i++) nyoshi += d->yoshis.rec[i].stage != kYoshiNone;
-  size_t n = kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t nhaunt = 0;
+  for (int i = 0; i < kHauntMax; i++) nhaunt += d->towns.haunts.rec[i].state != kHauntFree;
+  size_t n = 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -210,6 +212,14 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
       p[18] = r->state, p[19] = r->home, p[20] = r->count, p[21] = r->bad, p[22] = -r->west, p[23] = r->east;
     }
   }
+  Put(p, d->towns.haunts.day, 4), p[4] = nhaunt, p += 5;  // Ticket 088c.
+  for (int i = 0; i < kHauntMax; i++) {
+    const OwHaunt *h = &d->towns.haunts.rec[i];
+    if (!h->state) continue;
+    Put(p, (uint32_t)h->left, 4), Put(p + 4, (uint32_t)h->x, 4), Put(p + 8, (uint32_t)h->y, 4), Put(p + 12, h->since, 4), Put(p + 16, h->night, 4);
+    p[20] = -h->west, p[21] = h->east, p[22] = -h->up, p[23] = h->down, p[24] = h->home, p[25] = h->state, p[26] = h->ghosts, p[27] = h->beaten, p[28] = h->helpers, p[29] = 0;
+    p += kOwHauntBytes;
+  }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -231,7 +241,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   size_t stride = in[5] == 5 ? 0 : in[5] == 6 ? 12 : kOwRecordBytes;
   size_t records = 4 * stride + (in[5] >= 8 ? kOwDialogueBytes : 0) + (in[5] >= 9 ? kOwClaimBytes : 0) +
                    (in[5] >= 10 ? kOwRaidBytes : 0);
-  if (in[5] < 5 || in[5] > kOwSaveVersion)
+  if (in[5] < 5 || in[5] > kOwSaveVersion || in[5] == 39)  // 39: another branch's.
     return "unknown save version";
   if (n < kHead + records + 4 * kInvBytes + 4 + 4)
     return "not an open-world save (or truncated)";
@@ -322,6 +332,11 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   size_t towns = regions;
   size_t site = in[5] >= 37 ? kOwSiteBytes : 9;  // v36 had no people in them.
   if (in[5] >= 36) regions += 1 + kTownMax * site;
+  size_t haunts = regions;
+  if (in[5] >= 40) {
+    if (n < haunts + 5 || in[haunts + 4] > kHauntMax) return "bad haunted home count";
+    regions += 5 + in[haunts + 4] * kOwHauntBytes;
+  }
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -575,6 +590,17 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
                        r->bed_y < 4 || r->bed_y >= kOwWorldRows || r->floor < 4 || r->floor >= kOwWorldRows))) return "bad resident";
       }
     }
+  }
+  out->towns.haunts.day = in[5] >= 40 ? Get(in + haunts, 4) : out->clock / kOwDayFrames;  // In an older world, homes empty for longer have had their chance.
+  for (int i = 0; in[5] >= 40 && i < in[haunts + 4]; i++) {
+    const uint8_t *q = in + haunts + 5 + i * kOwHauntBytes;
+    OwHaunt h = {.left = (int32_t)(uint32_t)Get(q, 4), .x = (int32_t)(uint32_t)Get(q + 4, 4), .y = (int32_t)(uint32_t)Get(q + 8, 4),
+                 .since = Get(q + 12, 4), .night = Get(q + 16, 4), .west = -(int)q[20], .east = q[21], .up = -(int)q[22], .down = q[23],
+                 .home = q[24], .state = q[25], .ghosts = q[26], .beaten = q[27], .helpers = q[28]};
+    if (h.state < kHauntEmpty || h.state > kHauntCleared || (h.home >= 5 && h.home != kHauntTownHome) || q[20] > 24 || q[21] > 24 || q[22] > 12 || q[23] > 12 ||
+        (h.state >= kHauntHaunted ? h.ghosts < 2 || h.ghosts > 3 : h.ghosts > 3) || h.beaten >> 3 || h.helpers > 15 || (uint32_t)h.y >= kOwWorldRows ||
+        h.x < h.left || (int64_t)h.x - h.left > 2 * kTownReach) return "bad haunted home";
+    out->towns.haunts.rec[i] = h;
   }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;

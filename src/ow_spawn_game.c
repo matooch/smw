@@ -166,7 +166,7 @@ static bool Haunted(int wx, int wy) {
 // them without a kill when they leave, including after a window shift.
 static void CheckHabitat(void) {
   for (int k = 0; k < kNormalSlots; k++) {
-    if (spr_current_status[k] != 8) continue;
+    if (spr_current_status[k] != 8 || g_ow.ghost[k]) continue;  // A haunted home keeps its own.
     uint8_t id = spr_spriteid[k];
     bool fish = id == 0x15 || id == 0xc2 || id == 0xc3;
     if (!fish && !OwGhost(id) && id != kOwSprLakitu) continue;

@@ -30,6 +30,7 @@
 #include "ow_fort_draw.h"
 #include "ow_fort_game.h"
 #include "ow_cam.h"
+#include "ow_haunt_game.h"
 #include "ow_mode.h"
 #include "ow_arena.h"
 #include "ow_craft.h"
@@ -431,12 +432,26 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
   assert(cols <= W && rows <= H);
   OwTint palette[257];
   for (int i = 0; i <= 256; i++) palette[i] = OwLitTint(t, i);
-  uint16 light[H][W] = {0};
+  uint16 light[H][W] = {0}, cold[H][W] = {0};  // Cold: the blue lights of haunted homes (ticket 088c).
+  const OwHaunt *haunts[kHauntSeen];
+  int nhaunts = OwIsNight(g_ow.clock) ? OwHauntsSeen(cam_col, haunts) : 0;
   for (int y = -R; y < rows + R; y++)
     for (int x = -R; x < cols + R; x++) {
       int source = OwLightAt(g_ow.window_x0 + x0 + x, y0 + y);
       if (!source && (OwFortLampAt(g_ow.window_x0 + x0 + x, g_ow.window_y0 + y0 + y) || OwFortLitWindow(g_ow.window_x0 + x0 + x, g_ow.window_y0 + y0 + y))) source = kMatLamp;
+      bool blue = false;
+      for (int k = 0, wx = g_ow.window_x0 + x0 + x, wy = g_ow.window_y0 + y0 + y; k < nhaunts; k++) {
+        const OwHaunt *h = haunts[k];
+        if (wx == OwHauntLightX(h) && wy == OwHauntLightY(h)) source = kOwTorch;
+        blue |= wx >= h->x + h->west && wx <= h->x + h->east && wy >= h->y + h->up && wy <= h->y + h->down;
+      }
       if (!source) continue;
+      if (blue) {
+        for (int j = IntMax(0, y - R); j < IntMin(rows, y + R + 1); j++)
+          for (int i = IntMax(0, x - R); i < IntMin(cols, x + R + 1); i++)
+            cold[j][i] = IntMax(cold[j][i], OwLightFalloff(i - x, j - y, kOwLightRadius));
+        continue;
+      }
       int radius = source == kMatLamp ? kOwLampRadius : kOwLightRadius;
       for (int j = IntMax(0, y - R); j < IntMin(rows, y + R + 1); j++)
         for (int i = IntMax(0, x - R); i < IntMin(cols, x + R + 1); i++)
@@ -449,7 +464,9 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
     uint32 *out = (uint32 *)(pixel_buffer + (size_t)y * pitch);
     int row = ((top + y * step) >> 12) - y0;
     int frac = (top + y * step) & 4095;
-    int line[W];
+    int line[W], chill[W];
+    for (int i = 0; nhaunts && i < cols; i++)
+      chill[i] = (cold[row][i] * (4096 - frac) + cold[row + 1][i] * frac) >> 12;
     for (int i = 0; i < cols; i++)
       line[i] = (light[row][i] * (4096 - frac) + light[row + 1][i] * frac) >> 12;
     for (int x = 0; x < width * scale;) {
@@ -458,8 +475,10 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
       int delta = line[col + 1] - line[col];
       int value = line[col] * 4096 + delta * (pos & 4095);
       int end = IntMin(width * scale, x + (4095 - (pos & 4095)) / step + 1);
-      for (; x < end; x++, value += delta * step) {
+      int blue = nhaunts ? chill[col] * 4096 + (chill[col + 1] - chill[col]) * (pos & 4095) : 0, colder = nhaunts ? (chill[col + 1] - chill[col]) * step : 0;
+      for (; x < end; x++, value += delta * step, blue += colder) {
         OwTint local = palette[value >> 12];
+        if (blue >> 12) local.g += (170 - local.g) * (blue >> 12) >> 9, local.b += (256 - local.b) * (blue >> 12) >> 8;  // Low, and the red stays dark.
         uint32 c = out[x];
         if (c >> 24) local = OwLitTint(local, c >> 24);  // The night sky has its own colours.
         out[x] = (uint32)((c >> 16 & 0xff) * local.r >> 8) << 16 |

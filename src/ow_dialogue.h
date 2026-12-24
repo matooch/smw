@@ -23,7 +23,8 @@ enum { kOwGreetings = 4, kOwNightLine = 1 + kNpcRoles * kOwGreetings,
        kOwCastleLine,  // Ticket 089a: the guide, once Larry is beaten.
        kOwHouseLine,  // Ticket 190: cursor holds what their house needs.
        kOwInviteLine, kOwComingLine,
-       kOwLineEnd, kOwTalkSites = 64 };
+       kOwHauntLine,  // Ticket 088c, three: a neighbour of a haunted home.
+       kOwLineEnd = kOwHauntLine + 3, kOwTalkSites = 64 };
 enum { kPageNone, kPageGift, kPageClose, kPageBest, kPageLost, kPages };
 typedef struct {
   uint32_t npc;

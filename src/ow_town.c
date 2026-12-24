@@ -64,6 +64,7 @@ static void Forget(OwFolks *f, int32_t left, int home) {
 
 void OwTownDrop(OwTowns *t, int i, OwFolks *f) {
   for (int h = 0; h < kTownHomes; h++) Forget(f, t->site[i].x - kTownReach, h);
+  OwHauntDrop(&t->haunts, t->site[i].x - kTownReach);
   memmove(&t->site[i], &t->site[i + 1], (--t->count - i) * sizeof(*t->site));
   t->site[t->count] = (OwTownSite){0};
 }
@@ -85,7 +86,7 @@ bool OwPlayersHouse(const OwWorldEdits *edits, uint64_t seed, const OwBeds *beds
   for (int p = 0; p < 4; p++) {
     OwRoom room;
     if (!beds->valid[p] || abs(beds->x[p] - x) > kHouseMaxW || abs(beds->y[p] - y) > kHouseMaxH) continue;
-    OwHouseCheck(edits, seed, beds->x[p], beds->y[p], &room);
+    OwHouseCheck(edits, seed, beds->x[p], beds->y[p] - 1, &room);  // They keep the floor under the bed.
     if (room.bed_x == x && room.bed_y == y) return true;
   }
   return false;
@@ -128,7 +129,7 @@ static void Move(OwFolks *f, OwFolk *old, int32_t left, int home) {
   memcpy(a->did, was.did, sizeof(a->did));
 }
 
-static void Arrive(OwTownSite *s, OwFolks *f, const OwWorldEdits *edits, const OwBeds *beds, uint64_t seed) {
+static void Arrive(OwTownSite *s, OwFolks *f, const OwHaunts *haunts, const OwWorldEdits *edits, const OwBeds *beds, uint64_t seed) {
   int32_t left = s->x - kTownReach;
   int to = -1;
   for (int h = kTownHomes - 1; h >= 0; h--) {
@@ -142,7 +143,8 @@ static void Arrive(OwTownSite *s, OwFolks *f, const OwWorldEdits *edits, const O
   if (to < 0) return;
   OwTownBed houses[kTownBeds];
   int k = 0, n = OwTownHouses(edits, seed, s, houses);
-  while (k < n && (houses[k].needs || Taken(s, -1, houses[k].x, houses[k].y) || OwPlayersHouse(edits, seed, beds, houses[k].x, houses[k].y))) k++;
+  while (k < n && (houses[k].needs || Taken(s, -1, houses[k].x, houses[k].y) || OwPlayersHouse(edits, seed, beds, houses[k].x, houses[k].y) ||
+                   OwHauntAt(haunts, houses[k].x, houses[k].y, 0))) k++;
   if (k == n) return;
   OwResident *r = &s->home[to];
   Forget(f, left, to);
@@ -181,7 +183,7 @@ void OwTownMorning(OwTowns *t, int i, OwFolks *f, const OwWorldEdits *edits, con
     *r = (OwResident){0};
   }
   if (!s->news) {
-    Arrive(s, f, edits, beds, seed);
+    Arrive(s, f, &t->haunts, edits, beds, seed);
     if (s->news) s->news_who = OwWhoLives(t, seed, left, s->news_who, 0, 0, &who);
   }
   int people = 0;

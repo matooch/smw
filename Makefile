@@ -27,7 +27,7 @@ endif
 # ROM-free unit tests: each tests/X_test.c becomes its own program, no SDL, no ROM.
 # Exclude game integration modules that need SDL or game headers.
 TESTS:=$(wildcard tests/*_test.c)
-OW_SRCS:=$(filter-out src/ow_mode.c src/ow_spawn_game.c src/ow_fort_game.c src/ow_fort_draw.c src/ow_enemy.c src/ow_level.c src/ow_render.c src/ow_family_gfx.c src/ow_edit.c src/ow_hud.c src/ow_shift.c src/ow_saveio.c src/ow_cam.c src/ow_zones.c src/ow_folk_game.c src/ow_power.c src/ow_input.c src/ow_console.c src/ow_boss_game.c src/ow_arena.c src/ow_yoshi_game.c src/ow_yoshi_draw.c src/ow_yoshi_script.c,$(wildcard src/ow_*.c))
+OW_SRCS:=$(filter-out src/ow_mode.c src/ow_spawn_game.c src/ow_fort_game.c src/ow_fort_draw.c src/ow_enemy.c src/ow_level.c src/ow_render.c src/ow_family_gfx.c src/ow_edit.c src/ow_hud.c src/ow_shift.c src/ow_saveio.c src/ow_cam.c src/ow_zones.c src/ow_folk_game.c src/ow_haunt_game.c src/ow_power.c src/ow_input.c src/ow_console.c src/ow_boss_game.c src/ow_arena.c src/ow_yoshi_game.c src/ow_yoshi_draw.c src/ow_yoshi_script.c,$(wildcard src/ow_*.c))
 
 all: $(TARGET_EXEC) smw_assets.dat
 $(TARGET_EXEC): $(OBJS) $(RES)
