@@ -1151,6 +1151,66 @@ static void OwDeviceScript(unsigned tick) {
 }
 
 // Ticket 160. All start in a village with the trader's favourite in slot 1, a copper sword, a boomerang and bombs after it and 500 coins; use SMW_OW_LOG=1.
+// Ticket 190. SMW_OW_SCRIPT=196: plant the banner, trade with whoever comes, take a wall out of their house, hear the complaint, see them go
+//   (SMW_OW_CLOCK_JUMP=500:36000,620:36000,1420:36000,1560:36000,1600:36000). A partner stands by.
+// SMW_OW_SCRIPT=197: ask the guide of the first village to the town, then visit them there (SMW_OW_CONSOLE="200:tp village;800:tp town").
+// SMW_OW_SCRIPT=198: stay in the town and hit whatever comes near.
+static bool OwTownScript(int script, unsigned tick, uint32 *pad) {
+  enum { kNext = 1, kRight = 0x80, kLeft = 0x40, kClose = 0x100 };
+  *pad = 0;
+  int slot = 0, player = g_ow_zones ? OwZoneLocalPlayer() : 0;
+  while (slot < 3 && OwZonePlayer(slot) != player) slot++;
+  if (player && script != 198) return true;
+  const OwTown *town = &g_ow.town;
+  const OwTalk *talk = &g_ow.dialogue.player[player];
+  int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), home = g_ow.window_x0;
+  int who = script == 197 && tick < 700 ? kNpcGuide : 0;
+  int dx = who < town->count ? (town->left - home) * 16 + town->actors[who].x - x : 0;
+  static int near;
+  if (tick % 100 == 0) {
+    printf("ow people t%u day %u at %d: town %d count %d line %u \"%.20s\" coins %u level %d raid %d hp %d edits %u", tick, g_ow.clock / kOwDayFrames, home + x / 16 - g_ow.spawn_x, town->left, town->count,
+           talk->line, OwTalkText(talk->line), g_ow.coins[slot], g_ow.towns.site[0].level, __builtin_popcount(g_ow.raids.sites[0].survivors), g_ow.hp[slot].hp, (unsigned)g_ow.edits.count);
+    for (int i = 0; i < town->count; i++) printf(" | %d role %d state %d x %d hp %d", town->actors[i].who % 32, town->actors[i].role, town->actors[i].state, town->actors[i].x / 16, town->actors[i].hp);
+    printf("\n"), fflush(stdout);
+  }
+  if (script == 198) {
+    int best = 1 << 20;
+    for (int k = 0; k < 12; k++) {
+      int d = (int16)GetSprXPos(k) - x;
+      if (spr_current_status[k] == 8 && abs(d) < abs(best)) best = d;
+    }
+    if (tick < 200 || best == 1 << 20) return true;
+    *pad = abs(best) > 20 ? best > 0 ? kRight : kLeft : 0;
+    if (tick % 50 < 12) *pad |= 1;
+    if (tick % 20 < 3) *pad |= kPadBreak, OwPadAim(&g_script_aim, best > 0 ? 1 : -1, 0, 0, 0);
+    return true;
+  }
+  if (script == 196 && tick < 500) {
+    int d = (g_ow.spawn_x + 1 - home) * 16 - x;
+    if (tick >= 150 && abs(d) > 4) *pad = d > 0 ? kRight : kLeft;
+    else if (tick >= 300 && !g_ow.towns.count) *pad = kPadPlace, OwPadAim(&g_script_aim, 2, 0, 0, 0);
+    return true;
+  }
+  if (script == 196 && tick >= 1200 && tick < 1420) {
+    int d = (g_ow.spawn_x + 9 - home) * 16 - x;
+    if (tick < 1330 && abs(d) > 4) *pad = d > 0 ? kRight : kLeft;
+    else if (tick == 1340) *pad = kPadSlot * 2;
+    else if (tick == 1360) *pad = kPadBreak, OwPadAim(&g_script_aim, 1, -1, 0, 0);
+    return true;
+  }
+  unsigned start = script == 197 ? tick < 700 ? 280 : 960 : tick < 1200 ? 700 : 1440, t = tick - start;
+  if (tick < start || t > 400) return true;
+  if (t < 100 || (t < 250 && !talk->line && !near)) *pad = abs(dx) > 8 ? dx > 0 ? kRight : kLeft : t >= 100 && t % 4 == 0 ? kPadPlace : 0, near = 0;
+  if (talk->line) {
+    near++;
+    if (near % 40 == 20) printf("ow people t%u: \"%s\"\n", tick, OwTalkText(talk->line)), fflush(stdout);
+    if (near % 40 == 39) *pad = near < 200 ? kNext : kClose;
+  } else if (t > 380) {
+    near = 0;
+  }
+  return true;
+}
+
 // SMW_OW_SCRIPT=50: every 400 frames talk to the trader, look at the shop, buy once and give a gift
 //   (SMW_OW_CLOCK_JUMP=520:36000,920:36000,... for a new day each time); prints the points and a price.
 //   SMW_OW_WHO=2 visits villager 2, the guide, instead.
@@ -1978,6 +2038,7 @@ static bool OwScriptPad(uint32 *pad) {
     }
     return true;
   }
+  if (script >= 196 && script <= 198) return OwTownScript(script, tick, pad);
   if (script == 195) {  // Plants the banner, reads it, takes a wall out of the good house, reads it again. The partner tries to break the banner; at the end its founder does.
     *pad = 0;
     if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;

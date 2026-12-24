@@ -3,6 +3,7 @@
 #include <string.h>
 #include "ow_gen2.h"
 #include "ow_hp.h"
+#include "ow_house.h"
 #include "ow_items.h"
 #include "ow_rebase.h"
 #include "ow_world.h"
@@ -132,7 +133,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p, (uint32_t)a->left, 4), Put(p + 4, a->died, 4), Put(p + 8, a->hurt, 4), Put(p + 12, a->day, 4), Put(p + 16, a->gen, 2);
     p[18] = a->home;
     memcpy(p + 19, a->points, 4), memcpy(p + 23, a->did, 4);
-    p[27] = a->wound, p[28] = a->grudge;
+    p[27] = a->wound, p[28] = a->grudge | a->away << 4;
     p += kOwFolkBytes;
   }
   Put(p, d->folks.villages, 4), p += 4;
@@ -198,8 +199,17 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   Put(p, (uint32_t)d->pipe_x, 4), p += 4;
   for (int i = 0; i < 4; i++, p += 4) Put(p, d->light_day[i], 4);
   *p++ = d->towns.count;
-  for (int i = 0; i < kTownMax; i++, p += 9)
-    Put(p, (uint32_t)d->towns.site[i].x, 4), Put(p + 4, (uint32_t)d->towns.site[i].y, 4), p[8] = d->towns.site[i].founder;
+  for (int i = 0; i < kTownMax; i++) {
+    const OwTownSite *s = &d->towns.site[i];
+    Put(p, (uint32_t)s->x, 4), Put(p + 4, (uint32_t)s->y, 4), p[8] = s->founder;
+    Put(p + 9, s->day, 4), Put(p + 13, s->arrivals, 2), p[15] = s->level, p += 16;
+    for (int h = 0; h < kTownHomes; h++, p += kOwHomeBytes) {
+      const OwResident *r = &s->home[h];
+      Put(p, (uint32_t)r->from, 4), Put(p + 4, (uint32_t)r->bed_x, 4), Put(p + 8, (uint32_t)r->door_x, 4);
+      Put(p + 12, (uint32_t)r->bed_y, 2), Put(p + 14, (uint32_t)r->floor, 2), Put(p + 16, r->gen, 2);
+      p[18] = r->state, p[19] = r->home, p[20] = r->count, p[21] = r->bad, p[22] = -r->west, p[23] = r->east;
+    }
+  }
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -309,7 +319,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   size_t light = regions;
   if (in[5] >= 35) regions += kOwLightBytes;
   size_t towns = regions;
-  if (in[5] >= 36) regions += kOwTownBytes;
+  size_t site = in[5] >= 37 ? kOwSiteBytes : 9;  // v36 had no people in them.
+  if (in[5] >= 36) regions += 1 + kTownMax * site;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -350,10 +361,11 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwTalk *t = &talk->player[i];
       t->line = Get(q + 4, 2);
       t->cursor = Get(q + 6, 2);
-      int last = in[5] >= 27 ? kOwLineEnd - 1 : in[5] >= 21 ? kOwFortLine : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
+      int last = in[5] >= 37 ? kOwLineEnd - 1 : in[5] >= 27 ? kOwCastleLine : in[5] >= 21 ? kOwFortLine : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
       int limit = in[5] >= 19 ? kPages : 1;
       if (OwShopOpen(t->line)) limit = kOwSlots;
       if (t->line == kOwFortLine && in[5] >= 27) limit = kOwKeyCount + 1;
+      if (t->line == kOwHouseLine) limit = kHouseAnswers;
       if (t->line > last || t->cursor >= limit)
         return "bad dialogue line";
     }
@@ -540,10 +552,27 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 36) {
     const uint8_t *q = in + towns + 1;
     if (in[towns] > kTownMax) return "bad town count";
-    for (int i = 0; i < in[towns]; i++, q += 9) {
+    for (int i = 0; i < in[towns]; i++, q += site) {
       int32_t x = (int32_t)Get(q, 4), y = (int32_t)Get(q + 4, 4);
       if (x < kOwGen2MinCx * kOwChunk || x >= kOwGen2MaxCx * kOwChunk || (uint32_t)y >= kOwWorldRows || q[8] >= 4 ||
           !OwTownAdd(&out->towns, x, y, q[8])) return "bad town";
+      OwTownSite *s = &out->towns.site[i];
+      s->day = out->clock / kOwDayFrames;
+      if (in[5] < 37) continue;
+      s->day = Get(q + 9, 4), s->arrivals = Get(q + 13, 2), s->level = q[15];
+      if (s->level < 1 || s->level > 3) return "bad town";
+      for (int h = 0; h < kTownHomes; h++) {
+        const uint8_t *e = q + 16 + h * kOwHomeBytes;
+        if (!e[18]) continue;
+        OwResident *r = &s->home[h];
+        *r = (OwResident){.from = (int32_t)(uint32_t)Get(e, 4), .bed_x = (int32_t)(uint32_t)Get(e + 4, 4), .door_x = (int32_t)(uint32_t)Get(e + 8, 4),
+                          .bed_y = Get(e + 12, 2), .floor = Get(e + 14, 2), .gen = Get(e + 16, 2),
+                          .state = e[18], .home = e[19], .count = e[20], .bad = e[21], .west = -(int)e[22], .east = e[23]};
+        bool lived = r->state == kHomeLived;
+        if (r->state > kHomeLived || r->home >= 5 || r->count < 1 || r->count > 5 || r->home >= r->count || r->bad > 2 || e[22] > 5 || e[23] > 5 ||
+            (lived && (llabs((long long)r->bed_x - x) > 2 * kTownReach || llabs((long long)r->door_x - x) > 2 * kTownReach ||
+                       r->bed_y < 4 || r->bed_y >= kOwWorldRows || r->floor < 4 || r->floor >= kOwWorldRows))) return "bad resident";
+      }
     }
   }
   uint32_t count = Get(in + regions, 4);
@@ -572,11 +601,11 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     const uint8_t *q = in + folks + 4;
     for (uint32_t i = 0; i < Get(in + folks, 4); i++, q += kOwFolkBytes) {
       OwFolk a = {.left = (int32_t)(uint32_t)Get(q, 4), .died = Get(q + 4, 4), .hurt = Get(q + 8, 4), .day = Get(q + 12, 4),
-                  .gen = Get(q + 16, 2), .home = q[18], .used = 1, .wound = q[27], .grudge = q[28]};
+                  .gen = Get(q + 16, 2), .home = q[18], .used = 1, .wound = q[27], .grudge = q[28] & 15, .away = q[28] >> 4};
       memcpy(a.points, q + 19, 4), memcpy(a.did, q + 23, 4);
       for (int j = 0; j < 4; j++)
         if (a.points[j] > 100 || (a.did[j] >> 4) > kOwKeyCount) return "bad villager";
-      if (a.home >= 5 || a.grudge > 15 || OwFolkFind(&out->folks, a.left, a.home)) return "bad villager";
+      if (a.home >= 5 || (a.away && in[5] < 37) || a.away > a.gen || OwFolkFind(&out->folks, a.left, a.home)) return "bad villager";
       out->folks.rec[i] = a;
     }
     q = in + standings + 4;

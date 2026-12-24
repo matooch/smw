@@ -54,8 +54,9 @@ static void Run(void) {
   OwVillage v = OwNearestOutpost(1, 16);
   OwTown town;
   static OwFolks folks;
+  static const OwTowns none;
   for (int tick = 0; tick <= kOwDayFrames; tick += 60) {
-    OwNpcStep(&town, &folks, 1, v.right, v.floor - 16, tick);
+    OwNpcStep(&town, &folks, &none, 1, v.right, v.floor - 16, 0, tick);
     CHECK(town.count == 1 && town.actors[0].role == kNpcTrader);
     CHECK(town.actors[0].id == kOwCaveTrader);
     CHECK(town.actors[0].state == kNpcWalk || town.actors[0].state == kNpcIdle);

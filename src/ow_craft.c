@@ -131,7 +131,6 @@ const OwRecipe kOwRecipes[] = {
 bool OwRecipeVisible(uint8_t out) {
   static const uint8_t pending[] = {
     88, 89,                     // ranged weapons
-    107,                       // town banner
     126, 127, 128, 129, 130, 131,  // ice flower and accessories
   };
   for (unsigned i = 0; i < sizeof(pending); i++)

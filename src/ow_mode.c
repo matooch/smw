@@ -469,7 +469,7 @@ void OwBoot(void) {
     for (int p = 0; p < 4; p++)
       g_ow.inv[p] = (OwInv){.item = {54, kOwItemHammer, kOwItemBomb, kOwItemStoneWall, script == 189 ? kOwItemTrowel : 0}, .count = {20, 1, 5, 20, script == 189}};
   }
-  if (script == 195) {  // Ticket 190: a house for a town's banner to know, one without a light and one without a roof. Player one has the banner.
+  if (script >= 195 && script <= 198) {  // Ticket 190: a house for a town's banner to know, one without a light and one without a roof. Player one has the banner. 196-198: three good houses.
     static const char *const art[] = {"#######", "#..i..#", "D.....#", "DB...C#", "#######"};
     static const uint8_t mats[] = {kMatPlank, kMatStoneBrick, kMatBrick}, walls[] = {54, kOwItemStoneWall, 147};
     for (int i = -60; i <= 60; i++)
@@ -480,10 +480,17 @@ void OwBoot(void) {
         for (int i = 0; i < 7; i++) {
           int x = g_ow.spawn_x + 6 + 9 * k + i, y = g_ow.window_y0 + 12 + j;
           char c = art[j][i];
-          OwStoreSet(&g_ow.edits, x, y, k == 2 && !j && i == 3 ? kMatAir : c == '#' ? mats[k] : c == 'D' ? kMatDoor : c == 'B' ? kMatBed : c == 'C' ? kMatBench : c == 'i' && k != 1 ? kOwTorch : kMatAir);
+          OwStoreSet(&g_ow.edits, x, y, script == 195 && k == 2 && !j && i == 3 ? kMatAir : c == '#' ? mats[k] : c == 'D' ? kMatDoor : c == 'B' ? kMatBed : c == 'C' ? kMatBench : c == 'i' && (k != 1 || script > 195) ? kOwTorch : kMatAir);
           if (c != '#' && c != 'D') OwWallSet(&g_ow.edits, x, y, walls[k]);
         }
     for (int p = 0; p < 4; p++) g_ow.inv[p] = (OwInv){.item = {p ? 0 : kMatBanner, kOwItemHammer, kMatBanner}, .count = {!p, 1, 1}};
+    for (int p = 0; script > 195 && p < 4; p++) g_ow.coins[p] = 500;
+    if (script >= 197) {  // The town is there already. 197: a guide in the first village is a friend. 198: ready for a raid.
+      OwStoreSet(&g_ow.edits, g_ow.spawn_x + 3, g_ow.window_y0 + 15, kMatBanner);
+      OwTownAdd(&g_ow.towns, g_ow.spawn_x + 3, g_ow.window_y0 + 15, 0);
+      OwFolkWarm(OwFolkGet(&g_ow.folks, OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, 16)).left, kNpcGuide), 0, 60);
+      for (int p = 0; script == 198 && p < 4; p++) g_ow.inv[p] = (OwInv){.item = {72}, .count = {1}, .equip = kOwItemFlower};
+    }
   }
   if (script == 187) {  // Travel pipes far away and deep down, and two to build. SMW_OW_ONEPIPE=1: only the far one.
     for (int k = 0; k < (getenv("SMW_OW_ONEPIPE") ? 1 : 2); k++) {
@@ -1082,7 +1089,9 @@ void OwBootStep(void) {
     if (g_ow.clock == 390 && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21 && OwFlushWindow())
       OwLoadWindow(g_ow.window_x0);
     if (!g_ow.arena) {
-      OwNpcStep(&g_ow.town, &g_ow.folks, g_ow.seed, g_ow.window_x0, g_ow.window_y0, g_ow.clock);
+      OwTownStep();
+      OwNpcStep(&g_ow.town, &g_ow.folks, &g_ow.towns, g_ow.seed, g_ow.window_x0, g_ow.window_y0,
+                g_ow.window_x0 + OwTileOf((int16)*(uint16 *)SmwPlayerCtxByte(0, &player_xpos)), g_ow.clock);
       Homecoming(&g_ow.town);
     }
     OwRaidStep();
@@ -1232,11 +1241,21 @@ static bool PipeInput(int p, int player, bool use, bool down, int press, int cel
   return true;
 }
 
+// The villager under the pointer or, without one, beside the loaded player; ahead: pixels further the way they face.
+static const OwNpc *VillagerAt(int p, int ahead) {
+  int x = (int16)player_xpos + 8 + (player_facing_direction & 1 ? ahead : -ahead), feet = (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32), tx, ty;
+  if (g_ow.acts[p].aimed) {
+    if (!OwPlayerTarget(p, &tx, &ty)) return NULL;
+    x = tx * 16 + 8, feet = ty * 16 + 16;
+  }
+  return OwNpcTalkTarget(&g_ow.town, g_ow.window_x0, g_ow.window_y0, x, feet);
+}
+
 // A town's banner, used: which houses it knows and what they lack. Up and down go through the list.
 static bool BannerInput(int p, int player, bool use, int press, bool back) {
   OwWellMenu *m = &g_ow.well_menu[player];
   bool open = m->open && m->pipe == 3;
-  if (!open && (m->open || !use)) return false;
+  if (!open && (m->open || !use || VillagerAt(p, 0))) return false;  // Someone beside it is who they mean.
   int x = g_ow.window_x0 * 16 + (int16)player_xpos + 8, tx, ty;
   int feet = g_ow.window_y0 * 16 + (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32);
   int i = OwTownAt(&g_ow.towns, OwTileOf(x));
@@ -1253,7 +1272,7 @@ static bool BannerInput(int p, int player, bool use, int press, bool back) {
     *m = (OwWellMenu){0};
   } else {
     int to = m->cursor + (press >> 2 & 1) - (press >> 3 & 1);
-    m->cursor = IntMax(0, IntMin(to, kTownBeds - 1));
+    m->cursor = IntMax(0, IntMin(to, kTownHomes + kTownBeds - 1));
   }
   return true;
 }
@@ -1390,16 +1409,6 @@ static bool ChestInput(int player, int slot, bool open, uint8_t press, uint8_t c
   return true;
 }
 
-// The villager under the pointer or, without one, beside the loaded player; ahead: pixels further the way they face.
-static const OwNpc *VillagerAt(int p, int ahead) {
-  int x = (int16)player_xpos + 8 + (player_facing_direction & 1 ? ahead : -ahead), feet = (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32), tx, ty;
-  if (g_ow.acts[p].aimed) {
-    if (!OwPlayerTarget(p, &tx, &ty)) return NULL;
-    x = tx * 16 + 8, feet = ty * 16 + 16;
-  }
-  return OwNpcTalkTarget(&g_ow.town, g_ow.window_x0, g_ow.window_y0, x, feet);
-}
-
 // Use the simulated camera and recorded viewport, never the replay machine's window.
 static void MapExplore(int x, int y, const OwPad *in) {
   OwExplored *e = &g_ow.map.explored;
@@ -1414,7 +1423,7 @@ static void MapExplore(int x, int y, const OwPad *in) {
   int bottom = (g_ow.window_y0 + OwTileOf(my + h - 1)) >> 5;
   for (int cx = left; cx <= right; cx++)
     for (int cy = top; cy <= bottom; cy++) OwMapReveal(e, cx, cy);
-  if (g_ow.town.count && x >= g_ow.town.left && x <= g_ow.town.right && abs(y - g_ow.town.floor) <= 8) {
+  if (g_ow.town.count && OwTownOf(&g_ow.towns, g_ow.town.left) < 0 && x >= g_ow.town.left && x <= g_ow.town.right && abs(y - g_ow.town.floor) <= 8) {
     for (unsigned i = 0; i < e->towns; i++)
       if (e->town_x[i] == g_ow.town.left && e->town_y[i] == g_ow.town.floor) return;
     if (e->towns < kMapTowns) {
@@ -1741,11 +1750,16 @@ void OwPlayerInput(int p) {
           OwFolkTraded(p);
       }
     } else if (click || back || (a->press & kOwActBreak)) {  // A line of talk goes on with a click anywhere.
-      if (back)
+      const OwNpc *npc = OwTownFind(&g_ow.town, talk->npc);
+      if (back && talk->line != kOwInviteLine)
         *talk = (OwTalk){0};
-      else {
-        bool told = talk->line == kOwEggLine;
-        OwTalkAdvance(talk, OwTownFind(&g_ow.town, talk->npc)->role, OwStoryNextFort(g_ow.story.beaten));
+      else if (talk->line == kOwInviteLine && click && !back && OwFolkInvite(player, npc)) {
+        talk->line = kOwComingLine;
+      } else {
+        bool told = talk->line == kOwEggLine, asked = talk->line == kOwInviteLine || talk->line == kOwComingLine;
+        OwTalkAdvance(talk, npc->role, OwStoryNextFort(g_ow.story.beaten));
+        bool work = talk->line == kOwTradeLine || talk->line == kOwUpgradeLine || talk->line == kOwLiveLine || talk->line == kOwFortLine || talk->line == kOwGateLine;
+        if (work && !asked && !told && OwFolkInviteTo(player, npc) >= 0) *talk = (OwTalk){talk->npc, kOwInviteLine, 0};
         if (talk->line == kOwGateLine && g_ow.story.gate_open) talk->line = kOwCastleLine;
         if (talk->line == kOwLiveLine && !told && EggWaits()) talk->line = kOwEggLine;
       }

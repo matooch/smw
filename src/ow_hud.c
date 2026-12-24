@@ -402,7 +402,7 @@ static void DialogueBox(const Canvas *c, int player, OwHudRect b, bool bed) {
     Hearts(c, small ? x : x + 184, small ? y + 12 : y, points / 10, 5);
     if (OwHostile(&g_ow.folks, player, town->left))
       Text(c, small ? x + 52 : x + 134, small ? y + 12 : y, "HOSTILE", Rose);
-    OwPersona who = OwFolkPersona(npc);
+    OwPersona who = npc->persona;
     int lost = OwFolkFriend(g_ow.seed, town->left, npc->home, town->count);
     char place[24];
     OwVillageName(g_ow.seed, town->left, place);
@@ -418,8 +418,12 @@ static void DialogueBox(const Canvas *c, int player, OwHudRect b, bool bed) {
     int way = site->stump - (town->left + npc->x / 16), egg_x, egg_y;
     bool egg = line == kOwEggLine && OwEggChest(g_ow.seed, &egg_x, &egg_y);
     if (egg) way = egg_x - (town->left + npc->x / 16);
+    int to = line == kOwInviteLine ? OwFolkInviteTo(player, npc) : -1;
+    if (to >= 0) OwVillageName(g_ow.seed, g_ow.towns.site[to].x - kTownReach, place);
+    char needs[16] = "";
+    for (int i = 0; line == kOwHouseLine && OwHouseNeeds(talk->cursor)[i]; i++) needs[i] = tolower((unsigned char)OwHouseNeeds(talk->cursor)[i]), needs[i + 1] = 0;
     OwTalkFill(text, sizeof(text), OwTalkText(line), &(OwTalkWords){
-      place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], OwItem(who.likes)->name, OwItem(who.dislikes)->name,
+      place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], needs[0] ? needs : OwItem(who.likes)->name, OwItem(who.dislikes)->name,
       line == kOwFortLine || egg ? IntMax((abs(way) + 25) / 50 * 50, 50)
                           : OwFine(&g_ow.folks, player, town->left, __builtin_popcount(g_ow.story.keys[player])),
       line == kOwUnbuiltLine ? planned[number] : OwFortName(OwFortDefAt(fort)->number), way < 0 ? "left" : "right",
@@ -646,22 +650,39 @@ static void PipeBox(const Canvas *c, int player, OwHudRect b) {
 
 // What the banner knows. Only a picture, looked up twice a second.
 static void BannerBox(const Canvas *c, int player, OwHudRect b) {
-  static struct { OwTownBed beds[kTownBeds]; int n, x; uint32_t at; } seen;
+  static struct { OwTownBed beds[kTownHomes + kTownBeds]; const char *who[kTownHomes + kTownBeds]; int n, x; uint32_t at; } seen;
   const OwWellMenu *m = &g_ow.well_menu[player];
   int i = OwTownAt(&g_ow.towns, m->origin);
   bool small = b.w == 128;
-  int rows = small ? 3 : kWellRows, pitch = 18, ready = 0;
+  int rows = small ? 3 : kWellRows, pitch = 18, people = 0;
   if (i < 0) return;
   if (seen.x != m->origin || g_ow.clock - seen.at >= 30) {
     seen.x = m->origin, seen.at = g_ow.clock;
-    seen.n = OwTownHouses(&g_ow.edits, g_ow.seed, &g_ow.towns.site[i], seen.beds);
+    seen.n = 0;
+    for (int h = 0; h < kTownHomes; h++) {  // Who lives here, also in what is left of a house.
+      const OwResident *r = &g_ow.towns.site[i].home[h];
+      if (r->state != kHomeLived) continue;
+      OwRoom room;
+      OwPersona who;
+      const OwFolk *f = OwFolkFind(&g_ow.folks, m->origin - kTownReach, h);
+      seen.who[seen.n] = f && f->died ? "EMPTY" : kNpcNames[OwWhoLives(&g_ow.towns, g_ow.seed, m->origin - kTownReach, h, 0, 0, &who) % 32];
+      seen.beds[seen.n++] = (OwTownBed){r->bed_x, r->bed_y, OwHouseCheck(&g_ow.edits, g_ow.seed, r->bed_x, r->bed_y, &room)};
+    }
+    OwTownBed beds[kTownBeds];
+    for (int k = 0, lived = seen.n, n = OwTownHouses(&g_ow.edits, g_ow.seed, &g_ow.towns.site[i], beds); k < n; k++) {
+      bool known = false;
+      for (int j = 0; j < lived; j++) known |= seen.beds[j].x == beds[k].x && seen.beds[j].y == beds[k].y;
+      if (known) continue;
+      seen.who[seen.n] = beds[k].needs ? NULL : OwPlayersHouse(&g_ow.edits, g_ow.seed, &g_ow.beds, beds[k].x, beds[k].y) ? "YOUR HOUSE" : "READY";
+      seen.beds[seen.n++] = beds[k];
+    }
   }
   char name[kOwVillageNameSize], text[48];
   OwVillageName(g_ow.seed, m->origin - kTownReach, name);
   for (char *p = name; *p; p++) *p = toupper((unsigned char)*p);
   Text(c, b.x + 23, b.y + 7, name, Gold);
-  for (int k = 0; k < seen.n; k++) ready += seen.beds[k].needs == kHouseGood;
-  snprintf(text, sizeof(text), small ? "%d/%d" : "%d OF %d HOUSES READY", ready, seen.n);
+  for (int h = 0; h < kTownHomes; h++) people += g_ow.towns.site[i].home[h].state == kHomeLived;
+  snprintf(text, sizeof(text), small ? "L%d" : "%d OF %d LIVE HERE  LEVEL %d", small ? g_ow.towns.site[i].level : people, kTownHomes, g_ow.towns.site[i].level);
   Text(c, b.x + b.w - 6 - Measure(text), b.y + 7, text, Mint);
   if (!seen.n) {
     static const char *const how[] = {"NO HOUSE HERE YET. A HOUSE HAS", "WALLS, A ROOF AND A FLOOR,", "BACK WALLS EVERYWHERE INSIDE,", "A DOOR, A LIGHT AND A BED."};
@@ -673,7 +694,9 @@ static void BannerBox(const Canvas *c, int player, OwHudRect b) {
     int dx = seen.beds[k].x - m->origin, needs = seen.beds[k].needs, y = b.y + 25 + (k - first) * pitch;
     snprintf(text, sizeof(text), "%d %s", abs(dx), dx < 0 ? small ? "W" : "WEST" : small ? "E" : "EAST");
     Text(c, b.x + 6, y, text, Milk);
-    snprintf(text, sizeof(text), needs == kHouseGood ? "READY" : small ? "%s" : "NEEDS %s", OwHouseNeeds(needs));
+    const char *who = seen.who[k];
+    if (needs) snprintf(text, sizeof(text), "%s%s%s", small ? "" : who ? who : "NEEDS", small ? "" : who ? ": " : " ", OwHouseNeeds(needs));
+    else snprintf(text, sizeof(text), "%s", who);
     Text(c, b.x + (small ? 34 : 66), y, text, needs == kHouseGood ? Mint : Rose);
   }
 }
@@ -700,7 +723,7 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   } else {
     DialogueBox(c, player, b, bed);
     action = bed ? "SLEEP" : line == kOwLiveLine ? "CLAIM" : line == kOwFineLine ? "PAY" :
-             line == kOwTradeLine ? "TRADE" : line == kOwUpgradeLine ? "SMITH" : "NEXT";
+             line == kOwInviteLine ? "INVITE" : line == kOwTradeLine ? "TRADE" : line == kOwUpgradeLine ? "SMITH" : "NEXT";
   }
   bool pad = OwPromptOnPad(player);
   int y = b.y + b.h - 19, x = b.x + 6;
@@ -712,7 +735,7 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   }
   int w = small ? 48 : 80;
   char close[16];
-  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, Prompt(close, player, kGamepadBtn_A, "E", "CLOSE"), false);
+  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, Prompt(close, player, kGamepadBtn_A, "E", !small && !well && !chest && line == kOwInviteLine ? "NOT NOW" : "CLOSE"), false);
 }
 
 // Original stone ring and floating star, drawn in world pixels. Only the pool
@@ -917,12 +940,12 @@ static void HomeHud(const Canvas *c, int player) {
   const OwFolk *f = OwFolkBest(&g_ow.folks, 1u << player, &level), *guide = OwFolkFind(&g_ow.folks, v.left, kNpcGuide);
   int32_t left = f ? f->left : v.left;
   int home = f ? f->home : kNpcInnkeeper, gen = f ? f->gen : 0;
-  const char *friend = kNpcNames[OwHash3(g_ow.seed + 111, left, home + 8 * gen) % 32];
   const char *says = kNpcNames[OwHash3(g_ow.seed + 111, v.left, kNpcGuide + 8 * (guide ? guide->gen : 0)) % 32];
   OwVillage theirs = OwVillageAt(g_ow.seed, left);
-  OwPersona who = OwPersonaOf(g_ow.seed, left, home, IntMin(theirs.count, 5), gen);
+  OwPersona who;
+  const char *friend = kNpcNames[OwWhoLives(&g_ow.towns, g_ow.seed, left, home, IntMin(theirs.count, 5), gen, &who) % 32];
   bool lost = false;
-  for (int i = 0; i < kFolkMax; i++) lost |= g_ow.folks.rec[i].used && g_ow.folks.rec[i].left == v.left && (g_ow.folks.rec[i].gen || g_ow.folks.rec[i].died);
+  for (int i = 0; i < kFolkMax; i++) lost |= g_ow.folks.rec[i].used && g_ow.folks.rec[i].left == v.left && (g_ow.folks.rec[i].gen > g_ow.folks.rec[i].away || g_ow.folks.rec[i].died);
   char page[kEndPages + 4][80];
   snprintf(page[n++], 80, OwHasTrait(&who, kTraitGruff) ? "%s: Took you long enough.\nSoup's hot. Sit down." : "%s: You're back! You smell of\nsmoke and very good news.", friend);
   snprintf(page[n++], 80, "%s: The fire belongs to nobody\nnow. So, to everybody.", says);
@@ -1579,7 +1602,7 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
       if ((a->state == kNpcInside && a != speaker) || a->state == kNpcGone) continue;
       // The sprite's left and the floor line in window pixels, as SmwDrawTownLine draws them.
       int nx = (town->left - g_ow.window_x0) * 16 + a->x;
-      int ny = (town->floor - g_ow.window_y0) * 16;
+      int ny = (a->floor - g_ow.window_y0) * 16;
       bool near = a == speaker && !(tagged & (1u << k));
       if (!near && !a->emote && a->hp == a->hp_max) continue;
       char tag[40];
@@ -1623,6 +1646,13 @@ static struct { int32_t last_left; int frames; } kVillageBanner[4] = {
 // Ticket 160: a death, a village that turns on this player, a peace. Read from the state, so nothing to keep.
 static void VillageNews(const Canvas *c, int player, int tx) {
   const OwTown *town = &g_ow.town;
+  int own = OwTownAt(&g_ow.towns, tx);
+  if (own >= 0 && g_ow.towns.site[own].news && g_ow.clock % kOwDayFrames < 480) {
+    const OwTownSite *s = &g_ow.towns.site[own];
+    char news[32];
+    snprintf(news, sizeof(news), s->news == kTownCame ? "%s MOVED IN!" : "%s LEFT TOWN.", kNpcNames[s->news_who % 32]);
+    Banner(c, 60, news, s->news == kTownCame ? Mint : Rose);
+  }
   if (!town->count || tx < town->left - 40 || tx > town->right + 40) return;
   char place[24], text[48] = "";
   uint32_t color = 0xffffffff;

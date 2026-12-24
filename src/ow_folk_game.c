@@ -7,7 +7,9 @@
 #include "funcs.h"
 #include "ow_bomb.h"
 #include "ow_enemy.h"
+#include "ow_house.h"
 #include "ow_items.h"
+#include "ow_level.h"
 #include "ow_rng.h"
 #include "ow_spawn.h"
 #include "ow_trade.h"
@@ -40,20 +42,20 @@ static bool Out(const OwNpc *a) { return a->state != kNpcGone && a->state != kNp
 
 // Window pixels: a villager's left edge and the floor under them.
 static int NpcX(const OwNpc *a) { return (g_ow.town.left - g_ow.window_x0) * 16 + a->x; }
-static int Floor(void) { return (g_ow.town.floor - g_ow.window_y0) * 16; }
+static int Floor(const OwNpc *a) { return (a->floor - g_ow.window_y0) * 16; }
 
 // Pixels from a villager to a living player, or a large number.
 static int PlayerNear(int slot, const OwNpc *a, int tall) {
   if (!SmwCoopPlayerAlive(slot) || *SmwPlayerCtxByte(slot, &player_current_state)) return 1 << 20;
   int dx = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) - NpcX(a);
-  int dy = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 32 - Floor();
+  int dy = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 32 - Floor(a);
   return abs(dy) > tall ? 1 << 20 : abs(dx);
 }
 
-static int Gen(const OwNpc *a) { return a->graves - (a->state == kNpcGone); }
-
-OwPersona OwFolkPersona(const OwNpc *a) {
-  return OwPersonaOf(g_ow.seed, g_ow.town.left, a->home, g_ow.town.count, Gen(a));
+// The town of players that g_ow.town is, or NULL: a village.
+static OwTownSite *Own(void) {
+  int i = OwTownOf(&g_ow.towns, g_ow.town.left);
+  return i < 0 ? NULL : &g_ow.towns.site[i];
 }
 
 int OwFolkLevel(int player, const OwNpc *a) {
@@ -65,7 +67,7 @@ static bool Damage(const OwNpc *a, int damage, int player) {
   OwFolk *f = OwFolkGet(&g_ow.folks, g_ow.town.left, a->home);
   if (!f) return false;
   if (f->mode == kFolkCalm) f->x = a->x;
-  OwPersona who = OwFolkPersona(a);
+  OwPersona who = a->persona;
   int wound = OwFolkWound(f, &who, damage, g_ow.clock);
   if (!wound) return false;
   io_sound_ch1 = wound == kWoundDied ? 8 : 2;
@@ -77,6 +79,11 @@ static bool Damage(const OwNpc *a, int damage, int player) {
   for (int i = 0; i < g_ow.town.count; i++)
     if (Out(&g_ow.town.actors[i]) && abs(g_ow.town.actors[i].x - a->x) <= 160) witnesses |= 1u << i;
   if (OwBlame(&g_ow.folks, g_ow.seed, g_ow.town.left, a->home, g_ow.town.count, witnesses, player, wound == kWoundDied, g_ow.clock)) {
+    if (Own() && Own()->founder == (uint32_t)player) {  // Nobody throws the founder out.
+      OwStanding *us = (OwStanding *)OwStandingFind(&g_ow.folks, g_ow.town.left);
+      us->debt[player] = us->since[player] = 0;
+      return true;
+    }
     g_ow.dialogue.player[player] = (OwTalk){0};
     if (Log()) printf("ow village f%u %d turns on p%d\n", g_ow.clock, g_ow.town.left, player), fflush(stdout);
   }
@@ -89,11 +96,11 @@ static bool Hurt(const OwNpc *a, int damage, int player) {
 
 bool OwFolkAttack(int slot, int damage, uint16_t *hits, OwToolRect box, uint8_t meant) {
   if (!g_ow.town.count || *hits & kOnceASwing) return false;
-  int player = OwZonePlayer(slot), floor = Floor();
+  int player = OwZonePlayer(slot);
   bool war = OwHostile(&g_ow.folks, player, g_ow.town.left);
   for (int i = 0; i < g_ow.town.count; i++) {
     const OwNpc *a = &g_ow.town.actors[i];
-    int x = NpcX(a);
+    int x = NpcX(a), floor = Floor(a);
     if (!war && meant != kFolkAnyone && meant != i + 1) continue;
     if (x + 14 <= box.x || x + 2 >= box.x + box.w || floor <= box.y || floor - 26 >= box.y + box.h) continue;
     if (!Hurt(a, damage, player)) continue;
@@ -105,7 +112,7 @@ bool OwFolkAttack(int slot, int damage, uint16_t *hits, OwToolRect box, uint8_t 
 
 void OwFolkBlast(int slot, int x, int y, int damage) {
   for (int i = 0; i < g_ow.town.count; i++)
-    if (OwInBlast(NpcX(&g_ow.town.actors[i]) - x * 16, Floor() - 16 - y * 16))
+    if (OwInBlast(NpcX(&g_ow.town.actors[i]) - x * 16, Floor(&g_ow.town.actors[i]) - 16 - y * 16))
       Hurt(&g_ow.town.actors[i], damage, OwZonePlayer(slot));
 }
 
@@ -125,7 +132,7 @@ int OwFolkHitsPlayer(int slot) {
   for (int i = 0; i < g_ow.town.count; i++) {
     const OwNpc *a = &g_ow.town.actors[i];
     if (PlayerNear(slot, a, 24) >= 1 << 20 || !Strikes(a, (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) - NpcX(a))) continue;
-    OwPersona who = OwFolkPersona(a);
+    OwPersona who = a->persona;
     return OwFolkDamage(&who);
   }
   return 0;
@@ -149,18 +156,19 @@ static void Siege(OwRaid *r) {
   }
   for (int k = 0; k < kNormalSlots; k++) {
     if (!g_ow.raider[k].member || spr_current_status[k] != 8 || g_ow.raider[k].state != kRaidWalk) continue;
-    if (abs((int16)GetSprYPos(k) + 16 - Floor()) <= 32) attackers |= 1u << k;
+    attackers |= 1u << k;
   }
   for (int n = 0; n < siege[r->keys].parties && doors && attackers; n++) {
     int best = 1 << 20, slot = 0, home = 0;
     for (int i = 0; i < t->count; i++) {
       if (!(doors & (1u << i))) continue;
       for (int k = 0; k < kNormalSlots; k++) {
-        if (!(attackers & (1u << k))) continue;
+        if (!(attackers & (1u << k)) || abs((int16)GetSprYPos(k) + 16 - Floor(&t->actors[i])) > 32) continue;
         int d = abs((int16)GetSprXPos(k) - NpcX(&t->actors[i]));
         if (d < best) best = d, slot = k, home = i;
       }
     }
+    if (best == 1 << 20) break;
     doors &= ~(1u << home);
     attackers &= ~(1u << slot);
     const OwNpc *a = &t->actors[home];
@@ -186,7 +194,7 @@ void OwFolkStep(void) {
   for (int i = 0; i < town->count; i++) {
     const OwNpc *a = &town->actors[i];
     if (a->state == kNpcGone) continue;
-    int x = NpcX(a), floor = Floor(), helper = 0, close = 1 << 20;
+    int x = NpcX(a), floor = Floor(a), helper = 0, close = 1 << 20;
     int ally = -1, level = kLevelStranger, distance = 1 << 20;
     int width = (town->right - town->left) * 16;
     for (int p = 0; p < Slots(); p++) {
@@ -201,7 +209,7 @@ void OwFolkStep(void) {
     // A bell reaches the far end of the village, but an empty zone cannot advance a siege.
     if (close > (raid ? width + 16 : 640)) continue;
     observed = true;
-    OwPersona who = OwFolkPersona(a);
+    OwPersona who = a->persona;
     bool fighter = who.fights;
     if (raid) {
       const OwFolk *resident = OwFolkFind(&g_ow.folks, town->left, i);
@@ -290,7 +298,7 @@ void OwFolkTalk(int slot, const OwNpc *a, bool give) {
     *talk = (OwTalk){a->id, kOwOutLine, 0};
     return;
   }
-  OwTalkMood mood = {.who = OwFolkPersona(a), .level = OwFolkLevel(player, a), .ending = g_ow.story.bowser_beaten,
+  OwTalkMood mood = {.who = a->persona, .level = OwFolkLevel(player, a), .ending = g_ow.story.bowser_beaten,
                      .newcomer = a->graves && !OwFolkPoints(&g_ow.folks, left, a->home, player)};
   bool asleep = OwIsNight(clock) && !OwHasTrait(&mood.who, kTraitNightOwl);
   OwFolk *f = asleep ? NULL : OwFolkGet(&g_ow.folks, left, a->home);
@@ -302,6 +310,15 @@ void OwFolkTalk(int slot, const OwNpc *a, bool give) {
     *talk = (OwTalk){a->id, kOwHurtLine, 0};
     return;
   }
+  if (Own() && !asleep) {
+    const OwResident *r = &Own()->home[a->home];
+    OwRoom room;
+    int needs = OwHouseCheck(&g_ow.edits, g_ow.seed, r->bed_x, r->bed_y, &room);
+    if (needs) {
+      *talk = (OwTalk){a->id, kOwHouseLine, needs};
+      return;
+    }
+  }
   if (f) mood.news = OwTalkNews(f, player, &g_ow.story, g_ow.clock);
   if (f && OwFolkFirst(f, player, kDidTalk, g_ow.clock)) {
     OwFolkWarm(f, player, OwHasTrait(&mood.who, kTraitCheerful) ? 3 : 2);
@@ -309,8 +326,42 @@ void OwFolkTalk(int slot, const OwNpc *a, bool give) {
                 mood.level == kLevelBest ? kPageBest : mood.level == kLevelClose ? kPageClose : kPageNone;
   }
   int friend = OwFolkFriend(g_ow.seed, left, a->home, g_ow.town.count);
-  if (friend >= 0 && g_ow.town.actors[friend].state == kNpcGone && mood.page != kPageGift) mood.page = kPageLost;
+  if (friend >= 0 && g_ow.town.actors[friend].state == kNpcGone && g_ow.town.actors[friend].graves && mood.page != kPageGift) mood.page = kPageLost;
   OwTalkStart(&g_ow.dialogue, player, left, a, clock, &mood);
+}
+
+int OwFolkInviteTo(int player, const OwNpc *a) {
+  if (Own() || a->id == kOwCaveTrader || OwFolkLevel(player, a) < kLevelFriend) return -1;
+  return OwInviteTo(&g_ow.towns, player, g_ow.town.left, a->home);
+}
+
+bool OwFolkInvite(int player, const OwNpc *a) {
+  int to = OwFolkInviteTo(player, a);
+  if (to < 0) return false;
+  OwInvite(&g_ow.towns.site[to], g_ow.town.left, a->home, g_ow.town.count, OwFolkGet(&g_ow.folks, g_ow.town.left, a->home)->gen);
+  if (Log()) printf("ow invite f%u p%d home %d of %d to town %d\n", g_ow.clock, player, a->home, g_ow.town.left, to), fflush(stdout);
+  return true;
+}
+
+// Every town's morning, one a frame, by the first zone.
+void OwTownStep(void) {
+  uint32_t day = g_ow.clock / kOwDayFrames;
+  OwTownSite *here = g_ow.town.count ? Own() : NULL;
+  for (int h = 0; here && h < kTownHomes && g_ow.clock % (kOwDayFrames / 100) == 0; h++)  // They notice what was built at their door.
+    if (here->home[h].state == kHomeLived) OwTownWalk(&g_ow.edits, g_ow.seed, &here->home[h]);
+  if (!OwPrimaryZone()) return;
+  for (uint32_t i = 0; i < g_ow.towns.count; i++) {
+    OwTownSite *s = &g_ow.towns.site[i];
+    if (s->day == day) continue;
+    if (!g_ow_zones) OwFlushWindow();  // Zones already journal each edit.
+    OwTownMorning(&g_ow.towns, i, &g_ow.folks, &g_ow.edits, &g_ow.farm, &g_ow.beds, g_ow.seed, g_ow.clock);
+    if (Log()) {
+      printf("ow town f%u day %u town %d level %d news %d homes", g_ow.clock, day, i, s->level, s->news);
+      for (int h = 0; h < kTownHomes; h++) printf(" %d:%d,%d bad %d", s->home[h].state, s->home[h].from, s->home[h].home, s->home[h].bad);
+      printf("\n"), fflush(stdout);
+    }
+    return;
+  }
 }
 
 bool OwHomeOpen(int player) {
@@ -320,6 +371,6 @@ bool OwHomeOpen(int player) {
 bool OwBedOpen(int player) {
   if (!g_ow.beds.valid[player]) return false;
   int x = g_ow.beds.x[player];
-  OwVillage v = g_ow.beds.y[player] > 200 ? OwOutpostAt(g_ow.seed, x) : OwVillageAt(g_ow.seed, x);
+  OwVillage v = g_ow.beds.y[player] > 200 ? OwOutpostAt(g_ow.seed, x) : OwSettlementAt(&g_ow.towns, g_ow.seed, x);
   return !v.count || !OwHostile(&g_ow.folks, player, v.left);
 }

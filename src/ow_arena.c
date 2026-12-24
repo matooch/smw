@@ -118,8 +118,9 @@ static void ChooseFriend(void) {
   int32_t left = f ? f->left : OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
   int home = f ? f->home : kNpcGuide;
   if (!f) f = OwFolkFind(&g_ow.folks, left, home);
-  b->spot[kFriendWho] = OwHash3(g_ow.seed + 111, left, home + 8 * (f ? f->gen : 0)) % 480;
-  b->spot[kFriendRole] = home % kNpcRoles;
+  OwPersona who;
+  b->spot[kFriendWho] = OwWhoLives(&g_ow.towns, g_ow.seed, left, home, 5, f ? f->gen : 0, &who) % 480;
+  b->spot[kFriendRole] = OwTownOf(&g_ow.towns, left) < 0 ? home % kNpcRoles : kNpcGuide;
   b->spot[kFriendLevel] = level;
 }
 

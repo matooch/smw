@@ -144,7 +144,7 @@ static bool BreakTile(int player, int x, int y) {
   int town = tile == kMatBanner ? OwTownAt(&g_ow.towns, wx) : -1;
   if (town >= 0 && player < 0) return false;
   if (!ClearTile(x, y)) return false;
-  if (town >= 0) OwTownDrop(&g_ow.towns, town);
+  if (town >= 0) OwTownDrop(&g_ow.towns, town, &g_ow.folks);
   OwUproot(&g_ow.farm, wx, wy);
   OwFellCrown(g_ow.seed, wx, wy, tile, LiveTile, FellTile, player);
   if (tile == kOwChest)
@@ -503,7 +503,8 @@ static void OwPlace(int player, int tx, int ty) {
     if (OwMineLog())
       printf("ow placed at %d,%d\n", g_ow.window_x0 + tx, g_ow.window_y0 + ty);
     if (OwInvSelectedItem(inv) == kMatBanner) {
-      OwTownAdd(&g_ow.towns, g_ow.window_x0 + tx, g_ow.window_y0 + ty, OwZonePlayer(player));
+      if (OwTownAdd(&g_ow.towns, g_ow.window_x0 + tx, g_ow.window_y0 + ty, OwZonePlayer(player)))
+        g_ow.towns.site[g_ow.towns.count - 1].day = g_ow.clock / kOwDayFrames;
       io_sound_ch3 = 10;
     }
     OwInvTakeSelected(inv);

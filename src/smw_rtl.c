@@ -1895,10 +1895,10 @@ static void SmwDrawArmorLine(const Ppu *ppu, uint32 *line, int y, const ArmorLoo
 static void SmwDrawTownLine(Ppu *ppu, uint32 *line, int y) {
   const OwTown *town = &g_ow.town;
   if (!town->count) return;
-  int row = y + mirror_current_layer1_ypos - (town->floor - g_ow.window_y0) * 16 + 32;
-  if (row < 0 || row >= 32) return;
   for (int i = 0; i < town->count; i++) {
     const OwNpc *a = &town->actors[i];
+    int row = y + mirror_current_layer1_ypos - (a->floor - g_ow.window_y0) * 16 + 32;
+    if (row < 0 || row >= 32) continue;
     int origin = (town->left - g_ow.window_x0) * 16 - mirror_current_layer1_xpos;
     if (a->graves && row >= 20) {  // Ticket 160: a stone by the door for whoever lived here.
       static const uint16 stone[12] = {0x078, 0x0fc, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x3ff, 0x3ff};

@@ -69,7 +69,7 @@ OwFolk *OwFolkGet(OwFolks *f, int32_t left, int home) {
 
 void OwFolkSettle(OwFolk *a, uint32_t clock) {
   if (a->died && clock / kOwDayFrames - (a->died - 1) / kOwDayFrames >= kFolkMourning)
-    *a = (OwFolk){.left = a->left, .home = a->home, .used = 1, .gen = a->gen + 1};
+    *a = (OwFolk){.left = a->left, .home = a->home, .used = 1, .gen = a->gen + 1, .away = a->away};
 }
 
 enum { kHealFrames = 600 };
@@ -159,7 +159,7 @@ static void Walk(OwFolk *a, int to, int speed) {
   a->x += d < -speed ? -speed : d > speed ? speed : d;
 }
 
-void OwFolkMove(OwFolk *a, const OwPersona *p, int plan_x, bool inside, int door, int width, uint32_t clock) {
+void OwFolkMove(OwFolk *a, const OwPersona *p, int plan_x, bool inside, int door, int min, int max, uint32_t clock) {
   if (a->stepped == clock) return;  // Another zone has the village too and went first.
   if (a->stepped && clock - a->stepped > 1) {  // Nobody was near: the alarm is long over.
     a->mode = kFolkCalm;
@@ -195,10 +195,10 @@ void OwFolkMove(OwFolk *a, const OwPersona *p, int plan_x, bool inside, int door
     Walk(a, door, OwHasTrait(p, kTraitLazy) ? jog : 2);
   } else if (a->mode == kFolkDodge) {
     int to = a->x + (a->goal > a->x ? -32 : 32);
-    if (a->foe) Walk(a, to < 0 ? 0 : to > width ? width : to, jog);
+    if (a->foe) Walk(a, to < min ? min : to > max ? max : to, jog);
   } else if (a->mode == kFolkFight && a->foe && a->foe != kFoeBell) {
     if (a->near > kFolkReach || a->foe == kFoeFollow) {
-      if (!a->swing) Walk(a, a->goal < 0 ? 0 : a->goal > width ? width : a->goal, jog);
+      if (!a->swing) Walk(a, a->goal < min ? min : a->goal > max ? max : a->goal, jog);
     } else if (!a->cool) {
       a->facing_left = a->goal < a->x;
       a->swing = kFolkSwing;
@@ -219,7 +219,7 @@ int OwFolkWound(OwFolk *a, const OwPersona *p, int damage, uint32_t clock) {
   if (!a || a->died || (a->wound && clock - a->hurt < kFolkSafe)) return kWoundNone;
   int wound = Missing(a, clock) + damage;
   if (wound >= OwFolkMaxHp(p)) {
-    *a = (OwFolk){.left = a->left, .home = a->home, .used = 1, .gen = a->gen, .died = clock + 1};
+    *a = (OwFolk){.left = a->left, .home = a->home, .used = 1, .gen = a->gen, .away = a->away, .died = clock + 1};
     return kWoundDied;
   }
   a->wound = wound;

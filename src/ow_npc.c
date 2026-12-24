@@ -19,11 +19,10 @@ static OwVillage FindTown(uint64_t seed, int x0) {
 // Each percent of the day starts at the preceding destination. Walk at
 // half a pixel per tick, then rest. Even the longest trip (160 px) fits
 // in 360 ticks. Re-entry, save reload and overlapping zones thus agree.
-static int Destination(const OwNpc *a, const OwPersona *p, int phase, int bed) {
+static int Destination(const OwNpc *a, const OwPersona *p, int phase, int bed, int centre, int min, int max) {
   if (phase == 0 || phase >= bed) return a->door;
-  int centre = (1 + a->home * kOwHousePitch + kOwHousePitch / 2) * 16;
-  if (phase % 4 < 2) return centre + p->place;  // Back to where they like it best.
-  return centre + (int)(OwHash3(a->id, phase, 111) % 161) - 80;
+  int to = centre + (phase % 4 < 2 ? p->place : (int)(OwHash3(a->id, phase, 111) % 161) - 80);  // Now and then back to where they like it best.
+  return to < min ? min : to > max ? max : to;
 }
 
 // A record says where they really are: off their walk, hurt or gone.
@@ -44,35 +43,62 @@ static void Overlay(OwNpc *a, const OwFolk *f, uint32_t clock) {
   if (f->wound && clock - f->hurt < 16) a->state = kNpcHurt;
 }
 
-void OwNpcStep(OwTown *town, OwFolks *folks, uint64_t seed, int x0, int y0, uint32_t clock) {
+static int Far(int left, int right, int x) { return x < left ? left - x : x > right ? x - right : 0; }
+
+void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed, int x0, int y0, int near, uint32_t clock) {
   memset(town, 0, sizeof(*town));
   bool cave = y0 + kOwWindowH > 200;
   OwVillage v = cave ? OwNearestOutpost(seed, x0 + kOwWindowW / 2) : FindTown(seed, x0);
-  if (v.right < x0 || v.left >= x0 + kOwWindowW) return;
+  if (v.right < x0 || v.left >= x0 + kOwWindowW) v.count = 0;
+  const OwTownSite *site = NULL;
+  for (uint32_t i = 0; !cave && i < towns->count; i++) {
+    OwVillage t = OwSettlementAt(towns, seed, towns->site[i].x);
+    if (!t.count || t.right < x0 || t.left >= x0 + kOwWindowW || (v.count && Far(v.left, v.right, near) <= Far(t.left, t.right, near))) continue;
+    v = t;
+    site = &towns->site[i];
+  }
   if (!v.count || v.floor < y0 || v.floor - 2 >= y0 + kOwWindowH) return;
   town->left = v.left;
   town->right = v.right;
   town->floor = v.floor;
   town->count = cave ? 1 : v.count > 5 ? 5 : v.count;
+  if (site)
+    for (int i = town->count = 0; i < kTownHomes; i++)
+      if (site->home[i].state == kHomeLived) town->count = i + 1;
+  int rank = 0;
   int phase = OwDayPhase(clock);
   int travel = (clock % (kOwDayFrames / 100)) / 2;
   for (int i = 0; i < town->count; i++) {
     OwNpc *a = &town->actors[i];
+    const OwResident *r = site ? &site->home[i] : NULL;
+    a->home = i;
+    if (r && r->state != kHomeLived) {
+      a->state = kNpcGone;
+      continue;
+    }
     OwFolk *f = OwFolkFind(folks, v.left, i);
-    if (f) OwFolkSettle(f, clock);
+    if (f && !site) OwFolkSettle(f, clock);
     int gen = f ? f->gen : 0;
-    a->id = a->who = OwHash3(seed + 111, v.left, i + 8 * gen);
+    OwPersona p;
+    a->id = a->who = OwWhoLives(towns, seed, v.left, i, town->count, gen, &p);
+    a->persona = p;
     if (cave) a->id = kOwCaveTrader;
     else if (a->id == kOwCaveTrader) a->who = --a->id;
-    a->home = i;
+    int graves = f ? gen - f->away + (f->died != 0) : 0;
+    a->graves = graves > 255 ? 255 : graves;
     a->role = i % kNpcRoles;
-    a->graves = f ? (gen > 255 ? 255 : gen) + (f->died && gen < 255) : 0;
-    a->door = (v.houses[i].left - v.left) * 16;
-    OwPersona p = OwPersonaOf(seed, v.left, i, town->count, gen);
+    if (site) {  // The first homes get the trades that a town of this size has.
+      a->role = f && f->died ? kNpcGuide : rank == 0 && site->level >= 2 ? kNpcTrader : rank == 1 && site->level >= 3 ? kNpcSmith : kNpcGuide;
+      rank += !(f && f->died);
+    }
+    a->door = ((r ? r->door_x : v.houses[i].left) - v.left) * 16;
+    a->floor = r ? r->floor : v.floor;
+    int min = r ? a->door + 16 * r->west : 0, max = r ? a->door + 16 * r->east : (v.right - v.left) * 16;
+    int centre = r ? a->door : (1 + i * kOwHousePitch + kOwHousePitch / 2) * 16;
     int bed = OwHasTrait(&p, kTraitNightOwl) ? 80 : 60;
     // Cave traders patrol the first hut continuously, including midnight.
-    int from = cave ? a->door + (phase & 1 ? 80 : 0) : Destination(a, &p, phase, bed);
-    int to = cave ? a->door + (phase & 1 ? 0 : 80) : Destination(a, &p, phase + 1, bed);
+    int from = cave ? a->door + (phase & 1 ? 80 : 0) : Destination(a, &p, phase, bed, centre, min, max);
+    int to = cave ? a->door + (phase & 1 ? 0 : 80) : Destination(a, &p, phase + 1, bed, centre, min, max);
     a->facing_left = to < from;
     if (travel < abs(to - from)) {
       a->x = from + (a->facing_left ? -travel : travel);
@@ -83,9 +109,10 @@ void OwNpcStep(OwTown *town, OwFolks *folks, uint64_t seed, int x0, int y0, uint
     }
     a->hp_max = OwFolkMaxHp(&p);
     if (f && f->used) {
-      OwFolkMove(f, &p, a->x, a->state == kNpcInside, a->door, (v.right - v.left) * 16, clock);
+      OwFolkMove(f, &p, a->x, a->state == kNpcInside, a->door, min, max, clock);
       Overlay(a, f, clock);
     }
+    if (r && r->bad && !a->emote && a->state != kNpcGone) a->emote = kEmoteSad;
     a->hp = OwFolkHp(f, &p, clock);
   }
 }
@@ -99,9 +126,9 @@ const OwNpc *OwTownFind(const OwTown *town, uint32_t id) {
 const OwNpc *OwNpcTalkTarget(const OwTown *town, int x0, int y0, int x, int feet) {
   const OwNpc *target = NULL;
   int best = 17;
-  if (!town->count || abs((town->floor - y0) * 16 - feet) > 16) return NULL;
   for (int i = 0; i < town->count; i++) {
     const OwNpc *a = &town->actors[i];
+    if (abs((a->floor - y0) * 16 - feet) > 16) continue;
     int distance = abs((town->left - x0) * 16 + a->x + 8 - x);
     // Indoor residents answer at their door.
     if (distance < best && a->state != kNpcGone) {

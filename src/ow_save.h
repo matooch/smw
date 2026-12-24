@@ -30,7 +30,7 @@
 //               last Yoshi id u32, count u8, Yoshis (id, born, fed, hurt u32, nest x, y and place x, y i32, 8 x u8) [v33+],
 //               travel pipe count u8, pipes (x i32, y i32) [v34+],
 //               castle pipe's column i32 or 0, 4 x day + 1 of the last use of a last light u32 [v35+],
-//               town count u8, 8 x banner and founder (x i32, y i32, founder u8) [v36+],
+//               town count u8, 8 x (banner x i32, y i32, founder u8 [v36+], day u32, arrivals u16, level u8, 5 homes of kOwHomeBytes [v37+]),
 //               region count u32, regions (rx i32, ry i32), FNV-1a 32.
 //   region:     "SMWRG", 1, seed u64, rx i32, ry i32, edit count u32, edits (x u8, y u8 inside the region, tile u8) sorted
 //               by (x, y), FNV-1a 32.
@@ -84,7 +84,7 @@ typedef struct OwSaveData {
   uint32_t key_clock;          // Ticket 085; v21.
   int32_t pipe_x;              // Ticket 089a; v35, with the next one.
   uint32_t light_day[4];
-  OwTowns towns;               // Ticket 190; v36.
+  OwTowns towns;               // Ticket 190; v36, with its people v37.
   OwPlayerRecord player[4];
   uint64_t seed;
   int32_t window_x0;
@@ -97,7 +97,7 @@ typedef struct OwSaveData {
   int32_t (*regions)[2];  // rx, ry; allocated by OwSaveParse (free with OwSaveFree), supplied by the caller to OwSaveSerialise.
 } OwSaveData;
 
-enum { kOwSaveVersion = 36, kOwTownBytes = 1 + 9 * kTownMax, kOwLightBytes = 20, kPipeBytes = 8, kYoshiBytes = 40, kMapBytes = 68 * kMapPages + 8 * kMapTowns + 40, kWellBytes = 4 + 4 * kWellMax, kBagBytes = 12 + 2 * kSatchelSlots, kSatchelBytes = 2 + kSatchelMax * kBagBytes, kFarmBytes = 16 * kFarmMax + 4 * 10, kOwAccBytes = 12, kOwFolkBytes = 29, kOwStandingBytes = 40, kOwBossBytes = 12, kOwMarketBytes = 4 * 2 + 8 + 16 * kOwTalkSites, kOwPartBytes = 12, kOwMaskBytes = 12, kOwStoryBytes = 7, kChestBytes = 8 + 2 * kChestSlots, kOwRaidBytes = kRaidSites * 12 + 4, kOwClaimBytes = 4 * 5, kOwDialogueBytes = 4 * 8 + kOwTalkSites * 8 + 4, kOwRecordBytes = 16, kOwRegionVersion = 1, kOwV4MaxEdits = 16384, kOwRegionMaxEdits = kOwRegionTiles * kOwRegionTiles,
+enum { kOwSaveVersion = 37, kOwHomeBytes = 24, kOwSiteBytes = 16 + kTownHomes * kOwHomeBytes, kOwTownBytes = 1 + kOwSiteBytes * kTownMax, kOwLightBytes = 20, kPipeBytes = 8, kYoshiBytes = 40, kMapBytes = 68 * kMapPages + 8 * kMapTowns + 40, kWellBytes = 4 + 4 * kWellMax, kBagBytes = 12 + 2 * kSatchelSlots, kSatchelBytes = 2 + kSatchelMax * kBagBytes, kFarmBytes = 16 * kFarmMax + 4 * 10, kOwAccBytes = 12, kOwFolkBytes = 29, kOwStandingBytes = 40, kOwBossBytes = 12, kOwMarketBytes = 4 * 2 + 8 + 16 * kOwTalkSites, kOwPartBytes = 12, kOwMaskBytes = 12, kOwStoryBytes = 7, kChestBytes = 8 + 2 * kChestSlots, kOwRaidBytes = kRaidSites * 12 + 4, kOwClaimBytes = 4 * 5, kOwDialogueBytes = 4 * 8 + kOwTalkSites * 8 + 4, kOwRecordBytes = 16, kOwRegionVersion = 1, kOwV4MaxEdits = 16384, kOwRegionMaxEdits = kOwRegionTiles * kOwRegionTiles,
        kOwRefillHeadBytes = 8, kOwRefillEntryBytes = 12, kOwBedEntryBytes = 9, kOwBedBytes = 4 * kOwBedEntryBytes,
        kOwWorldFileMax = kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + kPipeMax * kPipeBytes + 5 + kYoshiMax * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + kOwRefillN * kOwRefillEntryBytes + 4 + kChestMax * kChestBytes + 2 + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + kOwMaskWords * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + 4 + kFolkMax * kOwFolkBytes + 4 + kStandingMax * kOwStandingBytes + 4 + 4 };  // Plus 8 bytes a region.
 enum { kOwRegionFileMax = 5 + 1 + 8 + 4 + 4 + 4 + kOwRegionMaxEdits * 3 + 4 };
