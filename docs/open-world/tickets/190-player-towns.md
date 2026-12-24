@@ -1,6 +1,6 @@
 # 190 — Found your own town: banner, valid houses, moving in
 
-Phase: villages · Depends on: 159 · Branch: ow/190-player-towns (from ow/int-1222) · Status: parts 0, 1 and the banner merged (faaf0c8); the rest: Opus running · Owner: Opus
+Phase: villages · Depends on: 159 · Branch: ow/190-player-towns (from ow/int-1222) · Status: done, merged 2026-12-24 (92e4779)
 
 Design: [RELATIONSHIPS.md](../RELATIONSHIPS.md) section 6, steps R5 and R6; prices and recipes in [BALANCE.md](../BALANCE.md). The owner asked
 for it: "Found towns yes". Door, bed, chest, lamp, roof and back wall can be crafted and placed already; check each, and only fill gaps.
@@ -64,3 +64,8 @@ Nothing may be decided from who is looking. Moving in happens on the clock's mor
 Merged, installed 2026-12-24: walls (items 54, 144-148; stored in `g_ow.edits` 512 rows further down), `src/ow_house.c`, `src/ow_town.c`, banner
 (item 107, recipe hidden in `src/ow_craft.c` until people move in). World file 36, protocol 71, scripts 188, 189, 195.
 Left: steps 4-7, and unhiding the recipe. World file 37 and protocol 72, since 36 is on the owner's machine.
+
+Second part merged (92e4779): moving in, invited friends, complaints and leaving, levels, raids; the banner's recipe is visible. World file 37,
+protocol 72, scripts 196-198. Banners keep 48 more columns of distance; raiders break nothing in a town.
+Not built: travel to the banner (pipes and wells do that). Not tried in the game: level 3 and its smith, a resident's death, crafting the
+banner, a morning after sleeping in a bed, 3-4 players, the "LEFT TOWN" message. Doubt: a friend asks about moving at every talk while the town has room.
