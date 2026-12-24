@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ow_mode.h"
+#include "ow_spawn.h"
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
 #include "coop.h"
@@ -144,6 +145,7 @@ void OwShiftWorldY(int rows) {
 
   // Normal sprites (12 slots): low byte in 0xD8, high byte in 0x14D4.
   YHiLo(spr_ypos_lo, spr_ypos_hi, 12, px);
+  OwShiftWigglerY(spr86_wiggler_segment_pos_table, OwWigglerBanks(spr_current_status, spr_spriteid), px);
   // Bounce, score, extended, shooter, block-coin, minor-extended and cluster sprites.
   YHiLo(bounce_spr_ypos_lo, bounce_spr_ypos_hi, 4, px);
   YHiLo(bounce_spr_hitbox_y_lo, bounce_spr_hitbox_y_hi, 4, px);

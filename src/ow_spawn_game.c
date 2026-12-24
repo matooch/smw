@@ -104,7 +104,7 @@ static void SpawnInSlot(int k, uint8 id, int x, int y, uint32_t frame) {
 }
 
 bool OwSpawnEnemy(uint8_t id, int x, int y) {
-  uint8_t k = FindFreeNormalSpriteSlot_LowPriority();
+  uint8_t k = OwFindEnemySlot(id);
   if (k == 0xff)
     return false;
   SpawnInSlot(k, id, x, y, g_ow.clock);
@@ -127,7 +127,7 @@ static bool DebugSpawn(uint32_t frame) {
       (unsigned)y >= kOwWindowH * 16 || (id == 0x29 && (y & 255) >= 0x70))
     return true;  // Sprite 29 indexes a seven-entry table with bits 4..7 of Y.
   if (frame == 312) {
-    int first = id == 0xa9 ? 4 : FindFreeNormalSpriteSlot_LowPriority();
+    int first = id == 0xa9 ? 4 : OwFindEnemySlot(id);
     int last = id == 0xa9 ? 7 : first;  // Reznor's controller is slot 7, checking slots 4..7.
     if (first < 0 || last >= kNormalSlots)
       return true;
@@ -261,7 +261,7 @@ void OwSpawnGameStep(void) {
   // The stock spawn pattern (SpawnSprite in ow_shift.c, LoadOneSprite in smw_02.c): a free slot,
   // the position, status 1 (init), the id, then the RAM tables. Status 1 runs SprStatus01_Init
   // next frame, which sets status 8 and calls the sprite's init.
-  uint8_t k = FindFreeNormalSpriteSlot_LowPriority();
+  uint8_t k = OwFindEnemySlot(id);
   if (k == 0xff)
     return;  // No free slot.
   SpawnInSlot(k, id, x, y, frame);

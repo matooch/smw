@@ -3255,6 +3255,20 @@ void ParseLevelSpriteList_LoadSpriteLoopStrt(uint8 spr_index, uint8 j, PointU16 
   }
 }
 
+uint8 OwFindEnemySlot(uint8 id) {
+  uint8 slot = FindFreeNormalSpriteSlot_LowPriority();
+  if (id != kOwSprWiggler)
+    return slot;
+  unsigned banks = OwWigglerBanks(spr_current_status, spr_spriteid);
+  uint8 stop = kParseLevelSpriteList_SpriteSlotStart[sprites_sprite_memory_setting];
+  while (slot != 0xff && slot != stop) {
+    if (!(banks & (1u << (slot & 3))) && !IsNormalSpriteSlotOccupied(slot))
+      return slot;
+    --slot;
+  }
+  return 0xff;
+}
+
 uint8 FindFreeNormalSpriteSlot_LowPriority() {  // 02a9de
   return FindFreeNormalSpriteSlot_02A9E6(2);
 }

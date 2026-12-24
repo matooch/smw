@@ -215,7 +215,8 @@ void OwShiftTestStep(void);            // SMW_OW_SHIFT_TEST: scene and shifts, o
 void OwShiftTestAfterFrame(uint32_t inputs);  // SMW_OW_SHIFT_TEST=2: the diff run.
 bool OwWalkPad(uint32_t *pad);  // SMW_OW_WALK=1: scripted pad for a long walk; false when not enabled.
 void OwBootStep(void);        // Per-frame hook: runs OwBoot on the first frame.
-bool OwSpawnEnemy(uint8_t id, int x, int y);  // Window pixels. False when no sprite slot is free.
+uint8_t OwFindEnemySlot(uint8_t id);  // Low priority, with a free history for Wigglers. 0xff if full.
+bool OwSpawnEnemy(uint8_t id, int x, int y);  // Window pixels. False when no suitable slot is free.
 void OwSpawnGameStep(void);   // Per-frame hook (ticket 050): spawns enemies every 8 frames while in-level; see ow_spawn_game.c.
 
 #endif

@@ -53,8 +53,25 @@ enum {
   kOwSprBuzzyBeetle = 0x11, kOwSprSpiny = 0x13, kOwSprDryBones = 0x30, kOwSprMontyMole = 0x4D,
   kOwSprParaGoomba = 0x10, kOwSprCheepCheep = 0x15, kOwSprSumoBro = 0x9A,
   kOwSprCharginChuck = 0x91, kOwSprRex = 0xAB, kOwSprSpikeTop = 0x2E, kOwSprSwooper = 0xBE,
-  kOwSprLakitu = 0x1E, kOwSprBigBoo = 0x28,
+  kOwSprLakitu = 0x1E, kOwSprBigBoo = 0x28, kOwSprWiggler = 0x86,
 };
+
+// The four native histories hold 64 interleaved X,Y samples each. Reserve
+// the bank even during initialization, before the first sprite tick.
+static inline unsigned OwWigglerBanks(const uint8_t *status, const uint8_t *id) {
+  unsigned banks = 0;
+  for (int k = 0; k < 12; k++)
+    if (status[k] && id[k] == kOwSprWiggler)
+      banks |= 1u << (k & 3);
+  return banks;
+}
+
+static inline void OwShiftWigglerY(uint8_t *table, unsigned banks, int px) {
+  for (int b = 0; b < 4; b++)
+    if (banks & (1u << b))
+      for (int i = 1; i < 128; i += 2)
+        table[b * 128 + i] += px;
+}
 
 static inline bool OwGhost(uint8_t id) {
   return id == 0x37 || id == 0x38 || id == 0xae || id == kOwSprBigBoo;

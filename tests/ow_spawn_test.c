@@ -27,7 +27,28 @@ static int Column(OwGenVariant v) {
 	return x;
 }
 
+static void TestWiggler(void) {
+	uint8_t status[12] = {0}, id[12] = {0}, table[512];
+	id[1] = id[5] = id[11] = kOwSprWiggler;
+	status[1] = 1;
+	status[6] = status[11] = 8;
+	CHECK(OwWigglerBanks(status, id) == 10);
+	status[1] = 0;
+	CHECK(OwWigglerBanks(status, id) == 8);
+	status[5] = 8;
+	unsigned banks = OwWigglerBanks(status, id);
+	CHECK(banks == 10);
+	memset(table, 240, sizeof(table));
+	OwShiftWigglerY(table, banks, 64);
+	for (int i = 0; i < 512; i++)
+		CHECK(table[i] == (i / 128 % 2 && i % 2 ? 48 : 240));
+	OwShiftWigglerY(table, banks, -64);
+	for (int i = 0; i < 512; i++)
+		CHECK(table[i] == 240);
+}
+
 TEST_MAIN(
+	TestWiggler();
 	uint16_t paid = 0;
 	CHECK(OwClaimReward(&paid, 11));
 	CHECK(OwClaimReward(&paid, 0));
