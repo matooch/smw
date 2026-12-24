@@ -1,6 +1,6 @@
 # 088c — Empty homes can become haunted
 
-Phase: 7 · Depends on: 088a, 190 · Branch: ow/088c-haunted-homes (from ow/int-1222) · Status: to do, after 088a is merged · Owner: Opus
+Phase: 7 · Depends on: 088a, 190 · Branch: ow/088c-haunted-homes (from ow/int-1222) · Status: Opus running · Owner: Opus
 
 The owner, 2026-12-24: ghosts could appear at houses that have had no NPCs for 3 nights, with about a 15% chance that a house becomes a ghost house.
 
