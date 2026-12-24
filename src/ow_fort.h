@@ -189,6 +189,7 @@ enum { kFortCrushUp, kFortCrushWarn, kFortCrushFall, kFortCrushDown };
 int OwFortCrusherAt(const OwForts *s, int f, int room, const OwFortPart *crusher, int *act);
 // The room's plates follow what rests on them: push blocks, and whoever rests() finds. True if a channel changed.
 bool OwFortWeigh(OwForts *s, int f, int room, bool (*rests)(int f, int sx, int sy));
+bool OwFortCanToggle(const OwForts *s, int f, int room, const OwFortPart *p);
 bool OwFortToggle(OwForts *s, int f, int room, const OwFortPart *p);
 bool OwFortKeyThere(const OwForts *s, int f, int room);  // The room's key chest is still full.
 void OwFortTakeKey(OwForts *s, int f, int room, const OwFortPart *chest, int player);

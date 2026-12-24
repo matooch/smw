@@ -933,13 +933,18 @@ static bool Held(int f, int room, const OwFortPart *lamp) {
   return false;
 }
 
+bool OwFortCanToggle(const OwForts *s, int f, int room, const OwFortPart *p) {
+  const OwFortUse *u = OwFortUseOf(s, f, room);
+  if (!u || u->closing) return false;
+  if (p->kind == kFortLamp)
+    return !Held(f, room, p) && (p->channel != kFortTorch || !OwFortBurns(s, f, room, p));
+  return p->kind == kFortSwitch || (p->kind == kFortPortrait && p->a);
+}
+
 bool OwFortToggle(OwForts *s, int f, int room, const OwFortPart *p) {
+  if (!OwFortCanToggle(s, f, room, p)) return false;
   OwFortUse *u = Use(s, f, room);
-  if (!u || u->closing || (p->kind == kFortLamp && Held(f, room, p)) || (p->kind != kFortSwitch && p->kind != kFortLamp && !(p->kind == kFortPortrait && p->a)))
-    return false;
   if (p->kind == kFortLamp && p->channel == kFortTorch) {
-    if (OwFortBurns(s, f, room, p))
-      return false;
     s->save[f].locks |= 1u << p->b, u->dirty = 1;
     return true;
   }

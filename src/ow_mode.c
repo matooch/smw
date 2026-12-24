@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "ow_use.h"
 #include "ow_haunt_game.h"
 #include "ow_hud.h"
 #include "ow_craft.h"
@@ -1220,7 +1221,7 @@ static bool PipeTravel(int player, int i) {
 }
 
 // Down on a travel pipe, or use beside it: to the only other one at once, else a list.
-static bool PipeInput(int p, int player, bool use, bool down, int press, int cell, bool confirm, bool back) {
+static bool PipeInput(int p, int player, bool use, int pipe, bool down, int press, int cell, bool confirm, bool back) {
   OwWellMenu *m = &g_ow.well_menu[player];
   bool open = m->open && m->pipe == 1;
   if (!open && (m->open || (!use && !down))) return false;
@@ -1231,12 +1232,11 @@ static bool PipeInput(int p, int player, bool use, bool down, int press, int cel
   int x = g_ow.window_x0 * 16 + (int16)player_xpos + 8;
   int feet = g_ow.window_y0 * 16 + (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32);
   if (!open) {
-    int tx, ty, at = -1;
+    int at = pipe;
     for (int i = 0; i < (int)g_ow.wells.pipes && at < 0; i++) {
       int dx = x - g_ow.wells.pipe[i].x * 16 - 16, dy = feet - g_ow.wells.pipe[i].y * 16;
       if (abs(dx) < 20 && abs(dy) <= 2 && !player_in_air_flag) at = i;
-      else if (use && abs(dx) < 36 && dy > 0 && dy <= 32 &&
-               (g_ow.acts[p].aimed != kOwAimPointer || (OwPlayerTarget(p, &tx, &ty) && OwPipeAt(&g_ow.wells, g_ow.window_x0 + tx, g_ow.window_y0 + ty) == i))) at = i;
+      else if (use && abs(dx) < 36 && dy > 0 && dy <= 32) at = i;
     }
     if (at < 0) return false;
     if (OwWellBlocked(g_ow.bosses, &g_ow.raids, g_ow.clock)) {
@@ -1259,9 +1259,12 @@ static bool PipeInput(int p, int player, bool use, bool down, int press, int cel
   return true;
 }
 
-// The villager under the pointer or, without one, beside the loaded player; ahead: pixels further the way they face.
-static const OwNpc *VillagerAt(int p, int ahead) {
-  int x = (int16)player_xpos + 8 + (player_facing_direction & 1 ? ahead : -ahead), feet = (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32), tx, ty;
+// The villager under the pointer or beside this slot, shared with the HUD.
+const OwNpc *OwVillagerAt(int p, int ahead) {
+  int dir = *SmwPlayerCtxByte(p, &player_facing_direction) & 1;
+  int x = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 + (dir ? ahead : -ahead);
+  int feet = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + (*SmwPlayerCtxByte(p, &player_riding_yoshi_flag) ? 48 : 32);
+  int tx, ty;
   if (g_ow.acts[p].aimed == kOwAimPointer) {
     if (!OwPlayerTarget(p, &tx, &ty)) return NULL;
     x = tx * 16 + 8, feet = ty * 16 + 16;
@@ -1273,8 +1276,8 @@ static const OwNpc *VillagerAt(int p, int ahead) {
 static bool BannerInput(int p, int player, bool use, int press, bool back) {
   OwWellMenu *m = &g_ow.well_menu[player];
   bool open = m->open && m->pipe == 3;
-  if (!open && (m->open || !use || VillagerAt(p, 0))) return false;  // Someone beside it is who they mean.
-  int x = g_ow.window_x0 * 16 + (int16)player_xpos + 8, tx, ty;
+  if (!open && (m->open || !use || (g_ow.acts[p].aimed != kOwAimStepped && OwVillagerAt(p, 0)))) return false;  // Someone beside it is who they mean.
+  int x = g_ow.window_x0 * 16 + (int16)player_xpos + 8;
   int feet = g_ow.window_y0 * 16 + (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32);
   int i = OwTownAt(&g_ow.towns, OwTileOf(x));
   const OwTownSite *site = i < 0 ? NULL : &g_ow.towns.site[i];
@@ -1284,7 +1287,6 @@ static bool BannerInput(int p, int player, bool use, int press, bool back) {
     return false;
   }
   if (!open) {
-    if (g_ow.acts[p].aimed == kOwAimPointer && (!OwPlayerTarget(p, &tx, &ty) || g_ow.window_x0 + tx != site->x || g_ow.window_y0 + ty != site->y)) return false;
     *m = (OwWellMenu){.open = 1, .pipe = 3, .origin = site->x, .origin_y = site->y};
   } else if (back) {
     *m = (OwWellMenu){0};
@@ -1295,7 +1297,7 @@ static bool BannerInput(int p, int player, bool use, int press, bool back) {
   return true;
 }
 
-static bool WellInput(int p, int player, bool use, int press, int cell, bool confirm, bool back) {
+static bool WellInput(int p, int player, bool use, const OwUse *chosen, int press, int cell, bool confirm, bool back) {
   OwWellMenu *m = &g_ow.well_menu[player];
   int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
   int feet = g_ow.window_y0 * 16 + (int16)player_ypos + 32;
@@ -1322,13 +1324,10 @@ static bool WellInput(int p, int player, bool use, int press, int cell, bool con
     return false;
   }
   if (!m->open) {
-    int tx = 0, ty = 0;
-    bool aim = g_ow.acts[p].aimed == kOwAimPointer;
-    if (aim && !OwPlayerTarget(p, &tx, &ty)) return false;
     for (int i = 0; i < 3; i++) {
       int x = col + (i == 2 ? -1 : i), y = OwSurface2(g_ow.seed, x);
-      if (abs(feet - y * 16) > 16 || (aim && (tx + g_ow.window_x0 != x ||
-          (unsigned)(y - g_ow.window_y0 - ty - 1) >= 2)) || !OwWellHere(x)) continue;
+      if (chosen && x != chosen->x) continue;
+      if (abs(feet - y * 16) > 16 || !OwWellHere(x)) continue;
       if (OwVillageWell(g_ow.seed, x) != x && !OwWellAwake(&g_ow.wells, x)) {
         if (OwWellWake(&g_ow.wells, x)) io_sound_ch1 = 4;
       } else if (!OwWellBlocked(g_ow.bosses, &g_ow.raids, g_ow.clock)) {
@@ -1359,29 +1358,98 @@ static bool WellInput(int p, int player, bool use, int press, int cell, bool con
 }
 
 // A pointer uses what it is on; without one, the nearest thing beside the player.
-static bool OwAimOn(int p, uint8_t tile) {
-  int tx, ty;
-  return g_ow.acts[p].aimed != kOwAimPointer || (OwPlayerTarget(p, &tx, &ty) && OwTileAt(g_ow.window_x0 + tx, ty) == tile);
+// Both the HUD and a new use press ask here. Read the requested slot even
+// when another player's context is loaded for drawing.
+OwUse OwUseTarget(int slot) {
+  int player = OwZonePlayer(slot), x0 = g_ow.window_x0, y0 = g_ow.window_y0;
+  const OwActs *a = &g_ow.acts[slot];
+  const OwInv *v = &g_ow.inv[slot];
+  if (misc_game_mode != 20 || *SmwPlayerCtxByte(slot, &player_current_state) || g_ow.arena ||
+      v->open || v->quiet || g_ow.map.cursor[player].open || g_ow.dialogue.player[player].line ||
+      g_ow.sleeping[player] || a->bed_question || g_ow.chests.menu[player].index || g_ow.well_menu[player].open)
+    return (OwUse){0};
+  OwSearch q = {0};
+  if (!OwPlayerTarget(slot, &q.tx, &q.ty)) return q.best;
+  if (a->aimed == kOwAimPointer && OwWallFits(slot, q.tx, q.ty)) return q.best;
+  q.pointer = a->aimed == kOwAimPointer;
+  q.right = *SmwPlayerCtxByte(slot, &player_facing_direction) & 1;
+  q.x = x0 * 16 + (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8;
+  q.feet = y0 * 16 + (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 32;
+  int col = OwTileOf(q.x), row = OwTileOf(q.feet);
+  q.tx += x0, q.ty += y0;
+  int item = OwInvSelectedItem(v);
+  if (item == kOwItemBlueprint) return (OwUse){kUsePlan, q.tx, q.ty, 1, 1};
+  for (int x = col - 1; x <= col + 1; x++) {
+    for (int y = row - 1; y <= row; y++) {
+      int tile = OwTileAt(x, y - y0);
+      if (tile == kOwChest && OwChestAccess(&g_ow.claims, player, g_ow.seed, x, y))
+        OwConsider(&q, (OwUse){kUseChest, x, y, 1, 1});
+      if (tile == kOwBed && OwIsNight(g_ow.clock) && !OwHauntAt(&g_ow.towns.haunts, x, y, 0) &&
+          !(g_ow.town.count && OwHostile(&g_ow.folks, player, g_ow.town.left)))
+        OwConsider(&q, (OwUse){kUseBed, x, y, 1, 1, 2 + x - col + 3 * (y - row + 1)});
+    }
+    int floor = OwSurface2(g_ow.seed, x);
+    if (!*SmwPlayerCtxByte(slot, &player_carrying_something_flag1) && abs(q.feet - floor * 16) <= 16 && OwWellHere(x))
+      OwConsider(&q, (OwUse){kUseWell, x, floor - 2, 1, 2});
+  }
+  if (q.pointer && OwTileAt(q.tx, q.ty - y0) == kOwChest && OwChestAccess(&g_ow.claims, player, g_ow.seed, q.tx, q.ty))
+    OwConsider(&q, (OwUse){kUseChest, q.tx, q.ty, 1, 1});
+  // Keep the existing selector reach for doors as well as the three adjacent columns.
+  for (int i = -1; i <= 2; i++) {
+    int x = i == 2 ? q.tx : col + i, y = i == 2 ? q.ty : OwTileOf(q.feet - 8);
+    if (!OwDoor(OwTileAt(x, y - y0))) continue;
+    int top = y;
+    while (OwDoor(OwTileAt(x, top - y0 - 1))) top--;
+    while (OwDoor(OwTileAt(x, y - y0 + 1))) y++;
+    OwConsider(&q, (OwUse){kUseDoor, x, top, 1, y - top + 1});
+  }
+  if (*SmwPlayerCtxByte(slot, &player_riding_yoshi_flag)) q.feet += 16;
+  if (!*SmwPlayerCtxByte(slot, &player_carrying_something_flag1)) {
+    int town = OwTownAt(&g_ow.towns, col);
+    if (town >= 0) {
+      const OwTownSite *site = &g_ow.towns.site[town];
+      if (abs(q.x - site->x * 16 - 8) <= 40 && abs(q.feet - site->y * 16 - 16) <= 20)
+        OwConsider(&q, (OwUse){kUseBanner, site->x, site->y, 1, 1});
+    }
+    for (unsigned i = 0; i < g_ow.wells.pipes; i++) {
+      OwPipe pipe = g_ow.wells.pipe[i];
+      int dx = abs(q.x - pipe.x * 16 - 16), dy = q.feet - pipe.y * 16;
+      if ((dx < 20 && abs(dy) <= 2 && !*SmwPlayerCtxByte(slot, &player_in_air_flag)) || (dx < 36 && dy > 0 && dy <= 32))
+        OwConsider(&q, (OwUse){kUsePipe, pipe.x, pipe.y, 2, 2, i});
+    }
+  }
+  if (!OwItemIsBlock(item))
+    for (int i = 0; i < kYoshiMax; i++) {
+      const OwYoshi *b = &g_ow.yoshis.rec[i];
+      if ((b->stage != kYoshiBaby && b->stage != kYoshiGrown) || b->place == kYoshiRidden) continue;
+      int dx = abs(b->x - (q.pointer ? q.tx * 16 + 8 : q.x)), dy = b->y - (q.pointer ? q.ty * 16 + 16 : q.feet);
+      if (q.pointer ? dx > 14 || dy < -8 || dy > (b->stage == kYoshiGrown ? 20 : 8) : dx > 24 || abs(dy) > 20) continue;
+      int h = b->stage == kYoshiGrown ? 2 : 1;
+      OwConsider(&q, (OwUse){kUseYoshi, OwTileOf(b->x), OwTileOf(b->y - 1) + 1 - h, 1, h, i});
+    }
+  for (int x = q.pointer ? q.tx : col - 1; x <= (q.pointer ? q.tx : col + 1); x++) {
+    int y = q.pointer ? q.ty : OwTileOf(q.feet - 1);
+    if (OwTileAt(x, y - y0) == kMatNest) OwConsider(&q, (OwUse){kUseNest, x, y, 1, 1});
+  }
+  OwFortTargets(slot, &q);
+  return q.best;
 }
 
-// Ticket 126: a bed tile at the loaded player's feet or directly beside them. Beds stand in village houses
-// one tile above the floor (ow_village.c HouseTile), and are passable, so the player can stand in one.
-// Ticket 133: *col and *row (when not NULL) get the bed's world column and the floor row under it
-// (the bed tile is one row above), the bed respawn point.
-static bool OwAtBed(int *col, int *row) {
-  int c = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
-  int r = ((int16)player_ypos + 32) >> 4;  // The floor row under the feet; the bed is one row above it.
-  for (int dy = -1; dy <= 0; dy++)
-    for (int dx = -1; dx <= 1; dx++)
-      if (OwTileAt(c + dx, r + dy) == kOwBed) {
-        if (col) *col = c + dx;
-        if (row) *row = g_ow.window_y0 + r + dy + 1;  // The floor row; the bed tile is at row - 1.
-        return true;
-      }
-  return false;
+// bed_question holds the selected cell (1..6) while the confirmation is open.
+static int BedAt(int choice, int *col, int *row) {
+  int c = g_ow.window_x0 + OwTileOf((int16)player_xpos + 8);
+  int r = OwTileOf((int16)player_ypos + 32);
+  for (int i = 1; i <= 6; i++) {
+    if (choice && i != choice) continue;
+    int x = c + (i - 1) % 3 - 1, y = r + (i - 1) / 3 - 1;
+    if (OwTileAt(x, y) != kOwBed) continue;
+    *col = x, *row = g_ow.window_y0 + y + 1;
+    return i;
+  }
+  return 0;
 }
 
-static bool ChestInput(int player, int slot, bool open, uint8_t press, uint8_t cell, bool confirm, bool back) {
+static bool ChestInput(int player, int slot, bool open, const OwUse *target, uint8_t press, uint8_t cell, bool confirm, bool back) {
   OwChests *s = &g_ow.chests;
   OwChestMenu *m = &s->menu[player];
   if (player_current_state || misc_game_mode != 20) {
@@ -1391,10 +1459,9 @@ static bool ChestInput(int player, int slot, bool open, uint8_t press, uint8_t c
   if (!m->index && !open) return false;
   int col = (((int16)player_xpos + 8) >> 4), row = ((int16)player_ypos + 32) >> 4;
   if (!m->index) {
-    int tx, ty, x0 = col - 1, x1 = col + 1, y0 = row - 1, y1 = row;
-    if (g_ow.acts[slot].aimed == kOwAimPointer) {
-      if (!OwPlayerTarget(slot, &tx, &ty)) return false;
-      x0 = x1 = tx, y0 = y1 = ty;
+    int x0 = col - 1, x1 = col + 1, y0 = row - 1, y1 = row;
+    if (target) {
+      x0 = x1 = target->x - g_ow.window_x0, y0 = y1 = target->y - g_ow.window_y0;
     }
     for (int y = y0; y <= y1; y++)
       for (int x = x0; x <= x1; x++) {
@@ -1549,7 +1616,7 @@ static void PackInput(int p, const OwPad *in, int press, bool confirm, bool spin
 
 void OwPlayerInput(int p) {
   OwConsoleRun(p);
-  // Ticket 145: move and jump are SNES buttons (Y only runs), the rest comes in the player's OwPad.
+  // Ticket 145: move and jump are SNES buttons, the rest comes in the player's OwPad.
   OwActs *a = &g_ow.acts[p];
   const OwPad *in = RtlOwPad(p);
   uint8_t held = in->act & kOwActButtons;
@@ -1557,7 +1624,8 @@ void OwPlayerInput(int p) {
   held &= ~a->used;
   a->press = held & ~a->held;
   a->held = held;
-  bool door = io_controller_press1 & 0x40;
+  bool run_press = io_controller_press1 & 0x40;
+  io_controller_hold1 |= io_controller_hold2 & 0x40;  // Auto-run adds hold, never press.
   // The game fires, spins the cape and sends out Yoshi's tongue on a new Y; that is the power-up button now.
   io_controller_press1 = (io_controller_press1 & ~0x40) | (a->press & kOwActPower ? 0x40 : 0);
   io_controller_hold2 &= 0x80;  // X, L and R do nothing.
@@ -1582,7 +1650,8 @@ void OwPlayerInput(int p) {
     player_current_power_up = OwItemPowerUp(v->equip);
   uint8_t was = v->open, press = io_controller_press1;
   // Screens and talks: jump or a click on a row confirms, spin jump or an inventory button closes.
-  bool use = (a->press & kOwActPlace) != 0;
+  bool pad = a->aimed == kOwAimStepped;
+  bool use = !pad && (a->press & kOwActPlace);
   bool spin = io_controller_press2 & 0x80;  // Spin jump also sets the jump bit.
   bool confirm = ((press & 0x80) && !spin) || (a->press & kOwActBreak && in->cell);
   bool back = spin || (a->press & (kOwActInv | kOwActCraft));
@@ -1606,7 +1675,7 @@ void OwPlayerInput(int p) {
   int tx, ty;  // A wall in hand goes behind a bed or a chest before that is used.
   // Ticket 192: A beside someone talks to them; with a controller the place button is only for placing.
   const OwNpc *hail = spin && !screen && !talk->line && !v->quiet && !a->bed_question && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index &&
-                      !g_ow.well_menu[player].open && !player_in_air_flag && !player_current_state && misc_game_mode == 20 ? VillagerAt(p, 0) : NULL;
+                      !g_ow.well_menu[player].open && !player_in_air_flag && !player_current_state && misc_game_mode == 20 ? OwVillagerAt(p, 0) : NULL;
   bool wall = use && !screen && !talk->line && !a->bed_question && !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open &&
               OwPlayerTarget(p, &tx, &ty) && OwWallFits(p, tx, ty);
   if (wall) use = false;
@@ -1647,16 +1716,19 @@ void OwPlayerInput(int p) {
   int cell = in->cell;
   if (cell == kPackClose) back = true;
   if (cell == kPackMove || cell == kPackClose) cell = 0;
+  bool aimed = a->aimed != kOwAimFront;
+  OwUse target = aimed && !hail && (pad ? run_press : use) ? OwUseTarget(p) : (OwUse){0};
+  if (pad) use = target.kind != 0;
   bool rest = false;
   if (a->bed_question || (use && !was && !talk->line && !g_ow.sleeping[player] &&
-                          !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open && OwAimOn(p, kOwBed))) {
-    bool available = !player_current_state && misc_game_mode == 20 && OwIsNight(g_ow.clock) &&
-                     OwAtBed(&bed_col, &bed_row) &&
+                          !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open && (!aimed || target.kind == kUseBed))) {
+    int choice = BedAt(a->bed_question ? a->bed_question : target.index, &bed_col, &bed_row);
+    bool available = choice && !player_current_state && misc_game_mode == 20 && OwIsNight(g_ow.clock) &&
                      !OwHauntAt(&g_ow.towns.haunts, bed_col, bed_row - 1, 0) &&
                      !(g_ow.town.count && OwHostile(&g_ow.folks, player, g_ow.town.left));
     if (available || a->bed_question) {
       rest = available && a->bed_question && confirm && !back;
-      a->bed_question = available && !back && !rest;
+      a->bed_question = available && !back && !rest ? choice : 0;
       if (back) v->quiet = 1;
       if (!rest) {
         player_xspeed = player_yspeed = 0;
@@ -1668,22 +1740,24 @@ void OwPlayerInput(int p) {
   }
   bool idle = !screen && !talk->line && !v->quiet && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open &&
               !player_current_state && misc_game_mode == 20 && !g_ow.arena;
-  // Y at a door; a mouse clicks on one instead, for Shift is only for running there.
-  if (idle && door && a->aimed != kOwAimPointer) OwDoorUse(p);
-  if (idle && use && a->aimed == kOwAimPointer && OwPlayerTarget(p, &tx, &ty) && OwDoorToggle(tx, ty)) {
+  // Without a pointer, Shift keeps its old door shortcut.
+  if (idle && run_press && a->aimed == kOwAimFront) OwDoorUse(p);
+  if (target.kind == kUseDoor && OwDoorToggle(target.x - g_ow.window_x0, target.y - g_ow.window_y0)) {
     use = false;
     a->used |= kOwActPlace;
     a->held &= ~kOwActPlace, a->press &= ~kOwActPlace;
   }
   bool free = !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index;
-  if (OwPlanInput(p, player, use && free, press, cell, confirm, back) || OwJobInput(player, press, cell, confirm, back) || BannerInput(p, player, use && free, press, back) || PipeInput(p, player, use && free, (press & 4) && free, press, cell, confirm, back) ||
-      WellInput(p, player, use && free, press, cell, confirm, back)) {
+  if (OwPlanInput(p, player, use && free && (!aimed || target.kind == kUsePlan), press, cell, confirm, back) || OwJobInput(player, press, cell, confirm, back) ||
+      BannerInput(p, player, use && free && (!aimed || target.kind == kUseBanner), press, back) ||
+      PipeInput(p, player, use && free && (!aimed || target.kind == kUsePipe), target.kind == kUsePipe ? target.index : -1, (press & 4) && free, press, cell, confirm, back) ||
+      WellInput(p, player, use && free && (!aimed || target.kind == kUseWell), aimed ? &target : NULL, press, cell, confirm, back)) {
     player_xspeed = player_yspeed = 0;
     OwMineCancel(p);
     OwTakeInput(p);
     return;
   }
-  if (ChestInput(player, p, !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && use, press, cell, confirm, back)) {
+  if (ChestInput(player, p, !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && use && (!aimed || target.kind == kUseChest), aimed ? &target : NULL, press, cell, confirm, back)) {
     player_xspeed = player_yspeed = 0;
     OwTakeInput(p);
     return;
@@ -1726,7 +1800,7 @@ void OwPlayerInput(int p) {
   } else if (talk->line || hail || (!was && !v->quiet && use && a->aimed != kOwAimStepped)) {
     bool click = confirm || use;
     if (!talk->line) {
-      const OwNpc *npc = hail ? hail : VillagerAt(p, 0);
+      const OwNpc *npc = hail ? hail : OwVillagerAt(p, 0);
       if (npc)
         OwFolkTalk(p, npc, io_controller_hold1 & 4);
     } else if (!OwTownFind(&g_ow.town, talk->npc)) {
@@ -1815,14 +1889,20 @@ void OwPlayerInput(int p) {
     a->used |= kOwActBreak;
     a->held &= ~kOwActBreak, a->press &= ~kOwActBreak;
   }
-  if (!was && !v->quiet && !player_current_state && misc_game_mode == 20 && (a->press & kOwActPlace) && !wall && OwYoshiUse(p)) {
+  if (!was && !v->quiet && !player_current_state && misc_game_mode == 20 && !wall &&
+      (pad ? target.kind == kUseYoshi || target.kind == kUseNest : use) &&
+      OwYoshiUse(p, pad ? &target : NULL)) {
     OwMineCancel(p);
+    use = false;
     a->used |= kOwActPlace;
     a->held &= ~kOwActPlace, a->press &= ~kOwActPlace;
   }
-  // Give nearby parts priority over mining, bombs and held tools.
+  // A pad's trigger never enters the use path. Break still strikes switches.
+  uint8_t action = a->press & kOwActBreak;
+  if (use && (!aimed || target.kind == kUseFort || target.kind == kUseTravel || target.kind == kUseReturn))
+    action |= kOwActPlace;
   if (!was && !v->quiet && !player_current_state &&
-      (a->press & (kOwActBreak | kOwActPlace)) && OwFortInteract(p, a->press)) {
+      action && OwFortInteract(p, action, target.kind == kUseFort ? target.index : -1)) {
     OwMineCancel(p);
     a->used |= a->held & (kOwActBreak | kOwActPlace);
     a->held &= ~a->used, a->press &= ~a->used;
@@ -1885,7 +1965,7 @@ void OwPlayerInput(int p) {
   if (kind == kToolMelee || kind == kToolThrow) {
     if ((a->press & kOwActBreak) && !g_ow.swing[p].left) {
       bool down = io_controller_hold1 & 4;  // Ticket 160: only with Down held is a blow meant for a villager at peace.
-      const OwNpc *npc = down ? VillagerAt(p, 16) : NULL;
+      const OwNpc *npc = down ? OwVillagerAt(p, 16) : NULL;
       if (kind == kToolThrow)
         g_ow.throws[p].pending = selected | (down ? kOwThrowMeant : 0);
       else

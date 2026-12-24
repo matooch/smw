@@ -12,6 +12,7 @@
 #include "ow_edit.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_use.h"
 #include "ow_save.h"
 #include "ow_saveio.h"
 #include "ow_spawn.h"
@@ -38,11 +39,10 @@ static int Players(void) { return g_simultaneous_coop ? g_simultaneous_players :
 static int Slots(void) { return g_simultaneous_coop ? OwZoneSlots() : 1; }
 
 // Where the player in this slot is. The dead keep the place they died in.
-static OwFortMan *Note(int slot) {
-  OwFortMan *m = &g_ow.forts.man[OwZonePlayer(slot)];
+static void Locate(int slot, OwFortMan *m) {
   m->alive = SmwCoopPlayerAlive(slot) && *SmwPlayerCtxByte(slot, &player_current_state) != 9;
   if (!m->alive)
-    return m;
+    return;
   int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), y = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos);
   bool rides = *SmwPlayerCtxByte(slot, &player_riding_yoshi_flag);
   y += rides ? 16 : 0;  // The feet that count are Yoshi's.
@@ -54,6 +54,11 @@ static OwFortMan *Note(int slot) {
     m->big = rides || *SmwPlayerCtxByte(slot, &player_current_power_up);
     m->x = (g_ow.window_x0 - s->x) * 16 + x, m->y = (g_ow.window_y0 - s->y) * 16 + y;
   }
+}
+
+static OwFortMan *Note(int slot) {
+  OwFortMan *m = &g_ow.forts.man[OwZonePlayer(slot)];
+  Locate(slot, m);
   return m;
 }
 
@@ -348,6 +353,13 @@ static void Castle(void) {
 
 static bool TakeReward(int slot, int player, int number);
 
+static void LightLantern(OwForts *s, const OwFortMan *m) {
+  s->save[m->fort - 1].checkpoint = m->room;
+  io_sound_ch1 = 5;
+  if (Log())
+    printf("ow fort f%u lantern of room %d lit\n", g_ow.clock, m->room), fflush(stdout);
+}
+
 void OwFortStep(void) {
   OwForts *s = &g_ow.forts;
   Castle();
@@ -368,10 +380,7 @@ void OwFortStep(void) {
     for (int i = r->first; i < r->first + r->count; i++) {
       const OwFortPart *p = &OwFortDefAt(m->fort - 1)->parts[i];
       if (p->kind == kFortLantern && OwBodyOverlapsTile(m->x, m->y, m->big, p->x, p->y)) {  // Lit for the whole party.
-        s->save[m->fort - 1].checkpoint = m->room;
-        io_sound_ch1 = 5;
-        if (Log())
-          printf("ow fort f%u lantern of room %d lit\n", g_ow.clock, m->room), fflush(stdout);
+        LightLantern(s, m);
       }
     }
   }
@@ -498,12 +507,85 @@ static bool TakeReward(int slot, int player, int number) {
   return true;
 }
 
-bool OwFortInteract(int slot, uint8_t press) {
+void OwFortTargets(int slot, OwSearch *q) {
+  const OwForts *s = &g_ow.forts;
+  int player = OwZonePlayer(slot);
+  OwFortMan man = {0};
+  Locate(slot, &man);
+  int f = man.fort - 1, room = man.room;
+  bool air = *SmwPlayerCtxByte(slot, &player_in_air_flag);
+  if (!man.alive) return;
+  if (g_ow.story.pipe_x && !air && (f < 0 || (f == kFortCastle && !room))) {
+    const OwFortSite *castle = OwFortSiteAt(g_ow.seed, kFortCastle);
+    int x = f < 0 ? g_ow.story.pipe_x : castle->x + kFortCastlePipe;
+    int y = f < 0 ? OwSurface2(g_ow.seed, x) : castle->y + OwFortDefAt(f)->entry + 1;
+    if (abs(x * 16 + 16 - q->x) <= 20 && abs(q->feet - y * 16) <= 16)
+      OwConsider(q, (OwUse){kUseTravel, x, y - kCastlePipeHigh, 2, kCastlePipeHigh});
+  }
+  if (f < 0 || s->rode[player]) return;
+  const OwFortSite *site = OwFortSiteAt(g_ow.seed, f);
+  const OwFortDef *d = OwFortDefAt(f);
+  if (!room) {
+    if (abs(man.x + 32) <= 20 && s->save[f].checkpoint)
+      OwConsider(q, (OwUse){kUseReturn, site->x - 2, site->y + d->entry - 1, 1, 2});
+    return;
+  }
+  const OwFortRoom *r = &d->room[room - 1];
+  const OwFortUse *u = OwFortUseOf(s, f, room);
+  for (int i = r->first; i < r->first + r->count; i++) {
+    const OwFortPart *p = &d->parts[i];
+    int x = p->x, y = p->y, push;
+    if (p->kind == kFortChest && OwFortFalls(p) && u)
+      x = u->push[0][0], y = u->push[0][1];
+    int dx = abs(x * 16 - man.x), dy = man.y + 32 - y * 16;
+    int wide = f == kFortCastle && p->kind == kFortGate ? 3 : 0;
+    bool toggle = p->kind == kFortSwitch || p->kind == kFortLamp || p->kind == kFortPortrait;
+    if (dx > 24 + 16 * wide || (toggle ? dy < 0 || dy > 36 : dy < -12 || dy > 24)) continue;
+    if (OwFortPartAt(s, f, x, y, &push) != p) continue;
+    int h = 1;
+    bool locked = false;
+    switch (p->kind) {
+    case kFortPortrait:
+      if (dx > 12) continue;
+      break;
+    case kFortLamp: case kFortSwitch:
+      if (!OwFortCanToggle(s, f, room, p)) continue;
+      break;
+    case kFortLock:
+      if (!OwFortPartSolid(s, f, room, p)) continue;
+      locked = s->key[player] != f + 1;
+      h = 2;
+      break;
+    case kFortHatch: case kFortOrder:
+      if (dx > 12 || air || s->slip[player].wait) continue;
+      if (p->kind == kFortHatch && !p->channel && !p->c && OwFortLit(s, f, room, x, y)) continue;
+      h = 2;
+      break;
+    case kFortGate: h = 2 + 2 * wide; break;
+    case kFortExit: case kFortPipe:
+      if (dx > 12) continue;
+      h = p->kind == kFortExit ? 2 : 1;
+      break;
+    case kFortLantern:
+      if (s->save[f].checkpoint >= room) continue;
+      break;
+    case kFortChest:
+      if (p->a == kFortChestKey ? !OwFortKeyThere(s, f, room) :
+          p->a == kFortChestSupply ? s->save[f].chests[player] >> p->b & 1 :
+          !OwStoryBossBeaten(d->number) || (g_ow.story.rewards[player] & OwStoryReward(d->number))) continue;
+      break;
+    default: continue;
+    }
+    OwConsider(q, (OwUse){kUseFort, site->x + x - wide, site->y + y + 1 - h, 1 + 2 * wide, h, i, locked});
+  }
+}
+
+bool OwFortInteract(int slot, uint8_t press, int part) {
   OwForts *s = &g_ow.forts;
   const OwFortMan *m = Note(slot);
   const OwActs *a = &g_ow.acts[slot];
   int player = OwZonePlayer(slot), f = m->fort - 1;
-  if (press & kOwActPlace && Travel(slot, player, m))
+  if (part < 0 && press & kOwActPlace && Travel(slot, player, m))
     return true;
   if (f < 0 || s->rode[player])  // Nobody plays a room from its lava.
     return false;
@@ -517,16 +599,18 @@ bool OwFortInteract(int slot, uint8_t press) {
   }
   const OwFortRoom *r = &OwFortDefAt(f)->room[m->room - 1];
   for (int i = r->first; i < r->first + r->count; i++) {
+    if (part >= 0 && part != i) continue;
     const OwFortPart *p = &OwFortDefAt(f)->parts[i];
-    int dx = p->x * 16 - m->x, dy = m->y + 32 - p->y * 16;  // dy: the feet under the part's top.
+    int x = p->x, y = p->y;  // dy: the feet under the part's top.
     // Parts keep their short reach (ticket 083); a pointer also has to be on the part.
     bool two = p->kind == kFortLock || p->kind == kFortGate || p->kind == kFortHatch || p->kind == kFortOrder;
     if (p->kind == kFortChest && OwFortFalls(p) && OwFortUseOf(s, f, m->room)) {  // Wherever it has fallen to.
       const uint8_t *at = OwFortUseOf(s, f, m->room)->push[0];
-      dx = at[0] * 16 - m->x, dy = m->y + 32 - at[1] * 16;
+      x = at[0], y = at[1];
     }
+    int dx = x * 16 - m->x, dy = m->y + 32 - y * 16;
     int wide = f == kFortCastle && p->kind == kFortGate ? 3 : 0;  // The great gate, and how far its picture goes to either side.
-    if (abs(dx) > 24 + 16 * wide || (a->aimed == kOwAimPointer && (abs(a->wx - site->x - p->x) > wide || a->wy > site->y + p->y || a->wy < site->y + p->y - two - 2 * wide)))
+    if (abs(dx) > 24 + 16 * wide || (part < 0 && a->aimed == kOwAimPointer && (abs(a->wx - site->x - x) > wide || a->wy > site->y + y || a->wy < site->y + y - (two || p->kind == kFortExit) - 2 * wide)))
       continue;
     if (p->kind == kFortPortrait && !p->a && abs(dx) <= 12 && dy >= 0 && dy <= 36) {
       io_sound_ch3 = 42;  // Only paint.
@@ -542,6 +626,10 @@ bool OwFortInteract(int slot, uint8_t press) {
     }
     if (!(press & kOwActPlace) || dy < -12 || dy > 24)
       continue;
+    if (p->kind == kFortLantern && s->save[f].checkpoint < m->room) {
+      LightLantern(s, m);
+      return true;
+    }
     int to_x, to_y;
     if (two && abs(dx) <= 12 && !player_in_air_flag && !s->slip[player].wait && OwFortEnter(s, f, m->room, p, &to_x, &to_y)) {
       s->slip[player] = (OwFortSlip){kFortSlipFrames, to_x, to_y};

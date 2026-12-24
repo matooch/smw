@@ -7,7 +7,7 @@
 
 void OwFortBoot(void);  // After the saved world is in: the strongholds' tiles follow their state again.
 void OwFortStep(void);  // Every in-level frame of every zone, after the window moved.
-bool OwFortInteract(int slot, uint8_t press);  // press: kOwActBreak, kOwActPlace. True if a part or fixture took it.
+bool OwFortInteract(int slot, uint8_t press, int part);  // Part index, or -1 for travel, a strike or proximity use.
 void OwFortPush(int slot);     // The loaded player walks against push blocks.
 void OwFortBounce(int slot);   // The loaded player stands on a mushroom cap.
 void OwFortHaunt(int slot);    // The loaded player goes through a door, or meets a ring of Boos.

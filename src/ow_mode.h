@@ -194,6 +194,7 @@ void OwSaveLoad(struct SaveLoadInfo *sli);
 uint32_t OwHash(uint32_t h);  // FNV-1a continuation of h over the state.
 void OwBoot(void);            // Runs the whole boot-to-level sequence once.
 static inline uint8_t OwMergeMask(uint8_t m) { return g_ow.active ? m & ~0x40 : m; }  // Drops X from the X-into-Y merge.
+const OwNpc *OwVillagerAt(int slot, int ahead);
 // With player p loaded and its io_controller_* set: that player's buttons, screens and talks. Blanks the game's input while a screen is open.
 void OwPlayerInput(int p);
 enum { kWellClick = 16, kWellRows = 6 };

@@ -28,6 +28,7 @@
 #include "ow_rng.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_use.h"
 #include "ow_jobs_game.h"
 #include "ow_plan_game.h"
 #include "ow_yoshi_game.h"
@@ -253,17 +254,21 @@ static void DrawSumoFire(const Canvas *c) {
   }
 }
 
+static void KeyIcon(const Canvas *c, int x, int y) {
+  static const char art[][13] = {".####.......", "#++++#######", "#+..+++++++#", "#++++#+#+###", ".####.#.#..."};
+  for (int j = 0; j < 5; j++)
+    for (int i = 0; i < 12; i++)
+      if (art[j][i] != '.')
+        Fill(c, x + i, y + j, 1, 1, art[j][i] == '#' ? 0xff5a3000 : 0xffffd020);
+}
+
 // Ticket 082: the stronghold key floats over whoever carries it. It is not an item, so no slot shows it.
 static void DrawFortKey(const Canvas *c, int p) {
-  static const char art[][13] = {".####.......", "#++++#######", "#+..+++++++#", "#++++#+#+###", ".####.#.#..."};
   if (!g_ow.forts.key[OwZonePlayer(p)]) return;
   int x = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) - (int16)mirror_current_layer1_xpos + 2;
   int y = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) - (int16)mirror_current_layer1_ypos + (g_ow.clock / 16 & 1);
   if (!*SmwPlayerCtxByte(p, &player_current_power_up)) y += 8;
-  for (int j = 0; j < 5; j++)
-    for (int i = 0; i < 12; i++)
-      if (art[j][i] != '.')
-        Fill(c, x + i, y - 4 + j, 1, 1, art[j][i] == '#' ? 0xff5a3000 : 0xffffd020);
+  KeyIcon(c, x, y - 4);
   int left = OwFortKeyLeft(&g_ow.forts, g_ow.forts.key[OwZonePlayer(p)] - 1);
   if (left > 0) {  // Ticket 087c: how much of its half minute is left.
     int wide = IntMin(14, left * 14 / 1800 + 1);
@@ -1628,6 +1633,50 @@ static void ClockPlate(const Canvas *c, int n) {
 }
 
 static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int p);
+static void UseBadge(const Canvas *c, int width, int slot) {
+  int player = OwZonePlayer(slot);
+  const OwActs *a = &g_ow.acts[slot];
+  OwUse t = OwUseTarget(slot);
+  bool mouse = a->aimed == kOwAimPointer;
+  if (!t.kind && !*SmwPlayerCtxByte(slot, &player_in_air_flag)) {
+    const OwNpc *n = OwVillagerAt(slot, 0);
+    if (n) t = (OwUse){kUseTalk, g_ow.town.left + OwTileOf(n->x + 8), n->floor - 2, 1, 2};
+  }
+  if (!t.kind || (t.kind == kUseFort && !OwFortBadgeVisible(t.x + t.w / 2, t.y + t.h - 1))) return;
+  int sx = (t.x - g_ow.window_x0) * 16 - (int16)mirror_current_layer1_xpos;
+  int sy = (t.y - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+  int x, y, right, bottom;
+  OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx, sy, &x, &y);
+  OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx + 16 * t.w, sy + 16 * t.h, &right, &bottom);
+  uint32_t color = t.locked ? Fog : Milk;
+  for (int i = 0; i < 2; i++) {
+    int xx = i ? right : x - 1, yy = i ? bottom : y - 1;
+    Fill(c, xx, y, 1, 3, color);
+    Fill(c, xx, bottom - 3, 1, 3, color);
+    Fill(c, x, yy, 3, 1, color);
+    Fill(c, right - 3, yy, 3, 1, color);
+  }
+  bool shift = !a->aimed && t.kind == kUseDoor;
+  int w = shift ? 35 : t.locked ? 28 : 13;
+  int bx = (x + right - w + 1) / 2, by = y - 16;
+  Plate(c, bx, by, w, 13, false);
+  if (mouse) {
+    Fill(c, bx + 3, by + 3, 7, 7, Fog);
+    Fill(c, bx + 3, by + 2, 3, 4, Rim);
+    Fill(c, bx + 7, by + 2, 3, 4, Gold);
+    Fill(c, bx + 6, by + 2, 1, 4, Ink);
+  } else if (a->aimed == kOwAimStepped) {
+    Text(c, bx + 2, by + 3, OwPadName(player, t.kind == kUseTalk ? kGamepadBtn_B : kGamepadBtn_X), Milk);
+  } else {
+    Text(c, bx + (shift ? 3 : 4), by + 3, shift ? "SHIFT" : t.kind == kUseTalk ? "R" : "V", Milk);
+  }
+  if (t.locked) {
+    for (int j = 0; j < 9; j++)
+      for (int i = j & 1; i < 9; i += 2) Fill(c, bx + 2 + i, by + 2 + j, 1, 1, Plum);
+    KeyIcon(c, bx + 13, by + 4);
+  }
+}
+
 static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count, int local);
 static void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count);
 
@@ -1678,8 +1727,11 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     bool panel = g_ow.chests.menu[player].index || g_ow.well_menu[player].open ||
                  g_ow.dialogue.player[player].line || g_ow.acts[p].bed_question;
     if (panel && player == mouse_player) reading = true;
-    if (!panel && !g_ow.inv[p].open && !g_ow.map.cursor[player].open)
+    if (!panel && !g_ow.inv[p].open && !g_ow.map.cursor[player].open) {
       Belt(&c, p, locals, local < 0 ? player : 0);
+      if (!g_ow.arena && !g_ow.sleeping[player] && !g_ow.inv[p].quiet && !*SmwPlayerCtxByte(p, &player_current_state))
+        UseBadge(&c, width, p);
+    }
     DrawLoss(&c, player, p - first);
   }
   if (!g_ow.arena && (!reading || compact)) ClockPlate(&c, locals);
@@ -1758,13 +1810,7 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
   for (int i = first; i < first + count && i < 4; i++) {
     int player = OwZonePlayer(i);
     if ((local >= 0 && player != local) || g_ow.dialogue.player[player].line) continue;
-    // The player's centre and feet in window pixels, as the talk target reads them (ow_mode.c).
-    int px = (int16)*(uint16 *)SmwPlayerCtxByte(i, &player_xpos) + 8;
-    int py = (int16)*(uint16 *)SmwPlayerCtxByte(i, &player_ypos) + 32;
-    int tx, ty;
-    bool pointed = g_ow.acts[i].aimed == kOwAimPointer, available = !pointed || OwPlayerTarget(i, &tx, &ty);
-    if (available && pointed) px = tx * 16 + 8, py = ty * 16 + 16;
-    const OwNpc *speaker = available ? OwNpcTalkTarget(town, g_ow.window_x0, g_ow.window_y0, px, py) : NULL;
+    const OwNpc *speaker = OwVillagerAt(i, 0);
     for (int k = 0; k < town->count; k++) {
       const OwNpc *a = &town->actors[k];
       if ((a->state == kNpcInside && a != speaker) || a->state == kNpcGone) continue;
@@ -1774,8 +1820,7 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
       bool near = a == speaker && !(tagged & (1u << k));
       if (!near && !a->emote && a->hp == a->hp_max) continue;
       char tag[40];
-      char talk[16];
-      snprintf(tag, sizeof(tag), "%s - %s  %s", kNpcNames[a->who % 32], kNpcRoleWords[a->role % kNpcRoles], Prompt(talk, player, kGamepadBtn_B, "R", "TALK"));
+      snprintf(tag, sizeof(tag), "%s - %s", kNpcNames[a->who % 32], kNpcRoleWords[a->role % kNpcRoles]);
       const OwFolk *f = OwFolkFind(&g_ow.folks, town->left, k);
       const OwStanding *s = OwStandingFind(&g_ow.folks, town->left);
       bool ouch = f && s && f->wound && g_ow.clock - f->hurt < 150 && g_ow.clock + 1 - s->warned[player] < 150 && !s->debt[player];
@@ -1791,7 +1836,7 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
       }
       if (!near) continue;
       bx = IntMax(-c.offset, IntMin(256 + c.offset - tw, bx - tw / 2));
-      for (int y = by - 16; y >= 0; y -= 4)
+      for (int y = by - 32; y >= 0; y -= 4)
         if (Label(&c, bx, y, tag, ouch ? Rose : Milk)) {
           tagged |= 1u << k;
           break;

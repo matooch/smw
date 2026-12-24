@@ -1,7 +1,21 @@
 #include "test.h"
 #include "ow_aim.h"
+#include "ow_use.h"
 
 TEST_MAIN(
+	OwSearch search = {0};
+	search.x = 24; search.feet = 32; search.right = true;
+	OwConsider(&search, (OwUse){kUseChest, 1, 1, 1, 1});
+	OwConsider(&search, (OwUse){kUseDoor, 3, 0, 1, 2});
+	CHECK(search.best.kind == kUseDoor);
+	OwConsider(&search, (OwUse){kUseWell, 2, 0, 1, 2});
+	CHECK(search.best.kind == kUseWell);
+	OwConsider(&search, (OwUse){kUseFort, 0, 0, 1, 2});
+	CHECK(search.best.kind == kUseFort);
+	search.pointer = true;
+	search.best.kind = 0;
+	OwConsider(&search, (OwUse){kUseChest, 1, 1, 1, 1});
+	CHECK(!search.best.kind);
 	int tx; int ty;
 	// Small Mario standing on row 10 at column 16 (ypos = 10*16 - 32): front right, down, up.
 	OwAimTarget(256, 128, 1, 0, 0, 0, &tx, &ty);

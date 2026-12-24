@@ -1257,6 +1257,16 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   return true;
 }
 
+// Only the renderer knows whether a worn lamp reveals a portrait or
+// turns a painted doorway into bare wall.
+bool OwFortBadgeVisible(int x, int y) {
+  OwFortLook look;
+  if (!OwFortLookAt(x, y, &look)) return false;
+  if (look.art == kArtHatch) return look.state != 2;
+  if (look.art == kArtPortrait) return look.state != 0;
+  return look.art != kArtNone && look.art != kArtRoom;
+}
+
 static uint16_t Shape(OwFortLook look, int x, int y, uint32_t clock) {
   int u = x & 15, v = y & 15;
   bool edge = u == 0 || v == 0 || u == 15 || v == 15;

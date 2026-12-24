@@ -17,6 +17,7 @@ typedef struct OwFortLook { uint8_t art, row, state, number, crate, raft_x; int1
                                // state: a bit for every lock that is lit. The travel pipe is there too, state: how deep it is still in the ground.
                                // light: 0 dark, 1 in the circle of the lamp at (lamp_x, lamp_y), the same way, 2 everywhere.
 
+bool OwFortBadgeVisible(int x, int y);
 // True inside a stronghold or its apron, with the part at world cell (x, y) if there is one.
 bool OwFortLookAt(int x, int y, OwFortLook *look);
 // A lit window of a ghost house's front: it shines at night.

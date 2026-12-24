@@ -380,7 +380,7 @@ static void UseNest(int player, OwInv *v, int x, int y) {
   }
 }
 
-bool OwYoshiUse(int p) {
+bool OwYoshiUse(int p, const OwUse *target) {
   if (g_ow.arena) return false;
   int player = OwZonePlayer(p), tx, ty;
   OwInv *v = &g_ow.inv[p];
@@ -392,6 +392,7 @@ bool OwYoshiUse(int p) {
     OwYoshi *best = NULL;
     int best_score = 1 << 20;
     for (int i = 0; i < kYoshiMax; i++) {
+      if (target && (target->kind != kUseYoshi || target->index != i)) continue;
       OwYoshi *a = &g_ow.yoshis.rec[i];
       if ((a->stage != kYoshiBaby && a->stage != kYoshiGrown) || a->place == kYoshiRidden) continue;
       int cx = aimed ? (g_ow.window_x0 + tx) * 16 + 8 : px, cy = aimed ? (g_ow.window_y0 + ty) * 16 + 16 : feet;
@@ -413,6 +414,7 @@ bool OwYoshiUse(int p) {
     }
   }
   int c = OwTileOf(px), r = OwTileOf(feet - 1), x0 = c - 1, x1 = c + 1, y0 = r, y1 = r;
+  if (target) x0 = x1 = target->x;
   if (aimed) x0 = x1 = g_ow.window_x0 + tx, y0 = y1 = g_ow.window_y0 + ty;
   for (int y = y0; y <= y1; y++)
     for (int x = x0; x <= x1; x++)

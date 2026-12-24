@@ -1,5 +1,7 @@
 #include "game_menu.h"
 #include "config.h"
+#include "ow_input.h"
+#include "ow_mode.h"
 #include "smw_rtl.h"  // SmwOwZoomMinPct: the zoom cap label (ticket 096).
 
 #include <stdio.h>
@@ -504,10 +506,15 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
     snprintf(value, sizeof(value), "Saved frame %u / turn %u", info->saved_frame, info->saved_turn);
     UiText(&c, 17, 88, value, 37, 1, Fog);
   }
+  char actions[48];
+  if (g_ow.active && m->tab == kControls)
+    snprintf(actions, sizeof(actions), "%s run/use   %s talk   %s place", OwPadName(0, kGamepadBtn_X),
+             OwPadName(0, kGamepadBtn_B), OwPadName(0, kGamepadBtn_L2));
   bool completed = m->tab == kPlay && m->checkpoint_waiting && info->saved_frame > m->checkpoint_after;
   const char *hint = completed ? "Checkpoint saved to both players" : m->notice[0] ? m->notice : m->edit >= 0 ?
       (m->tab == kOnline ? "Enter done / Ctrl-Backspace clear" : "Esc cancel") :
       m->tab == kDisplay ? "Native view with level background" :
+      g_ow.active && m->tab == kControls ? (OwInputOnPad() ? actions : "Right click use/place   R talk") :
       pad >= 0 ? select :
       m->tab == kControls ? "Keyboard and pad / Enter to change" :
       "Tab pages / Arrows / Enter select";

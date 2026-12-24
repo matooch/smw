@@ -315,9 +315,8 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
     if ((i < 0 ? 0 : PadPlayer(i)) != local)
       continue;
     if (i >= 0 && (!used || i == g_last_pad)) used = d;
-    // Y with the run toggle on: let go for a frame, so that it counts as pressed.
-    all.held |= d->held | d->tap | d->dirs | (d->run ? kRun : 0);
-    if (d->run && (d->tap & kRun)) all.held &= ~kRun;
+    // Send auto-run on the spare SNES X bit. Only a physical Y press can use something.
+    all.held |= d->held | d->tap | d->dirs | (d->run ? 0x200 : 0);
     all.steps += d->steps;
     all.tabs += d->tabs;
     if (d->slot) all.slot = d->slot;
