@@ -1344,7 +1344,7 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
 // against Reznor, 210 is 206 with it. 208 and 209 are 204 and 205, but first lose to him.
 // 211 (ticket 089d), with SMW_OW_FINDFORT=8.12: section III alone, up to the last lantern. 212 is a partner who follows, 213 goes on where a loaded world has the player.
 // SMW_OW_LAG=n: they see him n frames late. v: wait until the lift's top is at the row. H: wait until the hatch over the column opens. U: up through it, then to the column. K: there, sword in hand.
-// 218 (ticket 088a), with SMW_OW_FINDFORT=9, 10 or 11: that ghost house alone, from its porch to the vault and out. 219 is a partner who follows. 220 and 221 lose to Big Boo first.
+// 218 (ticket 088a), with SMW_OW_FINDFORT=9, 10 or 11: that ghost house alone, from its porch to the vault and out. 219 is a partner who follows. 220 and 221 lose to Big Boo first. 222, without FINDFORT, goes on in a loaded world.
 // 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
 static uint32 OwShaftScript(void) {
   static int stage, t, dir = 1;
@@ -1699,7 +1699,7 @@ static uint32 OwFortScript(int script) {
   }
   if (at == count || (!m->fort && !g_ow.arena))
     return 0;
-  if ((script == 203 || script == 206 || script == 210 || script == 213) && !at && !t) {
+  if ((script == 203 || script == 206 || script == 210 || script == 213 || script == 222) && !at && !t) {
     while (at < count && (steps[at].op != 'R' || steps[at].n != m->room)) at++;
     at %= count;  // Not begun yet.
   }
@@ -1858,7 +1858,7 @@ static uint32 OwFortScript(int script) {
   case 'F':  // Big Boo. Back from the lantern the hall is to the left. 220 and 221 first stand still until he has won.
     pad = m->room == 4 ? 0 : 0x40, done = OwStoryBossBeaten(OwFortDefAt(m->fort - 1)->number);
     if (m->room == 3 && t > 60 && !lost) lost = true, printf("ow fort script f%u lost to Big Boo, back at %d,%d\n", g_ow.clock, m->x >> 4, (m->y + 31) >> 4), fflush(stdout);
-    if (!done && m->room == 4 && (script < 220 || lost)) OwBigBooScript(slot, &pad);
+    if (!done && m->room == 4 && (script / 2 != 110 || lost)) OwBigBooScript(slot, &pad);
     break;
   case 'q': pad = 0, done = over || (use && use->clock % 720 / 10 == s.n); break;
   case 'h':  // Up through a hole, and then to the side.
@@ -2161,7 +2161,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = OwRoofScript(script);
     return true;
   }
-  if (script >= 200 && script <= 221) {
+  if (script >= 200 && script <= 222) {
     *pad = OwFortScript(script);
     return true;
   }
