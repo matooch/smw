@@ -128,6 +128,8 @@ static const char *const kLines[kOwLineEnd] = {
   [kOwHouseLine] = "Home needs {gift}.\nOr I'll have to leave.",
   [kOwInviteLine] = "I'd move to {town}.\nShall I pack?",
   [kOwComingLine] = "I'll come some morning.\nHave a house ready!",
+  [kOwJobLine] = "Is there work for me?\nI have the whole day.",
+  [kOwStopLine] = "I can't get on with it:\n{gift}.",
   [kOwEggLine] = "A cave hides a spotted egg.\n{n} {way}, {deep}.",
 };
 

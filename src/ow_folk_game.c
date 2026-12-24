@@ -319,6 +319,11 @@ void OwFolkTalk(int slot, const OwNpc *a, bool give) {
       return;
     }
   }
+  const OwJob *job = Own() && !asleep ? OwJobOf(&g_ow.jobs, left, a->home) : NULL;
+  if (job && job->stop) {
+    *talk = (OwTalk){a->id, kOwStopLine, 0};
+    return;
+  }
   if (f) mood.news = OwTalkNews(f, player, &g_ow.story, g_ow.clock);
   if (f && OwFolkFirst(f, player, kDidTalk, g_ow.clock)) {
     OwFolkWarm(f, player, OwHasTrait(&mood.who, kTraitCheerful) ? 3 : 2);

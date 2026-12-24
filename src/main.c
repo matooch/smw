@@ -48,6 +48,7 @@
 #include "ow_clock.h"
 #include "ow_gen2.h"
 #include "ow_tint.h"
+#include "ow_jobs_game.h"
 #include "ow_yoshi_game.h"
 #include "variables.h"
 #include "util.h"
@@ -2087,6 +2088,7 @@ static bool OwScriptPad(uint32 *pad) {
     return true;
   }
   if (script >= 196 && script <= 198) return OwTownScript(script, tick, pad);
+  if (script >= 223 && script <= 239) return OwWorkScript(script, pad, &g_script_aim), true;
   if (script == 195) {  // Plants the banner, reads it, takes a wall out of the good house, reads it again. The partner tries to break the banner; at the end its founder does.
     *pad = 0;
     if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;

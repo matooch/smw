@@ -54,7 +54,9 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->wells.count > kWellMax || d->wells.pipes > kPipeMax) return 0;
   size_t nyoshi = 0;
   for (int i = 0; i < kYoshiMax; i++) nyoshi += d->yoshis.rec[i].stage != kYoshiNone;
-  size_t n = kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  static uint8_t work[kOwJobsBytes];
+  size_t nwork = OwJobsPut(work, &d->jobs);
+  size_t n = 4 + nwork + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -210,6 +212,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
       p[18] = r->state, p[19] = r->home, p[20] = r->count, p[21] = r->bad, p[22] = -r->west, p[23] = r->east;
     }
   }
+  Put(p, nwork, 4), memcpy(p + 4, work, nwork), p += 4 + nwork;
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -322,6 +325,11 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   size_t towns = regions;
   size_t site = in[5] >= 37 ? kOwSiteBytes : 9;  // v36 had no people in them.
   if (in[5] >= 36) regions += 1 + kTownMax * site;
+  size_t work = regions, nwork = 0;
+  if (in[5] >= 39) {
+    if (n < work + 4 || (nwork = Get(in + work, 4)) > n - work - 4) return "bad work";
+    regions += 4 + nwork;
+  }
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -362,7 +370,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwTalk *t = &talk->player[i];
       t->line = Get(q + 4, 2);
       t->cursor = Get(q + 6, 2);
-      int last = in[5] >= 37 ? kOwLineEnd - 1 : in[5] >= 27 ? kOwCastleLine : in[5] >= 21 ? kOwFortLine : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
+      int last = in[5] >= 39 ? kOwLineEnd - 1 : in[5] >= 37 ? kOwComingLine : in[5] >= 27 ? kOwCastleLine : in[5] >= 21 ? kOwFortLine : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
       int limit = in[5] >= 19 ? kPages : 1;
       if (OwShopOpen(t->line)) limit = kOwSlots;
       if (t->line == kOwFortLine && in[5] >= 27) limit = kOwKeyCount + 1;
@@ -570,12 +578,13 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
                           .bed_y = Get(e + 12, 2), .floor = Get(e + 14, 2), .gen = Get(e + 16, 2),
                           .state = e[18], .home = e[19], .count = e[20], .bad = e[21], .west = -(int)e[22], .east = e[23]};
         bool lived = r->state == kHomeLived;
-        if (r->state > kHomeLived || r->home >= 5 || r->count < 1 || r->count > 5 || r->home >= r->count || r->bad > 2 || e[22] > 5 || e[23] > 5 ||
+        if (r->state > kHomeLived || r->home >= 5 || r->count < 1 || r->count > 5 || r->home >= r->count || r->bad > 2 || e[22] > kTownWalk || e[23] > kTownWalk ||
             (lived && (llabs((long long)r->bed_x - x) > 2 * kTownReach || llabs((long long)r->door_x - x) > 2 * kTownReach ||
                        r->bed_y < 4 || r->bed_y >= kOwWorldRows || r->floor < 4 || r->floor >= kOwWorldRows))) return "bad resident";
       }
     }
   }
+  if (in[5] >= 39 && OwJobsGet(&out->jobs, in + work + 4, nwork) != nwork) return "bad work";
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;
   if (has_beds) {  // Ticket 133: the bed respawn points.

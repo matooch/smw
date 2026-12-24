@@ -28,6 +28,7 @@
 #include "ow_rng.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_jobs_game.h"
 #include "ow_yoshi_game.h"
 #include "ow_zones.h"
 #include "ow_ending.h"
@@ -420,8 +421,11 @@ static void DialogueBox(const Canvas *c, int player, OwHudRect b, bool bed) {
     if (egg) way = egg_x - (town->left + npc->x / 16);
     int to = line == kOwInviteLine ? OwFolkInviteTo(player, npc) : -1;
     if (to >= 0) OwVillageName(g_ow.seed, g_ow.towns.site[to].x - kTownReach, place);
-    char needs[16] = "";
-    for (int i = 0; line == kOwHouseLine && OwHouseNeeds(talk->cursor)[i]; i++) needs[i] = tolower((unsigned char)OwHouseNeeds(talk->cursor)[i]), needs[i + 1] = 0;
+    char needs[32] = "";
+    const OwJob *job = OwJobOf(&g_ow.jobs, town->left, npc->home);
+    if (line == kOwHouseLine) snprintf(needs, sizeof(needs), "%s", OwHouseNeeds(talk->cursor));
+    if (line == kOwStopLine) OwJobStopText(needs, sizeof(needs), job ? job : &(OwJob){0});
+    for (char *c = needs; *c; c++) *c = tolower((unsigned char)*c);
     OwTalkFill(text, sizeof(text), OwTalkText(line), &(OwTalkWords){
       place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], needs[0] ? needs : OwItem(who.likes)->name, OwItem(who.dislikes)->name,
       line == kOwFortLine || egg ? IntMax((abs(way) + 25) / 50 * 50, 50)
@@ -650,7 +654,7 @@ static void PipeBox(const Canvas *c, int player, OwHudRect b) {
 
 // What the banner knows. Only a picture, looked up twice a second.
 static void BannerBox(const Canvas *c, int player, OwHudRect b) {
-  static struct { OwTownBed beds[kTownHomes + kTownBeds]; const char *who[kTownHomes + kTownBeds]; int n, x; uint32_t at; } seen;
+  static struct { OwTownBed beds[kTownHomes + kTownBeds]; int8_t home[kTownHomes + kTownBeds]; const char *who[kTownHomes + kTownBeds]; int n, x; uint32_t at; } seen;
   const OwWellMenu *m = &g_ow.well_menu[player];
   int i = OwTownAt(&g_ow.towns, m->origin);
   bool small = b.w == 128;
@@ -666,6 +670,7 @@ static void BannerBox(const Canvas *c, int player, OwHudRect b) {
       OwPersona who;
       const OwFolk *f = OwFolkFind(&g_ow.folks, m->origin - kTownReach, h);
       seen.who[seen.n] = f && f->died ? "EMPTY" : kNpcNames[OwWhoLives(&g_ow.towns, g_ow.seed, m->origin - kTownReach, h, 0, 0, &who) % 32];
+      seen.home[seen.n] = f && f->died ? -1 : h;
       seen.beds[seen.n++] = (OwTownBed){r->bed_x, r->bed_y, OwHouseCheck(&g_ow.edits, g_ow.seed, r->bed_x, r->bed_y, &room)};
     }
     OwTownBed beds[kTownBeds];
@@ -674,6 +679,7 @@ static void BannerBox(const Canvas *c, int player, OwHudRect b) {
       for (int j = 0; j < lived; j++) known |= seen.beds[j].x == beds[k].x && seen.beds[j].y == beds[k].y;
       if (known) continue;
       seen.who[seen.n] = beds[k].needs ? NULL : OwPlayersHouse(&g_ow.edits, g_ow.seed, &g_ow.beds, beds[k].x, beds[k].y) ? "YOUR HOUSE" : "READY";
+      seen.home[seen.n] = -1;
       seen.beds[seen.n++] = beds[k];
     }
   }
@@ -697,8 +703,46 @@ static void BannerBox(const Canvas *c, int player, OwHudRect b) {
     const char *who = seen.who[k];
     if (needs) snprintf(text, sizeof(text), "%s%s%s", small ? "" : who ? who : "NEEDS", small ? "" : who ? ": " : " ", OwHouseNeeds(needs));
     else snprintf(text, sizeof(text), "%s", who);
+    if (!needs && seen.home[k] >= 0) {  // Their work, and under it what stops it.
+      const OwJob *j = OwJobOf(&g_ow.jobs, m->origin - kTownReach, seen.home[k]);
+      char stop[32] = "";
+      if (j && j->stop) OwJobStopText(stop, sizeof(stop), j);
+      if (!small) snprintf(text, sizeof(text), "%s: %s", who, OwJobName(j ? j->job : 0));
+      else if (!*stop) snprintf(stop, sizeof(stop), "%s", OwJobName(j ? j->job : 0));
+      Text(c, b.x + (small ? 6 : 66), y + 8, small && !strncmp(stop, "NEEDS ", 6) ? stop + 6 : stop, j && j->stop ? Rose : Fog);
+    }
     Text(c, b.x + (small ? 34 : 66), y, text, needs == kHouseGood ? Mint : Rose);
   }
+}
+
+static void JobBox(const Canvas *c, int player, OwHudRect b, const char **action) {
+  static const char *const does[] = {"TAKES LIFE AS IT COMES", "BRINGS WOOD, STONE AND MORE EACH DAY", "TENDS EVERY PLOT NEAR THE CHEST"};
+  static const char *const friend[] = {"", "MET", "FRIEND", "CLOSE FRIEND", "BEST FRIEND"};
+  const OwWellMenu *m = &g_ow.well_menu[player];
+  const OwJob *j = OwJobOf(&g_ow.jobs, m->origin, m->origin_y);
+  bool small = b.w == 128;
+  int rows = small ? 3 : 8, first = OwPeopleStart(m->cursor, rows), needs;
+  char text[48];
+  if (m->origin_y >= g_ow.town.count) return;
+  snprintf(text, sizeof(text), "WORK FOR %s", kNpcNames[g_ow.town.actors[m->origin_y].who % 32]);
+  Text(c, b.x + 23, b.y + 7, text, Gold);
+  for (int i = first; i < first + rows && i < kJobRows; i++) {
+    int job = OwJobRow(player, i, &needs);
+    const char *value = needs ? friend[needs] : job >= 0 && job == (j ? j->job : 0) ? "NOW" : NULL;
+    if (job < 0 && j && j->linked) snprintf(text, sizeof(text), "%d %s", abs(j->chest_x - m->origin - kTownReach), j->chest_x < m->origin + kTownReach ? "WEST" : "EAST"), value = text;
+    if (job < 0 && !value) value = j ? "NONE" : NULL;
+    OwHudRect r = OwPeopleRow(b, 0, i - first, true);
+    PeopleRow(c, player, r, 1 + i, i == m->cursor, 0, job < 0 ? "CHEST" : OwJobName(job), needs ? NULL : value);
+    if (needs) Text(c, r.x + r.w - 3 - Measure(value), r.y + 4, value, i == m->cursor ? Ink : Rose);
+  }
+  int job = OwJobRow(player, m->cursor, &needs);
+  *action = needs || (job < 0 && !j) ? NULL : job < 0 ? "NEXT CHEST" : "CHOOSE";
+  if (small && !needs) *action = job < 0 ? "NEXT" : "CHOOSE";
+  int y = b.y + (small ? 78 : 171);
+  if (j && j->stop) OwJobStopText(text, sizeof(text), j);
+  else snprintf(text, sizeof(text), "%s", needs ? "THEY DON'T KNOW YOU WELL ENOUGH" : job < 0 ? "WHERE THEIR THINGS COME AND GO" : does[job]);
+  if (small && !(j && j->stop)) snprintf(text, sizeof(text), "%d/%d", m->cursor + 1, kJobRows);
+  Text(c, b.x + 6, y, text, j && j->stop ? Rose : Mint);
 }
 
 static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
@@ -713,8 +757,11 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   const char *action = NULL;
   if (well) {
     int kind = g_ow.well_menu[player].pipe;
-    (kind == 3 ? BannerBox : kind ? PipeBox : WellBox)(c, player, b);
-    action = kind == 3 || (kind && g_ow.wells.pipes < 2) ? NULL : "TRAVEL";
+    if (kind == kMenuJobs) JobBox(c, player, b, &action);
+    else {
+      (kind == 3 ? BannerBox : kind ? PipeBox : WellBox)(c, player, b);
+      action = kind == 3 || (kind && g_ow.wells.pipes < 2) ? NULL : "TRAVEL";
+    }
   } else if (chest) {
     ChestBox(c, player, &g_ow.inv[slot], b);
     action = g_ow.chests.menu[player].side ? "STORE" : "TAKE";
@@ -723,7 +770,7 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   } else {
     DialogueBox(c, player, b, bed);
     action = bed ? "SLEEP" : line == kOwLiveLine ? "CLAIM" : line == kOwFineLine ? "PAY" :
-             line == kOwInviteLine ? "INVITE" : line == kOwTradeLine ? "TRADE" : line == kOwUpgradeLine ? "SMITH" : "NEXT";
+             line == kOwInviteLine ? "INVITE" : line == kOwJobLine ? "GIVE WORK" : line == kOwTradeLine ? "TRADE" : line == kOwUpgradeLine ? "SMITH" : "NEXT";
   }
   bool pad = OwPromptOnPad(player);
   int y = b.y + b.h - 19, x = b.x + 6;
@@ -735,7 +782,7 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   }
   int w = small ? 48 : 80;
   char close[16];
-  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, Prompt(close, player, kGamepadBtn_A, "E", !small && !well && !chest && line == kOwInviteLine ? "NOT NOW" : "CLOSE"), false);
+  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, Prompt(close, player, kGamepadBtn_A, "E", !small && !well && !chest && (line == kOwInviteLine || line == kOwJobLine) ? "NOT NOW" : "CLOSE"), false);
 }
 
 // Original stone ring and floating star, drawn in world pixels. Only the pool

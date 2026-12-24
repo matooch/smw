@@ -18,8 +18,8 @@ static void Run(void) {
   for (int seed = 0; seed < 100; seed++) {
     OwVillage v = OwVillageAt(seed, OwNearestVillageStart(seed, 0));
     OwTown morning, evening;
-    OwNpcStep(&morning, &folks, &none, seed, v.left - 100, v.floor - 16, 0, 0);
-    OwNpcStep(&evening, &folks, &none, seed, v.left - 100, v.floor - 16, 0, 21000);
+    OwNpcStep(&morning, &folks, &none, seed, v.left - 100, v.floor - 16, 0, 0, NULL);
+    OwNpcStep(&evening, &folks, &none, seed, v.left - 100, v.floor - 16, 0, 21000, NULL);
     CHECK(morning.count == evening.count && morning.count >= 3);
     for (int i = 0; i < morning.count; i++) {
       OwVillagerLook a = OwVillagerAppearance(&morning, i);

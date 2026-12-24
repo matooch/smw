@@ -1,0 +1,212 @@
+#include "test.h"
+#include <string.h>
+#include "ow_items.h"
+#include "ow_jobs.h"
+#include "ow_rng.h"
+
+enum { seed = 1234, kDay = kOwDayFrames };
+static int X, Y;  // On the plains, where the seeds grow.
+
+typedef struct {
+	OwJobs jobs;
+	OwTowns towns;
+	OwFolks folks;
+	OwChestTable chests;
+	OwFarm farm;
+	OwWorldEdits edits;
+} World;
+static World a, b;
+
+static OwWork Work(World *w) { return (OwWork){&w->jobs, &w->towns, &w->folks, &w->chests, &w->farm, &w->edits, seed}; }
+
+static void Ground(World *w) {
+	for (int x = X - 60; x <= X + 60; x++)
+		for (int y = Y - 14; y < Y + 16; y++) OwStoreSet(&w->edits, x, y, y < Y ? kOwAir : kOwDirt);
+}
+
+// People for whom the traits say how much they do: 0 plain, 1 hard-working, 2 lazy.
+static int Like(int kind) {
+	for (int gen = 1; gen < 1000; gen++) {
+		OwPersona who = OwPersonaOf(seed, X - kTownReach, 0, kTownHomes, gen);
+		int is = OwHasTrait(&who, kTraitHardWorking) ? 1 : OwHasTrait(&who, kTraitLazy) ? 2 : 0;
+		if (is == kind) return gen;
+	}
+	CHECK(false);
+	return 1;
+}
+
+static void Settle(World *w) {
+	OwWorldEdits edits = w->edits;
+	memset(w, 0, sizeof(*w));
+	w->edits = edits;
+	CHECK(OwTownAdd(&w->towns, X, Y - 1, 0));
+	for (int h = 0; h < kTownHomes; h++)
+		w->towns.site[0].home[h] = (OwResident){.from = X - kTownReach, .home = 0, .count = kTownHomes, .gen = Like(h % 3), .state = kHomeLived, .door_x = X + 6 * h, .floor = Y, .bed_x = X + 6 * h, .bed_y = Y - 1};
+}
+
+static OwChest *Chest(World *w, int x) {
+	OwStoreSet(&w->edits, x, Y - 1, kOwChest);
+	if (OwChestPlace(&w->chests, x, Y - 1)) return &w->chests.entries[w->chests.used - 1];
+	return NULL;
+}
+
+static void Fill(OwChest *c, int item, int n) { CHECK(OwChestPut(c, item, n)); }
+
+static void TestChest(void) {
+	OwChest c = {0};
+	int have[256] = {0};
+	OwRng rng;
+	OwRngSeed(&rng, 5);
+	static const uint8_t items[] = {23, 52, 3, kOwItemCopperPick, kOwItemBomb, 90, 26, 53, 54, 55};
+	for (int i = 0; i < 20000; i++) {
+		int item = items[OwRngRange(&rng, 10)], n = 1 + OwRngRange(&rng, 60);
+		OwChest was = c;
+		if (OwRngRange(&rng, 2)) {
+			if (OwChestPut(&c, item, n)) have[item] += n;
+			else CHECK(!memcmp(&was, &c, sizeof(c)));
+		} else {
+			if (OwChestTake(&c, item, n)) have[item] -= n;
+			else CHECK(!memcmp(&was, &c, sizeof(c)) && have[item] < n);
+		}
+		for (int k = 0; k < 10; k++) CHECK(OwChestCount(&c, items[k]) == have[items[k]]);
+		for (int k = 0; k < kChestSlots; k++) CHECK(!c.item[k] == !c.count[k] && c.count[k] <= OwItem(c.item[k])->max_stack);
+	}
+}
+
+// A gatherer and a farmer who share a chest, and three more gatherers: 6, 8 and 12 stones a day into theirs.
+static void Busy(World *w) {
+	Settle(w);
+	Fill(Chest(w, X - 10), 112, 9);
+	Chest(w, X + 25);
+	for (int i = 0; i < 20; i++) {
+		OwStoreSet(&w->edits, X - 24 + i, Y, kOwDirt);
+		w->farm.plots[i] = (OwPlot){.x = X - 24 + i, .y = Y, .seed = i & 1 ? 111 : 0, .flags = kTilled};
+	}
+	w->farm.plots[30] = (OwPlot){.x = X + 7, .y = Y, .seed = 112, .flags = kTilled};  // Out of reach: 17 from the chest.
+	OwWork k = Work(w);
+	OwJobGive(&k, 0, 0, kJobGather), OwJobGive(&k, 0, 1, kJobFarm), OwJobGive(&k, 0, 2, kJobGather), OwJobGive(&k, 0, 3, kJobGather);
+	w->towns.site[0].home[4].door_x = X + 24;
+	OwJobGive(&k, 0, 4, kJobGather);
+	CHECK(OwJobOf(&w->jobs, X - kTownReach, 1)->chest_x == X - 10 && OwJobOf(&w->jobs, X - kTownReach, 4)->chest_x == X + 25);
+}
+
+static bool Same(const World *p, const World *q) {
+	return !memcmp(&p->jobs, &q->jobs, sizeof(p->jobs)) && !memcmp(&p->chests, &q->chests, sizeof(p->chests)) &&
+	       !memcmp(&p->farm, &q->farm, sizeof(p->farm)) && OwStoreHash(&p->edits) == OwStoreHash(&q->edits);
+}
+
+static void Run(World *w, uint32_t from, uint32_t to, uint32_t step) {
+	OwWork k = Work(w);
+	for (uint32_t c = from; c < to;) {
+		c = to - c > step ? c + step : to;
+		if (OwJobsDue(&w->jobs, c)) OwJobsStep(&k, c);
+	}
+}
+
+static void TestTime(void) {
+	static const uint32_t cuts[] = {7, 360, 5000, kDay, 3 * kDay};
+	for (int k = 0; k < 5; k++) {
+		Busy(&a), Busy(&b);
+		Run(&a, 0, 3 * kDay, 1);
+		Run(&b, 0, 3 * kDay, cuts[k]);
+		CHECK(Same(&a, &b));
+	}
+	const OwChest *c = &a.chests.entries[0];
+	CHECK(OwChestCount(c, 112) > 9 && OwChestCount(c, 111) && OwChestCount(c, 3) == 24 && OwChestCount(&a.chests.entries[1], 3) == 3 * 26);
+	CHECK(!(a.farm.plots[30].flags & kWet) && a.farm.plots[0].seed && (a.farm.plots[1].flags & kWet));
+	// Ten days away are three.
+	Busy(&a), Busy(&b);
+	Run(&a, 0, 10 * kDay, 10 * kDay);
+	CHECK(OwChestCount(&a.chests.entries[1], 3) == 3 * 26);
+	Run(&b, 0, 10 * kDay, kDay);
+	CHECK(OwChestCount(&b.chests.entries[1], 3) == 99);
+}
+
+static void TestStops(void) {
+	Settle(&a);
+	OwWork k = Work(&a);
+	int32_t left = X - kTownReach;
+	OwJobGive(&k, 0, 0, kJobGather);
+	OwJob *j = OwJobOf(&a.jobs, left, 0);
+	CHECK(j->stop == kStopChest && !OwJobChest(&a.chests, j));
+	Run(&a, 0, kDay, 360);
+	OwChest *c = Chest(&a, X + 40);
+	OwJobNextChest(&k, 0, j);
+	CHECK(j->stop == kStopNone && OwJobChest(&a.chests, j) == c);
+	Chest(&a, X - 40);
+	OwJobNextChest(&k, 0, j);
+	CHECK(j->chest_x == X - 40);
+	OwJobNextChest(&k, 0, j);
+	CHECK(j->chest_x == X + 40);
+	// Each brings as much as they are like: 8, 12 and 6 stones.
+	for (int h = 0; h < 3; h++) {
+		*c = (OwChest){.x = X + 40, .y = Y - 1};
+		OwJobGive(&k, 0, 0, kJobNone);
+		CHECK(!OwJobOf(&a.jobs, left, 0));
+		a.towns.site[0].home[0].gen = Like(h), a.towns.site[0].home[0].door_x = X + 30;
+		OwJobGive(&k, 0, 0, kJobGather);
+		j = OwJobOf(&a.jobs, left, 0);
+		Run(&a, (1 + h) * kDay, (2 + h) * kDay, 360);
+		CHECK(OwChestCount(c, kMatStone) == (h == 1 ? 12 : h == 2 ? 6 : 8));
+	}
+	// A full chest is left alone; a stack of each is enough.
+	*c = (OwChest){.x = X + 40, .y = Y - 1};
+	for (int i = 0; i < kChestSlots; i++) c->item[i] = kOwItemCopperPick, c->count[i] = 1;
+	OwChest was = *c;
+	Run(&a, 4 * kDay, 5 * kDay, 360);
+	CHECK(!memcmp(&was, c, sizeof(was)) && j->stop == kStopFull);
+	*c = (OwChest){.x = X + 40, .y = Y - 1};
+	Run(&a, 5 * kDay, 40 * kDay, 360);
+	CHECK(OwChestCount(c, kMatStone) == 99 && OwChestCount(c, kMatDirt) == 99 && !c->item[4] && j->stop == kStopFull);
+	// The dead do nothing, and with someone else in the house the job is gone.
+	*c = (OwChest){.x = X + 40, .y = Y - 1};
+	OwFolkGet(&a.folks, left, 0)->died = 40 * kDay;
+	Run(&a, 40 * kDay, 42 * kDay, 360);
+	CHECK(!OwChestCount(c, kMatStone) && OwJobOf(&a.jobs, left, 0));
+	a.towns.site[0].home[0].gen++;
+	Run(&a, 42 * kDay, 42 * kDay + 360, 360);
+	CHECK(!OwJobOf(&a.jobs, left, 0));
+	// So is everyone's when the banner is taken down.
+	OwJobGive(&k, 0, 1, kJobFarm);
+	OwTownDrop(&a.towns, 0, &a.folks);
+	Run(&a, 42 * kDay + 360, 43 * kDay, 360);
+	CHECK(!OwJobOf(&a.jobs, left, 1));
+	// A farmer without a field, without seeds, and with a chest too full for the harvest.
+	Settle(&a);
+	c = Chest(&a, X - 10);
+	OwJobGive(&k, 0, 0, kJobFarm);
+	j = OwJobOf(&a.jobs, left, 0);
+	Run(&a, 0, 3600, 360);
+	CHECK(j->stop == kStopField);
+	OwPlot *p = &a.farm.plots[0];
+	*p = (OwPlot){.x = X - 8, .y = Y, .flags = kTilled};
+	Run(&a, 3600, 7200, 360);
+	CHECK(j->stop == kStopSeeds && !p->seed);
+	*p = (OwPlot){.x = X - 8, .y = Y, .seed = 112, .flags = kTilled | kWet | kCompost, .watered = 1};
+	for (int i = 0; i < kChestSlots; i++) c->item[i] = kOwItemCopperPick, c->count[i] = 1;
+	Run(&a, 7200, 2 * kDay, 360);
+	CHECK(j->stop == kStopFull && OwCropStage(p, 2 * kDay) == 3);
+	c->item[2] = c->count[2] = 0;
+	Run(&a, 2 * kDay, 2 * kDay + 3600, 360);
+	CHECK(!j->stop && OwChestCount(c, 112) == 3 && p->seed == 112 && (p->flags & kWet));  // Four, and one of them is back in the ground.
+}
+
+static bool Plains(int x) {
+	Y = OwSurface2(seed, x);
+	for (int i = x - 60; i <= x + 60; i++)
+		if (OwBiomeAt(seed, i, Y, OwSurface2(seed, i)) != kBiomeIdPlains || OwColumnVariant(seed, i) != kVariantPlain) return false;
+	return true;
+}
+
+int main(void) {
+	for (X = 500; !Plains(X) && X < 100000;) X++;
+	CHECK(X < 100000);
+	Ground(&a), Ground(&b);
+	TestChest();
+	TestTime();
+	TestStops();
+	OwStoreFree(&a.edits), OwStoreFree(&b.edits);
+	if (g_fail) { printf("%d failed\n", g_fail); return 1; }
+	puts("ok");
+	return 0;
+}
