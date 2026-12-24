@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "common_rtl.h"
+#include "ow_edit.h"
 #include "ow_folk_game.h"
 #include "ow_house.h"
 #include "ow_items.h"
@@ -17,8 +18,20 @@ static bool Log(void) {
   return enabled;
 }
 
+// No player in the cell or next to it, wherever they are.
+static bool Room(int x, int y) {
+  for (int p = 0, px, py; p < 4; p++)
+    if (OwZoneMapPosition(p, &px, &py) && abs(px - x) <= 1 && abs(py - y) <= 2) return false;
+  return !OwIsNoBuild(x, y);
+}
+
+static void Show(int x, int y, int tile) {
+  int tx = x - g_ow.window_x0, ty = y - g_ow.window_y0;
+  if (!g_ow.arena && (unsigned)tx < kOwWindowW && (unsigned)ty < kOwWindowH) OwApplyTile(tx, ty, OwTileToMap16(tile));  // Other zones read the journal.
+}
+
 static OwWork Work(void) {
-  return (OwWork){&g_ow.jobs, &g_ow.towns, &g_ow.folks, &g_ow.chests.table, &g_ow.farm, &g_ow.edits, g_ow.seed};
+  return (OwWork){&g_ow.jobs, &g_ow.towns, &g_ow.folks, &g_ow.chests.table, &g_ow.farm, &g_ow.edits, g_ow.seed, &g_ow.plans, Room, Show};
 }
 
 void OwWorkStep(void) {

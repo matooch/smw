@@ -1,6 +1,7 @@
 #include "test.h"
 #include <stdlib.h>
 #include <string.h>
+#include "ow_house.h"
 #include "ow_items.h"
 #include "ow_jobs.h"
 #include "ow_npc.h"
@@ -16,10 +17,11 @@ typedef struct {
 	OwChestTable chests;
 	OwFarm farm;
 	OwWorldEdits edits;
+	OwPlans plans;
 } World;
 static World a, b;
 
-static OwWork Work(World *w) { return (OwWork){&w->jobs, &w->towns, &w->folks, &w->chests, &w->farm, &w->edits, seed}; }
+static OwWork Work(World *w) { return (OwWork){&w->jobs, &w->towns, &w->folks, &w->chests, &w->farm, &w->edits, seed, &w->plans}; }
 
 static void Ground(World *w) {
 	for (int x = X - 60; x <= X + 60; x++)
@@ -94,7 +96,7 @@ static void Busy(World *w) {
 
 static bool Same(const World *p, const World *q) {
 	return !memcmp(&p->jobs, &q->jobs, sizeof(p->jobs)) && !memcmp(&p->chests, &q->chests, sizeof(p->chests)) &&
-	       !memcmp(&p->farm, &q->farm, sizeof(p->farm)) && OwStoreHash(&p->edits) == OwStoreHash(&q->edits);
+	       !memcmp(&p->farm, &q->farm, sizeof(p->farm)) && OwStoreHash(&p->edits) == OwStoreHash(&q->edits) && !memcmp(&p->plans, &q->plans, sizeof(p->plans));
 }
 
 static void Run(World *w, uint32_t from, uint32_t to, uint32_t step) {
@@ -243,6 +245,92 @@ static void TestCraft(void) {
 		}
 }
 
+static bool taken;
+static bool Room(int x, int y) { return !taken || x != X + 33 || y != Y; }
+
+// A cottage half in the ground as it grew, and all it takes.
+static OwJob *Cottage(World *w, int planks) {
+	Settle(w);
+	for (int x = X + 28; x < X + 40; x++)
+		for (int y = Y - 6; y < Y + 5; y++) OwWallSet(&w->edits, x, y, 0), OwStoreSet(&w->edits, x, y, y < Y ? kOwAir : kOwNoEdit);
+	w->plans.site[1] = (OwSite){X + 30, Y - 3, *OwReadyPlan(0)};
+	OwChest *c = Chest(w, X - 10);
+	OwStoreSet(&w->edits, X + 25, Y - 1, kOwAir);
+	if (planks) Fill(c, kMatPlank, planks);
+	Fill(c, 54, 20), Fill(c, kMatDoor, 2), Fill(c, kOwTorch, 1), Fill(c, kMatBed, 1);
+	OwWork k = Work(w);
+	k.room = Room;
+	OwJobGive(&k, 0, 0, kJobBuild);
+	return OwJobOf(&w->jobs, X - kTownReach, 0);
+}
+
+static void TestBuild(void) {
+	uint16_t need[256] = {0};
+	char text[32];
+	OwRoom room;
+	OwStoreFree(&a.edits), OwStoreFree(&b.edits);
+	Ground(&a), Ground(&b);
+	Cottage(&a, 0);
+	OwSite s = a.plans.site[1];
+	int left = OwSiteLeft(&s, &a.edits, seed, need), planks = need[kMatPlank], walls = need[54];
+	CHECK(planks > 15 && walls > 8 && need[kMatDoor] == 2 && left == planks + walls + 4 + need[kPlanClear]);
+	// The same however the time is cut up, in a day; and what is not in the house is still in the chest.
+	static const uint32_t cuts[] = {7, 360, 5000, kDay};
+	for (int k = 0; k < 4; k++) {
+		Cottage(&a, planks + 5), Cottage(&b, planks + 5);
+		Run(&a, 0, 2 * kDay, 1), Run(&b, 0, 2 * kDay, cuts[k]);
+		CHECK(Same(&a, &b));
+	}
+	OwChest *c = &a.chests.entries[0];
+	CHECK(!OwSiteLeft(&s, &a.edits, seed, NULL) && OwChestCount(c, kMatPlank) == 5 && OwChestCount(c, 54) == 20 - walls && !OwChestCount(c, kMatDoor) && !OwChestCount(c, kMatBed));
+	CHECK(OwChestCount(c, kOwDirt) > 5 && a.jobs.job[0].stop == kStopSite);
+	CHECK(OwHouseCheck(&a.edits, seed, X + 31, Y, &room) == kHouseGood);
+	// Bottom up, and no further than the planks go; then the rest comes, and nobody is built over.
+	OwJob *j = Cottage(&a, 8);
+	OwWork k = Work(&a);
+	k.room = Room, taken = true;
+	c = &a.chests.entries[0];
+	for (uint32_t t = 0; t <= kDay; t += 360) OwJobsStep(&k, t);
+	OwJobStopText(text, sizeof(text), j);
+	CHECK(j->stop == kStopNeeds && j->count == planks - 8 && strstr(text, " PLANK") && !OwChestCount(c, kMatPlank));
+	for (int i = 0; i < s.plan.w; i++) CHECK(OwWorldTile(&a.edits, seed, s.x + i, s.y + s.plan.h - 1) == kMatPlank);
+	Fill(c, kMatPlank, planks - 8);
+	for (uint32_t t = kDay; t <= 2 * kDay; t += 360) OwJobsStep(&k, t);
+	CHECK(OwSiteLeft(&s, &a.edits, seed, NULL) > 0 && !OwChestCount(c, kMatPlank) && !j->stop);
+	taken = false;
+	for (uint32_t t = 2 * kDay; t <= 3 * kDay; t += 360) OwJobsStep(&k, t);
+	CHECK(!OwSiteLeft(&s, &a.edits, seed, NULL));
+	// A block of someone's in the way, and two who want the last plank: a crafter's doors, and the house.
+	j = Cottage(&a, planks + 6);
+	OwStoreSet(&a.edits, s.x, s.y, kMatStone);
+	k = Work(&a);
+	OwJob *other = Make(&k, 1, kMatDoor);
+	OwStoreSet(&a.edits, X + 25, Y - 1, kMatBench);
+	c = &a.chests.entries[0];
+	Run(&a, 0, 3 * kDay, 360);
+	int built = 0;
+	for (int y = Y - 6; y < Y + 5; y++)
+		for (int x = X + 28; x < X + 40; x++) built += OwWorldTile(&a.edits, seed, x, y) == kMatPlank;
+	int doors = OwChestCount(c, kMatDoor);
+	for (int y = Y - 6; y < Y + 5; y++)
+		for (int x = X + 28; x < X + 40; x++) doors += OwWorldTile(&a.edits, seed, x, y) == kMatDoor;
+	CHECK(built + OwChestCount(c, kMatPlank) + 6 * (doors - 2) == planks + 6 && other->stop == kStopNeeds && doors > 2);
+	// The chest is broken, the banner taken down: the site stays.
+	a.chests.used = 0;
+	Run(&a, 3 * kDay, 4 * kDay, 360);
+	CHECK(j->stop == kStopChest);
+	OwTownDrop(&a.towns, 0, &a.folks);
+	Run(&a, 4 * kDay, 5 * kDay, 360);
+	CHECK(!j->job && a.plans.site[1].plan.w);
+	// Wood, a crafter who makes planks of it, and a builder.
+	j = Cottage(&a, 0);
+	k = Work(&a);
+	Make(&k, 1, kMatPlank);
+	Fill(&a.chests.entries[0], 23, 12);
+	Run(&a, 0, 3 * kDay, 360);
+	CHECK(!OwSiteLeft(&s, &a.edits, seed, NULL));
+}
+
 // Workers keep to the pace of a walk, and a guard is about from dusk to dawn and at home by day.
 static void TestWalk(void) {
 	static OwTown seen;
@@ -286,6 +374,7 @@ int main(void) {
 	TestTime();
 	TestStops();
 	TestCraft();
+	TestBuild();
 	TestWalk();
 	OwStoreFree(&a.edits), OwStoreFree(&b.edits);
 	if (g_fail) { printf("%d failed\n", g_fail); return 1; }

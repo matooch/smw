@@ -826,7 +826,7 @@ static void MakeBox(const Canvas *c, int player, OwHudRect b, const char **actio
 }
 
 static void JobBox(const Canvas *c, int player, OwHudRect b, const char **action) {
-  static const char *const does[] = {"TAKES LIFE AS IT COMES", "BRINGS WOOD, STONE AND MORE EACH DAY", "TENDS EVERY PLOT NEAR THE CHEST", "MAKES ONE THING FROM THE CHEST", "WALKS THE TOWN AT NIGHT AND FIGHTS"};
+  static const char *const does[] = {"TAKES LIFE AS IT COMES", "BRINGS WOOD, STONE AND MORE EACH DAY", "TENDS EVERY PLOT NEAR THE CHEST", "MAKES ONE THING FROM THE CHEST", "WALKS THE TOWN AT NIGHT AND FIGHTS", "BUILDS BLUEPRINTS FROM THE CHEST"};
   static const char *const friend[] = {"", "MET", "FRIEND", "CLOSE FRIEND", "BEST FRIEND", "TOO TIMID"};
   const OwWellMenu *m = &g_ow.well_menu[player];
   const OwJob *j = OwJobOf(&g_ow.jobs, m->origin, m->origin_y);

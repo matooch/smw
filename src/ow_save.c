@@ -612,8 +612,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     out->towns.haunts.rec[i] = h;
   }
   if (in[5] >= 41) {
-    size_t jobs = OwJobsGet(&out->jobs, in + work + 4, nwork);
-    if (!jobs || jobs + OwPlansGet(&out->plans, in + work + 4 + jobs, nwork - jobs) != nwork) return "bad work";
+    size_t jobs = OwJobsGet(&out->jobs, in + work + 4, nwork, in[5] == 41 ? 21 : kOwJobBytes);
+    if (!jobs || jobs + (in[5] == 41 ? 0 : OwPlansGet(&out->plans, in + work + 4 + jobs, nwork - jobs)) != nwork) return "bad work";
   }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;

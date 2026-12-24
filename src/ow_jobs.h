@@ -11,9 +11,9 @@
 // The day has 100 ticks. Work happens on ticks, one after the other and in the order of the list, and each job counts its own from
 // the clock, so it doesn't matter who is near, or whether a night is stepped through or slept through. What a worker carries is
 // never on the way: it is in the chest or it isn't.
-enum { kJobNone, kJobGather, kJobFarm, kJobCraft, kJobGuard, kJobs };
+enum { kJobNone, kJobGather, kJobFarm, kJobCraft, kJobGuard, kJobBuild, kJobs };
 enum { kJobTick = kOwDayFrames / 100, kJobDays = 3, kJobReach = 16, kJobMax = kTownMax * kTownHomes };  // Days: the most that is caught up.
-enum { kStopNone, kStopChest, kStopFull, kStopField, kStopSeeds, kStopNeeds, kStops };
+enum { kStopNone, kStopChest, kStopFull, kStopField, kStopSeeds, kStopNeeds, kStopSite, kStopBlocked, kStops };
 
 // No padding: snapshots and hashes take the bytes.
 typedef struct {
@@ -36,8 +36,11 @@ typedef struct {
   const OwFolks *folks;
   OwChestTable *chests;
   OwFarm *farm;
-  const OwWorldEdits *edits;
+  OwWorldEdits *edits;
   uint64_t seed;
+  OwPlans *plans;
+  bool (*room)(int x, int y);            // Nobody stands there, and one may build. NULL: always.
+  void (*set)(int x, int y, int tile);  // Shows a block that went into the world to whoever is near. NULL: nobody is.
 } OwWork;
 
 int OwChestCount(const OwChest *c, int item);
@@ -59,5 +62,5 @@ void OwJobsStep(const OwWork *w, uint32_t clock);  // Everything due since the l
 
 enum { kOwJobBytes = 25, kOwJobsBytes = 4 + 1 + kJobMax * kOwJobBytes };  // At most.
 size_t OwJobsPut(uint8_t *p, const OwJobs *jobs);                // Returns the bytes written,
-size_t OwJobsGet(OwJobs *jobs, const uint8_t *p, size_t n);  // and read: 0 for bad ones.
+size_t OwJobsGet(OwJobs *jobs, const uint8_t *p, size_t n, int bytes);  // and read: 0 for bad ones. bytes: of a job, 21 in v41.
 #endif

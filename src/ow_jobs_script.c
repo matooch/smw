@@ -27,6 +27,8 @@ static const char *const kPlays[17] = {
   [1] = "w15 v0 t t t c3 w5 c4 w5 x v1 t t t c4 w5 x L g8 w60 L w60 L w60 L",
   // 225: marks the first house, calls it HOME, places it in the west and builds part of it by hand.
   [2] = "w10 s2 g4 p5,-2 c1 p6,-4 p12,0 c1 w5 L g-27 p-28,-2 c1 c1 w10 p-32,0 w10 s3 g-28 h-29,-1,2 h-29,-2,2 h-30,-1,2 h-29,-3,2 b-29,0,8 h-29,0,2 w20 L s2 p-31,-1 w40 L",
+  // 226: a cottage of the ready-made ones in the west, and the third resident to build it. SMW_OW_CLOCK_JUMP passes the days.
+  [3] = "w10 s2 g-27 p-28,-2 c5 p-32,0 w10 L s1 g8 v2 t t t c5 w5 x w30 g-24 w60 L w60 L w60 L w60 L w60 L",
 };
 
 void OwWorkBoot(int script) {
@@ -49,6 +51,8 @@ void OwWorkBoot(int script) {
   OwChest *c = &g_ow.chests.table.entries[g_ow.chests.table.used - 1];
   c->item[0] = 110, c->count[0] = 5;
   if (script > 223) c->item[1] = 23, c->count[1] = 9;
+  static const uint8_t goods[][2] = {{kMatPlank, 40}, {54, 40}, {kMatDoor, 2}, {kOwTorch, 1}, {kMatBed, 1}};
+  for (int i = 0; script > 225 && i < 5; i++) c->item[2 + i] = goods[i][0], c->count[2 + i] = goods[i][1];
   for (int i = 0; i < 12; i++) {  // Four ripe, four dry, four bare.
     int x = x0 - 24 + i;
     OwStoreSet(&g_ow.edits, x, floor, kMatDirt);

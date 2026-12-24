@@ -35,12 +35,12 @@ bool OwChestPut(OwChest *c, int item, int n) {
 }
 
 const char *OwJobName(int job) {
-  static const char *const names[kJobs] = {"NO JOB", "GATHER", "FARM", "CRAFT", "GUARD"};
+  static const char *const names[kJobs] = {"NO JOB", "GATHER", "FARM", "CRAFT", "GUARD", "BUILD"};
   return names[job];
 }
 
 int OwJobLevel(int job) {
-  static const uint8_t levels[kJobs] = {kLevelStranger, kLevelAcquaintance, kLevelFriend, kLevelFriend, kLevelClose};
+  static const uint8_t levels[kJobs] = {kLevelStranger, kLevelAcquaintance, kLevelFriend, kLevelFriend, kLevelClose, kLevelClose};
   return levels[job];
 }
 
@@ -85,6 +85,7 @@ void OwJobGive(const OwWork *w, int i, int home, int job) {
     if (!w->jobs->job[k].job) j = &w->jobs->job[k];
   if (j->job) {
     j->job = job, j->stop = j->linked || job == kJobGuard ? kStopNone : kStopChest, j->make = 0;
+    if (j->linked) j->at = j->chest_x;
     return;
   }
   *j = (OwJob){.left = left, .from = r->from, .gen = r->gen, .home = home, .who_home = r->home, .job = job, .at = r->door_x};
@@ -113,7 +114,7 @@ void OwJobNextChest(const OwWork *w, int i, OwJob *j) {
 }
 
 void OwJobStopText(char *out, size_t size, const OwJob *j) {
-  static const char *const text[] = {"NOTHING", "NO CHEST", "CHEST FULL", "NO FIELD", "NO SEEDS"};
+  static const char *const text[] = {"NOTHING", "NO CHEST", "CHEST FULL", "NO FIELD", "NO SEEDS", "", "NO SITE", "SITE BLOCKED"};
   if (j->stop == kStopNeeds) snprintf(out, size, "NEEDS %d %s", j->count, OwItem(j->need)->name);
   else snprintf(out, size, "%s", text[j->stop]);
 }
@@ -201,6 +202,67 @@ static void Craft(const OwWork *w, const OwTownSite *s, OwJob *j, OwChest *c, in
   }
 }
 
+static void Set(const OwWork *w, int x, int y, int tile) {
+  OwStoreSet(w->edits, x, y, tile == OwGenTile(w->seed, x, y) ? kOwNoEdit : tile);
+  if (w->set) w->set(x, y, tile);
+}
+
+// One thing done at one cell: the ground dug out, the wall, or the block. False: nothing to do, or it can't be done now.
+static bool BuildCell(const OwWork *w, const OwSite *s, int i, OwJob *j, OwChest *c, bool *blocked) {
+  int x = s->x + i % s->plan.w, y = s->y + i / s->plan.w;
+  int item = OwPlanNext(&s->plan, i, w->edits, w->seed, x, y), state = OwPlanCell(&s->plan, i, w->edits, w->seed, x, y);
+  if (state == kCellDone) return false;
+  if (state == kCellBlocked || OwPlotAt(w->farm, x, y) || OwPlotAt(w->farm, x, y + 1)) {
+    *blocked = true;
+    return false;
+  }
+  if (item && !OwChestCount(c, item)) {
+    if (j->stop) return false;
+    uint16_t need[256] = {0};
+    OwSiteLeft(s, w->edits, w->seed, need);
+    j->stop = kStopNeeds, j->need = item, j->count = need[item];
+    return false;
+  }
+  if (w->room && !w->room(x, y)) return false;
+  if (state == kCellDig) {
+    int dug = OwMineAs(OwWorldTile(w->edits, w->seed, x, y));
+    if (OwChestCount(c, dug) < OwItem(dug)->max_stack) OwChestPut(c, dug, 1);  // Else it is left lying about.
+    Set(w, x, y, kOwAir);
+    return true;
+  }
+  if (OwItemWall(item)) {
+    OwWallSet(w->edits, x, y, item);
+  } else {
+    if (item == kOwTorch && !OwWallAt(w->edits, x, y) &&
+        !OwTorchSupported(OwWorldTile(w->edits, w->seed, x - 1, y), OwWorldTile(w->edits, w->seed, x + 1, y),
+                          OwWorldTile(w->edits, w->seed, x, y - 1), OwWorldTile(w->edits, w->seed, x, y + 1))) return false;
+    if (item == kOwChest && !OwChestPlace(w->chests, x, y)) return false;
+    Set(w, x, y, item);
+  }
+  OwChestTake(c, item, 1);
+  return true;
+}
+
+// Bottom up, n things. What is missing doesn't hold up the rest.
+static void Build(const OwWork *w, const OwTownSite *town, OwJob *j, OwChest *c, int n) {
+  for (bool done = true; n > 0 && done; n--) {
+    bool blocked = false, any = false;
+    done = false, j->stop = kStopNone;
+    for (int k = 0; k < kSiteMax && !done; k++) {
+      const OwSite *s = &w->plans->site[k];
+      int width = s->plan.w, height = s->plan.h;
+      if (!width || !InTown(town, s->x + width / 2, s->y + height / 2) || !OwSiteLeft(s, w->edits, w->seed, NULL)) continue;
+      if (!any) j->at = s->x + width / 2;
+      any = true;
+      for (int row = height - 1; row >= 0 && !done; row--)
+        for (int col = 0; col < width && !done; col++) done = BuildCell(w, s, row * width + col, j, c, &blocked);
+    }
+    if (done) j->stop = kStopNone;
+    else if (!any) j->stop = kStopSite, j->at = j->chest_x;
+    else if (!j->stop && blocked) j->stop = kStopBlocked;
+  }
+}
+
 static void Tick(const OwWork *w, OwJob *j, uint32_t tick) {
   int i = OwTownOf(w->towns, j->left), phase = tick % 100;
   const OwResident *r = i < 0 ? NULL : &w->towns->site[i].home[j->home];
@@ -221,6 +283,7 @@ static void Tick(const OwWork *w, OwJob *j, uint32_t tick) {
   if (j->stop == kStopChest || (j->stop == kStopNeeds && OwChestCount(c, j->need) >= j->count)) j->stop = kStopNone;  // Someone has seen to it.
   if (j->job == kJobGather && phase == 30) Gather(w, j, c, &who);
   if (j->job == kJobFarm && phase < 60 && phase % 10 == 5) Farm(w, j, c, Pace(&who, 12), tick * kJobTick);
+  if (j->job == kJobBuild && phase < 60) Build(w, &w->towns->site[i], j, c, Pace(&who, 4) * (phase + 1) / 4 - Pace(&who, 4) * phase / 4);
   if (j->job == kJobCraft && phase < 60 && phase % 12 == 0 && phase) Craft(w, &w->towns->site[i], j, c, Pace(&who, 4));
 }
 
@@ -253,14 +316,14 @@ size_t OwJobsPut(uint8_t *p, const OwJobs *jobs) {
   return p - start;
 }
 
-size_t OwJobsGet(OwJobs *jobs, const uint8_t *p, size_t n) {
-  if (n < 5 || p[4] > kJobMax || n < 5 + (size_t)p[4] * kOwJobBytes) return 0;
+size_t OwJobsGet(OwJobs *jobs, const uint8_t *p, size_t n, int bytes) {
+  if (n < 5 || p[4] > kJobMax || n < 5 + (size_t)p[4] * bytes) return 0;
   *jobs = (OwJobs){.tick = Get(p, 4)};
   const uint8_t *q = p + 5;
-  for (int i = 0; i < p[4]; i++, q += kOwJobBytes) {
+  for (int i = 0; i < p[4]; i++, q += bytes) {
     OwJob j = {.left = Get(q, 4), .from = Get(q + 4, 4), .chest_x = Get(q + 8, 4), .chest_y = Get(q + 12, 2), .gen = Get(q + 14, 2),
-               .home = q[16], .who_home = q[17], .job = q[18], .stop = q[19], .linked = q[20],
-               .make = q[21], .need = q[22], .count = Get(q + 23, 2)};
+               .home = q[16], .who_home = q[17], .job = q[18], .stop = q[19], .linked = q[20]};
+    if (bytes >= kOwJobBytes) j.make = q[21], j.need = q[22], j.count = Get(q + 23, 2);
     bool makes = j.job != kJobCraft;
     for (int k = 0; k < kOwRecipeCount; k++) makes |= kOwRecipes[k].out == j.make && OwJobMakes(&kOwRecipes[k]);
     if (!makes || j.home >= kTownHomes || j.who_home >= kTownHomes || !j.job || j.job >= kJobs || j.stop >= kStops || j.linked > 1 ||
