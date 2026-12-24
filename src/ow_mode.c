@@ -470,7 +470,7 @@ void OwBoot(void) {
     for (int p = 0; p < 4; p++)
       g_ow.inv[p] = (OwInv){.item = {54, kOwItemHammer, kOwItemBomb, kOwItemStoneWall, script == 189 ? kOwItemTrowel : 0}, .count = {20, 1, 5, 20, script == 189}};
   }
-  if ((script >= 195 && script <= 198) || script == 241) {  // Ticket 190: a house for a town's banner to know, one without a light and one without a roof. Player one has the banner. 196-198: three good houses.
+  if ((script >= 195 && script <= 198) || script == 241 || script == 243) {  // Ticket 190: a house for a town's banner to know, one without a light and one without a roof. Player one has the banner. 196-198: three good houses.
     static const char *const art[] = {"#######", "#..i..#", "D.....#", "DB...C#", "#######"};
     static const uint8_t mats[] = {kMatPlank, kMatStoneBrick, kMatBrick}, walls[] = {54, kOwItemStoneWall, 147};
     for (int i = -60; i <= 60; i++)
@@ -490,14 +490,14 @@ void OwBoot(void) {
       OwStoreSet(&g_ow.edits, g_ow.spawn_x + 3, g_ow.window_y0 + 15, kMatBanner);
       OwTownAdd(&g_ow.towns, g_ow.spawn_x + 3, g_ow.window_y0 + 15, 0);
       OwFolkWarm(OwFolkGet(&g_ow.folks, OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, 16)).left, kNpcGuide), 0, 60);
-      for (int p = 0; (script == 198 || script == 241) && p < 4; p++) g_ow.inv[p] = (OwInv){.item = {72}, .count = {1}, .equip = kOwItemFlower};
+      for (int p = 0; (script == 198 || script == 241 || script == 243) && p < 4; p++) g_ow.inv[p] = (OwInv){.item = {72}, .count = {1}, .equip = kOwItemFlower};
     }
   }
-  if (script == 240 || script == 241 || script == 242) {  // Ticket 088c: whoever lived in the first house died on the first day.
+  if (script >= 240 && script <= 243) {  // Ticket 088c: whoever lived in the first house died on the first day.
     OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
-    int32_t left = script == 241 ? g_ow.spawn_x + 3 - kTownReach : v.left;
+    int32_t left = script & 1 ? g_ow.spawn_x + 3 - kTownReach : v.left;
     OwFolkGet(&g_ow.folks, left, 0)->died = 1;
-    if (script == 241)
+    if (script & 1)
       g_ow.towns.site[0].home[0] = (OwResident){.from = left, .bed_x = g_ow.spawn_x + 7, .bed_y = g_ow.window_y0 + 15, .door_x = g_ow.spawn_x + 6,
                                                 .floor = g_ow.window_y0 + 16, .gen = 1, .count = kTownHomes, .state = kHomeLived};
     for (int p = 0; p < 4; p++) g_ow.inv[p] = (OwInv){.item = {72, 116}, .count = {1, 3}, .equip = kOwItemFlower};
