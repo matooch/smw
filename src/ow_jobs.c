@@ -35,13 +35,21 @@ bool OwChestPut(OwChest *c, int item, int n) {
 }
 
 const char *OwJobName(int job) {
-  static const char *const names[kJobs] = {"NO JOB", "GATHER", "FARM"};
+  static const char *const names[kJobs] = {"NO JOB", "GATHER", "FARM", "CRAFT", "GUARD"};
   return names[job];
 }
 
 int OwJobLevel(int job) {
-  static const uint8_t levels[kJobs] = {kLevelStranger, kLevelAcquaintance, kLevelFriend};
+  static const uint8_t levels[kJobs] = {kLevelStranger, kLevelAcquaintance, kLevelFriend, kLevelFriend, kLevelClose};
   return levels[job];
+}
+
+bool OwJobMakes(const OwRecipe *r) {
+  for (int k = 0; k < 3; k++) {
+    int kind = OwItem(r->in[k])->kind;
+    if (kind == kKindTool || kind == kKindKey || kind == kKindHelm || kind == kKindVest || kind == kKindAccessory) return false;
+  }
+  return OwRecipeVisible(r->out);
 }
 
 OwJob *OwJobOf(const OwJobs *jobs, int32_t left, int home) {
@@ -61,7 +69,7 @@ static bool InTown(const OwTownSite *s, int x, int y) { return abs(x - s->x) <= 
 static void Link(OwJob *j, const OwChest *c) {
   j->linked = c != NULL;
   if (c) j->chest_x = c->x, j->chest_y = c->y, j->at = c->x;
-  j->stop = c ? kStopNone : kStopChest;
+  j->stop = c || j->job == kJobGuard ? kStopNone : kStopChest;
 }
 
 void OwJobGive(const OwWork *w, int i, int home, int job) {
@@ -76,7 +84,7 @@ void OwJobGive(const OwWork *w, int i, int home, int job) {
   for (int k = 0; !j; k++)  // One each, so there is always a free one.
     if (!w->jobs->job[k].job) j = &w->jobs->job[k];
   if (j->job) {
-    j->job = job, j->stop = kStopNone;
+    j->job = job, j->stop = j->linked || job == kJobGuard ? kStopNone : kStopChest, j->make = 0;
     return;
   }
   *j = (OwJob){.left = left, .from = r->from, .gen = r->gen, .home = home, .who_home = r->home, .job = job, .at = r->door_x};
@@ -105,8 +113,9 @@ void OwJobNextChest(const OwWork *w, int i, OwJob *j) {
 }
 
 void OwJobStopText(char *out, size_t size, const OwJob *j) {
-  static const char *const text[kStops] = {"NOTHING", "NO CHEST", "CHEST FULL", "NO FIELD", "NO SEEDS"};
-  snprintf(out, size, "%s", text[j->stop]);
+  static const char *const text[] = {"NOTHING", "NO CHEST", "CHEST FULL", "NO FIELD", "NO SEEDS"};
+  if (j->stop == kStopNeeds) snprintf(out, size, "NEEDS %d %s", j->count, OwItem(j->need)->name);
+  else snprintf(out, size, "%s", text[j->stop]);
 }
 
 // Hard-working half as much again, lazy a quarter less.
@@ -164,6 +173,34 @@ static void Farm(const OwWork *w, OwJob *j, OwChest *c, int plots, uint32_t cloc
   }
 }
 
+static uint8_t Stations(const OwWork *w, const OwTownSite *s) {
+  uint8_t mask = 0, tile;
+  for (int y = s->y - 24; y <= s->y + 24; y++)
+    for (int x = s->x - kTownReach; x <= s->x + kTownReach; x++)
+      if (OwStoreFind(w->edits, x, y, &tile)) mask |= OwStationOf(tile);
+  return mask;
+}
+
+// n times what they were asked for, each all or not at all.
+static void Craft(const OwWork *w, const OwTownSite *s, OwJob *j, OwChest *c, int n) {
+  uint8_t stations = Stations(w, s);
+  for (bool made = true; n && made; n--) {
+    made = false;
+    j->stop = kStopNone;
+    for (int i = 0; i < kOwRecipeCount && !made; i++) {  // Planks have two recipes.
+      const OwRecipe *r = &kOwRecipes[i];
+      if (r->out != j->make || !OwJobMakes(r)) continue;
+      OwChest next = *c;
+      int need = r->station && !(stations >> r->station & 1) ? OwStationBlock(r->station) : 0, count = 1;
+      for (int k = 0; k < 3 && !need; k++)
+        if (r->in[k] && !OwChestTake(&next, r->in[k], r->in_count[k])) need = r->in[k], count = r->in_count[k];
+      if (need && !j->stop) j->stop = kStopNeeds, j->need = need, j->count = count;
+      else if (!need && !OwChestPut(&next, r->out, r->out_count)) j->stop = kStopFull;
+      else if (!need) *c = next, made = true, j->stop = kStopNone;
+    }
+  }
+}
+
 static void Tick(const OwWork *w, OwJob *j, uint32_t tick) {
   int i = OwTownOf(w->towns, j->left), phase = tick % 100;
   const OwResident *r = i < 0 ? NULL : &w->towns->site[i].home[j->home];
@@ -176,13 +213,15 @@ static void Tick(const OwWork *w, OwJob *j, uint32_t tick) {
   OwPersona who;
   OwWhoLives(w->towns, w->seed, j->left, j->home, 0, 0, &who);
   OwChest *c = OwJobChest(w->chests, j);
+  if (j->job == kJobGuard) return;  // All of it is in OwNpcStep and the way they fight.
   if (!c) {
     j->stop = kStopChest;
     return;
   }
-  if (j->stop == kStopChest) j->stop = kStopNone;
+  if (j->stop == kStopChest || (j->stop == kStopNeeds && OwChestCount(c, j->need) >= j->count)) j->stop = kStopNone;  // Someone has seen to it.
   if (j->job == kJobGather && phase == 30) Gather(w, j, c, &who);
   if (j->job == kJobFarm && phase < 60 && phase % 10 == 5) Farm(w, j, c, Pace(&who, 12), tick * kJobTick);
+  if (j->job == kJobCraft && phase < 60 && phase % 12 == 0 && phase) Craft(w, &w->towns->site[i], j, c, Pace(&who, 4));
 }
 
 void OwJobsStep(const OwWork *w, uint32_t clock) {
@@ -208,6 +247,7 @@ size_t OwJobsPut(uint8_t *p, const OwJobs *jobs) {
     if (!j->job) continue;
     Put(p, j->left, 4), Put(p + 4, j->from, 4), Put(p + 8, j->chest_x, 4), Put(p + 12, j->chest_y, 2), Put(p + 14, j->gen, 2);
     p[16] = j->home, p[17] = j->who_home, p[18] = j->job, p[19] = j->stop, p[20] = j->linked;
+    p[21] = j->make, p[22] = j->need, Put(p + 23, j->count, 2);
     p += kOwJobBytes, ++*count;
   }
   return p - start;
@@ -219,8 +259,11 @@ size_t OwJobsGet(OwJobs *jobs, const uint8_t *p, size_t n) {
   const uint8_t *q = p + 5;
   for (int i = 0; i < p[4]; i++, q += kOwJobBytes) {
     OwJob j = {.left = Get(q, 4), .from = Get(q + 4, 4), .chest_x = Get(q + 8, 4), .chest_y = Get(q + 12, 2), .gen = Get(q + 14, 2),
-               .home = q[16], .who_home = q[17], .job = q[18], .stop = q[19], .linked = q[20]};
-    if (j.home >= kTownHomes || j.who_home >= kTownHomes || !j.job || j.job >= kJobs || j.stop >= kStops || j.linked > 1 ||
+               .home = q[16], .who_home = q[17], .job = q[18], .stop = q[19], .linked = q[20],
+               .make = q[21], .need = q[22], .count = Get(q + 23, 2)};
+    bool makes = j.job != kJobCraft;
+    for (int k = 0; k < kOwRecipeCount; k++) makes |= kOwRecipes[k].out == j.make && OwJobMakes(&kOwRecipes[k]);
+    if (!makes || j.home >= kTownHomes || j.who_home >= kTownHomes || !j.job || j.job >= kJobs || j.stop >= kStops || j.linked > 1 ||
         j.chest_y >= kOwWorldRows || (j.linked && llabs((long long)j.chest_x - j.left) > 2 * kTownReach) || OwJobOf(jobs, j.left, j.home)) return 0;
     j.at = j.linked ? j.chest_x : j.left + kTownReach;
     jobs->job[i] = j;

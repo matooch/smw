@@ -23,6 +23,8 @@ enum { kJump = 1, kUp = 0x10, kDown = 0x20, kLeft = 0x40, kRight = 0x80, kSpin =
 static const char *const kPlays[17] = {
   // 223: the gatherer and the farmer get their jobs, the banner is read, the chest looked at. SMW_OW_CLOCK_JUMP passes the days.
   [0] = "w15 v0 t t t c1 w5 x v1 t t t c2 w5 x g2 p3,-1 w20 x L w60 L g-9 p-10,-1 w20 x v1 w20 t w10 x L",
+  // 224: a crafter who makes planks, and a guard: later the night, for SMW_OW_CONSOLE="1700:spawn goomba".
+  [1] = "w15 v0 t t t c3 w5 c4 w5 x v1 t t t c4 w5 x L g8 w60 L w60 L w60 L",
 };
 
 void OwWorkBoot(int script) {
@@ -44,6 +46,7 @@ void OwWorkBoot(int script) {
   OwChestPlace(&g_ow.chests.table, x0 - 10, floor - 1);
   OwChest *c = &g_ow.chests.table.entries[g_ow.chests.table.used - 1];
   c->item[0] = 110, c->count[0] = 5;
+  if (script > 223) c->item[1] = 23, c->count[1] = 9;
   for (int i = 0; i < 12; i++) {  // Four ripe, four dry, four bare.
     int x = x0 - 24 + i;
     OwStoreSet(&g_ow.edits, x, floor, kMatDirt);
@@ -53,7 +56,6 @@ void OwWorkBoot(int script) {
   g_ow.clock = IntMax(g_ow.clock, kOwDayFrames / 100 * 3);
   if (getenv("SMW_OW_CLOCK")) g_ow.clock = atoi(getenv("SMW_OW_CLOCK"));
   g_ow.jobs.tick = g_ow.clock / kJobTick;
-  (void)script;
 }
 
 static void LogTown(int me) {

@@ -32,6 +32,13 @@ static int Workday(const OwNpc *a, int phase, int bed, int work, int min, int ma
   return to < min ? min : to > max ? max : to;
 }
 
+// Out from dusk to dawn: to one end of their walk, home, and to the other. In between a guard sleeps.
+enum { kGuardUp = 50, kGuardDown = 4 };
+static int Patrol(const OwNpc *a, int phase, int min, int max) {
+  if ((phase >= kGuardDown && phase < kGuardUp) || !(phase & 1)) return a->door;
+  return phase & 2 ? max : min;
+}
+
 // A record says where they really are: off their walk, hurt or gone.
 static void Overlay(OwNpc *a, const OwFolk *f, uint32_t clock) {
   if (f->died) {
@@ -108,16 +115,18 @@ void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed
     // Cave traders patrol the first hut continuously, including midnight.
     int from = cave ? a->door + (phase & 1 ? 80 : 0) : Destination(a, &p, phase, bed, centre, min, max);
     int to = cave ? a->door + (phase & 1 ? 0 : 80) : Destination(a, &p, phase + 1, bed, centre, min, max);
-    if (job) from = Workday(a, phase, bed, (job->at - v.left) * 16, min, max), to = Workday(a, phase + 1, bed, (job->at - v.left) * 16, min, max);
+    bool guard = job && job->job == kJobGuard, inside = guard ? phase >= kGuardDown && phase < kGuardUp - 1 : !cave && phase >= bed - 1;
+    if (guard) p.fights = a->persona.fights = 1, from = Patrol(a, phase, min, max), to = Patrol(a, phase + 1, min, max);
+    else if (job) from = Workday(a, phase, bed, (job->at - v.left) * 16, min, max), to = Workday(a, phase + 1, bed, (job->at - v.left) * 16, min, max);
     a->facing_left = to < from;
     if (travel < abs(to - from)) {
       a->x = from + (a->facing_left ? -travel : travel);
-      a->state = !cave && phase == bed - 1 ? kNpcGoHome : kNpcWalk;
+      a->state = !cave && !guard && phase == bed - 1 ? kNpcGoHome : kNpcWalk;
     } else {
       a->x = to;
-      a->state = !cave && phase >= bed - 1 ? kNpcInside : kNpcIdle;
+      a->state = inside ? kNpcInside : kNpcIdle;
     }
-    if (job && !job->stop && a->state == kNpcIdle && phase && phase < bed - 1 && phase % 4 < 2) {  // The work itself is in OwJobsStep.
+    if (job && !guard && !job->stop && a->state == kNpcIdle && phase && phase < bed - 1 && phase % 4 < 2) {  // The work itself is in OwJobsStep.
       a->state = clock % 48 < 24 ? kNpcRaise : clock % 48 < 32 ? kNpcStrike : kNpcIdle;
       a->facing_left = (job->at - v.left) * 16 < a->x;
     }

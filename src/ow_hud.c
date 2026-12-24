@@ -715,20 +715,45 @@ static void BannerBox(const Canvas *c, int player, OwHudRect b) {
   }
 }
 
+// What a crafter makes: the second page of the box below.
+static void MakeBox(const Canvas *c, int player, OwHudRect b, const char **action) {
+  const OwWellMenu *m = &g_ow.well_menu[player];
+  const OwJob *j = OwJobOf(&g_ow.jobs, m->origin, m->origin_y);
+  bool small = b.w == 128;
+  int rows = small ? 3 : 8, count = 0, n = 0;
+  while (OwJobRecipe(count)) count++;
+  int first = OwPeopleStart(m->cursor, rows);
+  char text[64] = "";
+  Text(c, b.x + 23, b.y + 7, "WHAT TO MAKE", Gold);
+  for (int i = first; i < first + rows && i < count; i++) {
+    const OwRecipe *r = OwJobRecipe(i);
+    PeopleRow(c, player, OwPeopleRow(b, 0, i - first, true), 1 + i, i == m->cursor, r->out, OwItem(r->out)->name, j && j->job == kJobCraft && j->make == r->out ? "NOW" : NULL);
+  }
+  const OwRecipe *r = OwJobRecipe(m->cursor);
+  for (int k = 0; r && k < 3 && r->in[k]; k++) n += snprintf(text + n, sizeof(text) - n, "%s%d %s", k ? ", " : "", r->in_count[k], OwItem(r->in[k])->name);
+  if (small) snprintf(text, sizeof(text), "%d/%d", m->cursor + 1, count);
+  Text(c, b.x + 6, b.y + (small ? 78 : 171), text, Mint);
+  *action = "CHOOSE";
+}
+
 static void JobBox(const Canvas *c, int player, OwHudRect b, const char **action) {
-  static const char *const does[] = {"TAKES LIFE AS IT COMES", "BRINGS WOOD, STONE AND MORE EACH DAY", "TENDS EVERY PLOT NEAR THE CHEST"};
-  static const char *const friend[] = {"", "MET", "FRIEND", "CLOSE FRIEND", "BEST FRIEND"};
+  static const char *const does[] = {"TAKES LIFE AS IT COMES", "BRINGS WOOD, STONE AND MORE EACH DAY", "TENDS EVERY PLOT NEAR THE CHEST", "MAKES ONE THING FROM THE CHEST", "WALKS THE TOWN AT NIGHT AND FIGHTS"};
+  static const char *const friend[] = {"", "MET", "FRIEND", "CLOSE FRIEND", "BEST FRIEND", "TOO TIMID"};
   const OwWellMenu *m = &g_ow.well_menu[player];
   const OwJob *j = OwJobOf(&g_ow.jobs, m->origin, m->origin_y);
   bool small = b.w == 128;
   int rows = small ? 3 : 8, first = OwPeopleStart(m->cursor, rows), needs;
   char text[48];
   if (m->origin_y >= g_ow.town.count) return;
+  if (m->target) {
+    MakeBox(c, player, b, action);
+    return;
+  }
   snprintf(text, sizeof(text), "WORK FOR %s", kNpcNames[g_ow.town.actors[m->origin_y].who % 32]);
   Text(c, b.x + 23, b.y + 7, text, Gold);
   for (int i = first; i < first + rows && i < kJobRows; i++) {
     int job = OwJobRow(player, i, &needs);
-    const char *value = needs ? friend[needs] : job >= 0 && job == (j ? j->job : 0) ? "NOW" : NULL;
+    const char *value = needs ? friend[needs] : job >= 0 && job == (j ? j->job : 0) ? j && job == kJobCraft ? OwItem(j->make)->name : "NOW" : NULL;
     if (job < 0 && j && j->linked) snprintf(text, sizeof(text), "%d %s", abs(j->chest_x - m->origin - kTownReach), j->chest_x < m->origin + kTownReach ? "WEST" : "EAST"), value = text;
     if (job < 0 && !value) value = j ? "NONE" : NULL;
     OwHudRect r = OwPeopleRow(b, 0, i - first, true);
@@ -740,7 +765,7 @@ static void JobBox(const Canvas *c, int player, OwHudRect b, const char **action
   if (small && !needs) *action = job < 0 ? "NEXT" : "CHOOSE";
   int y = b.y + (small ? 78 : 171);
   if (j && j->stop) OwJobStopText(text, sizeof(text), j);
-  else snprintf(text, sizeof(text), "%s", needs ? "THEY DON'T KNOW YOU WELL ENOUGH" : job < 0 ? "WHERE THEIR THINGS COME AND GO" : does[job]);
+  else snprintf(text, sizeof(text), "%s", needs == kTooTimid ? "THEY WOULD ONLY RUN AWAY" : needs ? "THEY DON'T KNOW YOU WELL ENOUGH" : job < 0 ? "WHERE THEIR THINGS COME AND GO" : does[job]);
   if (small && !(j && j->stop)) snprintf(text, sizeof(text), "%d/%d", m->cursor + 1, kJobRows);
   Text(c, b.x + 6, y, text, j && j->stop ? Rose : Mint);
 }

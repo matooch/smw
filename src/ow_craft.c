@@ -13,16 +13,22 @@ const char *OwStationName(uint8_t station) {
   return OwItem(kStationBlocks[station])->name;
 }
 
+uint8_t OwStationBlock(uint8_t station) { return kStationBlocks[station]; }
+
+uint8_t OwStationOf(uint8_t tile) {
+  if (tile == kMatVillageBench) tile = kMatBench;
+  for (unsigned i = 1; i < sizeof(kStationBlocks); i++)
+    if (tile == kStationBlocks[i]) return 1u << i;
+  return 0;
+}
+
 uint8_t OwStationsNear(int x, int y, uint8_t (*tile)(int, int)) {
   enum { radius = 6 };
   uint8_t mask = 0;
   for (int dy = -radius; dy <= radius; dy++)
     for (int dx = -radius; dx <= radius; dx++) {
       if (dx * dx + dy * dy > radius * radius) continue;
-      uint8_t id = tile(x + dx, y + dy);
-      if (id == kMatVillageBench) id = kMatBench;
-      for (unsigned i = 1; i < sizeof(kStationBlocks); i++)
-        if (id == kStationBlocks[i]) mask |= 1u << i;
+      mask |= OwStationOf(tile(x + dx, y + dy));
     }
   return mask;
 }

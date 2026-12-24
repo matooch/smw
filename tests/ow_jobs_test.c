@@ -1,7 +1,9 @@
 #include "test.h"
+#include <stdlib.h>
 #include <string.h>
 #include "ow_items.h"
 #include "ow_jobs.h"
+#include "ow_npc.h"
 #include "ow_rng.h"
 
 enum { seed = 1234, kDay = kOwDayFrames };
@@ -191,6 +193,84 @@ static void TestStops(void) {
 	CHECK(!j->stop && OwChestCount(c, 112) == 3 && p->seed == 112 && (p->flags & kWet));  // Four, and one of them is back in the ground.
 }
 
+static OwJob *Make(OwWork *k, int home, int item) {
+	OwJobGive(k, 0, home, kJobCraft);
+	OwJob *j = OwJobOf(k->jobs, X - kTownReach, home);
+	j->make = item;
+	return j;
+}
+
+static void TestCraft(void) {
+	Settle(&a);
+	OwStoreSet(&a.edits, X + 25, Y - 1, kOwAir);
+	OwWork k = Work(&a);
+	OwChest *c = Chest(&a, X - 10);
+	char text[32];
+	Fill(c, 23, 3);
+	OwJob *j = Make(&k, 0, 52);  // Planks from wood, or from stalks.
+	Fill(c, 59, 2);
+	Run(&a, 0, kDay, 360);
+	OwJobStopText(text, sizeof(text), j);
+	CHECK(OwChestCount(c, 52) == 3 * 4 + 2 * 2 && !OwChestCount(c, 23) && !OwChestCount(c, 59) && !strcmp(text, "NEEDS 1 WOOD"));
+	// A door takes a bench in the town and six planks. The lazy and the plain one want the last of them.
+	OwJob *other = Make(&k, 2, 55);
+	j = Make(&k, 0, 55);
+	Run(&a, kDay, 2 * kDay, 360);
+	OwJobStopText(text, sizeof(text), j);
+	CHECK(OwChestCount(c, 52) == 16 && !strcmp(text, "NEEDS 1 BENCH"));
+	OwStoreSet(&a.edits, X + 25, Y - 1, kMatBench);
+	Run(&a, 2 * kDay, 3 * kDay, 360);
+	OwJobStopText(text, sizeof(text), j);
+	CHECK(OwChestCount(c, 52) == 4 && OwChestCount(c, 55) == 2 && !strcmp(text, "NEEDS 6 PLANK") && other->stop == kStopNeeds);
+	// It is told no longer once someone brings the rest, and four a visit is what the plain one does, four times a day.
+	Fill(c, 52, 98);
+	Run(&a, 3 * kDay, 3 * kDay + 360, 360);
+	CHECK(!j->stop);
+	OwJobGive(&k, 0, 2, kJobNone);
+	Run(&a, 3 * kDay + 360, 3 * kDay + 13 * 360, 360);
+	CHECK(OwChestCount(c, 55) == 6 && OwChestCount(c, 52) == 102 - 24);
+	// No room for what comes out: nothing goes in.
+	*c = (OwChest){.x = X - 10, .y = Y - 1};
+	for (int i = 0; i < kChestSlots; i++) c->item[i] = 52, c->count[i] = 99;
+	OwChest was = *c;
+	Run(&a, 4 * kDay, 5 * kDay, 360);
+	CHECK(!memcmp(&was, c, sizeof(was)) && j->stop == kStopFull);
+	// Nothing that is asked for uses up a tool, armor or a key.
+	for (int i = 0; i < kOwRecipeCount; i++)
+		for (int n = 0; n < 3 && OwJobMakes(&kOwRecipes[i]); n++) {
+			int kind = OwItem(kOwRecipes[i].in[n])->kind;
+			CHECK(kind == kKindNone || kind == kKindBlock || kind == kKindMaterial || kind == kKindPowerUp);
+		}
+}
+
+// Workers keep to the pace of a walk, and a guard is about from dusk to dawn and at home by day.
+static void TestWalk(void) {
+	static OwTown seen;
+	Settle(&a);
+	OwWork k = Work(&a);
+	Chest(&a, X - 10);
+	for (int h = 0; h < 2; h++) OwTownWalk(&a.edits, seed, &a.towns.site[0].home[h]);
+	OwJobGive(&k, 0, 0, kJobGuard), OwJobGive(&k, 0, 1, kJobGather);
+	CHECK(!OwJobOf(&a.jobs, X - kTownReach, 0)->stop);
+	int was[2] = {-1, -1}, low = 1 << 20, high = 0, work = 1 << 20;
+	for (uint32_t c = 0; c < 2 * kDay; c++) {
+		OwNpcStep(&seen, &a.folks, &a.towns, seed, X - 100, Y - 16, X, c, &a.jobs);
+		const OwNpc *g = &seen.actors[0];
+		int phase = c % kDay / 360;
+		CHECK(seen.left == X - kTownReach && g->persona.fights);
+		if (phase >= 5 && phase < 49) CHECK(g->state == kNpcInside);
+		if (phase >= 50 || phase < 4) CHECK(g->state != kNpcInside);
+		for (int i = 0; i < 2 && was[i] >= 0; i++) CHECK(abs(seen.actors[i].x - was[i]) <= 1);
+		for (int i = 0; i < 2; i++) was[i] = seen.actors[i].x;
+		low = g->x < low ? g->x : low, high = g->x > high ? g->x : high;
+		work = seen.actors[1].x < work ? seen.actors[1].x : work;
+		if (g_fail) return;
+	}
+	CHECK(low == (kTownReach - 10) * 16 && high == (kTownReach + 10) * 16);
+	if (g_fail) printf("%d %d %d\n", low, high, work);
+	CHECK(work == (kTownReach - 4) * 16);
+}
+
 static bool Plains(int x) {
 	Y = OwSurface2(seed, x);
 	for (int i = x - 60; i <= x + 60; i++)
@@ -205,6 +285,8 @@ int main(void) {
 	TestChest();
 	TestTime();
 	TestStops();
+	TestCraft();
+	TestWalk();
 	OwStoreFree(&a.edits), OwStoreFree(&b.edits);
 	if (g_fail) { printf("%d failed\n", g_fail); return 1; }
 	puts("ok");

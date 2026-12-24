@@ -39,6 +39,11 @@ static OwRaid *RaidOn(void) {
   OwRaid *r = phase < kRaidDusk ? NULL : OwRaidFind(&g_ow.raids, g_ow.town.left, g_ow.clock / kOwDayFrames + 1);
   return r && r->survivors ? r : NULL;
 }
+static bool OnGuard(const OwNpc *a) {
+  const OwJob *j = OwJobOf(&g_ow.jobs, g_ow.town.left, a->home);
+  return j && j->job == kJobGuard;
+}
+
 static bool Out(const OwNpc *a) { return a->state != kNpcGone && a->state != kNpcInside; }
 
 // Window pixels: a villager's left edge and the floor under them.
@@ -211,7 +216,7 @@ void OwFolkStep(void) {
     if (close > (raid ? width + 16 : 640)) continue;
     observed = true;
     OwPersona who = a->persona;
-    bool fighter = who.fights;
+    bool fighter = who.fights, guard = a->state != kNpcInside && OnGuard(a);
     if (raid) {
       const OwFolk *resident = OwFolkFind(&g_ow.folks, town->left, i);
       fighter = OwFolkJoins(&who, level, a->hp, resident && resident->mode == kFolkFlee);
@@ -234,7 +239,7 @@ void OwFolkStep(void) {
       if (d < 12 && y + 16 > floor - 26 && !(raid && a->state == kNpcScared)) Hurt(a, def->damage * Frail(), -1);
       if (Strikes(a, dx)) OwEnemyVillagerHit(k, OwFolkDamage(&who));
       if (raid && (!fighter || (ally >= 0 && abs(a->x + dx - ally) > 80))) continue;
-      if (d <= (fighter && g_ow.raider[k].member ? 160 : 72) && d < near) foe = kFoeEnemy, near = d, goal = a->x + dx;
+      if (d <= ((fighter && g_ow.raider[k].member) || guard ? 160 : 72) && d < near) foe = kFoeEnemy, near = d, goal = a->x + dx;
     }
     for (int p = 0; p < Slots() && !foe; p++) {
       int d = PlayerNear(p, a, 48);
@@ -301,7 +306,7 @@ void OwFolkTalk(int slot, const OwNpc *a, bool give) {
   }
   OwTalkMood mood = {.who = a->persona, .level = OwFolkLevel(player, a), .ending = g_ow.story.bowser_beaten,
                      .newcomer = a->graves && !OwFolkPoints(&g_ow.folks, left, a->home, player)};
-  bool asleep = OwIsNight(clock) && !OwHasTrait(&mood.who, kTraitNightOwl);
+  bool asleep = OwIsNight(clock) && !OwHasTrait(&mood.who, kTraitNightOwl) && !OnGuard(a);
   OwFolk *f = asleep ? NULL : OwFolkGet(&g_ow.folks, left, a->home);
   if (give && !asleep && OwInvSelectedItem(&g_ow.inv[slot])) {
     *talk = (OwTalk){a->id, Give(f, &mood.who, player, &g_ow.inv[slot]), 0};
