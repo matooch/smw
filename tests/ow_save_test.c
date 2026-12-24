@@ -111,6 +111,12 @@ int main(void) {
 	OwYoshis yoshis = {.rec = {a.yoshis.rec[0], a.yoshis.rec[2], a.yoshis.rec[3]}, .last_id = 9};
 	a.yoshis.rec[2].emote = 3, a.yoshis.rec[2].stepped = 77;  // The moment is not saved.
 	CHECK(OwTownAdd(&a.towns, -3000, 120, 2) && OwTownAdd(&a.towns, 900, 140, 0));
+	// Ticket 190: someone who came, a friend who is asked to, and in their old house someone new nobody died for.
+	a.towns.site[0].day = 3, a.towns.site[0].arrivals = 7, a.towns.site[0].level = 2;
+	a.towns.site[0].home[1] = (OwResident){.from = -3048, .bed_x = -3010, .bed_y = 119, .door_x = -3012, .floor = 120, .gen = 7, .state = kHomeLived, .home = 1, .count = 5, .bad = 2, .west = -5, .east = 3};
+	a.towns.site[0].home[3] = (OwResident){.from = v.left, .gen = 1, .state = kHomeAsked, .home = 2, .count = 3};
+	OwTowns towns = a.towns;
+	a.towns.site[0].news = kTownCame, a.towns.site[0].news_who = 5;  // News is not saved.
 	a.light_day[1] = 1, a.light_day[3] = 0x12345678;
 	// Whatever can be placed must come back: one refused tile loses the whole world.
 	for (int id = 1; id <= kOwItemIdMax; id++) {
@@ -135,7 +141,7 @@ int main(void) {
 		}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 36);
+	CHECK(buf[5] == 37);
 	CHECK(n == kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
@@ -156,7 +162,7 @@ int main(void) {
 	for (int p = 0; p < 4; p++) CHECK(b.player[p].keys == 0x55);
 	CHECK(!memcmp(&a.satchels, &b.satchels, sizeof(a.satchels)));
 	CHECK(!memcmp(&wells, &b.wells, sizeof(wells)));
-	CHECK(!memcmp(&a.towns, &b.towns, sizeof(a.towns)));
+	CHECK(!memcmp(&towns, &b.towns, sizeof(towns)));
 	CHECK(!memcmp(&a.farm, &b.farm, sizeof(a.farm)));
 	CHECK(!memcmp(&a.raids, &b.raids, sizeof(a.raids)));
 	CHECK(!memcmp(&a.claims, &b.claims, sizeof(a.claims)));
@@ -200,26 +206,40 @@ int main(void) {
 		if (!bad) OwSaveFree(&b);
 	}
 	// Too many towns, a founder there can't be, a row outside the world and two claims that overlap are refused.
-	for (int bad = 0; bad < 4; bad++) {
+	for (int bad = 0; bad < 10; bad++) {
 		memcpy(again, buf, n);
 		uint8_t *t = again + n - tail - kOwTownBytes;
 		if (!bad) t[0] = kTownMax + 1;
 		else if (bad == 1) t[1 + 8] = 4;
 		else if (bad == 2) t[1 + 6] = 1;
-		else memcpy(t + 1 + 9, t + 1, 4);
+		else if (bad == 3) memcpy(t + 1 + kOwSiteBytes, t + 1, 4);
+		else if (bad == 4) t[1 + 15] = 4;  // A level, a state, a home, a bed far away and a walk through walls that can't be.
+		else if (bad == 5) t[1 + 16 + kOwHomeBytes + 18] = 3;
+		else if (bad == 6) t[1 + 16 + kOwHomeBytes + 19] = 5;
+		else if (bad == 7) t[1 + 16 + kOwHomeBytes + 6] ^= 1;
+		else if (bad == 8) t[1 + 16 + kOwHomeBytes + 23] = 6;
+		else t[1 + 16 + kOwHomeBytes + 12] = 0, t[1 + 16 + kOwHomeBytes + 13] = 9;
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}
 	// v35 has no towns, and no walls, so no regions below the world.
+	// v36 has the towns without their people.
 	for (int version = 36; version >= 35; version--) {
+		if (version == 36) {
+			uint8_t *t = buf + n - tail - kOwTownBytes;
+			for (int i = 0; i < kTownMax; i++) memmove(t + 1 + 9 * i, t + 1 + kOwSiteBytes * i, 9);
+			memmove(t + 1 + 9 * kTownMax, buf + n - tail, tail);
+			n -= (kOwSiteBytes - 9) * kTownMax;
+		}
 		if (version == 35) {
-			memmove(buf + n - tail - kOwTownBytes, buf + n - tail, tail);
-			n -= kOwTownBytes;
+			memmove(buf + n - tail - (1 + 9 * kTownMax), buf + n - tail, tail);
+			n -= 1 + 9 * kTownMax;
 		}
 		memcpy(again, buf, n);
 		again[5] = version;
 		SetChecksum(again, n);
 		CHECK(!OwSaveParse(again, n, 1234, &b) && b.pipe_x == a.pipe_x && b.towns.count == (version == 36 ? 2 : 0));
+		if (version == 36) CHECK(b.towns.site[1].x == 900 && b.towns.site[0].founder == 2 && b.towns.site[0].level == 1 && !b.towns.site[0].home[1].state && b.towns.site[0].day == 30000 / kOwDayFrames);
 		OwSaveFree(&b);
 		again[n - 8] = 3;
 		SetChecksum(again, n);

@@ -312,7 +312,7 @@ static void Time(const char *when) {
 }
 
 static void Raid(void) {
-  if (!OwVillageAt(g_ow.seed, Column()).count) {
+  if (!OwSettlementAt(&g_ow.towns, g_ow.seed, Column()).count) {
     Say("GO TO A VILLAGE FIRST: TP VILLAGE");
     return;
   }

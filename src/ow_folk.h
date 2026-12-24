@@ -23,7 +23,7 @@ typedef struct OwPersona {
   int8_t place;             // Favorite spot, pixels from the middle of their house.
 } OwPersona;
 
-// gen: how many who lived in this house have died.
+// gen: how many who lived in this house have died or moved away.
 OwPersona OwPersonaOf(uint64_t seed, int32_t left, int home, int count, int gen);
 bool OwHasTrait(const OwPersona *p, int trait);
 static inline int OwFolkMaxHp(const OwPersona *p) { return 8 + 2 * p->skill; }
@@ -51,7 +51,8 @@ typedef struct OwFolk {
   int16_t x, goal;              // Pixels from the village's left. goal, near, foe: the nearest threat seen since the last step.
   uint16_t near, heat;          // heat: frames the alarm lasts without seeing a threat.
   uint32_t stepped;
-  uint8_t foe, moved, pad[2];
+  uint8_t foe, moved;
+  uint8_t away, pad;            // away: how many of gen moved to a town instead of dying. Saved, up to 15.
 } OwFolk;
 
 typedef struct OwStanding {     // How a village sees each player.
@@ -84,8 +85,8 @@ void OwFolkWarm(OwFolk *a, int player, int points);  // Negative cools.
 const OwFolk *OwFolkBest(const OwFolks *f, unsigned players, int *level);
 bool OwFolkFirst(OwFolk *a, int player, uint8_t did, uint32_t clock);  // True once a day.
 
-// One frame. plan_x, inside: where their day has them. width: the village, in pixels.
-void OwFolkMove(OwFolk *a, const OwPersona *p, int plan_x, bool inside, int door, int width, uint32_t clock);
+// One frame. plan_x, inside: where their day has them. min, max: how far they can go, in pixels.
+void OwFolkMove(OwFolk *a, const OwPersona *p, int plan_x, bool inside, int door, int min, int max, uint32_t clock);
 void OwFolkThankDefender(OwFolk *a, int player);
 // Level of the closest present friend, or stranger if none. Retreat until healed.
 bool OwFolkJoins(const OwPersona *p, int level, int hp, bool fleeing);

@@ -13,9 +13,10 @@ static void Run(void) {
   int x0 = v.left - 100, y0 = v.floor - 16;
   OwTown town, other;
   static OwFolks folks;
+  static const OwTowns none;
   int seen = 0, prev[5] = {0};
   for (int tick = 0; tick <= kOwDayFrames; tick++) {
-    OwNpcStep(&town, &folks, seed, x0, y0, tick);
+    OwNpcStep(&town, &folks, &none, seed, x0, y0, 0, tick);
     CHECK(town.count >= 2 && town.count <= 5 && town.count <= v.count);
     CHECK(town.left == v.left && town.floor == v.floor);
     for (int i = 0; i < town.count; i++) {
@@ -39,16 +40,16 @@ static void Run(void) {
     CHECK(!OwNpcTalkTarget(&town, x0, y0, x - 17, 256));
     if (tick % 301 == 0) {
       // Reconstruct from either extremity of the village, with no prior state.
-      OwNpcStep(&other, &folks, seed, v.right, y0, tick);
+      OwNpcStep(&other, &folks, &none, seed, v.right, y0, 0, tick);
       CHECK(!memcmp(&town, &other, sizeof town));
-      OwNpcStep(&other, &folks, seed, v.left - kOwWindowW + 1, y0, tick);
+      OwNpcStep(&other, &folks, &none, seed, v.left - kOwWindowW + 1, y0, 0, tick);
       CHECK(!memcmp(&town, &other, sizeof town));
     }
   }
   CHECK(seen == 15);
-  OwNpcStep(&town, &folks, seed, v.right + 1, y0, 0);
+  OwNpcStep(&town, &folks, &none, seed, v.right + 1, y0, 0, 0);
   CHECK(!town.count);
-  OwNpcStep(&town, &folks, seed, x0, v.floor + 1, 0);
+  OwNpcStep(&town, &folks, &none, seed, x0, v.floor + 1, 0, 0);
   CHECK(!town.count);
 }
 

@@ -2,6 +2,7 @@
 #define OW_NPC_H
 #include <stdint.h>
 #include "ow_folk.h"
+#include "ow_town.h"
 
 // Reserved conversation id for the shared cavern stock (saved in OwTalk).
 #define kOwCaveTrader UINT32_MAX
@@ -15,6 +16,8 @@ typedef struct {
   int16_t x, door;   // Left pixel relative to village left.
   uint8_t home, role, state, facing_left;
   uint8_t graves, emote, hp, hp_max;
+  int32_t floor;     // World row. In a town each has their own.
+  OwPersona persona;
 } OwNpc;
 
 typedef struct {
@@ -24,7 +27,8 @@ typedef struct {
 } OwTown;
 
 // Where everyone is. Steps the villagers who are off their daily walk, once a frame.
-void OwNpcStep(OwTown *town, OwFolks *folks, uint64_t seed, int x0, int y0, uint32_t clock);
+// near: the column of a player, to choose between a village and a town of players that are both in the window.
+void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed, int x0, int y0, int near, uint32_t clock);
 const OwNpc *OwTownFind(const OwTown *town, uint32_t id);  // NULL when they are not here, or dead.
 // Dialogue hook. Player centre and feet in pixels relative to the window.
 const OwNpc *OwNpcTalkTarget(const OwTown *town, int x0, int y0, int x, int feet);

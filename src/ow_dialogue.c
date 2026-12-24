@@ -125,6 +125,9 @@ static const char *const kLines[kOwLineEnd] = {
   "I'm naming a price list\nafter you. Prices are up.",
   "World's saved.\nNap's back on, then.",
   [kOwCastleLine] = "The gate is open! Bowser\nis awake, and very grumpy.",
+  [kOwHouseLine] = "Home needs {gift}.\nOr I'll have to leave.",
+  [kOwInviteLine] = "I'd move to {town}.\nShall I pack?",
+  [kOwComingLine] = "I'll come some morning.\nHave a house ready!",
   [kOwEggLine] = "A cave hides a spotted egg.\n{n} {way}, {deep}.",
 };
 
@@ -222,7 +225,7 @@ void OwTalkAdvance(OwTalk *talk, int role, int fort) {
   else if (line == kOwTradeLine) next = kOwBuy;  // Keep the trader id and the conversation freeze.
   else if (line == kOwUpgradeLine) next = kOwUpgrade;
   else if (line == kOwFortLine) next = talk->cursor ? kOwHintLine + talk->cursor - 1 : 0;
-  else if (talk->cursor && !OwShopOpen(line)) next = kOwGiftLine + talk->cursor - 1;
+  else if (talk->cursor && !OwShopOpen(line) && line != kOwHouseLine) next = kOwGiftLine + talk->cursor - 1;
   else if (line < kOwNightLine || (line >= kOwTraitLine && line < kOwLovedLine) || (line >= kOwLikesLine && line <= kOwLostLine) || line >= kOwCommonLine)
     next = role == kNpcTrader ? kOwTradeLine : role == kNpcSmith ? kOwUpgradeLine : role == kNpcInnkeeper ? kOwLiveLine : fort ? kOwFortLine : kOwGateLine;
   *talk = next ? (OwTalk){talk->npc, next, next == kOwFortLine ? fort : 0} : (OwTalk){0};

@@ -112,13 +112,15 @@ static void Hostile(void) {
   CHECK(OwFolkFriend(kSeed, 100, 0, 1) == -1);
 }
 
+static const OwTowns none;
+
 static void Death(void) {
   memset(&f, 0, sizeof(f));
   OwVillage v = OwVillageAt(kSeed, OwNearestVillageStart(kSeed, 0));
   int x0 = v.left - 100, y0 = v.floor - 16;
   OwTown t, before;
   uint32_t clock = 5 * kDay - 100;
-  OwNpcStep(&before, &f, kSeed, x0, y0, clock);
+  OwNpcStep(&before, &f, &none, kSeed, x0, y0, 0, clock);
   OwPersona p = OwPersonaOf(kSeed, v.left, 1, before.count, 0);
   OwFolk *a = OwFolkGet(&f, v.left, 1);
   OwFolkWarm(a, 0, 60);
@@ -131,11 +133,11 @@ static void Death(void) {
   CHECK(hits == (OwFolkMaxHp(&p) - 1) / 3);
   uint32_t died = clock;
   for (int day = 0; day < 5; day++) {  // The house stands empty for five days, whether or not anyone looks.
-    OwNpcStep(&t, &f, kSeed, x0, y0, (died / kDay + day) * kDay + (day ? 0 : died % kDay));
+    OwNpcStep(&t, &f, &none, kSeed, x0, y0, 0, (died / kDay + day) * kDay + (day ? 0 : died % kDay));
     CHECK(t.actors[1].state == kNpcGone && t.actors[1].graves == 1 && t.actors[1].who == before.actors[1].who);
     CHECK(!OwTownFind(&t, before.actors[1].id) && OwTownFind(&t, before.actors[0].id));
   }
-  OwNpcStep(&t, &f, kSeed, x0, y0, (died / kDay + 5) * kDay);
+  OwNpcStep(&t, &f, &none, kSeed, x0, y0, 0, (died / kDay + 5) * kDay);
   const OwNpc *n = &t.actors[1];
   CHECK(n->state != kNpcGone && n->graves == 1 && n->id != before.actors[1].id && n->role == before.actors[1].role && n->hp == n->hp_max);
   CHECK(!OwFolkPoints(&f, v.left, 1, 0) && OwFolkFind(&f, v.left, 1)->gen == 1);
@@ -153,19 +155,19 @@ static void Moves(void) {
     OwFolk *a = OwFolkGet(&f, 100, 0);
     a->points[0] = 1;
     uint32_t c = 1000;
-    OwFolkMove(a, who[i], 200, false, 0, 640, c);
+    OwFolkMove(a, who[i], 200, false, 0, 0, 640, c);
     OwFolkAlarm(a, kFoeEnemy, 260, 60);
     OwFolkAlarm(a, kFoeEnemy, 100, 100);  // The nearest counts.
-    OwFolkMove(a, who[i], 200, false, 0, 640, ++c);
+    OwFolkMove(a, who[i], 200, false, 0, 0, 640, ++c);
     OwFolk once = *a;
-    OwFolkMove(a, who[i], 200, false, 0, 640, c);  // A second zone in the same frame changes nothing.
+    OwFolkMove(a, who[i], 200, false, 0, 0, 640, c);  // A second zone in the same frame changes nothing.
     CHECK(!memcmp(&once, a, sizeof(once)));
     CHECK(a->mode == mode[i] && a->emote == (i ? kEmoteFear : kEmoteAnger));
     int struck = 0, home = 0;
     for (int n = 0; n < 200; n++) {
       int near = a->x > 260 ? a->x - 260 : 260 - a->x;
       if (near <= 72) OwFolkAlarm(a, kFoeEnemy, 260, near);
-      OwFolkMove(a, who[i], 200, false, 0, 640, ++c);
+      OwFolkMove(a, who[i], 200, false, 0, 0, 640, ++c);
       CHECK(a->x >= 0 && a->x <= 640);
       struck += a->swing == kFolkStrike, home |= a->x == 0;
     }
@@ -176,21 +178,21 @@ static void Moves(void) {
     if (!i) {
       a->wound = 10, a->hurt = c - 20;
       OwFolkAlarm(a, kFoeEnemy, 260, 10);
-      OwFolkMove(a, who[i], 200, false, 0, 640, ++c);
+      OwFolkMove(a, who[i], 200, false, 0, 0, 640, ++c);
       CHECK(a->mode == kFolkFlee);
     }
-    for (int n = 0; n < 900; n++) OwFolkMove(a, who[i], 200, false, 0, 640, ++c);
+    for (int n = 0; n < 900; n++) OwFolkMove(a, who[i], 200, false, 0, 0, 640, ++c);
     CHECK(a->mode == kFolkCalm && a->x == 200);  // Back to their day.
   }
   // Seen again later: no alarm lasts while nobody is near. Someone without a story gives the record back.
   memset(&f, 0, sizeof(f));
   OwFolk *a = OwFolkGet(&f, 100, 0);
-  OwFolkMove(a, &timid, 200, false, 0, 640, 1000);
+  OwFolkMove(a, &timid, 200, false, 0, 0, 640, 1000);
   a = OwFolkGet(&f, 100, 0);
   OwFolkAlarm(a, kFoeEnemy, 260, 60);
-  OwFolkMove(a, &timid, 200, false, 0, 640, 1001);
+  OwFolkMove(a, &timid, 200, false, 0, 0, 640, 1001);
   CHECK(a->mode == kFolkFlee);
-  OwFolkMove(a, &timid, 300, false, 0, 640, 9000);
+  OwFolkMove(a, &timid, 300, false, 0, 0, 640, 9000);
   CHECK(!OwFolkFind(&f, 100, 0));
 }
 
@@ -217,16 +219,16 @@ static void RaidFriends(void) {
   CHECK(dead.points[1] == 0);
 
   OwFolkAlarm(&a, kFoeFollow, 240, 60);
-  OwFolkMove(&a, &plain, 200, true, 200, 640, 1000);
+  OwFolkMove(&a, &plain, 200, true, 200, 0, 640, 1000);
   CHECK(a.mode == kFolkFight && a.x > 200 && !a.swing);
   OwFolkAlarm(&a, kFoeFollow, 206, 6);
-  OwFolkMove(&a, &plain, 200, true, 200, 640, 1001);
+  OwFolkMove(&a, &plain, 200, true, 200, 0, 640, 1001);
   CHECK(!a.swing);  // Reaching a player isn't an attack.
   OwFolkAlarm(&a, kFoeCover, 210, 7);
-  OwFolkMove(&a, &plain, 200, true, 200, 640, 1002);
+  OwFolkMove(&a, &plain, 200, true, 200, 0, 640, 1002);
   CHECK(a.swing == kFolkSwing);
   OwFolkAlarm(&a, kFoeShelter, 200, UINT16_MAX);
-  OwFolkMove(&a, &plain, 200, true, 200, 640, 1003);
+  OwFolkMove(&a, &plain, 200, true, 200, 0, 640, 1003);
   CHECK(a.mode == kFolkFlee && a.x < 203);
 }
 

@@ -9,7 +9,9 @@
 #include "ow_mode.h"
 
 void OwFolkStep(void);  // Per zone and frame, after OwNpcStep.
-OwPersona OwFolkPersona(const OwNpc *a);  // Of someone in g_ow.town.
+void OwTownStep(void);  // Per zone and frame, before OwNpcStep.
+int OwFolkInviteTo(int player, const OwNpc *a);  // The town a player can ask someone in g_ow.town to move to, or -1.
+bool OwFolkInvite(int player, const OwNpc *a);
 int OwFolkLevel(int player, const OwNpc *a);
 void OwFolkTalk(int slot, const OwNpc *a, bool give);
 void OwFolkTraded(int slot);

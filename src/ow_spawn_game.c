@@ -228,6 +228,7 @@ void OwSpawnGameStep(void) {
       OwSpawnPick(g_ow.seed, frame, wx, g_ow.window_y0 + airrow, biome,
                   OwAliveEnemies(), OwIsNight(g_ow.clock));
   if (!id) return;
+  if (!sparring && !cave && !OwIsNight(g_ow.clock) && OwSettlementAt(&g_ow.towns, g_ow.seed, wx).count) return;  // Safe by day, as a village.
   if (id == kOwSprLakitu || id == kOwSprBigBoo) {
     for (int k = 0; k < kNormalSlots; k++)
       if (spr_current_status[k] && spr_spriteid[k] == id) return;
@@ -260,7 +261,7 @@ static unsigned PlayersInVillage(OwVillage v) {
     if (!SmwCoopPlayerAlive(p) || *SmwPlayerCtxByte(p, &player_current_state) == 9) continue;
     int x = g_ow.window_x0 + ((*(int16 *)SmwPlayerCtxByte(p, &player_xpos) + 8) >> 4);
     int y = g_ow.window_y0 + ((*(int16 *)SmwPlayerCtxByte(p, &player_ypos) + 32) >> 4);
-    if (x >= v.left && x <= v.right && abs(y - v.floor) <= 8) mask |= 1u << p;
+    if (x >= v.left && x <= v.right && abs(y - v.floor) <= (OwTownOf(&g_ow.towns, v.left) < 0 ? 8 : 24)) mask |= 1u << p;
   }
   return mask;
 }
@@ -437,7 +438,8 @@ void OwRaidStep(void) {
   int left = g_ow.town.left;
   OwRaid *r = OwRaidFind(&g_ow.raids, left, night);
   if (!r && phase != kRaidDusk) return;
-  OwVillage v = OwVillageAt(g_ow.seed, left);
+  OwVillage v = OwSettlementAt(&g_ow.towns, g_ow.seed, left);
+  int own = OwTownOf(&g_ow.towns, left);
   unsigned players = PlayersInVillage(v);
   if (!phase) {
     if (SpawnLog())
@@ -461,7 +463,8 @@ void OwRaidStep(void) {
     for (int i = 0; i < kRaidSites; i++) {
       if (g_ow.raids.sites[i].night == night) continue;
       r = &g_ow.raids.sites[i];
-      int total = 5 + OwHash3(g_ow.seed + 115, left, day) % 5;
+      unsigned roll = OwHash3(g_ow.seed + 115, left, day);
+      int total = own < 0 ? 5 + roll % 5 : 2 * g_ow.towns.site[own].level + roll % 3;
       total = OwRaidCount(total, players);
       *r = (OwRaid){left, night, (1u << total) - 1, __builtin_popcount(g_ow.story.beaten), 0};
       if (g_ow.story.bowser_beaten) r->survivors &= ~1u;
@@ -482,7 +485,7 @@ void OwRaidStep(void) {
     g_ow.raid_left = left;
     SendRaiders(r, v, r->survivors & ~present);
   }
-  for (int k = 0; k < kNormalSlots; k++)
+  for (int k = 0; own < 0 && k < kNormalSlots; k++)  // In a town they break nothing: all of it was built by someone.
     if (g_ow.raider[k].member && spr_current_status[k] == 8 && g_ow.raider[k].state == kRaidWalk)
       RaidDamage(k, &g_ow.raider[k], &v, captain);
 }
