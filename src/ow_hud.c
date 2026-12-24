@@ -669,7 +669,7 @@ static void BannerBox(const Canvas *c, int player, OwHudRect b) {
       OwRoom room;
       OwPersona who;
       const OwFolk *f = OwFolkFind(&g_ow.folks, m->origin - kTownReach, h);
-      seen.who[seen.n] = f && f->died ? "EMPTY" : kNpcNames[OwWhoLives(&g_ow.towns, g_ow.seed, m->origin - kTownReach, h, 0, 0, &who) % 32];
+      seen.who[seen.n] = OwHauntAt(&g_ow.towns.haunts, r->bed_x, r->bed_y, 0) ? "HAUNTED" : f && f->died ? "EMPTY" : kNpcNames[OwWhoLives(&g_ow.towns, g_ow.seed, m->origin - kTownReach, h, 0, 0, &who) % 32];
       seen.home[seen.n] = f && f->died ? -1 : h;
       seen.beds[seen.n++] = (OwTownBed){r->bed_x, r->bed_y, OwHouseCheck(&g_ow.edits, g_ow.seed, r->bed_x, r->bed_y, &room)};
     }
@@ -678,7 +678,7 @@ static void BannerBox(const Canvas *c, int player, OwHudRect b) {
       bool known = false;
       for (int j = 0; j < lived; j++) known |= seen.beds[j].x == beds[k].x && seen.beds[j].y == beds[k].y;
       if (known) continue;
-      seen.who[seen.n] = beds[k].needs ? NULL : OwPlayersHouse(&g_ow.edits, g_ow.seed, &g_ow.beds, beds[k].x, beds[k].y) ? "YOUR HOUSE" : "READY";
+      seen.who[seen.n] = OwHauntAt(&g_ow.towns.haunts, beds[k].x, beds[k].y, 0) ? "HAUNTED" : beds[k].needs ? NULL : OwPlayersHouse(&g_ow.edits, g_ow.seed, &g_ow.beds, beds[k].x, beds[k].y) ? "YOUR HOUSE" : "READY";
       seen.home[seen.n] = -1;
       seen.beds[seen.n++] = beds[k];
     }
@@ -711,7 +711,7 @@ static void BannerBox(const Canvas *c, int player, OwHudRect b) {
       else if (!*stop) snprintf(stop, sizeof(stop), "%s", OwJobName(j ? j->job : 0));
       Text(c, b.x + (small ? 6 : 66), y + 8, small && !strncmp(stop, "NEEDS ", 6) ? stop + 6 : stop, j && j->stop ? Rose : Fog);
     }
-    Text(c, b.x + (small ? 34 : 66), y, text, needs == kHouseGood ? Mint : Rose);
+    Text(c, b.x + (small ? 34 : 66), y, text, needs == kHouseGood && strcmp(who, "HAUNTED") ? Mint : Rose);
   }
 }
 
@@ -1703,6 +1703,10 @@ static void VillageNews(const Canvas *c, int player, int tx) {
     char news[32];
     snprintf(news, sizeof(news), s->news == kTownCame ? "%s MOVED IN!" : "%s LEFT TOWN.", kNpcNames[s->news_who % 32]);
     Banner(c, 60, news, s->news == kTownCame ? Mint : Rose);
+  }
+  for (int i = 0; i < kHauntMax; i++) {
+    const OwHaunt *h = &g_ow.towns.haunts.rec[i];
+    if (h->state == kHauntCleared && g_ow.clock - h->since < 240 && abs(tx - h->x) < 40) Banner(c, 46, "THE HOUSE IS QUIET AGAIN.", Mint);
   }
   if (!town->count || tx < town->left - 40 || tx > town->right + 40) return;
   char place[24], text[48] = "";

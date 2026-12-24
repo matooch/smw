@@ -7,6 +7,7 @@
 #include "funcs.h"
 #include "ow_bomb.h"
 #include "ow_enemy.h"
+#include "ow_haunt_game.h"
 #include "ow_house.h"
 #include "ow_items.h"
 #include "ow_level.h"
@@ -220,7 +221,7 @@ void OwFolkStep(void) {
     for (int k = 0; k < kNormalSlots; k++) {
       const OwEnemyDef *def = OwEnemyBySprite(spr_spriteid[k]);
       int dx = (int16)GetSprXPos(k) - x, d = abs(dx), y = (int16)GetSprYPos(k);
-      if (!spr_current_status[k] || !def || y >= floor + 8 || y <= floor - 56) continue;
+      if (!spr_current_status[k] || !def || g_ow.ghost[k] || y >= floor + 8 || y <= floor - 56) continue;
       if (spr_current_status[k] != 8) {
         // OwEnemyHpStep clears the HP right after: seen here, the enemy went down just now. Whoever was near helped.
         OwFolk *f = spr_current_status[k] > 1 && g_ow.spr_hp[k] && d <= 72 && close <= 160 ? OwFolkFind(&g_ow.folks, town->left, i) : NULL;
@@ -325,7 +326,8 @@ void OwFolkTalk(int slot, const OwNpc *a, bool give) {
     return;
   }
   if (f) mood.news = OwTalkNews(f, player, &g_ow.story, g_ow.clock);
-  if (f && OwFolkFirst(f, player, kDidTalk, g_ow.clock)) {
+  bool first = f && OwFolkFirst(f, player, kDidTalk, g_ow.clock);
+  if (first) {
     OwFolkWarm(f, player, OwHasTrait(&mood.who, kTraitCheerful) ? 3 : 2);
     mood.page = SmallGift(a, &mood.who, mood.level, &g_ow.inv[slot]) ? kPageGift :
                 mood.level == kLevelBest ? kPageBest : mood.level == kLevelClose ? kPageClose : kPageNone;
@@ -333,6 +335,7 @@ void OwFolkTalk(int slot, const OwNpc *a, bool give) {
   int friend = OwFolkFriend(g_ow.seed, left, a->home, g_ow.town.count);
   if (friend >= 0 && g_ow.town.actors[friend].state == kNpcGone && g_ow.town.actors[friend].graves && mood.page != kPageGift) mood.page = kPageLost;
   OwTalkStart(&g_ow.dialogue, player, left, a, clock, &mood);
+  if (first && !mood.news && OwHauntSpeaks(a)) talk->line = kOwHauntLine + a->who % 3;
 }
 
 int OwFolkInviteTo(int player, const OwNpc *a) {
@@ -367,6 +370,9 @@ void OwTownStep(void) {
     }
     return;
   }
+  if (g_ow.towns.haunts.day == day) return;
+  if (!g_ow_zones) OwFlushWindow();
+  OwHauntMorningStep();
 }
 
 bool OwHomeOpen(int player) {

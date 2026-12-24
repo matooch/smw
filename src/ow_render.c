@@ -2,6 +2,7 @@
 #include "ow_render.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_haunt_game.h"
 #include "ow_pocket_draw.h"
 #include "ow_scene_draw.h"
 #include "ow_terrain_render.h"
@@ -61,7 +62,9 @@ static bool FarmRun(bool passable, int wx, int wy, int n, uint16_t *colors) {
 }
 
 // The blend field samples the same few cells many times per pixel. Memoize material reads for this draw only.
-static struct { int x, y, id, biome, plant, wall, rim; bool wood, passable; OwFortLook fort; } cells[32][64];
+static struct { int x, y, id, biome, plant, wall, rim; bool wood, passable; OwFortLook fort; const OwHaunt *haunt; } cells[32][64];
+static const OwHaunt *haunts[kHauntSeen];
+static int nhaunts;
 
 static bool Closes(int x, int y) {
   return OwWallAt(&g_ow.edits, x, y) || !OwPassable(OwTileAt(x, y - g_ow.window_y0)) || OwTileAt(x, y - g_ow.window_y0) == kOwBackWall;
@@ -78,6 +81,11 @@ static int DrawTile(int x, int y) {
     cells[i][j].wall = OwWallAt(&g_ow.edits, x, y);
     cells[i][j].rim = !cells[i][j].wall ? 0 : !Closes(x - 1, y) | !Closes(x + 1, y) << 1 | !Closes(x, y - 1) << 2 | !Closes(x, y + 1) << 3;
     // Render only (ticket 144): the rock, ledges and stalks of an underground biome have its look.
+    cells[i][j].haunt = NULL;
+    for (int k = 0; k < nhaunts; k++) {
+      const OwHaunt *h = haunts[k];
+      if (x >= h->x + h->west - 1 && x <= h->x + h->east + 1 && y >= h->y + h->up - 1 && y <= h->y + h->down + 1) cells[i][j].haunt = h;
+    }
     int depth;
     cells[i][j].biome = OwDeepBiomeAt(g_ow.seed, x, y, &depth);
     // The stump over a stronghold and its shaft are a hollow root: bark, and wood behind.
@@ -166,6 +174,8 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   }
   if (!drawn && !cave && !wall && inside)
     return false;  // Leave native objects to the wide foreground renderer.
+  const OwHaunt *haunt = cells[(wy >> 4) & 31][(wx >> 4) & 63].haunt;
+  if (haunt) OwHauntRun(haunt, wx, wy, n, id == kMatDoor, torch, g_ow.clock, colors);
   *in_front = false;
   if (inside && !OwPassable(id) && id < kMatWater) {
     int o = (x >> 8) * 0x1b0 + (y & ~15) + ((x >> 4) & 15);
@@ -213,6 +223,7 @@ bool OwRenderConfigure(Ppu *ppu) {
   cache_enabled = OwTerrainBeginDraw(DrawTile);
   memset(surface, 0, sizeof(surface));
   memset(cells, 0, sizeof(cells));
+  nhaunts = OwHauntsSeen(g_ow.window_x0 + ((int16_t)mirror_current_layer1_xpos + 128) / 16, haunts);
   memset(plot_head, -1, sizeof(plot_head));
   for (int i = 0; i < kFarmMax; i++) {
     const OwPlot *p = &g_ow.farm.plots[i];

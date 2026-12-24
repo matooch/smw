@@ -334,9 +334,15 @@ static void Raid(void) {
   Say("THEY COME AT DUSK");
 }
 
+static void Haunt(void) {
+  if (!g_ow_zones) OwFlushWindow();
+  Say(OwHauntNow(&g_ow.towns, &g_ow.folks, &g_ow.edits, &g_ow.claims, &g_ow.beds, g_ow.seed, Column(), g_ow.clock) ? "SOMETHING MOVED IN. IT WAKES AT NIGHT"
+      : "NO FREE HOUSE HERE: GO TO A VILLAGE OR A TOWN");
+}
+
 static void Help(void) {
   Say("GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL");
-  Say("SPAWN GOOMBA 3, SPAWN YOSHI, BOSS LEMMY, RAID");
+  Say("SPAWN GOOMBA 3, SPAWN YOSHI, BOSS LEMMY, RAID, HAUNT");
   Say("TP HOME, VILLAGE, TOWN, FORT 3, CASTLE, GHOST 1, DESERT, 500");
   Say("TIME DAY, DUSK, NIGHT, DAWN. SPAWN OR TP ALONE LISTS ALL");
 }
@@ -367,6 +373,8 @@ static void Execute(int slot, char *text) {
     Time(rest);
   } else if (!strcmp(text, "RAID")) {
     Raid();
+  } else if (!strcmp(text, "HAUNT")) {
+    Haunt();
   } else if (tp) {
     Teleport(player, rest);
   } else if (boss || ((give || spawn) && !*rest)) {

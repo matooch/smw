@@ -17,7 +17,7 @@ int main(void) {
   OwVillage v = OwVillageAt(a.seed, OwNearestVillageStart(a.seed, 0));
   int x = v.houses[0].right - 3, y = v.floor - 1;
   CHECK(OwChestAccess(&a.claims, 1, a.seed, x, y));
-  CHECK(OwClaim(&a.claims, 0, &v, x));
+  CHECK(OwClaim(&a.claims, 0, &v, x, 0));
   CHECK(!OwChestAccess(&a.claims, 1, a.seed, x, y));
   CHECK(OwChestAccess(&a.claims, 0, a.seed, x, y));
   OwChest *c = OwChestOpen(&s.table, a.seed, x, y);

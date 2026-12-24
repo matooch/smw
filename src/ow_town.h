@@ -2,6 +2,7 @@
 #define OW_TOWN_H
 #include "ow_farm.h"
 #include "ow_folk.h"
+#include "ow_haunt.h"
 #include "ow_store.h"
 #include "ow_village.h"
 
@@ -31,7 +32,7 @@ typedef struct {
   uint8_t level, news;
   OwResident home[kTownHomes];
 } OwTownSite;
-typedef struct { OwTownSite site[kTownMax]; uint32_t count; } OwTowns;  // In the order they were founded.
+typedef struct { OwTownSite site[kTownMax]; uint32_t count; OwHaunts haunts; } OwTowns;  // In the order they were founded. haunts: of the villages too.
 
 int OwTownAt(const OwTowns *t, int x);  // The town that claims column x, or -1.
 int OwTownOf(const OwTowns *t, int32_t left);  // The town that starts at column left, or -1: a village.
@@ -52,6 +53,12 @@ bool OwPlayersHouse(const OwWorldEdits *edits, uint64_t seed, const OwBeds *beds
 void OwTownWalk(const OwWorldEdits *edits, uint64_t seed, OwResident *r);
 // Once a day for every town, near a player or not: who leaves, who comes and what the town has become.
 void OwTownMorning(OwTowns *t, int i, OwFolks *f, const OwWorldEdits *edits, const OwFarm *farm, const OwBeds *beds, uint64_t seed, uint32_t clock);
+// Once a day for every empty home of a village or a town, after the towns' mornings: which became haunted, and which are done with
+// (ticket 088c). chance: percent.
+void OwHauntMorning(OwTowns *t, const OwFolks *f, const OwWorldEdits *edits, const OwClaims *claims, const OwBeds *beds, uint64_t seed,
+                    uint32_t day, int chance);
+// For tests: the home nearest to column x that is nobody's is haunted at once, and whoever lived there in a village is gone.
+bool OwHauntNow(OwTowns *t, OwFolks *f, const OwWorldEdits *edits, const OwClaims *claims, const OwBeds *beds, uint64_t seed, int x, uint32_t clock);
 // The player's nearest town with room for whoever lives there, or -1; also when they are already coming.
 int OwInviteTo(const OwTowns *t, int player, int32_t left, int home);
 void OwInvite(OwTownSite *s, int32_t left, int home, int count, int gen);

@@ -39,14 +39,14 @@ int main(void) {
 	a.dialogue.used = 1;
 	a.dialogue.purse[0] = (struct OwPurse){123, -42, {23, 45, 80, 0}};
 	OwVillage v = OwVillageAt(a.seed, OwNearestVillageStart(a.seed, 16));
-	CHECK(OwClaim(&a.claims, 2, &v, v.houses[1].left));
+	CHECK(OwClaim(&a.claims, 2, &v, v.houses[1].left, 0));
 	CHECK(a.claims.house[2] == 2);
 	CHECK(OwCanBuild(&a.claims, 2, &v, v.houses[1].left, v.houses[1].top));
 	CHECK(!OwCanBuild(&a.claims, 0, &v, v.houses[1].left, v.floor));
-	CHECK(OwClaim(&a.claims, 0, &v, v.houses[1].left) && a.claims.house[0] != 2);
-	CHECK(OwClaim(&a.claims, 2, &v, v.right) && a.claims.house[2] == v.count);
+	CHECK(OwClaim(&a.claims, 0, &v, v.houses[1].left, 0) && a.claims.house[0] != 2);
+	CHECK(OwClaim(&a.claims, 2, &v, v.right, 0) && a.claims.house[2] == v.count);
 	CHECK(!OwCanBuild(&a.claims, 2, &v, v.houses[1].left, v.floor));
-	CHECK(OwClaim(&a.claims, 1, &v, v.houses[1].left) && a.claims.house[1] == 2);
+	CHECK(OwClaim(&a.claims, 1, &v, v.houses[1].left, 0) && a.claims.house[1] == 2);
 	a.dialogue.player[2] = (OwTalk){123, kOwSell, 17};
 	a.dialogue.left[0] = -42, a.dialogue.count[0] = 7, a.dialogue.next = 1;
 	a.refill.day = 7;  // Ticket 132: three coin block hits awaiting the refill.
@@ -145,8 +145,8 @@ int main(void) {
 		}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 39);
-	CHECK(n == work_bytes + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
+	CHECK(buf[5] == 41);
+	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(!memcmp(&a.explored, &b.explored, sizeof(a.explored)));
@@ -194,7 +194,28 @@ int main(void) {
 	a.dialogue.player[2] = (OwTalk){123, kOwSell, 17};
 	CHECK(OwSaveSerialise(&a, buf, sizeof(buf)) == n);
 	size_t start = 28 + 4 * 67;
-	size_t tail = 4 + a.nregions * 8 + 4;
+	size_t tail = 4 + a.nregions * 8 + 4 + 5 + work_bytes;  // 5: no haunted homes, up to v38. Work: up to v40.
+	// Ticket 088c: empty and haunted homes, in the middle of a night too; damaged ones are refused.
+	{
+		OwSaveData h = a;
+		h.towns.haunts.day = 77;
+		h.towns.haunts.rec[0] = (OwHaunt){.left = v.left, .x = v.left + 5, .y = 119, .since = 3, .night = 78, .west = 0, .east = 9, .up = -4, .down = 0, .home = 2, .state = kHauntHaunted, .ghosts = 3, .beaten = 5, .helpers = 9};
+		h.towns.haunts.rec[1] = (OwHaunt){.left = -900, .x = -850, .y = 100, .since = 76, .west = -24, .east = 24, .up = -12, .down = 12, .home = kHauntTownHome, .state = kHauntEmpty};
+		size_t hn = OwSaveSerialise(&h, again, sizeof(again));
+		CHECK(hn == n + 2 * kOwHauntBytes && !OwSaveParse(again, hn, 1234, &b) && !memcmp(&h.towns.haunts, &b.towns.haunts, sizeof(b.towns.haunts)));
+		OwSaveFree(&b);
+		static const struct { uint8_t at, value; } bad[] = {{20, 25}, {21, 25}, {22, 13}, {23, 13}, {24, 5}, {25, 0}, {25, 5}, {26, 1}, {26, 4}, {27, 8}, {28, 16}, {3, 0x40}, {7, 0x40}, {10, 9}};
+		for (int i = 0; i < (int)(sizeof(bad) / sizeof(*bad)); i++) {
+			uint8_t *at = again + hn - (tail - 5) - 2 * kOwHauntBytes + bad[i].at, was = *at;
+			*at = bad[i].value;
+			SetChecksum(again, hn);
+			CHECK(OwSaveParse(again, hn, 1234, &b) != NULL);
+			*at = was;
+		}
+		again[hn - (tail - 5) - 2 * kOwHauntBytes - 1] = kHauntMax + 1;
+		SetChecksum(again, hn);
+		CHECK(OwSaveParse(again, hn, 1234, &b) != NULL);
+	}
 	static uint8_t v24[sizeof(buf)], v16[sizeof(buf)];
 	size_t n24 = n;
 	memcpy(v24, buf, n);
@@ -213,7 +234,7 @@ int main(void) {
 	// Too many towns, a founder there can't be, a row outside the world and two claims that overlap are refused.
 	for (int bad = 0; bad < 10; bad++) {
 		memcpy(again, buf, n);
-		uint8_t *t = again + n - tail - work_bytes - kOwTownBytes;
+		uint8_t *t = again + n - tail - kOwTownBytes;
 		if (!bad) t[0] = kTownMax + 1;
 		else if (bad == 1) t[1 + 8] = 4;
 		else if (bad == 2) t[1 + 6] = 1;
@@ -230,17 +251,27 @@ int main(void) {
 	// A job, a home and a chest there can't be, and a job too many, are refused.
 	for (int bad = 0; bad < 4; bad++) {
 		memcpy(again, buf, n);
-		uint8_t *j = again + n - tail - work_bytes + 4;
+		uint8_t *j = again + n - tail + 5 + 4;
 		j[bad == 0 ? 5 + 18 : bad == 1 ? 5 + 16 : bad == 2 ? 5 + 10 : 4] ^= 9;
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}
-	// v38 has nobody at work.
-	memmove(buf + n - tail - work_bytes, buf + n - tail, tail);
-	n -= work_bytes;
-	buf[5] = 38;
+	// v40 has nobody at work.
+	memmove(buf + n - tail + 5, buf + n - tail + 5 + work_bytes, tail - 5 - work_bytes);
+	n -= work_bytes, tail -= work_bytes;
+	buf[5] = 40;
 	SetChecksum(buf, n);
 	CHECK(!OwSaveParse(buf, n, 1234, &b) && !memcmp(&towns, &b.towns, sizeof(towns)) && !b.jobs.job[0].job && b.nregions == 2);
+	OwSaveFree(&b);
+	// v38 has no list of empty homes: those in it that are empty for long stay as they are. v39 was never merged.
+	memmove(buf + n - tail, buf + n - tail + 5, tail - 5);
+	n -= 5, tail -= 5;
+	for (int version = 39; version >= 38; version--) {
+		buf[5] = version;
+		SetChecksum(buf, n);
+		CHECK(!OwSaveParse(buf, n, 1234, &b) == (version == 38));
+	}
+	CHECK(!memcmp(&towns, &b.towns, sizeof(towns)) && b.forts.save[kFortHouse].finished == a.forts.save[kFortHouse].finished);
 	OwSaveFree(&b);
 	// v37 has no ghost houses: they are still to be placed, and the strongholds are as they were.
 	size_t behind = tail + kOwTownBytes + kOwLightBytes + pipe_bytes + yoshi_bytes + kMapBytes + 1 + kWellBytes + kSatchelBytes + kFarmBytes;

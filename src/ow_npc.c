@@ -84,7 +84,7 @@ void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed
       continue;
     }
     OwFolk *f = OwFolkFind(folks, v.left, i);
-    if (f && !site) OwFolkSettle(f, clock);
+    if (f && !site && !OwHauntHome(&towns->haunts, v.left, i)) OwFolkSettle(f, clock);
     int gen = f ? f->gen : 0;
     OwPersona p;
     a->id = a->who = OwWhoLives(towns, seed, v.left, i, town->count, gen, &p);

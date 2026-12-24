@@ -30,6 +30,7 @@
 #include "ow_fort_draw.h"
 #include "ow_fort_game.h"
 #include "ow_cam.h"
+#include "ow_haunt_game.h"
 #include "ow_mode.h"
 #include "ow_arena.h"
 #include "ow_craft.h"
@@ -432,12 +433,26 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
   assert(cols <= W && rows <= H);
   OwTint palette[257];
   for (int i = 0; i <= 256; i++) palette[i] = OwLitTint(t, i);
-  uint16 light[H][W] = {0};
+  uint16 light[H][W] = {0}, cold[H][W] = {0};  // Cold: the blue lights of haunted homes (ticket 088c).
+  const OwHaunt *haunts[kHauntSeen];
+  int nhaunts = OwIsNight(g_ow.clock) ? OwHauntsSeen(cam_col, haunts) : 0;
   for (int y = -R; y < rows + R; y++)
     for (int x = -R; x < cols + R; x++) {
       int source = OwLightAt(g_ow.window_x0 + x0 + x, y0 + y);
       if (!source && (OwFortLampAt(g_ow.window_x0 + x0 + x, g_ow.window_y0 + y0 + y) || OwFortLitWindow(g_ow.window_x0 + x0 + x, g_ow.window_y0 + y0 + y))) source = kMatLamp;
+      bool blue = false;
+      for (int k = 0, wx = g_ow.window_x0 + x0 + x, wy = g_ow.window_y0 + y0 + y; k < nhaunts; k++) {
+        const OwHaunt *h = haunts[k];
+        if (wx == OwHauntLightX(h) && wy == OwHauntLightY(h)) source = kOwTorch;
+        blue |= wx >= h->x + h->west && wx <= h->x + h->east && wy >= h->y + h->up && wy <= h->y + h->down;
+      }
       if (!source) continue;
+      if (blue) {
+        for (int j = IntMax(0, y - R); j < IntMin(rows, y + R + 1); j++)
+          for (int i = IntMax(0, x - R); i < IntMin(cols, x + R + 1); i++)
+            cold[j][i] = IntMax(cold[j][i], OwLightFalloff(i - x, j - y, kOwLightRadius));
+        continue;
+      }
       int radius = source == kMatLamp ? kOwLampRadius : kOwLightRadius;
       for (int j = IntMax(0, y - R); j < IntMin(rows, y + R + 1); j++)
         for (int i = IntMax(0, x - R); i < IntMin(cols, x + R + 1); i++)
@@ -450,7 +465,9 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
     uint32 *out = (uint32 *)(pixel_buffer + (size_t)y * pitch);
     int row = ((top + y * step) >> 12) - y0;
     int frac = (top + y * step) & 4095;
-    int line[W];
+    int line[W], chill[W];
+    for (int i = 0; nhaunts && i < cols; i++)
+      chill[i] = (cold[row][i] * (4096 - frac) + cold[row + 1][i] * frac) >> 12;
     for (int i = 0; i < cols; i++)
       line[i] = (light[row][i] * (4096 - frac) + light[row + 1][i] * frac) >> 12;
     for (int x = 0; x < width * scale;) {
@@ -459,8 +476,10 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
       int delta = line[col + 1] - line[col];
       int value = line[col] * 4096 + delta * (pos & 4095);
       int end = IntMin(width * scale, x + (4095 - (pos & 4095)) / step + 1);
-      for (; x < end; x++, value += delta * step) {
+      int blue = nhaunts ? chill[col] * 4096 + (chill[col + 1] - chill[col]) * (pos & 4095) : 0, colder = nhaunts ? (chill[col + 1] - chill[col]) * step : 0;
+      for (; x < end; x++, value += delta * step, blue += colder) {
         OwTint local = palette[value >> 12];
+        if (blue >> 12) local.g += (170 - local.g) * (blue >> 12) >> 9, local.b += (256 - local.b) * (blue >> 12) >> 8;  // Low, and the red stays dark.
         uint32 c = out[x];
         if (c >> 24) local = OwLitTint(local, c >> 24);  // The night sky has its own colours.
         out[x] = (uint32)((c >> 16 & 0xff) * local.r >> 8) << 16 |
@@ -1209,6 +1228,63 @@ static bool OwTownScript(int script, unsigned tick, uint32 *pad) {
     if (near % 40 == 39) *pad = near < 200 ? kNext : kClose;
   } else if (t > 380) {
     near = 0;
+  }
+  return true;
+}
+
+// Ticket 088c. SMW_OW_SCRIPT=240 (with SMW_OW_FINDVILLAGE=1): the villager of the first house died on the first day. Goes there at night,
+//   fights what is in it, and talks to whoever lives there by day. 241: the same in a player's town. 242: as 240, and the partner stays far away.
+//   Give both sides SMW_OW_HAUNT=100 SMW_OW_SPAWN=0 SMW_OW_CLOCK_JUMP=300:36000,340:36000,380:36000,420:23000,... SMW_OW_IDLE=1: nobody fights.
+//   SMW_OW_WHO=1: visits that neighbour by day. 243: as 241, and reads the banner.
+static bool OwHauntScript(int script, unsigned tick, uint32 *pad) {
+  *pad = 0;
+  int slot = 0, player = g_ow_zones ? OwZoneLocalPlayer() : 0;
+  while (slot < 3 && OwZonePlayer(slot) != player) slot++;
+  if (misc_game_mode != 20) return true;
+  const OwTown *town = &g_ow.town;
+  const OwHaunt *h = &g_ow.towns.haunts.rec[0];
+  for (int i = 0; i < kHauntMax && h->state != kHauntHaunted; i++) h++;
+  bool haunted = h < g_ow.towns.haunts.rec + kHauntMax;
+  int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), y = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos), ghosts = 0, best = 1 << 20, up = 0;
+  for (int k = 0; k < 12; k++) {
+    int dx = (int16)GetSprXPos(k) - x;
+    if (!g_ow.ghost[k] || spr_current_status[k] != 8) continue;
+    ghosts++;
+    if (abs(dx) < abs(best)) best = dx, up = y + 16 - (int16)GetSprYPos(k);
+  }
+  if (tick % 100 == 0) {
+    const OwNpc *a = &town->actors[0];
+    printf("ow ghosts t%u day %u %s p%d at %d hp %d: haunted %d of %d beaten %d here %d | %d live here, first state %d graves %d feels %d wisps %d edits %u talk \"%.24s\"\n", tick, g_ow.clock / kOwDayFrames,
+           OwIsNight(g_ow.clock) ? "night" : "day", player, g_ow.window_x0 + x / 16 - town->left, g_ow.hp[slot].hp, haunted, haunted ? h->ghosts : 0, haunted ? __builtin_popcount(OwHauntBeaten(h, g_ow.clock / kOwDayFrames)) : 0,
+           ghosts, town->count, a->state, a->graves, OwFolkPoints(&g_ow.folks, town->left, 1, player), OwInvCount(&g_ow.inv[slot], 94), (unsigned)g_ow.edits.count, OwTalkText(g_ow.dialogue.player[player].line));
+    fflush(stdout);
+  }
+  if (script == 242 && player) {
+    *pad = tick < 1500 ? 0x80 | (tick % 40 < 20) : 0;
+    return true;
+  }
+  if (tick < 200 || getenv("SMW_OW_IDLE")) return true;
+  bool night = OwIsNight(g_ow.clock);
+  int who = getenv("SMW_OW_WHO") ? atoi(getenv("SMW_OW_WHO")) : 0;
+  if (script == 243) {
+    int to = (g_ow.towns.site[0].x - g_ow.window_x0) * 16 - 32 - x;
+    if (tick >= 460 && !g_ow.well_menu[player].pipe) *pad = abs(to) > 6 ? to > 0 ? 0x80 : 0x40 : tick % 40 < 4 ? kPadPlace : 0, OwPadAim(&g_script_aim, 2, 0, 0, 0);
+    return true;
+  }
+  if (night && ghosts) {
+    // In reach of the blade, facing it; it stands still when looked at.
+    *pad = abs(best) > 22 ? best > 0 ? 0x80 : 0x40 : 0;
+    if (up > 12 && tick % 40 < 16) *pad |= 1;
+    if (tick % 16 < 3) *pad |= kPadBreak, OwPadAim(&g_script_aim, best > 0 ? 1 : -1, up > 12 ? -1 : 0, 0, 0);
+  } else if ((haunted && !who) || (town->count && night)) {
+    int to = ((haunted ? h->x + 2 : town->left + town->actors[0].door / 16 + 3) - g_ow.window_x0) * 16 - x;
+    *pad = abs(to) > 8 ? to > 0 ? 0x80 : 0x40 : 0;
+    if (tick % 120 < 20) *pad |= 1;
+  } else if (who < town->count && !night) {
+    int to = (town->left - g_ow.window_x0) * 16 + town->actors[who].x - x;
+    unsigned t = tick % 200;
+    if (g_ow.dialogue.player[player].line) *pad = t % 50 == 49 ? 1 : 0;
+    else *pad = abs(to) > 8 ? to > 0 ? 0x80 : 0x40 : t % 50 == 0 ? kPadPlace : 0;
   }
   return true;
 }
@@ -2089,6 +2165,7 @@ static bool OwScriptPad(uint32 *pad) {
   }
   if (script >= 196 && script <= 198) return OwTownScript(script, tick, pad);
   if (script >= 223 && script <= 239) return OwWorkScript(script, pad, &g_script_aim), true;
+  if (script >= 240 && script <= 243) return OwHauntScript(script, tick, pad);
   if (script == 195) {  // Plants the banner, reads it, takes a wall out of the good house, reads it again. The partner tries to break the banner; at the end its founder does.
     *pad = 0;
     if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;
