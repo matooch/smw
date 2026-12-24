@@ -184,6 +184,7 @@ static void Siege(OwRaid *r) {
       spr_xspeed[slot] = best < 4 ? 0 : left ? -16 : 16;
     }
     if (best > 40) continue;
+    if (OwTileAt(t->left + OwTileOf(a->door), Floor(a) / 16 - 1) == kMatDoorShut) continue;  // First they have to get it open (OwDoorStep).
     if (r->siege[home] < siege[r->keys].ticks) {
       if (++r->siege[home] < siege[r->keys].ticks) continue;
       if (Log()) printf("ow raid f%u breached home %d\n", g_ow.clock, home);

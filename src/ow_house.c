@@ -13,7 +13,7 @@ static bool Solid(int t) { return !OwPassable(t); }
 // Solid, a door, or the open top of a doorway.
 static bool Closes(const Site *s, int c, int r) {
   int t = At(s, c, r);
-  return Solid(t) || t == kOwDoor || (At(s, c, r + 1) == kOwDoor && At(s, c, r + 2) != kOwDoor);
+  return Solid(t) || OwDoor(t) || (OwDoor(At(s, c, r + 1)) && !OwDoor(At(s, c, r + 2)));
 }
 
 // Where it is open, going by what stands around the bed.
@@ -53,7 +53,7 @@ int OwHouseCheck(const OwWorldEdits *edits, uint64_t seed, int x, int y, OwRoom 
     backed &= OwWallAt(edits, wx, wy) || t == kOwBackWall || ((OwCraftedBlock(t) || t == kOwVillageBench) && t == OwGenTile(seed, wx, wy));
     for (int i = 0; i < 4; i++) {
       int cc = c + dx[i], rr = r + dy[i];
-      if (At(&s, cc, rr) == kOwDoor) {
+      if (OwDoor(At(&s, cc, rr))) {
         door = true;
         int feet = At(&s, cc, rr + 1);
         if (!walk && (Solid(feet) || OwOneWay(feet))) walk = true, room->door_x = s.x0 + cc, room->floor = s.y0 + rr + 1;

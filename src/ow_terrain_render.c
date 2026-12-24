@@ -233,7 +233,7 @@ static int BlockRun(OwTerrainCellFn cell, int id, int wx, int wy, int n, uint32_
   static const uint8_t art[] = {
     [kMatCoal] = kBlockCoal, [kOwTorch] = kBlockTorch, [kMatCastleStone] = kBlockCastleStone,
     [kMatBench] = kBlockBench, [kMatFurnace] = kBlockFurnace, [kMatBrick] = kBlockBrick, [kMatGlass] = kBlockGlass,
-    [kMatPlank] = kBlockPlank, [kMatRoof] = kBlockRoof, [kMatBackWall] = kBlockBackWall, [kMatDoor] = kBlockDoor,
+    [kMatPlank] = kBlockPlank, [kMatRoof] = kBlockRoof, [kMatBackWall] = kBlockBackWall, [kMatDoor] = kBlockDoor, [kMatDoorShut] = kBlockDoor,
     [kMatBed] = kBlockBed, [kMatChest] = kBlockChest, [kMatVillageBench] = kBlockBench,
     [kMatStoneBrick] = kBlockStoneBrick, [kMatFence] = kBlockFence, [kMatLamp] = kBlockLamp, [kMatSign] = kBlockSign,
     [kMatRope] = kBlockRope, [kMatAnvil] = kBlockAnvil, [kMatPot] = kBlockPot, [kMatCharmTable] = kBlockCharmTable,
@@ -242,9 +242,9 @@ static int BlockRun(OwTerrainCellFn cell, int id, int wx, int wy, int n, uint32_
   if ((unsigned)id >= sizeof(art) || !art[id])
     return 0;
   int frame = art[id], tx = wx >> 4, ty = wy >> 4;
-  if (id == kMatDoor) {
-    if (cell(tx, ty + 1) == kMatDoor) frame = kBlockDoorTop;
-    else if (cell(tx, ty - 1) == kMatDoor) frame = kBlockDoorBase;
+  if (OwDoor(id)) {
+    if (OwDoor(cell(tx, ty + 1))) frame = kBlockDoorTop;
+    else if (OwDoor(cell(tx, ty - 1))) frame = kBlockDoorBase;
   } else if (id == kOwTorch && (clock / 7 & 1)) {
     frame = kBlockTorchGlow;
   } else if (id == kMatFurnace && (clock / 9 & 1)) {
@@ -257,7 +257,7 @@ static int BlockRun(OwTerrainCellFn cell, int id, int wx, int wy, int n, uint32_
   int wall = -1;
   for (int i = 0; i < n; i++) {
     int x = (wx & 15) + i, y = wy & 15;
-    int c = kBlockPixels[frame][y][x];
+    int c = id != kMatDoor ? kBlockPixels[frame][y][x] : x < 4 ? kBlockPixels[frame][y][x * 5] : 0;  // Open: swung round, edge on.
     if (!c && id != kMatGlass) {
       if (wall < 0)
         wall = cell(tx, ty - 1) == kMatBackWall || cell(tx - 1, ty) == kMatBackWall ||

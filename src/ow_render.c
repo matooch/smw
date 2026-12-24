@@ -175,7 +175,7 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   if (!drawn && !cave && !wall && inside)
     return false;  // Leave native objects to the wide foreground renderer.
   const OwHaunt *haunt = cells[(wy >> 4) & 31][(wx >> 4) & 63].haunt;
-  if (haunt) OwHauntRun(haunt, wx, wy, n, id == kMatDoor, torch, g_ow.clock, colors);
+  if (haunt) OwHauntRun(haunt, wx, wy, n, OwDoor(id), torch, g_ow.clock, colors);
   *in_front = false;
   if (inside && !OwPassable(id) && id < kMatWater) {
     int o = (x >> 8) * 0x1b0 + (y & ~15) + ((x >> 4) & 15);

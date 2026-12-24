@@ -37,6 +37,7 @@ typedef enum OwMat {
 	kMatLedge,                  // Solid from above only: a walkway, mushroom cap or root, by biome. Mines as wood.
 	kMatStoneBrick = 99, kMatFence, kMatLamp, kMatSign, kMatRope, kMatAnvil, kMatPot, kMatCharmTable, kMatBanner,
 	kMatTrough = 108, kMatNest,
+	kMatDoorShut = 149,  // Ticket 192: a kMatDoor that is closed, and solid. Only ever an edit; mined it is a door again.
 	kMatTuft = 160, kMatPlant, kMatBush,
 	// Ticket 164: surface scenery. Tops are solid from above only. A hill's number is how far back it stands.
 	kMatHillTop, kMatHillTop1, kMatHillTop2, kMatHill, kMatHill1, kMatHill2,
@@ -61,10 +62,14 @@ static inline int OwOneWay(int id) {
 	return id == kMatLedge || id == kMatCap || id == kMatLeafTop || OwHillTop(id);
 }
 
+static inline int OwDoor(int id) {
+	return id == kMatDoor || id == kMatDoorShut;
+}
+
 // The item whose hardness and drop a tile has.
 static inline int OwMineAs(int id) {
 	return id == kMatLedge ? kMatStalk : OwHillTop(id) ? kMatDirt : id == kMatLeafTop || id == kMatLeaf ? kMatWood :
-	       id == kMatPipe ? kMatStone : id;
+	       id == kMatPipe ? kMatStone : id == kMatDoorShut ? kMatDoor : id;
 }
 
 static inline int OwFoliage(int id) {
@@ -72,7 +77,7 @@ static inline int OwFoliage(int id) {
 }
 
 static inline int OwCraftedBlock(int id) {
-	return (id >= kMatBench && id <= kMatGlass) || (id >= kMatPlank && id <= kMatChest) ||
+	return id == kMatDoorShut || (id >= kMatBench && id <= kMatGlass) || (id >= kMatPlank && id <= kMatChest) ||
 	       (id >= kMatStoneBrick && id <= kMatBanner) || id == kMatTrough || id == kMatNest;
 }
 

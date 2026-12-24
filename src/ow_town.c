@@ -100,7 +100,8 @@ static bool Taken(const OwTownSite *s, int but, int x, int y) {
 
 static bool Stands(const OwWorldEdits *edits, uint64_t seed, int x, int floor) {
   int t = OwWorldTile(edits, seed, x, floor), feet = OwWorldTile(edits, seed, x, floor - 1);
-  return (!OwPassable(t) || OwOneWay(t)) && OwPassable(feet) && !OwLiquid(feet) && OwPassable(OwWorldTile(edits, seed, x, floor - 2));
+  int head = OwWorldTile(edits, seed, x, floor - 2);
+  return (!OwPassable(t) || OwOneWay(t)) && (OwPassable(feet) || OwDoor(feet)) && !OwLiquid(feet) && (OwPassable(head) || OwDoor(head));  // They have the key.
 }
 
 void OwTownWalk(const OwWorldEdits *edits, uint64_t seed, OwResident *r) {

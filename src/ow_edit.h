@@ -42,4 +42,9 @@ OwToolRect OwToolHitBox(int player);
 // Ticket 037: cancel player's mine (a hit or a death does it; the player code calls this with the player loaded).
 void OwMineCancel(int player);
 
+// Ticket 192. A door is a column of door tiles, and all of it moves.
+bool OwDoorToggle(int tx, int ty);  // False: no door there. One that someone stands in stays open.
+void OwDoorBreak(int tx, int ty);
+bool OwDoorUse(int player);  // The nearest door of the loaded player.
+
 #endif

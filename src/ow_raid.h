@@ -40,4 +40,5 @@ bool OwRaidTarget(const OwVillage *v, int x, int y, uint8_t current, uint8_t gen
 OwRaid *OwRaidFind(OwRaids *raids, int32_t left, uint32_t night);
 bool OwRaidClosed(OwRaids *raids, int32_t left, uint32_t clock);
 void OwRaidStep(void);
+void OwDoorStep(void);  // Enemies at shut doors; after everything that steers them.
 #endif

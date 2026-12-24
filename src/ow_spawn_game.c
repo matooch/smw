@@ -322,7 +322,9 @@ bool OwRaidChuck(int k) {
       uint8_t tile = OwTileAt(wx, row);
       if (OwPassable(tile)) continue;
       OwVillage v = OwVillageAt(g_ow.seed, r->left);
-      if (Breakable(&v, wx, g_ow.window_y0 + row, tile))
+      if (tile == kMatDoorShut)
+        OwDoorBreak(col, row);
+      else if (Breakable(&v, wx, g_ow.window_y0 + row, tile))
         OwSetTile(col, row, kMap16Blank);
       else
         wall = true;
@@ -373,7 +375,41 @@ static void RaidDamage(int k, OwRaider *a, const OwVillage *v, int captain) {
     }
     return;
   }
-  a->ticks = 0;
+  if (a->tile != kMatDoorShut) a->ticks = 0;
+}
+
+// An enemy that walks into a shut door stops and beats on it until it gives: 10 seconds, 5 for a raider. By day the
+// people of a village hang a new one.
+void OwDoorStep(void) {
+  enum { kBlows = 75 };
+  if (g_ow.arena) return;
+  for (int k = 0; k < kNormalSlots; k++) {
+    const OwEnemyDef *def = OwEnemyBySprite(spr_spriteid[k]);
+    if (spr_current_status[k] != 8 || !def || g_ow.ghost[k]) continue;
+    int x = (int16)GetSprXPos(k) + 8, row = ((int16)GetSprYPos(k) + 8) >> 4, side = spr_table157c[k] ? -1 : 1, col = (x + side * 11) >> 4;
+    if (OwTileAt(g_ow.window_x0 + col, row) != kMatDoorShut) side = -side, col = (x + side * 11) >> 4;  // It has just turned back from it.
+    if ((unsigned)col >= kOwWindowW || (unsigned)row >= kOwWindowH || OwTileAt(g_ow.window_x0 + col, row) != kMatDoorShut) continue;
+    OwRaider *a = &g_ow.raider[k];
+    int wx = g_ow.window_x0 + col, wy = g_ow.window_y0 + row;
+    if (a->x != wx || a->y != wy || a->tile != kMatDoorShut) a->x = wx, a->y = wy, a->tile = kMatDoorShut, a->ticks = 0;
+    spr_table157c[k] = side < 0;
+    spr_xspeed[k] = 0;
+    if (g_ow.clock % 32 == 0) io_sound_ch1 = 1;
+    if (g_ow.clock % 8) continue;
+    a->ticks += a->member ? 2 : 1;
+    if (a->ticks >= kBlows) OwDoorBreak(col, row), a->ticks = 0;
+  }
+  if (!g_ow.town.count || OwIsNight(g_ow.clock) || g_ow.clock % 600) return;
+  if (OwTownOf(&g_ow.towns, g_ow.town.left) >= 0) return;  // Whoever built it looks after it.
+  OwVillage v = g_ow.town.floor > 200 ? OwOutpostAt(g_ow.seed, g_ow.town.left) : OwVillageAt(g_ow.seed, g_ow.town.left);
+  for (int i = 0; i < 4 * v.count; i++) {
+    const OwHouse *h = &v.houses[i / 4];
+    int wx = i & 1 ? h->right : h->left, wy = v.floor - 1 - (i >> 1 & 1), tx = wx - g_ow.window_x0, ty = wy - g_ow.window_y0;
+    bool owned = false;
+    for (int p = 0; p < 4; p++) owned |= g_ow.claims.house[p] == i / 4 + 1 && g_ow.claims.left[p] == v.left;
+    if (!owned && (unsigned)tx < kOwWindowW && (unsigned)ty < kOwWindowH && OwTileAt(wx, ty) == kOwAir && OwGenTile(g_ow.seed, wx, wy) == kMatDoor)
+      OwApplyTile(tx, ty, OwTileToMap16(kMatDoor));
+  }
 }
 
 // Bits 12-15 queue horn arrivals when all twelve slots are occupied.

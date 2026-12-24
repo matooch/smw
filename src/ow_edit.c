@@ -835,6 +835,43 @@ static void CapBounce(int player) {
   }
 }
 
+static void DoorEnds(int tx, int ty, int *top, int *bottom) {
+  *top = *bottom = ty;
+  while (OwDoor(OwTileAt(g_ow.window_x0 + tx, *top - 1))) --*top;
+  while (OwDoor(OwTileAt(g_ow.window_x0 + tx, *bottom + 1))) ++*bottom;
+}
+
+bool OwDoorToggle(int tx, int ty) {
+  int tile = OwTileAt(g_ow.window_x0 + tx, ty), top, bottom;
+  if (!OwDoor(tile)) return false;
+  DoorEnds(tx, ty, &top, &bottom);
+  for (int y = top; y <= bottom && tile == kMatDoor; y++)
+    if (BodyInTile(tx, y)) return io_sound_ch3 = 42, true;
+  for (int y = top; y <= bottom; y++) OwApplyTile(tx, y, OwTileToMap16(tile == kMatDoor ? kMatDoorShut : kMatDoor));
+  io_sound_ch3 = 15;
+  if (OwMineLog()) printf("ow door f%u %s at %d,%d\n", g_ow.clock, tile == kMatDoor ? "shut" : "open", g_ow.window_x0 + tx, g_ow.window_y0 + bottom), fflush(stdout);
+  return true;
+}
+
+void OwDoorBreak(int tx, int ty) {
+  int top, bottom;
+  DoorEnds(tx, ty, &top, &bottom);
+  for (int y = top; y <= bottom; y++) OwSetTile(tx, y, kMap16Blank);
+  io_sound_ch3 = 7;
+  if (OwMineLog()) printf("ow door f%u broken at %d,%d\n", g_ow.clock, g_ow.window_x0 + tx, g_ow.window_y0 + bottom), fflush(stdout);
+}
+
+bool OwDoorUse(int player) {
+  int tx, ty, right = player_facing_direction & 1;
+  if (g_ow.acts[player].aimed == kOwAimStepped && OwPlayerTarget(player, &tx, &ty) && OwDoorToggle(tx, ty)) return true;
+  static const int8_t ahead[] = {1, 0, -1};
+  for (int i = 0; i < 3; i++) {
+    OwAimStepped((int16)player_xpos, (int16)player_ypos, right, ahead[i], 0, &tx, &ty);
+    if (OwDoorToggle(tx, ty)) return true;
+  }
+  return false;
+}
+
 void OwPlayerEdit(int player) {
   OwBossPlayer(player);
   StepThrows(player);

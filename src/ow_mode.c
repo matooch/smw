@@ -1112,6 +1112,7 @@ void OwBootStep(void) {
     OwBossGameStep();
     OwHauntStep();
     OwFolkStep();
+    OwDoorStep();
     OwYoshiStep();
     if (!g_ow.arena) OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
     OwEnemyHpStep();    // Enemy HP per slot (ticket 053): set when a slot becomes alive, cleared when it goes to 0.
@@ -1554,6 +1555,7 @@ void OwPlayerInput(int p) {
   held &= ~a->used;
   a->press = held & ~a->held;
   a->held = held;
+  bool door = io_controller_press1 & 0x40;
   // The game fires, spins the cape and sends out Yoshi's tongue on a new Y; that is the power-up button now.
   io_controller_press1 = (io_controller_press1 & ~0x40) | (a->press & kOwActPower ? 0x40 : 0);
   io_controller_hold2 &= 0x80;  // X, L and R do nothing.
@@ -1661,6 +1663,15 @@ void OwPlayerInput(int p) {
       }
       use = false;
     }
+  }
+  bool idle = !screen && !talk->line && !v->quiet && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open &&
+              !player_current_state && misc_game_mode == 20 && !g_ow.arena;
+  // Y at a door; a mouse clicks on one instead, for Shift is only for running there.
+  if (idle && door && a->aimed != kOwAimPointer) OwDoorUse(p);
+  if (idle && use && a->aimed == kOwAimPointer && OwPlayerTarget(p, &tx, &ty) && OwDoorToggle(tx, ty)) {
+    use = false;
+    a->used |= kOwActPlace;
+    a->held &= ~kOwActPlace, a->press &= ~kOwActPlace;
   }
   bool free = !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index;
   if (OwPlanInput(p, player, use && free, press, cell, confirm, back) || OwJobInput(player, press, cell, confirm, back) || BannerInput(p, player, use && free, press, back) || PipeInput(p, player, use && free, (press & 4) && free, press, cell, confirm, back) ||

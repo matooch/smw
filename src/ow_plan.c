@@ -34,6 +34,9 @@ const OwPlan *OwReadyPlan(int i) {
   return p;
 }
 
+// Grass is dirt that something grew on, and a door is one open or shut.
+static bool Is(int tile, int want) { return tile == want || (tile == kMatDoorShut && want == kMatDoor) || (tile == kOwGrass && want == kOwDirt); }
+
 bool OwPlanBlock(int tile) {
   return OwItem(tile)->kind == kKindBlock && !OwItemWall(tile) && tile != kMatBanner && tile != kOwItemPipe && tile != kOwGrass;  // Grass is dirt that something grew on.
 }
@@ -48,6 +51,7 @@ bool OwPlanTake(OwPlan *out, const OwWorldEdits *edits, uint64_t seed, int x0, i
     uint8_t tile = 0;
     bool stored = OwStoreFind(edits, x, y, &tile);
     if (tile == kOwGrass) tile = kOwDirt;
+    if (tile == kMatDoorShut) tile = kMatDoor;
     out->wall[i] = wall;
     if (stored && OwPlanBlock(tile)) out->cell[i] = tile;
     else if (wall || (stored && tile == kOwAir)) out->cell[i] = kPlanClear;
@@ -61,7 +65,7 @@ int OwPlanCell(const OwPlan *plan, int i, const OwWorldEdits *edits, uint64_t se
   if (want) {
     uint8_t stored;
     int tile = OwWorldTile(edits, seed, x, y);
-    if (tile == want || (tile == kOwGrass && want == kOwDirt)) {}
+    if (Is(tile, want)) {}
     else if ((OwAirLike(tile) && !OwLiquid(tile)) || OwFoliage(tile)) state = want == kPlanClear ? kCellDone : kCellFree;
     // Grass spreads, so a stored one is nobody's. A tree is not ground, and falls as a whole or not at all.
     else if ((OwStoreFind(edits, x, y, &stored) && tile != kOwGrass) || OwPassable(tile) || tile == kMatWood || OwMineAs(tile) == kMatWood || !OwItem(OwMineAs(tile))->hardness) return kCellBlocked;
@@ -74,7 +78,7 @@ int OwPlanCell(const OwPlan *plan, int i, const OwWorldEdits *edits, uint64_t se
 int OwPlanNext(const OwPlan *plan, int i, const OwWorldEdits *edits, uint64_t seed, int x, int y) {
   if (plan->wall[i] && !OwWallAt(edits, x, y)) return plan->wall[i];
   int tile = OwWorldTile(edits, seed, x, y), want = plan->cell[i];
-  return !want || want == kPlanClear || tile == want || (tile == kOwGrass && want == kOwDirt) ? 0 : want;
+  return !want || want == kPlanClear || Is(tile, want) ? 0 : want;
 }
 
 OwSite *OwSiteAt(const OwPlans *plans, int x, int y) {
@@ -98,7 +102,7 @@ int OwSiteLeft(const OwSite *s, const OwWorldEdits *edits, uint64_t seed, uint16
   for (int i = 0; i < s->plan.w * s->plan.h; i++) {
     int x = s->x + i % s->plan.w, y = s->y + i / s->plan.w, want = s->plan.cell[i], tile;
     if (s->plan.wall[i] && OwWallAt(edits, x, y) != s->plan.wall[i] && ++left && need) need[s->plan.wall[i]]++;
-    if (!want || (tile = OwWorldTile(edits, seed, x, y)) == want || (tile == kOwGrass && want == kOwDirt)) continue;
+    if (!want || Is(tile = OwWorldTile(edits, seed, x, y), want)) continue;
     if (want == kPlanClear && (OwAirLike(tile) || OwFoliage(tile))) continue;
     left++;
     if (need) need[want]++;  // kPlanClear: to dig out.
