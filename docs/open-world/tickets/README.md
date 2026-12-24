@@ -234,3 +234,21 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 173 | [Helm and vest on the player](173-armor-look.md) | 151 | accepted, merged |
 | 172 | [The world map](172-world-map.md) | 145, 168 | accepted, merged |
 | 150 | [Plants for every biome](150-biome-plants.md) | 144, 147, 162 | accepted, merged |
+| 193 | [The caterpillar keeps together](193-caterpillar.md) | 192 | queued (Codex) |
+| 194 | [Y uses things, and things show it](194-y-interacts.md) | 193 | queued (Codex) |
+| 195 | [Place from the hand, use the furnace, see what you made](195-hands-and-stations.md) | 194 | queued (Codex) |
+| 196 | [Alone, the world waits while you read](196-solo-freeze.md) | 195 | queued (Codex) |
+| 197 | [Split screen: the views](197-split-screen-views.md) | 196 | queued (Codex) |
+| 198 | [Split screen: HUD, screens and starting it](198-split-screen-ui.md) | 197 | queued (Codex) |
+| 199 | [Start with less health and earn more](199-hearts.md) | 196 | queued (Codex) |
+| 200 | [Death costs your things](200-death-costs.md) | 199 | queued (Codex) |
+| 201 | [Caves look dug out of their own rock](201-cave-walls.md) | 196 | queued (Codex) |
+| 202 | [Water flows into what you dig](202-water-flows.md) | 196 | queued (Codex) |
+| 203 | [Trust is earned: quests for villagers](203-village-quests.md) | 200 | queued (Codex) |
+| 204 | [The first village fills up over time](204-village-grows.md) | 203 | queued (Codex) |
+| 205 | [Ground that can kill you](205-deadly-ground.md) | 200, 202 | queued (Codex) |
+| 206 | [More puzzles, step by step harder](206-more-puzzles.md) | 194 | queued (Codex) |
+| 207 | [Check the whole night's work together](207-night-check.md) | whatever passed | queued (Codex) |
+| 210 | [Every tool hurts a little, and you can hit an enemy that is down](210-tools-hit-enemies.md) | 192 | queued (Qwen) |
+| 211 | [You hit the block you can touch, not the one behind it](211-first-block.md) | 192 | queued (Qwen) |
+| 212 | [Villagers make a sound when they talk](212-villager-voices.md) | 192 | queued (Qwen) |
