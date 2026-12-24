@@ -1762,8 +1762,8 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
     int px = (int16)*(uint16 *)SmwPlayerCtxByte(i, &player_xpos) + 8;
     int py = (int16)*(uint16 *)SmwPlayerCtxByte(i, &player_ypos) + 32;
     int tx, ty;
-    bool available = !g_ow.acts[i].aimed || OwPlayerTarget(i, &tx, &ty);
-    if (available && g_ow.acts[i].aimed) px = tx * 16 + 8, py = ty * 16 + 16;
+    bool pointed = g_ow.acts[i].aimed == kOwAimPointer, available = !pointed || OwPlayerTarget(i, &tx, &ty);
+    if (available && pointed) px = tx * 16 + 8, py = ty * 16 + 16;
     const OwNpc *speaker = available ? OwNpcTalkTarget(town, g_ow.window_x0, g_ow.window_y0, px, py) : NULL;
     for (int k = 0; k < town->count; k++) {
       const OwNpc *a = &town->actors[k];
@@ -1775,7 +1775,7 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
       if (!near && !a->emote && a->hp == a->hp_max) continue;
       char tag[40];
       char talk[16];
-      snprintf(tag, sizeof(tag), "%s - %s  %s", kNpcNames[a->who % 32], kNpcRoleWords[a->role % kNpcRoles], Prompt(talk, player, kGamepadBtn_L2, "V", "TALK"));
+      snprintf(tag, sizeof(tag), "%s - %s  %s", kNpcNames[a->who % 32], kNpcRoleWords[a->role % kNpcRoles], Prompt(talk, player, kGamepadBtn_B, "R", "TALK"));
       const OwFolk *f = OwFolkFind(&g_ow.folks, town->left, k);
       const OwStanding *s = OwStandingFind(&g_ow.folks, town->left);
       bool ouch = f && s && f->wound && g_ow.clock - f->hurt < 150 && g_ow.clock + 1 - s->warned[player] < 150 && !s->debt[player];

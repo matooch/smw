@@ -385,7 +385,7 @@ bool OwYoshiUse(int p) {
   int player = OwZonePlayer(p), tx, ty;
   OwInv *v = &g_ow.inv[p];
   int px = g_ow.window_x0 * 16 + (int16)player_xpos + 8, feet = g_ow.window_y0 * 16 + (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32);
-  bool aimed = g_ow.acts[p].aimed;
+  bool aimed = g_ow.acts[p].aimed == kOwAimPointer;
   if (aimed && !OwPlayerTarget(p, &tx, &ty)) return false;
   int item = OwInvSelectedItem(v);
   if (!OwItemIsBlock(item)) {  // The hungriest first, then the nearest.

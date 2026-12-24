@@ -18,11 +18,11 @@ typedef struct OwPad {
   uint8_t act;     // Held kOwAct* bits.
   uint8_t slot;    // Hotbar 1-8, map zoom in/out 1/2, or 0.
   uint8_t cell;    // Pointer on an open screen: the row or slot under it + 1, or 0 (see OwHudCell).
-  int8_t ax, ay;   // Target relative to OwAimAnchor, or a drag in pixels while on the map.
-  uint8_t half_lo, half_hi, half_height;  // Visible half extents in world pixels.
+  int8_t ax, ay;   // Target relative to OwAimAnchor, or a drag in pixels while on the map. kOwPadStepped: for OwAimStepped.
+  uint8_t half_lo, half_hi, half_height;  // Visible half extents in world pixels. The top bit of half_hi: kOwPadStepped.
 } OwPad;
 
-enum { kOwPadBytes = 8 };
+enum { kOwPadBytes = 8, kOwPadStepped = 128 };
 void OwPadWrite(uint8_t *bytes, const OwPad *pad);
 OwPad OwPadRead(const uint8_t *bytes);  // Any bytes give a valid record.
 
@@ -40,7 +40,12 @@ int OwTileOf(int px);  // Floor division by 16.
 
 // Aim offset for the tile at window tile (tx, ty) from the anchor tile (cx, cy), clamped to what the record holds.
 void OwPadAim(OwPad *pad, int tx, int ty, int cx, int cy);
-// Right stick (SDL axis range) to an aim offset inside the reach. In the dead zone the aim goes back to the front.
-void OwPadStick(OwPad *pad, int x, int y);
+
+// A controller's selector (ticket 192). Each push of the right stick (SDL axis range) moves it one tile, a held one goes
+// on; it stays where it is put, and turns around with the player.
+typedef struct OwSelector { int8_t ahead, down; uint8_t dir, wait; } OwSelector;
+enum { kSelectorDelay = 18, kSelectorRepeat = 7 };
+void OwSelectorStep(OwSelector *s, int x, int y, bool facing_right);  // Once a frame.
+void OwPadSelector(OwPad *pad, const OwSelector *s);
 
 #endif

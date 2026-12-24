@@ -308,17 +308,21 @@ bool OwPlayerTarget(int p, int *tx, int *ty) {
                 *SmwPlayerCtxByte(p, &player_current_power_up) != 0, tx, ty);
     return true;
   }
+  if (a->aimed == kOwAimStepped) {  // Always there: it is never out of reach or of sight.
+    OwAimStepped(x, y, *SmwPlayerCtxByte(p, &player_facing_direction) & 1, a->wx, a->wy, tx, ty);
+    return true;
+  }
   int cx, cy;
   OwAimAnchor(x, y, &cx, &cy);
   *tx = a->wx - g_ow.window_x0;
   *ty = a->wy - g_ow.window_y0;
-  int dx = *tx - cx, dy = *ty - cy;  // shortcut: a stick still reaches 5; scale OwPadStick when someone misses it.
+  int dx = *tx - cx, dy = *ty - cy;
   return (OwInReach(dx, dy) || (Trowel(p) && dx * dx + dy * dy <= 10 * 11)) && OwAimVisible(x + 8, y + 24, *tx, *ty, AimBlocks);
 }
 
 uint8_t OwAimSide(int p) {
   const OwActs *a = &g_ow.acts[p];
-  if (!a->aimed)
+  if (a->aimed != kOwAimPointer)
     return 0;
   return (a->wx - g_ow.window_x0) * 16 + 8 < (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 ? 1 : 2;
 }
@@ -433,7 +437,7 @@ bool OwPlaceTarget(int p, int *tx, int *ty) {
     if (!AimSolid(AimTile(*tx, *ty)) && !OwPlaceSupported(*tx, *ty, item) && !(*SmwPlayerCtxByte(p, &io_controller_hold1) & 12) &&
         AimTile(*tx, *ty + 1) >= 0 && !AimSolid(AimTile(*tx, *ty + 1)) && OwPlaceSupported(*tx, *ty + 1, item))
       ++*ty;
-  } else if (AimSolid(AimTile(*tx, *ty)) && (a->press & kOwActPlace) && !PipeOverPlant(item, AimTile(*tx, *ty))) {  // On a block: against its near side.
+  } else if (a->aimed == kOwAimPointer && AimSolid(AimTile(*tx, *ty)) && (a->press & kOwActPlace) && !PipeOverPlant(item, AimTile(*tx, *ty))) {  // On a block: against its near side.
     int px = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8, py = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 24;
     int dx = *tx * 16 + 8 - px, dy = *ty * 16 + 8 - py, n = IntMax(abs(dx), abs(dy));
     int x = px >> 4, y = py >> 4;
@@ -751,7 +755,7 @@ static void Pound(int player) {
     v->pound = 0;  // Also after a bounce off someone's head.
     return;
   }
-  if ((io_controller_press1 & 4) && (g_ow.acts[player].aimed || !OwItemIsBlock(OwInvSelectedItem(v)) || (int8)player_yspeed >= 0))
+  if ((io_controller_press1 & 4) && (g_ow.acts[player].aimed == kOwAimPointer || !OwItemIsBlock(OwInvSelectedItem(v)) || (int8)player_yspeed >= 0))
     v->pound = 1;
   if (v->pound)
     player_xspeed = 0, player_yspeed = 64;

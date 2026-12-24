@@ -23,10 +23,12 @@ typedef struct Device {
   uint8_t dirs;        // Left stick.
   bool run;            // Left stick click.
   int rx, ry;
+  OwSelector at;       // The selector; every player's starts in front of them.
+  bool right;          // Its player faces right, as of the last frame.
   uint32_t yes, back;  // What the right and the bottom button did when they went down: a screen gives them other jobs.
 } Device;
 
-static Device g_keys, g_pads[kMaxLocalPlayers];
+static Device g_keys, g_pads[kMaxLocalPlayers] = {{.at.ahead = 1}, {.at.ahead = 1}, {.at.ahead = 1}, {.at.ahead = 1}};
 static int g_mouse_x, g_mouse_y;
 static bool g_mouse;        // The mouse was used last; false after its player used a controller.
 static bool g_zoom, g_map[kMaxLocalPlayers];
@@ -251,7 +253,7 @@ void OwInputClear(void) {  // Everything held; a toggled run stays.
   hover = 0;
   g_keys = (Device){0};
   for (int i = 0; i < kMaxLocalPlayers; i++)
-    g_pads[i] = (Device){ .run = g_pads[i].run };
+    g_pads[i] = (Device){ .run = g_pads[i].run, .at = g_pads[i].at };
 }
 
 bool OwInputOnPad(void) { return g_on_pad; }
@@ -276,16 +278,19 @@ bool OwInputZoom(void) {
 uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   g_players = players;
   Device all = {0};
+  const Device *used = NULL;  // The controller that aims for them.
   for (int i = -1; i < kMaxLocalPlayers; i++) {
     const Device *d = i < 0 ? &g_keys : &g_pads[i];
     if ((i < 0 ? 0 : PadPlayer(i)) != local)
       continue;
+    if (i >= 0 && (!used || i == g_last_pad)) used = d;
+    // Y with the run toggle on: let go for a frame, so that it counts as pressed.
     all.held |= d->held | d->tap | d->dirs | (d->run ? kRun : 0);
+    if (d->run && (d->tap & kRun)) all.held &= ~kRun;
     all.steps += d->steps;
     all.tabs += d->tabs;
     if (d->slot) all.slot = d->slot;
     if (d->cell) all.cell = d->cell;
-    if (d->rx || d->ry) all.rx = d->rx, all.ry = d->ry;
   }
   *pad = OwPadFromScript(all.held & 0xfffff);
   OwInputExtent(pad);
@@ -326,7 +331,10 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   pad->slot = all.slot;
   if (all.steps && !pad->slot)
     pad->slot = OwBeltStep(g_ow.inv[s].selected, all.steps);
-  OwPadStick(pad, all.rx, all.ry);
+  if (used && (local || g_on_pad)) {
+    ((Device *)used)->right = *SmwPlayerCtxByte(s, &player_facing_direction) & 1;
+    OwPadSelector(pad, &used->at);
+  }
   // Hovering a field control must not retarget the selector onto the
   // control itself, which would hide it before the click arrives.
   if (local == 0 && g_mouse && !(pad->act & kOwActAim) && !OwHudClick(g_mouse_x, g_mouse_y)) {
@@ -355,6 +363,7 @@ void OwInputDone(void) {
     Device *d = i < 0 ? &g_keys : &g_pads[i];
     int p = i < 0 ? 0 : PadPlayer(i);
     d->tap = 0;
+    if (i >= 0 && p < kMaxLocalPlayers && !g_screen[p]) OwSelectorStep(&d->at, d->rx, d->ry, d->right);
     d->slot = d->cell = 0;
     d->tabs = 0;
     if (p >= kMaxLocalPlayers || !g_screen[p] || g_map[p]) {

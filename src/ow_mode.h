@@ -46,15 +46,18 @@ typedef struct OwActs {
   OwPack pack;
   uint8_t held, press;  // kOwAct* buttons; press is the first frame.
   uint8_t used;         // Buttons a screen, a talk or a tool has taken: ignored until released.
-  uint8_t aimed;        // wx, wy is the target; otherwise it is the block in front.
+  uint8_t aimed;        // kOwAim*.
   uint8_t bed_question; // Pending sleep confirmation, rechecked at the bed.
   int32_t entry_x;
   int16_t entry_y;
   uint8_t room, fort;
   uint8_t drop_frames, drop_slot, drop_item;
   uint8_t carry;       // Sprite slot + 1 of what they hold in a boss room, and kOwCarry* in the frame they let go (ow_arena.c).
-  int32_t wx, wy;       // World tile under the pointer, set before anything moves in the frame.
+  int32_t wx, wy;       // World tile under the pointer, set before anything moves in the frame. Stepped: as OwAimStepped takes it.
 } OwActs;
+// The target is the block in front, wx, wy or a controller's selector (ticket 192). Beds, chests and people are used
+// by a pointer on them, or else from beside them.
+enum { kOwAimFront, kOwAimPointer, kOwAimStepped };
 
 // All open-world state outside g_ram. Saved with rollback states and co-op checkpoints
 // (OwSaveLoad) and folded into the gameplay hash (OwHash), only while active. Later

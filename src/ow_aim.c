@@ -29,6 +29,16 @@ void OwAimAnchor(int xpos, int ypos, int *cx, int *cy) {
 	*cy = (ypos + 24) >> 4;
 }
 
+static int StepClamp(int v) { return v < -kOwStepReach ? -kOwStepReach : v > kOwStepReach ? kOwStepReach : v; }
+
+void OwAimStepped(int xpos, int ypos, int facing_right, int ahead, int down, int *tx, int *ty) {
+	OwAimAnchor(xpos, ypos, tx, ty);
+	int right = facing_right ? StepClamp(ahead) : -StepClamp(ahead);
+	if (right > 0) *tx = ((xpos + 13) >> 4) + right;
+	else if (right < 0) *tx = ((xpos + 2) >> 4) + right;
+	*ty += StepClamp(down);
+}
+
 bool OwInReach(int dx, int dy) {
 	return dx * dx + dy * dy <= kOwReach * (kOwReach + 1);
 }

@@ -206,9 +206,9 @@ void OwCarryInput(int slot) {
   OwActs *a = &g_ow.acts[slot];
   if (!OwArenaCarries()) return;
   if (a->carry) {
-    bool up = io_controller_hold1 & 8 || (a->aimed && (a->wy - g_ow.window_y0) * 16 < (int16)player_ypos);
+    bool up = io_controller_hold1 & 8 || (a->aimed == kOwAimPointer && (a->wy - g_ow.window_y0) * 16 < (int16)player_ypos);
     if (a->press & kOwActBreak) {
-      if (a->aimed && !up) player_facing_direction = (a->wx - g_ow.window_x0) * 16 > (int16)player_xpos;  // Toward the pointer.
+      if (a->aimed == kOwAimPointer && !up) player_facing_direction = (a->wx - g_ow.window_x0) * 16 > (int16)player_xpos;  // Toward the pointer.
       a->carry |= up ? kOwCarryUp : kOwCarryThrow;
     }
   } else {

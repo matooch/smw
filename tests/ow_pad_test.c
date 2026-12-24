@@ -57,11 +57,23 @@ static int Run(void) {
 	for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) CHECK(PointerRoundTrip(widths[k], pcts[i]));
 
 	// Right stick: dead zone leaves the aim in front; full tilt is the edge of the reach.
-	memset(&q, 0, sizeof(q)); OwPadStick(&q, 3000, -3000); CHECK(!(q.act & kOwActAim));
-	OwPadStick(&q, 32767, 0); CHECK((q.act & kOwActAim) && q.ax == 5 && q.ay == 0);
-	OwPadStick(&q, -32768, 0); CHECK(q.ax == -5 && q.ay == 0);
-	OwPadStick(&q, 0, -16384); CHECK(q.ax == 0 && (q.ay == -2 || q.ay == -3));
-	OwPadStick(&q, 32767, 32767); CHECK(OwInReach(q.ax, q.ay) && q.ax == q.ay && q.ax >= 3);
+	// Ticket 192: the owner's example. Right: two ahead. Turned left: still two ahead. Up. Turned right again.
+	OwSelector s = {.ahead = 1};
+	OwSelectorStep(&s, 3000, -3000, true); CHECK(s.ahead == 1 && !s.down);
+	OwSelectorStep(&s, 32767, 0, true); OwSelectorStep(&s, 0, 0, true); CHECK(s.ahead == 2 && !s.down);
+	OwSelectorStep(&s, 0, 0, false); CHECK(s.ahead == 2);
+	OwSelectorStep(&s, 200, -32768, false); OwSelectorStep(&s, 0, 0, false); CHECK(s.ahead == 2 && s.down == -1);
+	OwSelectorStep(&s, 32767, 0, false); CHECK(s.ahead == 1);  // To the right is back towards them.
+	for (int i = 0; i < kSelectorDelay - 1; i++) OwSelectorStep(&s, 32767, 0, false);
+	CHECK(s.ahead == 1);
+	for (int i = 0; i < 100; i++) OwSelectorStep(&s, 32767, 0, false);
+	CHECK(s.ahead == -kOwStepReach && s.down == -1);
+	memset(&q, 0, sizeof(q)); OwPadSelector(&q, &s);
+	CHECK((q.act & kOwActAim) && (q.half_hi & kOwPadStepped) && q.ax == -2 && q.ay == -1);
+	int tx, ty;
+	OwAimStepped(100, 200, 1, 2, -1, &tx, &ty); CHECK(tx == 9 && ty == 13);
+	OwAimStepped(100, 200, 0, 2, -1, &tx, &ty); CHECK(tx == 4 && ty == 13);
+	OwAimStepped(100, 200, 0, 0, 99, &tx, &ty); CHECK(tx == 6 && ty == 16);
 
 	// Line of sight from a player standing on solid ground at row 11, eyes at (8, 10).
 	for (int y = 11; y < 32; y++) memset(g_solid[y], 1, 32);

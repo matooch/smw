@@ -20,6 +20,10 @@ bool OwHasSolidNeighbour(bool l, bool r, bool u, bool d);
 
 // Ticket 145: an aim is a tile offset from the player's own tile, in reach up to 5 tiles away (a circle, 5.5 tiles).
 enum { kOwReach = 5 };
+// Ticket 192: a controller's selector keeps its place beside the player: `ahead` tiles the way they face (negative: behind
+// them) and `down` rows from their feet, both within kOwStepReach. One ahead is the first tile clear of their body.
+enum { kOwStepReach = 2 };
+void OwAimStepped(int xpos, int ypos, int facing_right, int ahead, int down, int *tx, int *ty);
 void OwAimAnchor(int xpos, int ypos, int *cx, int *cy);
 bool OwInReach(int dx, int dy);
 // True if a line from pixel (px, py) gets to tile (tx, ty) before a tile that blocks: a block fully behind others is

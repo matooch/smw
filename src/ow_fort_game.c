@@ -469,7 +469,7 @@ static bool Travel(int slot, int player, const OwFortMan *m) {
     return false;
   int x = below ? s->x + kFortCastlePipe : left, row = below ? s->y + OwFortDefAt(kFortCastle)->entry + 1 : floor;
   if (abs((x - g_ow.window_x0) * 16 + 8 - (int16)player_xpos) > 20 || abs(feet - row * 16) > 16 ||
-      (a->aimed && ((unsigned)(a->wx - x) >= 2 || (unsigned)(row - 1 - a->wy) >= kCastlePipeHigh)))
+      (a->aimed == kOwAimPointer && ((unsigned)(a->wx - x) >= 2 || (unsigned)(row - 1 - a->wy) >= kCastlePipeHigh)))
     return false;
   if (!below && OwWellBlocked(g_ow.bosses, &g_ow.raids, g_ow.clock)) {
     io_sound_ch3 = 42;  // Nobody leaves the others alone with a raid, as with the wells.
@@ -526,7 +526,7 @@ bool OwFortInteract(int slot, uint8_t press) {
       dx = at[0] * 16 - m->x, dy = m->y + 32 - at[1] * 16;
     }
     int wide = f == kFortCastle && p->kind == kFortGate ? 3 : 0;  // The great gate, and how far its picture goes to either side.
-    if (abs(dx) > 24 + 16 * wide || (a->aimed && (abs(a->wx - site->x - p->x) > wide || a->wy > site->y + p->y || a->wy < site->y + p->y - two - 2 * wide)))
+    if (abs(dx) > 24 + 16 * wide || (a->aimed == kOwAimPointer && (abs(a->wx - site->x - p->x) > wide || a->wy > site->y + p->y || a->wy < site->y + p->y - two - 2 * wide)))
       continue;
     if (p->kind == kFortPortrait && !p->a && abs(dx) <= 12 && dy >= 0 && dy <= 36) {
       io_sound_ch3 = 42;  // Only paint.

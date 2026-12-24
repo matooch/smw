@@ -1044,10 +1044,10 @@ static void OwAimLatch(void) {
     const OwPad *in = RtlOwPad(p);
     OwActs *a = &g_ow.acts[p];
     int cx, cy;
-    a->aimed = (in->act & kOwActAim) != 0 && !g_ow.map.cursor[OwZonePlayer(p)].open;
+    a->aimed = !(in->act & kOwActAim) || g_ow.map.cursor[OwZonePlayer(p)].open ? kOwAimFront : in->half_hi & kOwPadStepped ? kOwAimStepped : kOwAimPointer;
     OwAimAnchor((int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos), (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos), &cx, &cy);
-    a->wx = a->aimed ? g_ow.window_x0 + cx + in->ax : 0;
-    a->wy = a->aimed ? g_ow.window_y0 + cy + in->ay : 0;
+    a->wx = a->aimed == kOwAimPointer ? g_ow.window_x0 + cx + in->ax : a->aimed ? in->ax : 0;
+    a->wy = a->aimed == kOwAimPointer ? g_ow.window_y0 + cy + in->ay : a->aimed ? in->ay : 0;
   }
 }
 
@@ -1233,7 +1233,7 @@ static bool PipeInput(int p, int player, bool use, bool down, int press, int cel
       int dx = x - g_ow.wells.pipe[i].x * 16 - 16, dy = feet - g_ow.wells.pipe[i].y * 16;
       if (abs(dx) < 20 && abs(dy) <= 2 && !player_in_air_flag) at = i;
       else if (use && abs(dx) < 36 && dy > 0 && dy <= 32 &&
-               (!g_ow.acts[p].aimed || (OwPlayerTarget(p, &tx, &ty) && OwPipeAt(&g_ow.wells, g_ow.window_x0 + tx, g_ow.window_y0 + ty) == i))) at = i;
+               (g_ow.acts[p].aimed != kOwAimPointer || (OwPlayerTarget(p, &tx, &ty) && OwPipeAt(&g_ow.wells, g_ow.window_x0 + tx, g_ow.window_y0 + ty) == i))) at = i;
     }
     if (at < 0) return false;
     if (OwWellBlocked(g_ow.bosses, &g_ow.raids, g_ow.clock)) {
@@ -1259,7 +1259,7 @@ static bool PipeInput(int p, int player, bool use, bool down, int press, int cel
 // The villager under the pointer or, without one, beside the loaded player; ahead: pixels further the way they face.
 static const OwNpc *VillagerAt(int p, int ahead) {
   int x = (int16)player_xpos + 8 + (player_facing_direction & 1 ? ahead : -ahead), feet = (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32), tx, ty;
-  if (g_ow.acts[p].aimed) {
+  if (g_ow.acts[p].aimed == kOwAimPointer) {
     if (!OwPlayerTarget(p, &tx, &ty)) return NULL;
     x = tx * 16 + 8, feet = ty * 16 + 16;
   }
@@ -1281,7 +1281,7 @@ static bool BannerInput(int p, int player, bool use, int press, bool back) {
     return false;
   }
   if (!open) {
-    if (g_ow.acts[p].aimed && (!OwPlayerTarget(p, &tx, &ty) || g_ow.window_x0 + tx != site->x || g_ow.window_y0 + ty != site->y)) return false;
+    if (g_ow.acts[p].aimed == kOwAimPointer && (!OwPlayerTarget(p, &tx, &ty) || g_ow.window_x0 + tx != site->x || g_ow.window_y0 + ty != site->y)) return false;
     *m = (OwWellMenu){.open = 1, .pipe = 3, .origin = site->x, .origin_y = site->y};
   } else if (back) {
     *m = (OwWellMenu){0};
@@ -1320,7 +1320,7 @@ static bool WellInput(int p, int player, bool use, int press, int cell, bool con
   }
   if (!m->open) {
     int tx = 0, ty = 0;
-    bool aim = g_ow.acts[p].aimed;
+    bool aim = g_ow.acts[p].aimed == kOwAimPointer;
     if (aim && !OwPlayerTarget(p, &tx, &ty)) return false;
     for (int i = 0; i < 3; i++) {
       int x = col + (i == 2 ? -1 : i), y = OwSurface2(g_ow.seed, x);
@@ -1358,7 +1358,7 @@ static bool WellInput(int p, int player, bool use, int press, int cell, bool con
 // A pointer uses what it is on; without one, the nearest thing beside the player.
 static bool OwAimOn(int p, uint8_t tile) {
   int tx, ty;
-  return !g_ow.acts[p].aimed || (OwPlayerTarget(p, &tx, &ty) && OwTileAt(g_ow.window_x0 + tx, ty) == tile);
+  return g_ow.acts[p].aimed != kOwAimPointer || (OwPlayerTarget(p, &tx, &ty) && OwTileAt(g_ow.window_x0 + tx, ty) == tile);
 }
 
 // Ticket 126: a bed tile at the loaded player's feet or directly beside them. Beds stand in village houses
@@ -1389,7 +1389,7 @@ static bool ChestInput(int player, int slot, bool open, uint8_t press, uint8_t c
   int col = (((int16)player_xpos + 8) >> 4), row = ((int16)player_ypos + 32) >> 4;
   if (!m->index) {
     int tx, ty, x0 = col - 1, x1 = col + 1, y0 = row - 1, y1 = row;
-    if (g_ow.acts[slot].aimed) {
+    if (g_ow.acts[slot].aimed == kOwAimPointer) {
       if (!OwPlayerTarget(slot, &tx, &ty)) return false;
       x0 = x1 = tx, y0 = y1 = ty;
     }
@@ -1428,7 +1428,7 @@ static bool ChestInput(int player, int slot, bool open, uint8_t press, uint8_t c
 static void MapExplore(int x, int y, const OwPad *in) {
   OwExplored *e = &g_ow.map.explored;
   if (g_ow.arena) return;
-  int w = IntMax(128, IntMin(1024, in->half_lo + 256 * in->half_hi));
+  int w = IntMax(128, IntMin(1024, in->half_lo + 256 * (in->half_hi & 127)));
   int h = IntMax(112, IntMin(224, in->half_height));
   int mx = (int16)mirror_current_layer1_xpos + 128;
   int my = (int16)mirror_current_layer1_ypos + 112;
@@ -1600,6 +1600,9 @@ void OwPlayerInput(int p) {
   OwMapCursor *map = &g_ow.map.cursor[player];
   bool screen = was || map->open;
   int tx, ty;  // A wall in hand goes behind a bed or a chest before that is used.
+  // Ticket 192: A beside someone talks to them; with a controller the place button is only for placing.
+  const OwNpc *hail = spin && !screen && !talk->line && !v->quiet && !a->bed_question && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index &&
+                      !g_ow.well_menu[player].open && !player_in_air_flag && !player_current_state && misc_game_mode == 20 ? VillagerAt(p, 0) : NULL;
   bool wall = use && !screen && !talk->line && !a->bed_question && !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open &&
               OwPlayerTarget(p, &tx, &ty) && OwWallFits(p, tx, ty);
   if (wall) use = false;
@@ -1707,10 +1710,10 @@ void OwPlayerInput(int p) {
   if (player_current_state || misc_game_mode != 20) {
     if (player_current_state == 9)
       *talk = (OwTalk){0};
-  } else if (talk->line || (!was && !v->quiet && use)) {
+  } else if (talk->line || hail || (!was && !v->quiet && use && a->aimed != kOwAimStepped)) {
     bool click = confirm || use;
     if (!talk->line) {
-      const OwNpc *npc = VillagerAt(p, 0);
+      const OwNpc *npc = hail ? hail : VillagerAt(p, 0);
       if (npc)
         OwFolkTalk(p, npc, io_controller_hold1 & 4);
     } else if (!OwTownFind(&g_ow.town, talk->npc)) {

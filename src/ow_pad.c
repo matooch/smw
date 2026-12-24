@@ -53,14 +53,28 @@ void OwPadAim(OwPad *pad, int tx, int ty, int cx, int cy) {
   pad->ay = Clamp127(ty - cy);
 }
 
-void OwPadStick(OwPad *pad, int x, int y) {
-  enum { kDead = 9000, kFull = 32767 };
-  if (x * (int64_t)x + y * (int64_t)y < (int64_t)kDead * kDead)
+static int8_t StepBy(int v, int by) {
+  v += by;
+  return v < -kOwStepReach ? -kOwStepReach : v > kOwStepReach ? kOwStepReach : v;
+}
+
+void OwSelectorStep(OwSelector *s, int x, int y, bool facing_right) {
+  enum { kOn = 16000, kOff = 10000 };
+  int ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, most = ax > ay ? ax : ay;
+  if (most < (s->dir ? kOff : kOn)) {
+    s->dir = s->wait = 0;
     return;
-  int ax = FloorDiv((int64_t)x * kOwReach * 2 + kFull, 2 * kFull), ay = FloorDiv((int64_t)y * kOwReach * 2 + kFull, 2 * kFull);
-  while (!OwInReach(ax, ay)) {  // A square-gated stick's corner.
-    ax -= (ax > 0) - (ax < 0);
-    ay -= (ay > 0) - (ay < 0);
   }
-  OwPadAim(pad, ax, ay, 0, 0);
+  uint8_t dir = ax > ay ? x > 0 ? 1 : 2 : y > 0 ? 3 : 4;
+  if (dir == s->dir && --s->wait)
+    return;
+  s->wait = dir == s->dir ? kSelectorRepeat : kSelectorDelay;
+  s->dir = dir;
+  if (dir <= 2) s->ahead = StepBy(s->ahead, (dir == 1) == facing_right ? 1 : -1);
+  else s->down = StepBy(s->down, dir == 3 ? 1 : -1);
+}
+
+void OwPadSelector(OwPad *pad, const OwSelector *s) {
+  OwPadAim(pad, s->ahead, s->down, 0, 0);
+  pad->half_hi |= kOwPadStepped;
 }
