@@ -1231,6 +1231,56 @@ static bool OwTownScript(int script, unsigned tick, uint32 *pad) {
   return true;
 }
 
+// Ticket 088c. SMW_OW_SCRIPT=240 (with SMW_OW_FINDVILLAGE=1): the villager of the first house died on the first day. Goes there at night,
+//   fights what is in it, and talks to whoever lives there by day. 241: the same in a player's town. 242: as 240, and the partner stays far away.
+//   Give both sides SMW_OW_HAUNT=100 SMW_OW_SPAWN=0 SMW_OW_CLOCK_JUMP=300:36000,340:36000,380:36000,420:23000,... SMW_OW_IDLE=1: nobody fights.
+static bool OwHauntScript(int script, unsigned tick, uint32 *pad) {
+  *pad = 0;
+  int slot = 0, player = g_ow_zones ? OwZoneLocalPlayer() : 0;
+  while (slot < 3 && OwZonePlayer(slot) != player) slot++;
+  if (misc_game_mode != 20) return true;
+  const OwTown *town = &g_ow.town;
+  const OwHaunt *h = &g_ow.towns.haunts.rec[0];
+  for (int i = 0; i < kHauntMax && h->state != kHauntHaunted; i++) h++;
+  bool haunted = h < g_ow.towns.haunts.rec + kHauntMax;
+  int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), y = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos), ghosts = 0, best = 1 << 20, up = 0;
+  for (int k = 0; k < 12; k++) {
+    int dx = (int16)GetSprXPos(k) - x;
+    if (!g_ow.ghost[k] || spr_current_status[k] != 8) continue;
+    ghosts++;
+    if (abs(dx) < abs(best)) best = dx, up = y + 16 - (int16)GetSprYPos(k);
+  }
+  if (tick % 100 == 0) {
+    const OwNpc *a = &town->actors[0];
+    printf("ow ghosts t%u day %u %s p%d at %d hp %d: haunted %d of %d beaten %d here %d | %d live here, first state %d graves %d feels %d wisps %d edits %u talk \"%.24s\"\n", tick, g_ow.clock / kOwDayFrames,
+           OwIsNight(g_ow.clock) ? "night" : "day", player, g_ow.window_x0 + x / 16 - town->left, g_ow.hp[slot].hp, haunted, haunted ? h->ghosts : 0, haunted ? __builtin_popcount(OwHauntBeaten(h, g_ow.clock / kOwDayFrames)) : 0,
+           ghosts, town->count, a->state, a->graves, OwFolkPoints(&g_ow.folks, town->left, 1, player), OwInvCount(&g_ow.inv[slot], 94), (unsigned)g_ow.edits.count, OwTalkText(g_ow.dialogue.player[player].line));
+    fflush(stdout);
+  }
+  if (script == 242 && player) {
+    *pad = tick < 1500 ? 0x80 | (tick % 40 < 20) : 0;
+    return true;
+  }
+  if (tick < 200 || getenv("SMW_OW_IDLE")) return true;
+  bool night = OwIsNight(g_ow.clock);
+  if (night && ghosts) {
+    // In reach of the blade, facing it; it stands still when looked at.
+    *pad = abs(best) > 22 ? best > 0 ? 0x80 : 0x40 : 0;
+    if (up > 12 && tick % 40 < 16) *pad |= 1;
+    if (tick % 16 < 3) *pad |= kPadBreak, OwPadAim(&g_script_aim, best > 0 ? 1 : -1, up > 12 ? -1 : 0, 0, 0);
+  } else if (haunted || (town->count && night)) {
+    int to = ((haunted ? h->x + 2 : town->left + town->actors[0].door / 16 + 3) - g_ow.window_x0) * 16 - x;
+    *pad = abs(to) > 8 ? to > 0 ? 0x80 : 0x40 : 0;
+    if (tick % 120 < 20) *pad |= 1;
+  } else if (town->count && !night) {
+    int to = (town->left - g_ow.window_x0) * 16 + town->actors[0].x - x;
+    unsigned t = tick % 200;
+    if (g_ow.dialogue.player[player].line) *pad = t % 50 == 49 ? 1 : 0;
+    else *pad = abs(to) > 8 ? to > 0 ? 0x80 : 0x40 : t % 50 == 0 ? kPadPlace : 0;
+  }
+  return true;
+}
+
 // SMW_OW_SCRIPT=50: every 400 frames talk to the trader, look at the shop, buy once and give a gift
 //   (SMW_OW_CLOCK_JUMP=520:36000,920:36000,... for a new day each time); prints the points and a price.
 //   SMW_OW_WHO=2 visits villager 2, the guide, instead.
@@ -2106,6 +2156,7 @@ static bool OwScriptPad(uint32 *pad) {
     return true;
   }
   if (script >= 196 && script <= 198) return OwTownScript(script, tick, pad);
+  if (script >= 240 && script <= 242) return OwHauntScript(script, tick, pad);
   if (script == 195) {  // Plants the banner, reads it, takes a wall out of the good house, reads it again. The partner tries to break the banner; at the end its founder does.
     *pad = 0;
     if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;
