@@ -53,7 +53,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->wells.count > kWellMax || d->wells.pipes > kPipeMax) return 0;
   size_t nyoshi = 0;
   for (int i = 0; i < kYoshiMax; i++) nyoshi += d->yoshis.rec[i].stage != kYoshiNone;
-  size_t n = kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t n = kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -197,6 +197,9 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p, (uint32_t)d->wells.pipe[i].x, 4), Put(p + 4, (uint32_t)d->wells.pipe[i].y, 4);
   Put(p, (uint32_t)d->pipe_x, 4), p += 4;
   for (int i = 0; i < 4; i++, p += 4) Put(p, d->light_day[i], 4);
+  *p++ = d->towns.count;
+  for (int i = 0; i < kTownMax; i++, p += 9)
+    Put(p, (uint32_t)d->towns.site[i].x, 4), Put(p + 4, (uint32_t)d->towns.site[i].y, 4), p[8] = d->towns.site[i].founder;
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -305,6 +308,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   }
   size_t light = regions;
   if (in[5] >= 35) regions += kOwLightBytes;
+  size_t towns = regions;
+  if (in[5] >= 36) regions += kOwTownBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -531,6 +536,15 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     if (out->pipe_x && (!out->castle_open || out->pipe_x < kOwGen2MinCx * kOwChunk || out->pipe_x >= kOwGen2MaxCx * kOwChunk)) return "bad travel pipe";
     for (int i = 0; i < 4; i++)
       out->light_day[i] = Get(in + light + 4 + 4 * i, 4);
+  }
+  if (in[5] >= 36) {
+    const uint8_t *q = in + towns + 1;
+    if (in[towns] > kTownMax) return "bad town count";
+    for (int i = 0; i < in[towns]; i++, q += 9) {
+      int32_t x = (int32_t)Get(q, 4), y = (int32_t)Get(q + 4, 4);
+      if (x < kOwGen2MinCx * kOwChunk || x >= kOwGen2MaxCx * kOwChunk || (uint32_t)y >= kOwWorldRows || q[8] >= 4 ||
+          !OwTownAdd(&out->towns, x, y, q[8])) return "bad town";
+    }
   }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;

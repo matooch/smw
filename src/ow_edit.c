@@ -141,7 +141,10 @@ static bool BreakTile(int player, int x, int y) {
   int pipe = OwPipeAt(&g_ow.wells, wx, wy);
   if (pipe >= 0) return player >= 0 && BreakPipe(pipe);  // Raiders and bombs can't cut a way home.
   uint8_t tile = OwTileAt(wx, y);
+  int town = tile == kMatBanner ? OwTownAt(&g_ow.towns, wx) : -1;
+  if (town >= 0 && player < 0) return false;
   if (!ClearTile(x, y)) return false;
+  if (town >= 0) OwTownDrop(&g_ow.towns, town);
   OwUproot(&g_ow.farm, wx, wy);
   OwFellCrown(g_ow.seed, wx, wy, tile, LiveTile, FellTile, player);
   if (tile == kOwChest)
@@ -219,6 +222,9 @@ int OwPipeSpot(int tx, int ty) {
 bool OwPlaceSupported(int x, int y, uint8_t item) {
   if (item == kOwItemPipe) return OwPipeSpot(x, y) >= 0;
   if (item == kOwItemTorch) return TorchSupport(g_ow.window_x0 + x, y);
+  if (item == kMatBanner)
+    return AimSolid(AimTile(x, y + 1)) && !OwPassable(AimedTile(AimTile(x, y + 1))) &&
+           !OwTownRefusal(&g_ow.towns, g_ow.seed, g_ow.window_x0 + x, g_ow.window_y0 + y);
   return OwWallAt(&g_ow.edits, g_ow.window_x0 + x, g_ow.window_y0 + y) ||
          OwHasSolidNeighbour(BlockSupport(x - 1, y), BlockSupport(x + 1, y),
                              BlockSupport(x, y - 1), BlockSupport(x, y + 1));
@@ -235,6 +241,8 @@ bool OwEditAllowed(int slot, int tx, int ty) {
   if (g_ow.arena || OwTileAt(x, ty) == kMatCastleStone) return false;
   if (OwFortWall(x, g_ow.window_y0 + ty)) return OwTorchSpot(slot, x, ty);
   if (OwYoshiEggAt(&g_ow.yoshis, x, g_ow.window_y0 + ty)) return false;
+  int town = OwTileAt(x, ty) == kMatBanner ? OwTownAt(&g_ow.towns, x) : -1;
+  if (town >= 0 && g_ow.towns.site[town].founder != (uint32_t)OwZonePlayer(slot)) return false;  // Only its founder ends a town.
   OwVillage v = g_ow.window_y0 + ty > 200 ? OwOutpostAt(g_ow.seed, x) : OwVillageAt(g_ow.seed, x);
   return OwCanBuild(&g_ow.claims, OwZonePlayer(slot), &v, x, g_ow.window_y0 + ty);
 }
@@ -287,7 +295,7 @@ static bool Trowel(int p) {
   uint8_t item = OwInvSelectedItem(v);
   bool has = false;
   for (int i = 0; i < kOwHotbar; i++) has |= v->item[i] == kOwItemTrowel && v->count[i];
-  return has && OwItemIsBlock(item) && item != kOwItemTorch && item != kOwItemPipe && item != kOwChest;
+  return has && OwItemIsBlock(item) && item != kOwItemTorch && item != kOwItemPipe && item != kOwChest && item != kMatBanner;
 }
 
 bool OwPlayerTarget(int p, int *tx, int *ty) {
@@ -494,6 +502,10 @@ static void OwPlace(int player, int tx, int ty) {
   if (OwSetTile(tx, ty, OwTileToMap16(OwInvSelectedItem(inv)))) {
     if (OwMineLog())
       printf("ow placed at %d,%d\n", g_ow.window_x0 + tx, g_ow.window_y0 + ty);
+    if (OwInvSelectedItem(inv) == kMatBanner) {
+      OwTownAdd(&g_ow.towns, g_ow.window_x0 + tx, g_ow.window_y0 + ty, OwZonePlayer(player));
+      io_sound_ch3 = 10;
+    }
     OwInvTakeSelected(inv);
     g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
   } else if (chest) {

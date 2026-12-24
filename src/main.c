@@ -1978,6 +1978,36 @@ static bool OwScriptPad(uint32 *pad) {
     }
     return true;
   }
+  if (script == 195) {  // Plants the banner, reads it, takes a wall out of the good house, reads it again. The partner tries to break the banner; at the end its founder does.
+    *pad = 0;
+    if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;
+    int slot = g_coop && CoopLocalPlayer(g_coop) > 0;
+    int x = g_ow.window_x0 * 16 + (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8, col = x >> 4;
+    int to = tick < 900 ? g_ow.spawn_x + 1 : tick < 1150 ? g_ow.spawn_x + 9 : g_ow.spawn_x + 1;
+    bool there = abs(x - to * 16 - 8) <= 4, banner = g_ow.towns.count > 0;
+    if (!slot && tick >= 150 && tick < 400) {
+      if (!there) *pad = x < to * 16 + 8 ? 0x80 : 0x40;
+      else if (!banner && tick >= 300) *pad = kPadPlace, OwPadAim(&g_script_aim, 2, 0, 0, 0);
+    } else if (slot && tick >= 420 && tick < 700) {
+      if (abs(x - to * 16 - 8) > 24) *pad = x < to * 16 + 8 ? 0x80 : 0x40;
+      else *pad = kPadBreak, OwPadAim(&g_script_aim, g_ow.spawn_x + 3 - col, 0, 0, 0);
+    } else if (!slot && (tick == 760 || tick == 1500)) {
+      *pad = kPadPlace, OwPadAim(&g_script_aim, g_ow.spawn_x + 3 - col, 0, 0, 0);
+    } else if (!slot && (tick == 880 || tick == 1620)) {
+      *pad = kPadInv;
+    } else if (!slot && tick > 890 && tick < 1450) {
+      if (!there) *pad = x < to * 16 + 8 ? 0x80 : 0x40;
+      else if (tick == 1100) *pad = kPadSlot * 2;
+      else if (tick == 1120) *pad = kPadBreak, OwPadAim(&g_script_aim, 1, -1, 0, 0);
+    } else if (!slot && tick >= 1650 && tick < 1900) {
+      *pad = kPadBreak, OwPadAim(&g_script_aim, g_ow.spawn_x + 3 - col, 0, 0, 0);
+      if (tick < 1655) *pad = kPadSlot;
+    }
+    if (tick % 100 == 0 || tick == 800 || tick == 1550)
+      printf("ow town t%u p%d at %d: towns %u menu %d founder %u stored %u\n", tick, slot, col - g_ow.spawn_x, g_ow.towns.count, g_ow.well_menu[slot].pipe,
+             g_ow.towns.site[0].founder, (unsigned)g_ow.edits.count), fflush(stdout);
+    return true;
+  }
   if (script == 187) {  // Builds a pipe, jumps on it, travels three times by the list and digs up the last one. A partner only watches.
     *pad = 0;
     if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;

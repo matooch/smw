@@ -257,6 +257,16 @@ static void Teleport(int player, char *to) {
     GoTo(player, x, v.floor);
     return;
   }
+  if (!strcmp(to, "TOWN")) {
+    const OwTownSite *best = NULL;
+    for (uint32_t i = 0; i < g_ow.towns.count; i++) {
+      const OwTownSite *s = &g_ow.towns.site[i];
+      if (s->founder == (uint32_t)player && (!best || abs(s->x - here) < abs(best->x - here))) best = s;
+    }
+    if (best) GoTo(player, best->x, best->y + 1);
+    else Say("YOU HAVE NO TOWN: PLACE A TOWN BANNER");
+    return;
+  }
   if (!strcmp(to, "OUTPOST")) {
     OwVillage v = OwNearestOutpost(g_ow.seed, here);
     if (v.count) GoTo(player, v.houses[0].left + 2, v.floor);
@@ -280,7 +290,7 @@ static void Teleport(int player, char *to) {
       else Say("NONE NEAR HERE");
       return;
     }
-  Say("YOU ARE AT COLUMN %d ROW %d. TP HOME, VILLAGE, OUTPOST, FORT 1-7, CASTLE, X, X Y, OR A PLACE:", here, Floor());
+  Say("YOU ARE AT COLUMN %d ROW %d. TP HOME, VILLAGE, TOWN, OUTPOST, FORT 1-7, CASTLE, X, X Y, OR A PLACE:", here, Floor());
   char list[200] = "";
   for (int i = 0; i < countof(kBiomes); i++) Append(list, sizeof(list), kBiomes[i].name);
   Say("%s", list);
@@ -315,7 +325,7 @@ static void Raid(void) {
 static void Help(void) {
   Say("GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL");
   Say("SPAWN GOOMBA 3, SPAWN YOSHI, BOSS LEMMY, RAID");
-  Say("TP HOME, VILLAGE, FORT 3, CASTLE, DESERT, 500");
+  Say("TP HOME, VILLAGE, TOWN, FORT 3, CASTLE, DESERT, 500");
   Say("TIME DAY, DUSK, NIGHT, DAWN. SPAWN OR TP ALONE LISTS ALL");
 }
 

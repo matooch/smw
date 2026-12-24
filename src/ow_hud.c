@@ -1,4 +1,5 @@
 // Open-world hotbar HUD (ticket 016). Not part of the ROM-free unit tests: it uses the menu's font and g_ow.
+#include <ctype.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -20,6 +21,7 @@
 #include "ow_inv.h"
 #include "ow_input.h"
 #include "config.h"
+#include "ow_house.h"
 #include "ow_trade.h"
 #include "ow_egg.h"
 #include "ow_items.h"
@@ -642,6 +644,40 @@ static void PipeBox(const Canvas *c, int player, OwHudRect b) {
   }
 }
 
+// What the banner knows. Only a picture, looked up twice a second.
+static void BannerBox(const Canvas *c, int player, OwHudRect b) {
+  static struct { OwTownBed beds[kTownBeds]; int n, x; uint32_t at; } seen;
+  const OwWellMenu *m = &g_ow.well_menu[player];
+  int i = OwTownAt(&g_ow.towns, m->origin);
+  bool small = b.w == 128;
+  int rows = small ? 3 : kWellRows, pitch = 18, ready = 0;
+  if (i < 0) return;
+  if (seen.x != m->origin || g_ow.clock - seen.at >= 30) {
+    seen.x = m->origin, seen.at = g_ow.clock;
+    seen.n = OwTownHouses(&g_ow.edits, g_ow.seed, &g_ow.towns.site[i], seen.beds);
+  }
+  char name[kOwVillageNameSize], text[48];
+  OwVillageName(g_ow.seed, m->origin - kTownReach, name);
+  for (char *p = name; *p; p++) *p = toupper((unsigned char)*p);
+  Text(c, b.x + 23, b.y + 7, name, Gold);
+  for (int k = 0; k < seen.n; k++) ready += seen.beds[k].needs == kHouseGood;
+  snprintf(text, sizeof(text), small ? "%d/%d" : "%d OF %d HOUSES READY", ready, seen.n);
+  Text(c, b.x + b.w - 6 - Measure(text), b.y + 7, text, Mint);
+  if (!seen.n) {
+    static const char *const how[] = {"NO HOUSE HERE YET. A HOUSE HAS", "WALLS, A ROOF AND A FLOOR,", "BACK WALLS EVERYWHERE INSIDE,", "A DOOR, A LIGHT AND A BED."};
+    for (int k = 0; k < (small ? 1 : 4); k++) Text(c, b.x + 6, b.y + 25 + 12 * k, small ? "NO HOUSE HERE YET" : how[k], Fog);
+    return;
+  }
+  int first = IntMax(0, IntMin(m->cursor, seen.n - rows));
+  for (int k = first; k < first + rows && k < seen.n; k++) {
+    int dx = seen.beds[k].x - m->origin, needs = seen.beds[k].needs, y = b.y + 25 + (k - first) * pitch;
+    snprintf(text, sizeof(text), "%d %s", abs(dx), dx < 0 ? small ? "W" : "WEST" : small ? "E" : "EAST");
+    Text(c, b.x + 6, y, text, Milk);
+    snprintf(text, sizeof(text), needs == kHouseGood ? "READY" : small ? "%s" : "NEEDS %s", OwHouseNeeds(needs));
+    Text(c, b.x + (small ? 34 : 66), y, text, needs == kHouseGood ? Mint : Rose);
+  }
+}
+
 static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   bool well = g_ow.well_menu[player].open, chest = g_ow.chests.menu[player].index;
   bool bed = g_ow.acts[slot].bed_question, small = b.w == 128;
@@ -653,9 +689,9 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   Text(c, b.x + 6, b.y + 7, seat, Mint);
   const char *action = NULL;
   if (well) {
-    bool pipe = g_ow.well_menu[player].pipe;
-    (pipe ? PipeBox : WellBox)(c, player, b);
-    action = pipe && g_ow.wells.pipes < 2 ? NULL : "TRAVEL";
+    int kind = g_ow.well_menu[player].pipe;
+    (kind == 3 ? BannerBox : kind ? PipeBox : WellBox)(c, player, b);
+    action = kind == 3 || (kind && g_ow.wells.pipes < 2) ? NULL : "TRAVEL";
   } else if (chest) {
     ChestBox(c, player, &g_ow.inv[slot], b);
     action = g_ow.chests.menu[player].side ? "STORE" : "TAKE";
@@ -1166,6 +1202,8 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
     if (llabs((int64_t)x - v.x) < v.width)
       MapMarkAt(&v, x, OwSurface2(g_ow.seed, x), Well);
   }
+  for (uint32_t i = 0; i < g_ow.towns.count; i++)
+    MapMarkAt(&v, g_ow.towns.site[i].x, g_ow.towns.site[i].y, Town);
   for (unsigned i = 0; i < g_ow.wells.pipes; i++)
     MapMarkAt(&v, g_ow.wells.pipe[i].x, g_ow.wells.pipe[i].y, Pipes);
   for (int i = 0; i < OwFortCount(); i++) {
@@ -1462,6 +1500,11 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
       uint32_t color;
       const char *note = OwYoshiNoteText(OwZonePlayer(i), &color);
       if (note) Banner(&c, 30, note, color);
+      if (!note && OwInvSelectedItem(&g_ow.inv[i]) == kMatBanner && !g_ow.arena) {
+        const char *why = OwTownRefusal(&g_ow.towns, g_ow.seed, g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(i, &player_xpos) + 8) / 16,
+                                        g_ow.window_y0 + (*(uint16 *)SmwPlayerCtxByte(i, &player_ypos) + 24) / 16);
+        if (why) Banner(&c, 30, why, Rose);
+      }
       break;
     }
   if (!g_ow.arena) OwVillageBannerDraw(pixels, pitch, width, pixel_scale, first, count);
@@ -1646,6 +1689,8 @@ static void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel
       outpost = true;
     } else if (v.count && ty < 192)  // Not in the castle under it.
       left = v.left;
+    else if (ty < 192 && OwTownAt(&g_ow.towns, tx) >= 0)
+      left = g_ow.towns.site[OwTownAt(&g_ow.towns, tx)].x - kTownReach;
     if (left != kVillageBanner[player].last_left) {
       kVillageBanner[player].last_left = left;
       if (left != INT32_MIN)

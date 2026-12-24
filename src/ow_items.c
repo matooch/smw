@@ -120,7 +120,7 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [104] = { "ANVIL", kKindBlock, 99, 15, 0, 0, 0x164, 0xffe1d3acu, 0xff463653u, .dig_groups = STONE },
   [105] = { "COOK POT", kKindBlock, 99, 15, 0, 0, 0x163, 0xffda9564u, 0xff463653u, .dig_groups = STONE },
   [106] = { "CHARM TABLE", kKindBlock, 99, 15, 0, 0, 0x162, 0xffa4db75u, 0xff463653u, .dig_groups = WOOD },
-  [107] = { "TOWN BANNER", kKindMaterial, 99, 0, 0, 0, 0, 0xfff9c354u, 0xff463653u },
+  [107] = { "TOWN BANNER", kKindBlock, 99, 15, 0, 0, 0x7a, 0xfff9c354u, 0xff463653u, .dig_groups = WOOD },
   [108] = { "TROUGH", kKindBlock, 99, 15, 0, 0, 0x78, 0xff75c8eau, 0xff463653u, .dig_groups = WOOD },
   [109] = { "NEST", kKindBlock, 99, 15, 0, 0, 0x79, 0xffee8595u, 0xff463653u, .dig_groups = WOOD },
   [110] = { "BERRIES", kKindMaterial, 99, 0, 0, 0, 0, 0xffc08affu, 0xff463653u },
