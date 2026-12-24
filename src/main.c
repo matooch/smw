@@ -27,6 +27,7 @@
 #include "frame_dump.h"
 #include "game_menu.h"
 #include "start_screen.h"
+#include "ow_fort_draw.h"
 #include "ow_fort_game.h"
 #include "ow_cam.h"
 #include "ow_mode.h"
@@ -434,7 +435,7 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
   for (int y = -R; y < rows + R; y++)
     for (int x = -R; x < cols + R; x++) {
       int source = OwLightAt(g_ow.window_x0 + x0 + x, y0 + y);
-      if (!source && OwFortLampAt(g_ow.window_x0 + x0 + x, g_ow.window_y0 + y0 + y)) source = kMatLamp;
+      if (!source && (OwFortLampAt(g_ow.window_x0 + x0 + x, g_ow.window_y0 + y0 + y) || OwFortLitWindow(g_ow.window_x0 + x0 + x, g_ow.window_y0 + y0 + y))) source = kMatLamp;
       if (!source) continue;
       int radius = source == kMatLamp ? kOwLampRadius : kOwLightRadius;
       for (int j = IntMax(0, y - R); j < IntMin(rows, y + R + 1); j++)
@@ -1343,6 +1344,7 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
 // against Reznor, 210 is 206 with it. 208 and 209 are 204 and 205, but first lose to him.
 // 211 (ticket 089d), with SMW_OW_FINDFORT=8.12: section III alone, up to the last lantern. 212 is a partner who follows, 213 goes on where a loaded world has the player.
 // SMW_OW_LAG=n: they see him n frames late. v: wait until the lift's top is at the row. H: wait until the hatch over the column opens. U: up through it, then to the column. K: there, sword in hand.
+// 218 (ticket 088a), with SMW_OW_FINDFORT=9, 10 or 11: that ghost house alone, from its porch to the vault and out. 219 is a partner who follows. 220 and 221 lose to Big Boo first. 222, without FINDFORT, goes on in a loaded world.
 // 42 climbs the shaft from the apron, steps out of the stump, and goes down again.
 static uint32 OwShaftScript(void) {
   static int stage, t, dir = 1;
@@ -1625,6 +1627,37 @@ static uint32 OwFortScript(int script) {
     {'r', 6}, {'w', 34}, {'w', 31}, {'w', 29}, {'j', 27}, {'j', 26}, {'j', 26}, {'j', 25}, {'w', 25}, {'j', 23}, {'w', 21},
     {'r', 7}, {'w', 14}, {'j', 12}, {'j', 15}, {'w', 14}, {'C', 11}, {'w', 6}, {'t', 60},
   };
+  static const Step house1[] = {
+    {'w', 2}, {'R', 1}, {'w', 5}, {'b', 0}, {'w', 7}, {'p', 0}, {'t', 4}, {'w', 12}, {'j', 14}, {'w', 19},
+    {'R', 2}, {'w', 21}, {'b', 0}, {'w', 24}, {'D', 0}, {'w', 34}, {'j', 37}, {'w', 36}, {'e', 34},
+    {'R', 3}, {'b', 0}, {'w', 34}, {'e', 36}, {'w', 35}, {'j', 33}, {'j', 31}, {'j', 30}, {'w', 28}, {'w', 22}, {'R', 4}, {'F', 0}, {'w', 10}, {'w', 3}, {'R', 5}, {'p', 0}, {'t', 4}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
+  };
+  static const Step house1_partner[] = {
+    {'w', 2}, {'r', 2}, {'w', 7}, {'p', 0}, {'t', 4}, {'w', 12}, {'j', 14}, {'w', 19}, {'r', 3}, {'w', 34}, {'j', 37}, {'w', 36}, {'e', 34},
+    {'r', 4}, {'b', 0}, {'w', 34}, {'e', 36}, {'w', 35}, {'j', 33}, {'j', 31}, {'j', 30}, {'w', 28}, {'w', 22}, {'F', 0}, {'r', 5}, {'w', 10}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
+  };
+  static const Step house2[] = {
+    {'w', 2}, {'R', 1}, {'w', 8}, {'b', 0}, {'w', 11}, {'j', 14}, {'w', 19},
+    {'R', 2}, {'w', 21}, {'b', 0}, {'G', 24}, {'w', 29}, {'b', 0}, {'j', 31}, {'w', 34}, {'j', 37}, {'w', 36}, {'e', 34},
+    {'R', 3}, {'b', 0}, {'w', 34}, {'e', 36}, {'w', 35}, {'j', 32}, {'w', 31}, {'b', 0}, {'w', 28}, {'w', 22}, {'R', 4}, {'F', 0}, {'w', 10}, {'w', 3}, {'R', 5}, {'p', 0}, {'t', 4}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
+  };
+  static const Step house2_partner[] = {
+    {'w', 2}, {'r', 2}, {'w', 11}, {'j', 14}, {'w', 19}, {'r', 3}, {'w', 29}, {'j', 31}, {'w', 34}, {'j', 37}, {'w', 36}, {'e', 34},
+    {'r', 4}, {'b', 0}, {'w', 34}, {'e', 36}, {'w', 35}, {'j', 32}, {'w', 31}, {'b', 0}, {'w', 28}, {'w', 22}, {'F', 0}, {'r', 5}, {'w', 10}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
+  };
+  static const Step house3[] = {
+    {'w', 1}, {'R', 1}, {'w', 11}, {'j', 10}, {'j', 8}, {'w', 8}, {'p', 0}, {'t', 4}, {'w', 3}, {'p', 0}, {'t', 4}, {'w', 1}, {'w', 6}, {'p', 0}, {'t', 4}, {'w', 3}, {'p', 0}, {'t', 4}, {'j', 15}, {'w', 19},
+    {'R', 2}, {'w', 21}, {'b', 0}, {'w', 24}, {'D', 0}, {'G', 29}, {'w', 34}, {'j', 37}, {'w', 36}, {'e', 34},
+    {'R', 3}, {'G', 33}, {'j', 31}, {'b', 0}, {'w', 33}, {'t', 6}, {'p', 0}, {'G', 28}, {'w', 29}, {'p', 0}, {'w', 27}, {'w', 22}, {'R', 4}, {'F', 0}, {'w', 10}, {'w', 3}, {'R', 5}, {'p', 0}, {'t', 4}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
+  };
+  static const Step house3_partner[] = {
+    {'w', 1}, {'r', 2}, {'w', 3}, {'p', 0}, {'t', 4}, {'j', 15}, {'w', 19},
+    {'r', 3}, {'w', 34}, {'j', 37}, {'w', 36}, {'e', 34}, {'r', 4}, {'w', 27}, {'w', 22}, {'F', 0}, {'r', 5}, {'w', 10}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
+  };
+  static const struct { const Step *steps; unsigned count; } house[2][kOwHouses] = {
+    {{house1, countof(house1)}, {house2, countof(house2)}, {house3, countof(house3)}},
+    {{house1_partner, countof(house1_partner)}, {house2_partner, countof(house2_partner)}, {house3_partner, countof(house3_partner)}},
+  };
   static unsigned at, t;
   static int stuck;
   static bool was_fast;
@@ -1659,9 +1692,14 @@ static uint32 OwFortScript(int script) {
     if (OwZonePlayer(s) == player)
       slot = s;
   const OwFortMan *m = &g_ow.forts.man[player < 0 ? 0 : player];
+  if (script >= 218) {
+    static int which;
+    if (m->fort > kFortHouse) which = m->fort - 1 - kFortHouse;
+    steps = house[script & 1][which].steps, first = count = house[script & 1][which].count;
+  }
   if (at == count || (!m->fort && !g_ow.arena))
     return 0;
-  if ((script == 203 || script == 206 || script == 210 || script == 213) && !at && !t) {
+  if ((script == 203 || script == 206 || script == 210 || script == 213 || script == 222) && !at && !t) {
     while (at < count && (steps[at].op != 'R' || steps[at].n != m->room)) at++;
     at %= count;  // Not begun yet.
   }
@@ -1817,12 +1855,22 @@ static uint32 OwFortScript(int script) {
     pad = 0, done = g_ow.story.minis & kOwMiniReznor;
     if (!done && (script < 208 || script > 209 || lost)) OwReznorScript(slot, script == 207 || script == 210, &pad);
     break;
+  case 'F':  // Big Boo. Back from the lantern the hall is to the left. 220 and 221 first stand still until he has won.
+    pad = m->room == 4 ? 0 : 0x40, done = OwStoryBossBeaten(OwFortDefAt(m->fort - 1)->number);
+    if (m->room == 3 && t > 60 && !lost) lost = true, printf("ow fort script f%u lost to Big Boo, back at %d,%d\n", g_ow.clock, m->x >> 4, (m->y + 31) >> 4), fflush(stdout);
+    if (!done && m->room == 4 && (script / 2 != 110 || lost)) OwBigBooScript(slot, &pad);
+    break;
   case 'q': pad = 0, done = over || (use && use->clock % 720 / 10 == s.n); break;
   case 'h':  // Up through a hole, and then to the side.
     if (t < 3) from_y = m->y;
     if (from_y - m->y < 47 && abs(dx) < 16)
       pad = 0;
     pad = t < 3 ? 0 : pad | (t < 40 ? 1 : 0);
+    done = t > 10 && !air;
+    break;
+  case 'e':  // The same, straight up whatever the column.
+    if (t < 3) from_y = m->y;
+    pad = t < 3 ? 0 : (from_y - m->y < 50 ? 0 : pad) | (t < 40 ? 1 : 0);
     done = t > 10 && !air;
     break;
   case 'j':
@@ -1877,7 +1925,7 @@ static uint32 OwFortScript(int script) {
   }
   if (steps == halls && done && s.op == 'R' && s.n == 5 && (!use || use->channels & 1))
     at += 5;  // The valve is turned already, or the room finished.
-  if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && s.op != 'Z' && t == (script == 135 || script == 157 || script == 184 || script == 202 ? 3000 : 900) && ++stuck)) {
+  if (done || (s.op != 'r' && s.op != 'R' && s.op != 'f' && s.op != 'Z' && s.op != 'F' && t == (script == 135 || script == 157 || script == 184 || script == 202 ? 3000 : 900) && ++stuck)) {
     printf("ow fort script f%u step %u (%c %d) %s: room %d, %d.%d,%d\n", g_ow.clock, at, s.op, s.n, done ? "done" : "STUCK", m->room, m->x >> 4, m->x & 15, (m->y + 31) >> 4);
     fflush(stdout);
     at++, t = 0, rests = 0, seen = false;
@@ -2113,7 +2161,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = OwRoofScript(script);
     return true;
   }
-  if (script >= 200 && script <= 219) {
+  if (script >= 200 && script <= 222) {
     *pad = OwFortScript(script);
     return true;
   }

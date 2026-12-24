@@ -4752,6 +4752,11 @@ LABEL_54:
   HandlePlayerPhysics_00D742(v4, r1 | player_slope_player_is_on1 | (2 * v5));
 }
 
+// Open world, ticket 088a: with swift shoes a run is at full speed in half the time.
+static bool Swift(void) {
+  return g_ow.active && (io_controller_hold1 & 0x40) && (io_controller_hold1 & 3) && OwWears(&g_ow.inv[SmwPlayerCtxLoaded()], kOwItemSwiftShoes);
+}
+
 void HandlePlayerPhysics_00D742(uint8 k, uint8 j) {  // 00d742
   if (player_xspeed == kHandlePlayerPhysics_DATA_00D535[j] ||
       ((kHandlePlayerPhysics_DATA_00D535[j] ^ (player_xspeed - kHandlePlayerPhysics_DATA_00D535[j])) & 0x80) == 0) {
@@ -4763,6 +4768,8 @@ void HandlePlayerPhysics_00D742(uint8 k, uint8 j) {  // 00d742
       if (!player_in_air_flag)
         v3 = kHandlePlayerPhysics_DATA_00D43D[v2];
     }
+    if (Swift())
+      v3 *= 2;
     *(uint16 *)&player_sub_xspeed = *(uint16 *)&player_sub_xspeed + v3;
   }
 }
@@ -4935,7 +4942,7 @@ void HandlePlayerPhysics_UpdatePMeter() {  // 00d968
 }
 
 uint8 HandlePlayerPhysics_UpdatePMeterEx(uint8 j) {  // 00d96a
-  int8 v1 = kHandlePlayerPhysics_DATA_00D5EB[j] + player_pmeter;
+  int8 v1 = kHandlePlayerPhysics_DATA_00D5EB[j] * (j == 2 && Swift() ? 2 : 1) + player_pmeter;
   if (v1 < 0)
     v1 = 0;
   if (g_ow.active && (g_ow.arena || OwFortNoSprint())) {  // Open world, ticket 082: no sprint and no take-off in a stronghold.

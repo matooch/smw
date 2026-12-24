@@ -292,11 +292,12 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     regions = standings + 4 + Get(in + standings, 4) * kOwStandingBytes;
   }
   size_t forts = regions;
-  if (in[5] >= 20) regions += kFortSaveBytes;
+  int nforts = in[5] >= 38 ? kFortMax : kFortCastle + 1;  // The ghost houses came with v38.
+  if (in[5] >= 20) regions += OwFortSaveBytes(nforts);
   size_t acc = regions;
   if (in[5] >= 21) regions += kOwAccBytes;
   size_t places = regions;
-  if (in[5] >= 22) regions += kFortPlaceBytes;
+  if (in[5] >= 22) regions += 2 * nforts;
   size_t farm = regions;
   if (in[5] >= 23) regions += kFarmBytes;
   if (in[5] >= 24) regions += kSatchelBytes;
@@ -442,11 +443,11 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       return "invalid no-build mask";
   }
   out->no_build.count = words;
-  if (in[5] >= 20 && !OwFortGet(&out->forts, in + forts))
+  if (in[5] >= 20 && !OwFortGet(&out->forts, in + forts, nforts))
     return "bad stronghold";
   if (in[5] == 20 || in[5] == 21)
     out->forts.place[0] = OwFortChoose(seed, 0, NULL, false);
-  for (int i = 0; in[5] >= 22 && i < kFortMax; i++)
+  for (int i = 0; in[5] >= 22 && i < nforts; i++)
     if ((out->forts.place[i] = Get(in + places + 2 * i, 2)) > (i < OwFortCount() ? 2 * kFortPlaces : 0))
       return "bad stronghold place";
   if (in[5] >= 14) {
@@ -488,7 +489,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       return "bad boss progress";
     for (int i = 0; i < 4; i++) {
       out->rewards[i] = Get(q + 4 + 2 * i, 2);
-      if (out->rewards[i] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8))
+      if (out->rewards[i] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8 | (out->minis / kOwMiniBigBoo & ((1 << kOwHouses) - 1)) << (kOwHouse - 1)))
         return "reward for an unbeaten boss";
     }
   }

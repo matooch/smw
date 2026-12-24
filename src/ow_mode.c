@@ -881,7 +881,7 @@ void OwRespawn(void) {
   SettleSatchel(&x, &y);
   for (int i = 0; i < kOwBossSlots; i++) {
     const OwBoss *b = &g_ow.bosses[i];
-    if (b->kind != kOwBossReznor && OwBossFighting(b) && (OwBossAlive(b) & (1 << player))) {
+    if (!OwBossOpenRoom(b) && OwBossFighting(b) && (OwBossAlive(b) & (1 << player))) {
       x = b->arena.gate_in + (b->arena.lantern < b->arena.gate_in ? -1 : 1);
       y = b->arena.floor - 1;
       break;

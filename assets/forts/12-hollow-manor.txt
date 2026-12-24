@@ -1,0 +1,95 @@
+# Ghost house 3 (ticket 088a): doors to be taken in turn, a bridge in the way of a ring of Boos, and a key the light lets fall.
+fort 12 hollow_manor 40x20
+
+room 1 at 0,11 18x9 "Endless hall"
+  U order 1 6,3
+  T order 2 6,3
+  H order 3 8,7
+  Q order 4 13,7
+  s start
+  b enemy boo
+map
+##################
+#...........#....#
+#..T....U...#....#
+#..T....U...#.....
+#.########..#.....
+..........#.#..###
+...Q..H.....#..###
+.s.Q..H....b#..###
+##################
+end
+
+room 2 at 18,11 22x9 "Broken floor"
+  a lamp 0 6
+  W shy wall
+  B shy bridge
+  D false 1,4
+  r ring 3 4 504
+map
+#################...##
+#######..............#
+#######...........####
+...a.W.....r.........#
+.....W....a..........#
+########BBBBBB########
+########..D...########
+########..D...########
+######################
+end
+
+room 3 at 26,0 14x11 "Nursery"
+  a lamp 0 8               # opens the ceiling, and lets the key fall
+  K chest key falls
+  S shy bridge
+  L lock
+  P lantern
+  r ring 3 5 420           # over the way to the lock, and clear of the hole
+map
+##############
+#######K######
+#######S######
+#.#..........#
+#.#..........#
+#.#r.........#
+#.#..a.......#
+#.#.###......#
+..L..........#
+.PL..........#
+#########...##
+end
+
+room 4 at 8,0 18x11 "Hollow hall"
+  V bigboo 0               # awake while anyone is here; his channel goes on once he is beaten
+  A door 0
+map
+##################
+#................#
+#................#
+#................#
+#........V.......#
+#................#
+#................#
+#................#
+A.................
+A.................
+##################
+end
+
+room 5 at 0,0 8x11 "Vault"
+  S chest reward
+  C chest supply
+  H pipe
+map
+########
+########
+########
+########
+#......#
+#......#
+#......#
+#......#
+#.......
+#S.C.H..
+########
+end

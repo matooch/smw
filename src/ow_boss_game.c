@@ -11,6 +11,7 @@
 #include "ow_edit.h"
 #include "ow_enemy.h"
 #include "ow_fort.h"
+#include "ow_fort_draw.h"
 #include "ow_items.h"
 #include "ow_level.h"
 #include "ow_mode.h"
@@ -184,6 +185,78 @@ static bool StrikeReznor(OwBoss *b, int player, uint8_t item, int x, int y, int 
   return false;
 }
 
+// ---- Big Boo, the same way, in the halls of the ghost houses.
+
+static OwBoss *BigBoo(int house) {
+  for (int i = 0; i < kOwBossSlots; i++)
+    if (g_ow.bosses[i].kind == kOwBossBigBoo && g_ow.bosses[i].stronghold == house) return &g_ow.bosses[i];
+  return NULL;
+}
+
+static void WatchBigBoo(int f) {
+  const OwFortDef *d = OwFortDefAt(f);
+  int room = d->rooms - 1;  // The last is the vault (build.py).
+  OwBoss *b = BigBoo(d->number);
+  unsigned inside = 0;
+  for (int p = 0; p < 4; p++) {
+    const OwFortMan *m = &g_ow.forts.man[p];
+    if (m->alive && m->fort == f + 1 && m->room == room) inside |= 1 << p;
+  }
+  if (b) {
+    int hp = b->hp;
+    OwBigBooStep(b, inside);
+    if (hp && !b->hp) g_ow.story.minis |= kOwMiniBigBoo << (d->number - kOwHouse);  // For everyone, and for good.
+    if (Log() && (b->hp != hp || !b->kind))
+      printf("ow bigboo f%u house %d %s, %d left, players %x, came %d times\n", g_ow.clock, d->number - kOwHouse + 1, b->kind ? "hit" : "over", b->hp, inside, b->attacks), fflush(stdout);
+    return;
+  }
+  if (!inside || OwStoryBossBeaten(d->number)) return;
+  for (int i = 0; i < kOwBossSlots && !b; i++)
+    if (!g_ow.bosses[i].kind) b = &g_ow.bosses[i];
+  if (!b) return;
+  const OwFortRoom *r = &d->room[room - 1], *before = r - 1;
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
+  int lantern = 0;
+  for (int i = before->first; i < before->first + before->count; i++)
+    if (d->parts[i].kind == kFortLantern) lantern = s->x + d->parts[i].x;
+  OwArena arena = {s->x + r->x, s->x + r->x + r->w - 1, lantern, lantern, lantern, lantern, lantern, s->y + r->y + r->h - 1, r->h - 1};
+  OwBigBooBegin(b, &arena, d->number);
+  if (Log())
+    printf("ow bigboo f%u house %d starts, players %x\n", g_ow.clock, d->number - kOwHouse + 1, inside), fflush(stdout);
+}
+
+static void MeetBigBoo(OwBoss *b, int slot, int player, int x, int feet) {
+  b->spots = (b->spots & ~(1 << player)) | OwWears(&g_ow.inv[slot], kOwItemGhostLamp) << player;
+  if (player_current_state || !(b->players >> player & 1) || b->state == kBossBeaten) return;
+  // The buttons of the original: run held picks a block up and carries it, letting go throws it, up or down with the pad.
+  bool run = io_controller_hold1 & 0x40;
+  int held = OwBigBooHeld(b, player);
+  if (held < 0 && run && !player_riding_yoshi_flag && !player_carrying_something_flag1 && OwBigBooTake(b, player, x, feet)) {
+    held = OwBigBooHeld(b, player);
+    timer_display_player_pick_up_pose = 8;
+  }
+  if (held >= 0) {
+    b->shot[held].x = (x + (player_facing_direction ? 11 : -11)) * 16, b->spot[held] = (feet - (player_current_power_up ? 7 : 1)) * 16;
+    if (!run || player_riding_yoshi_flag) {
+      OwBigBooThrow(b, player, player_facing_direction ? 1 : -1, (int8)player_xspeed, io_controller_hold1 & 8 ? -1 : io_controller_hold1 & 4 ? 1 : 0);
+      io_sound_ch1 = 3;
+      timer_display_player_kicking_pose = 12;
+      if (Log())
+        printf("ow bigboo f%u p%d throws block %d, vx %d vy %d from %d, he is at %d,%d in step %d\n", g_ow.clock, player, held, b->shot[held].vx, (int8)b->shot[held].pad, x, b->body[0].x >> 4, b->body[0].y >> 4, b->step), fflush(stdout);
+    }
+  }
+  if (OwBigBooShown(b) < kBooSolid || b->step != kBooOut || b->state != kBossWalk) return;
+  int head = feet - (player_current_power_up && !player_ducking_flag ? 26 : 14), mid = (head + feet) / 2, tall = (feet - head) / 2;
+  int dx = abs(x - (b->body[0].x >> 4)), dy = abs(mid - (b->body[0].y >> 4)) - tall;
+  if (dy < 0) dy = 0;
+  if (dx * dx + dy * dy < 26 * 26) OwPlayerHurt(b->stronghold == kOwHouse + 2 ? kOwBossDefs[kOwBossBigBoo].heavy : kOwBossDefs[kOwBossBigBoo].touch);
+  for (int i = 0; i < OwBigBooRing(b) && !player_current_state; i++) {
+    int bx, by;
+    OwBigBooRinger(b, i, &bx, &by);
+    if (abs(bx - x) < 11 && by > head - 5 && by < feet + 5) OwPlayerHurt(OwContactDamage(0x37));
+  }
+}
+
 static void StepFight(OwBoss *b) {
   int state = b->state, hp = b->hp, ending = OwBossEnding(b), alive = OwBossAlive(b);
   b->minions = b->minion_count;
@@ -252,12 +325,22 @@ static void ZoneMinions(OwBoss *b) {
 void OwBossGameStep(void) {
   // Offline, Start stops the fight too.
   if (flag_pause && !g_simultaneous_coop) return;
-  if (OwPrimaryZone()) WatchReznor();
+  if (OwPrimaryZone()) {
+    WatchReznor();
+    for (int f = kFortHouse; f < OwFortCount(); f++) WatchBigBoo(f);
+  }
   for (int i = 0; i < kOwBossSlots; i++) {
     OwBoss *b = &g_ow.bosses[i];
     if (!b->kind) continue;
     if (b->kind == kOwBossReznor) {
       if (b->events && ZoneNear(b)) *(b->events & kBossEvThud ? &io_sound_ch3 : &io_sound_ch1) = b->events & kBossEvThud ? 7 : 16;
+      continue;
+    }
+    if (b->kind == kOwBossBigBoo) {
+      if (!b->events || !ZoneNear(b)) continue;
+      if (b->events & kBossEvGrowl) io_sound_ch1 = b->hp ? 40 : 35;
+      else if (b->events & kBossEvScrape) io_sound_ch1 = 16;
+      if (b->events & kBossEvThud) io_sound_ch3 = 7;
       continue;
     }
     if (OwPrimaryZone()) StepFight(b);
@@ -293,7 +376,8 @@ bool OwBossInput(int slot) {
       return true;
   }
   OwBoss *b = FightOf(player);
-  if (b && b->kind == kOwBossReznor) return false;
+  if (b && b->kind == kOwBossBigBoo && OwBigBooHeld(b, player) >= 0) player_carrying_something_flag2 = 1;  // His hands are full: a sprite is not picked up, too.
+  if (b && OwBossOpenRoom(b)) return false;
   if (b && OwBossEnding(b)) {  // Nobody waits for anyone: whoever skips goes home alone.
     b->quit[player] = (io_controller_hold1 | io_controller_hold2) & 0x80 ? b->quit[player] + 1 : 0;
     if (b->quit[player] >= kEndSkip) b->players &= ~(1 << player);
@@ -366,6 +450,10 @@ void OwBossPlayer(int slot) {
       MeetReznor(b, player, x, y);
       continue;
     }
+    if (b->kind == kOwBossBigBoo) {
+      MeetBigBoo(b, slot, player, x, y);
+      continue;
+    }
     if (!in || !OwBossFighting(b) || (OwBossFlags(b, 0) & kBossSafe) || player_current_state) continue;
     int head = y - (player_current_power_up && !player_ducking_flag ? 26 : 14);
     const OwBossDef *def = &kOwBossDefs[b->kind];
@@ -418,6 +506,7 @@ bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h) {
   OwBoss *b = FightOf(player);
   if (!b || (OwBossFlags(b, 0) & kBossSafe)) return false;
   if (b->kind == kOwBossReznor) return StrikeReznor(b, player, item, x, y, w, h);
+  if (b->kind == kOwBossBigBoo) return false;  // It goes through him.
   if (g_ow.arena) return OwArenaToolHit(slot, item, ToolDamage(item), x, y, w, h);
   x -= OriginX(b), y -= OriginY(b);
   bool touched = false;
@@ -436,7 +525,7 @@ bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h) {
 bool OwBossRespawn(int slot) {
   int player = OwZonePlayer(slot);
   OwBoss *b = FightOf(player);
-  if (!b || b->kind == kOwBossReznor) return false;  // Back to the lantern, and free to come again.
+  if (!b || OwBossOpenRoom(b)) return false;  // Back to the lantern, and free to come again.
   b->dead |= 1 << player;
   if (g_ow.arena) {  // ow_zones.c takes the player out after this frame.
     OwHpFill(&g_ow.hp[slot]);
@@ -469,7 +558,7 @@ bool OwBossQuiet(void) {
 bool OwBossGateTile(int i, int *x, int *y) {
   for (int j = 0; j < kOwBossSlots; j++) {
     const OwBoss *b = &g_ow.bosses[j];
-    int n = !b->kind || b->kind == kOwBossReznor || b->state == kBossCountdown ? 0 : b->state == kBossBeaten ? 4 : 2;
+    int n = !b->kind || OwBossOpenRoom(b) || b->state == kBossCountdown ? 0 : b->state == kBossBeaten ? 4 : 2;
     if (i >= n) {
       i -= n;
       continue;
@@ -927,12 +1016,123 @@ static void ReznorLine(const Line *in, int cam) {
   }
 }
 
+// ---- Big Boo and his blocks.
+
+static void Mix(const Line *l, int x, uint32_t rgb, int part) {  // part: of kBooSolid.
+  Ppu *ppu = l->ppu;
+  if (x < -ppu->extraLeftRight || x >= kPpuXPixels + ppu->extraLeftRight) return;
+  uint32_t was = l->out[x], now;
+  Dot(l, x, rgb);
+  if ((now = l->out[x]) == was || part >= kBooSolid) return;
+  uint32_t mix = 0;
+  for (int i = 0; i < 24; i += 8) mix |= (((was >> i & 255) * (kBooSolid - part) + (now >> i & 255) * part) / kBooSolid) << i;
+  l->out[x] = mix;
+}
+
+static bool In(int x, int y, int rx, int ry) { return x * x * ry * ry + y * y * rx * rx <= rx * rx * ry * ry; }
+
+// He looks to the left. x, y: from his middle. face: 0 with his tongue out, 1 behind his hands, 2 hurt. 0: nothing there.
+static uint32_t BigBooRgb(int x, int y, int face) {
+  enum { kLine = 0x202850 };
+  static const uint32_t kSkin[5] = {0xffffff, 0xf0f4ff, 0xc8d0f0, 0x98a0d0, 0x6870a8};
+  const int hx[2] = {face == 1 ? -21 : -25, face == 1 ? -4 : 12}, hy[2] = {face == 1 ? -5 : 10, face == 1 ? -5 : 13};
+  for (int i = 0; i < 2; i++) {  // His hands, in front.
+    int u = x - hx[i], v = y - hy[i];
+    if (!In(u, v, 9, 7)) continue;
+    if (!In(u, v, 8, 6) || (v > 0 && (u == -2 || u == 3) && v > 2)) return kLine;
+    return kSkin[u + 2 * v < -6 ? 0 : u + 2 * v < 6 ? 1 : 2];
+  }
+  bool body = In(x, y, 30, 29), tail = x > 0 && In(x - 26, y - 10 + (x - 20) / 2, 11, 8);
+  if (!body && !tail) return 0;
+  if (!(In(x, y, 28, 27) || (tail && In(x - 26, y - 10 + (x - 20) / 2, 9, 6)))) return kLine;
+  if (face != 1) {
+    for (int i = 0; i < 2; i++) {
+      int u = x + 17 - i * 14, v = y + 8;
+      if (face == 2 && abs(v) < 6 && (abs(abs(v) - (i ? 5 - u : u + 5)) < 2) && abs(u) < 6) return kLine;  // Screwed up tight.
+      if (!face && In(u - v / 4, v, 4, 8)) return In(u - v / 4 + 1, v + 4, 1, 2) ? 0xffffff : v < -5 ? kLine : 0x101020;
+      if (!face && v >= -13 + (i ? -u : u) / 3 && v < -10 + (i ? -u : u) / 3 && abs(u) < 7) return kLine;  // A frown.
+    }
+    int u = x + 11, v = y - 9;
+    if (v > -7 && In(u, v + 4, 13, 14)) {
+      if (!In(u, v + 4, 12, 13) || v < -5) return kLine;
+      if (v < 1 && (abs(u - 7) < 4 - (v + 5) / 2 || abs(u + 7) < 4 - (v + 5) / 2)) return 0xffffff;  // Two fangs.
+      return In(u + 2, v - 6, 8, 6) ? (v < 2 ? 0xff98a0 : 0xe84860) : 0x701030;
+    }
+  } else if (y > 6 && y < 9 && abs(x + 12) < 7) {
+    return kLine;
+  }
+  int lit = x * 2 + y * 3;
+  return lit < -45 ? kSkin[0] : lit < 28 ? kSkin[1] : lit < 58 ? kSkin[2] : lit < 80 ? kSkin[3] : kSkin[4];
+}
+
+static const char *const kThrown[] = {
+  "################", "#VVVVVVVVVVVVVv#", "#VLVVVVVVVVVVvp#", "#VVVVVVVVVVVVvp#", "#VVVVVVYYVVVVvp#", "#VVVVVYYYYVVVvp#", "#VVVVYYLLYYVVvp#", "#VVVYYLYYLYYVvp#",
+  "#VVVyYYYYYYyVvp#", "#VVVVyYYYYyVVvp#", "#VVVVVyYYyVVVvp#", "#VVVVVVyyVVVVvp#", "#VVVVVVVVVVVVvp#", "#Vvvvvvvvvvvvvp#", "#vppppppppppppp#", "################",
+};
+
+static uint32_t BlockColor(char c, bool bright) {
+  switch (c) {
+  case 'V': return bright ? 0xc8a8ff : 0x9068e0;
+  case 'v': return bright ? 0x9068e0 : 0x6840b0;
+  case 'p': return 0x402878;
+  case 'L': return 0xffffff;
+  case 'Y': return 0xffe060;
+  case 'y': return 0xc89020;
+  default: return 0x1c1420;
+  }
+}
+
+static void BigBooLines(const Line *in, int cam) {
+  for (int n = 0; n < kOwBossSlots && !g_ow.arena; n++) {
+    const OwBoss *b = &g_ow.bosses[n];
+    int64_t left = ((int64_t)b->arena.x0 - g_ow.window_x0) * 16 - cam;
+    if (b->kind != kOwBossBigBoo || left > 1024 || left < -1024) continue;
+    int ox = (int)left, shown = OwBigBooShown(b);
+    Line line = {in->ppu, in->out, in->y - OriginY(b)}, *l = &line;
+    if (l->y >= 0 || l->y < -b->arena.height * 16) continue;
+    for (int i = 0; i < kOwBossShots; i++) {
+      const OwBossShot *s = &b->shot[i];
+      int x = ox + (s->x >> 4), row = l->y - (b->spot[i] >> 4) + 16, broken = kBlockBack - s->life;
+      if (!s->life) continue;
+      if (s->life > kBlockFlies) {  // It bursts, and comes back at its place.
+        for (int k = 0; k < 4 && broken < 20; k++)
+          for (int u = 0, v = row - (k & 2 ? 9 : 1) + (24 * broken - 2 * broken * broken) / 16; u < 5 && (unsigned)v < 5; u++)
+            Dot(l, x + (k & 1 ? 2 + broken : -7 - broken) + u, BlockColor(u && u < 4 && v && v < 4 ? 'v' : '#', false));
+        continue;
+      }
+      if ((unsigned)row < 16)
+        for (int u = 0; u < 16; u++)
+          Dot(l, x - 8 + u, BlockColor(kThrown[row][u], s->life == kBlockFlies ? g_ow.clock & 4 : g_ow.clock % 64 < 6));
+    }
+    if (!shown) continue;
+    int bx = ox + (b->body[0].x >> 4), by = b->body[0].y >> 4, face = b->state == kBossBeaten || b->step == kBooHurt ? 2 : b->step == kBooOut ? 0 : 1;
+    if (face == 2 && b->timer < 40) bx += b->timer & 2 ? 2 : -2;
+    if (b->state == kBossBeaten) by -= b->timer / 3;
+    int size = b->state == kBossBeaten && b->timer > 60 ? IntMin(b->timer - 60, 48) : 0;  // Smaller and smaller, and away.
+    for (int u = -40; u < 40 && abs(l->y - by) < 34; u++) {
+      int x = u * 64 / (64 - size), y = (l->y - by) * 64 / (64 - size);
+      uint32_t rgb = BigBooRgb(b->body[0].dir > 0 ? -x : x, y, face);
+      if (rgb) Mix(l, bx + u, face == 2 && b->flash & 2 ? 0xffffff : rgb, shown);
+    }
+    for (int i = 0; i < OwBigBooRing(b); i++) {
+      int rx, ry;
+      OwBigBooRinger(b, i, &rx, &ry);
+      for (int u = 0; u < 16 && (unsigned)(l->y - ry + 8) < 16; u++) {
+        uint16_t c = OwBooPixel(u, l->y - ry + 8, b->body[0].dir < 0);
+        if (c) Mix(l, ox + rx - 8 + u, (c & 31) << 19 | (c >> 5 & 31) << 11 | (c >> 10 & 31) << 3, shown);
+      }
+    }
+  }
+}
+
 bool OwBossDrawn(void) {
   int unused[4];
+  for (int i = 0; i < kOwBossSlots; i++)
+    if (g_ow.bosses[i].kind == kOwBossBigBoo && !g_ow.arena) return true;
   if (ReznorNear(unused, unused + 1, unused + 2, unused + 3)) return true;
   if (g_ow.arena && (OwArenaRoof() || OwArenaLava() || OwArenaBridge())) return true;
   for (int i = 0; i < kOwBossSlots; i++)
-    if (g_ow.bosses[i].kind && g_ow.bosses[i].state != kBossCountdown && g_ow.bosses[i].kind != kOwBossReznor && !kOwBossDefs[g_ow.bosses[i].kind].level) return true;
+    if (g_ow.bosses[i].kind && g_ow.bosses[i].state != kBossCountdown && !OwBossOpenRoom(&g_ow.bosses[i]) && !kOwBossDefs[g_ow.bosses[i].kind].level) return true;
   return false;
 }
 
@@ -943,10 +1143,11 @@ void OwBossDrawLine(Ppu *ppu, uint32_t *line, int y) {
   if (g_ow.arena && OwArenaBridge()) BridgeLine(&l);
   if (OwArenaRoof()) RoofLine(&l);
   ReznorLine(&l, cam);
+  BigBooLines(&l, cam);
   for (int i = 0; i < kOwBossSlots; i++) {
     const OwBoss *b = &g_ow.bosses[i];
     int64_t left = ((int64_t)b->arena.x0 - g_ow.window_x0) * 16 - cam;
-    if (!b->kind || b->kind == kOwBossReznor || kOwBossDefs[b->kind].level || b->state == kBossCountdown || left > 1024 || left + OwBossWidth(b) < -512) continue;
+    if (!b->kind || OwBossOpenRoom(b) || kOwBossDefs[b->kind].level || b->state == kBossCountdown || left > 1024 || left + OwBossWidth(b) < -512) continue;
     int ox = (int)left, oy = OriginY(b);
     if (l.y > oy || l.y < oy - (b->arena.height + 2) * 16) continue;
     if (b->state == kBossTremble)
@@ -1050,6 +1251,57 @@ bool OwBossScript(int script, uint32_t *pad) {
   if (jump) *pad |= kJump;
   if (b->kind && abs(to - px) > 30) *pad |= 2;  // Run.
   return true;
+}
+
+// ---- The test player for Big Boo: takes the nearest block, keeps out of his way, and throws when he is in line. SMW_OW_LAG as below.
+
+void OwBigBooScript(int slot, uint32_t *pad) {
+  enum { kRight = 0x80, kLeft = 0x40, kJump = 1, kRun = 2, kUp = 0x10 };
+  static OwBoss seen[64];
+  static unsigned tick;
+  static int lag = -1, let;
+  if (lag < 0) lag = getenv("SMW_OW_LAG") ? atoi(getenv("SMW_OW_LAG")) & 63 : 12;
+  int player = OwZonePlayer(slot), f = g_ow.forts.man[player].fort - 1;
+  const OwBoss *now = f < kFortHouse ? NULL : BigBoo(OwFortDefAt(f)->number), *b = &seen[(tick + 1 - lag) & 63];
+  *pad = 0, tick++;
+  if (now) seen[tick & 63] = *now;
+  else memset(&seen[tick & 63], 0, sizeof(OwBoss));
+  if (!now || !b->kind || !(now->players >> player & 1)) return;
+  int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8 - OriginX(now), feet = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 32 - OriginY(now);
+  bool air = *SmwPlayerCtxByte(slot, &player_in_air_flag) != 0, right = *SmwPlayerCtxByte(slot, &player_facing_direction) != 0;
+  int bx = b->body[0].x >> 4, by = b->body[0].y >> 4, vx = b->body[0].vx, dx = bx - x, wide = OwBossWidth(now), held = OwBigBooHeld(now, player), to = x;
+  bool out = b->state == kBossWalk && (b->step == kBooFadeIn || b->step == kBooOut), low = by > -76;
+  if (held < 0) {
+    int best = 9999;
+    for (int i = 0; i < kOwBossShots; i++) {
+      int at = now->shot[i].x / 16, far = abs(at - x) + (out && abs(at - bx) < 50 && low ? 400 : 0);
+      if (now->shot[i].life == kBlockLies && !now->shot[i].hit && far < best) best = far, to = at;
+    }
+    *pad |= abs(to - x) < 30 && !let ? kRun : 0;
+    if (best > 400) to = x;
+  } else {
+    *pad |= kRun;
+    if (out) to = bx + (dx < 0 ? 90 : -90);  // A good distance to throw from.
+    if (to < 30 || to > wide - 30) to = x;
+    if (b->step == kBooOut && now->step == kBooOut) {
+      bool level = by > -52 && abs(dx) > 36 && abs(dx) < 120, over = abs(dx + vx * 12 / 16) < 16 && by < -70;
+      if (level && right != (dx > 0)) to = x + (dx > 0 ? 9 : -9);
+      else if (level && !air) let = 8;
+      else if (over && !air) let = 8, *pad |= kUp;
+    }
+  }
+  if (let) let--, *pad &= ~kRun;
+  if (let > 5 && by < -70) *pad |= kUp;
+  if (out && abs(dx) < 80 && by < -60 && dx * b->body[0].dir < 0) {  // Under him while he is still high.
+    to = x + (dx > 0 ? 100 : -100);
+    if (!let) *pad |= kRun;
+  } else if (out && low && abs(dx) < 80 && !let) {  // Away from him, or over him in a corner.
+    to = x + (dx > 0 ? -40 : 40), *pad |= kRun;
+    if (to < 26 || to > wide - 26) to = bx + (dx > 0 ? 80 : -80), *pad |= abs(dx) < 66 ? kJump : 0;
+  }
+  if (to < x - 3) *pad |= kLeft;
+  if (to > x + 3) *pad |= kRight;
+  if (!air && tick % 24 == 0) *pad &= ~kJump;
 }
 
 // ---- The test player for Reznor. SMW_OW_LAG=n: it takes what was n frames ago for the present.

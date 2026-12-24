@@ -186,6 +186,11 @@ static void Boss(int player, int kind) {
     Say(g_done ? "REZNOR IS IN THE CASTLE" : "REZNOR IS BEATEN IN THIS WORLD");
     return;
   }
+  if (kind == kOwBossBigBoo) {
+    g_done = OwFortBigBoo(player);
+    Say(g_done ? "BIG BOO IS IN THE NEXT ROOM" : "BIG BOO IS BEATEN IN THIS WORLD");
+    return;
+  }
   int x = Column(), floor = Floor(), gate = 0;
   for (int d = 2; d < 8 && !gate; d++)
     for (int side = -1; side <= 1; side += 2)
@@ -231,10 +236,7 @@ static void Teleport(int player, char *to) {
   int x, y, n = sscanf(to, "%d %d", &x, &y), here = Column();
   if (n >= 1) {
     x = IntMax(-990000, IntMin(x, 990000));
-    if (n == 1) {
-      GoTo(player, x, OwSurface2(g_ow.seed, x));
-      return;
-    }
+    if (n == 1) y = OwSurface2(g_ow.seed, x);  // Under a ghost house the ground is another.
     for (int d = 0; d < 80; d++) {  // The nearest place to stand, up or down.
       int floor = y + (d & 1 ? -(d + 1) / 2 : d / 2);
       if (floor > 3 && floor < kOwWorldRows - 4 && Stands(x, floor)) {
@@ -273,10 +275,20 @@ static void Teleport(int player, char *to) {
     else Say("NO OUTPOST NEAR HERE");
     return;
   }
-  int fort = !strcmp(to, "CASTLE") ? kFortCastle + 1 : 0;
+  int fort = !strcmp(to, "CASTLE") ? kFortCastle + 1 : 0, house = 0;
+  if (sscanf(to, "GHOST %d", &house) == 1) {
+    if (house < 1 || house > kOwHouses) {
+      Say("GHOST 1 TO %d", kOwHouses);
+      return;
+    }
+    g_ow.forts.warp[player] = (OwFortWarp){kFortHouse + house, -4, OwFortDefAt(kFortHouse + house - 1)->entry};
+    Say("GHOST HOUSE %d", house);
+    Go(player);
+    return;
+  }
   if (fort || sscanf(to, "FORT %d", &fort) == 1) {
-    if (fort < 1 || fort > OwFortCount()) {
-      Say("FORT 1 TO %d", OwFortCount());
+    if (fort < 1 || fort > kFortStory) {
+      Say("FORT 1 TO %d", kFortStory);
       return;
     }
     g_ow.forts.warp[player] = (OwFortWarp){fort, fort == kFortCastle + 1 ? kFortCastlePipe + 1 : -4, OwFortDefAt(fort - 1)->entry};
@@ -290,7 +302,7 @@ static void Teleport(int player, char *to) {
       else Say("NONE NEAR HERE");
       return;
     }
-  Say("YOU ARE AT COLUMN %d ROW %d. TP HOME, VILLAGE, TOWN, OUTPOST, FORT 1-7, CASTLE, X, X Y, OR A PLACE:", here, Floor());
+  Say("YOU ARE AT COLUMN %d ROW %d. TP HOME, VILLAGE, TOWN, OUTPOST, FORT 1-7, CASTLE, GHOST 1-3, X, X Y, OR A PLACE:", here, Floor());
   char list[200] = "";
   for (int i = 0; i < countof(kBiomes); i++) Append(list, sizeof(list), kBiomes[i].name);
   Say("%s", list);
@@ -325,7 +337,7 @@ static void Raid(void) {
 static void Help(void) {
   Say("GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL");
   Say("SPAWN GOOMBA 3, SPAWN YOSHI, BOSS LEMMY, RAID");
-  Say("TP HOME, VILLAGE, TOWN, FORT 3, CASTLE, DESERT, 500");
+  Say("TP HOME, VILLAGE, TOWN, FORT 3, CASTLE, GHOST 1, DESERT, 500");
   Say("TIME DAY, DUSK, NIGHT, DAWN. SPAWN OR TP ALONE LISTS ALL");
 }
 

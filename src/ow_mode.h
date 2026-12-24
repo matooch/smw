@@ -142,9 +142,11 @@ static inline bool OwIsNoBuild(int x, int y) {
 // Public story API. Players are global 0..3, strongholds and keys are 1..7.
 static inline void OwStoryFind(int n) {
   g_ow.story.found |= OwStoryBit(n);
+  if (OwIsHouse(n)) g_ow.story.minis |= kOwMiniHouse << (n - kOwHouse);
 }
 
 static inline bool OwStoryBossBeaten(int n) {
+  if (OwIsHouse(n)) return g_ow.story.minis >> (n - kOwHouse) & kOwMiniBigBoo;
   return n == kOwBowser ? g_ow.story.bowser_beaten : n == kOwCastle ? g_ow.story.gate_open : (g_ow.story.beaten & OwStoryBit(n)) != 0;
 }
 

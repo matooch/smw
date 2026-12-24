@@ -1,0 +1,89 @@
+# Ghost house 1 (ticket 088a), numbered on from Bowser. A house stands on the surface: the way in is through the porch, right along
+# the ground floor, up, and left under the roof to Big Boo and the vault. Its parts are those of stronghold 5, one at a time.
+fort 10 crooked_house 40x20
+
+room 1 at 0,11 18x9 "Front hall"
+  a lamp 0 8 spare         # shows which door is real
+  D false 1,7
+  R passage 11,7
+map
+##################
+#........#.......#
+#........#.......#
+.........#........
+.........#........
+.........#...#####
+...D.a.R.#...#####
+...D...R.#...#####
+##################
+end
+
+room 2 at 18,11 22x9 "Dining room"
+  a lamp 0 6               # opens the wall and takes the bridge behind it away
+  W shy wall
+  B shy bridge
+  D false 1,4              # out of the pit again
+map
+#################...##
+########.............#
+########..........####
+...a..W..............#
+......W....a.........#
+########BBBBBB########
+########..D...########
+########..D...########
+######################
+end
+
+room 3 at 26,0 14x11 "Back stairs"
+  a lamp 0 7
+  G ghost bridge
+  P lantern
+map
+##############
+#............#
+#............#
+#............#
+#...##.......#
+#...##GG.....#
+#...##.......#
+#...##...GG..#
+....##.......#
+.P..##..a....#
+#########...##
+end
+
+room 4 at 8,0 18x11 "Ballroom"
+  V bigboo 0               # awake while anyone is here; his channel goes on once he is beaten
+  A door 0
+map
+##################
+#................#
+#................#
+#................#
+#........V.......#
+#................#
+#................#
+#................#
+A.................
+A.................
+##################
+end
+
+room 5 at 0,0 8x11 "Vault"
+  S chest reward
+  C chest supply
+  H pipe
+map
+########
+########
+########
+########
+#......#
+#......#
+#......#
+#......#
+#.......
+#S.C.H..
+########
+end

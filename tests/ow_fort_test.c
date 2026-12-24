@@ -2,7 +2,10 @@
 #include "test.h"
 #include "ow_boss.h"
 #include "ow_fort.h"
+#include "ow_story.h"
+#include "ow_town.h"
 #include "ow_village.h"
+#include "ow_well.h"
 #include "ow_world.h"
 #include <stdlib.h>
 #include <string.h>
@@ -302,7 +305,7 @@ static void Castle(void) {
     CHECK(torches == r - 11 && !OwFortPartSolid(&s, kFortCastle, r, door));
     uint8_t saved[kFortSaveBytes];
     OwFortPut(&s, saved);
-    CHECK(OwFortGet(&s, saved) && !OwFortPartSolid(&s, kFortCastle, r, door));
+    CHECK(OwFortGet(&s, saved, kFortMax) && !OwFortPartSolid(&s, kFortCastle, r, door));
   }
   for (int y = -7; y < d->entry; y++)  // The whole yard over the apron is air.
     for (int x = -kFortApron; x < 0; x++) CHECK(OwPassable(Tile(s->x + x, s->y + y)));
@@ -351,6 +354,57 @@ static void Village(void) {
       const OwFortSite *p = OwFortSiteAt(seed, a), *q = OwFortSiteAt(seed, b);
       CHECK(abs(p->left - q->left) >= 80 || abs(p->top - q->top) >= 60 || a == 3 || b == 3);
     }
+  OwFortSetPlaces((uint16_t[kFortMax]){0}), OwWorldForget();
+}
+
+// Ticket 088a: three houses on the surface, at their distances, on ground of their own.
+static void Houses(void) {
+  static const int near[] = {400, 1200, 2500}, far[] = {700, 2000, 4000};
+  int sx, sy, left, side[3];
+  for (int h = 0; h < kOwHouses; h++) {
+    int f = kFortHouse + h;
+    const OwFortSite *s = OwFortSiteAt(seed, f);
+    const OwFortDef *d = OwFortDefAt(f);
+    int distance = s->x + 20 - 16, x0 = s->x - kLotYard, x1 = s->x + d->w + kLotYard;
+    CHECK(d->number == kOwHouse + h && d->w == 40 && d->h == 20 && d->rooms == 5 && !OwFortRect(seed, s->x + 5, s->y + 5));
+    CHECK(abs(distance) >= near[h] && abs(distance) <= far[h]);
+    side[h] = distance > 0;
+    for (int k = 0; k < f; k++) {
+      const OwFortSite *o = OwFortSiteAt(seed, k);
+      if (k == 0) CHECK(o->stump < x0 - 6 || o->stump > x1 + 6);
+      CHECK(o->x - 13 > x1 || o->x + OwFortDefAt(k)->w < x0 || o->y - 14 > s->ground);
+    }
+    for (int r = OwSurfaceRegion(seed, x0); r <= OwSurfaceRegion(seed, x1); r++) CHECK(OwWellInRegion(seed, r) < x0 || OwWellInRegion(seed, r) > x1);
+    OwForts fresh = {0};
+    for (int y = 0; y < d->h; y++)
+      for (int x = -kFortApron; x < d->w; x++) {
+        if (OwFortRoomAt(f, x, y) < 0) continue;
+        CHECK(OwFortAt(seed, s->x + x, s->y + y, &sx, &sy) == f + 1 && sx == x && sy == y);
+        CHECK(Tile(s->x + x, s->y + y) == OwFortTile(&fresh, f, x, y));
+      }
+    // A way along the ground under the whole house, one step up to the porch, no more than 3 rows between steps beside it, and
+    // bare dirt is grass.
+    for (int x = x0 - kLotRamp, was = 0; x < x1 + kLotRamp; x++) {
+      CHECK(!OwVillageSite(seed, x, &left));
+      int y = s->ground - 13;
+      while (Tile(x, y) < kMatGrass || Tile(x, y) > kMatBedrock) y++;
+      CHECK(!was || abs(y - was) <= 3);
+      was = y;
+      if (x < x0 || x >= x1) continue;
+      CHECK(y == s->ground && Tile(x, y + 1) != kMatGrass);
+      for (int up = 1; up < kLotLegs; up++) CHECK(OwPassable(Tile(x, y - up)));
+    }
+    for (int x = s->x - 11; x < s->x - 8; x++) CHECK(Tile(x, s->ground - 2) == kMatLedge && Tile(x, s->ground - 3) == kMatAir && Tile(x, s->ground - 4) == kMatAir);
+    CHECK(!strcmp(OwTownRefusal(&(OwTowns){0}, seed, x1 + kTownReach - 1, OwSurface2(seed, x1 + kTownReach - 1) - 1), "Too close to a ghost house."));
+  }
+  CHECK(side[0] != side[1]);
+  // Where someone has built, no house comes.
+  const OwFortSite was = *OwFortSiteAt(seed, kFortHouse);
+  uint16_t place[kFortMax] = {0};
+  g_dug_x = was.x + 45, g_dug_y = was.ground - 1;
+  place[kFortHouse] = OwFortChoose(seed, kFortHouse, Dug, false);
+  OwFortSetPlaces(place), OwWorldForget();
+  CHECK(OwFortSiteAt(seed, kFortHouse)->x != was.x && !OwFortHouseAt(seed, g_dug_x, g_dug_y, &sx, &sy));
   OwFortSetPlaces((uint16_t[kFortMax]){0}), OwWorldForget();
 }
 
@@ -456,11 +510,11 @@ static void Rooms(void) {
   uint8_t a[kFortSaveBytes], b[kFortSaveBytes];
   static OwForts t;
   OwFortPut(&s, a);
-  CHECK(OwFortGet(&t, a));
+  CHECK(OwFortGet(&t, a, kFortMax));
   OwFortPut(&t, b);
   CHECK(!memcmp(a, b, sizeof(a)) && t.save[0].finished == 31 && t.save[0].locks == 1 && OwFortOn(&t, 0, 6, 0));
   a[1] = 4;  // Room 11 of 9.
-  CHECK(!OwFortGet(&t, a));
+  CHECK(!OwFortGet(&t, a, kFortMax));
 
   // Four players leaving four rooms for four others never run out of entries for long.
   s = (OwForts){0};
@@ -533,10 +587,10 @@ static void Water(void) {
   CHECK(OwFortRaftTop(&s, 2, 1, raft) == u->level && OwFortRaftUnder(&s, 2, 1, raft->x * 16, u->level, &dx) == u->level);
   CHECK(OwFortRaftUnder(&s, 2, 1, raft->x * 16 - 12, u->level, &dx) < 0 && OwFortRaftUnder(&s, 2, 1, raft->x * 16, u->level + 8, &dx) < 0);
   OwFortPut(&s, bytes);
-  CHECK(OwFortGet(&copy, bytes) && OwFortLevelRow(copy.use[0].level) == OwFortLevelRow(u->level));
+  CHECK(OwFortGet(&copy, bytes, kFortMax) && OwFortLevelRow(copy.use[0].level) == OwFortLevelRow(u->level));
   CHECK(bytes[8 * kFortMax + 31] == 10);
   bytes[8 * kFortMax + 31] = 13;
-  CHECK(!OwFortGet(&copy, bytes));
+  CHECK(!OwFortGet(&copy, bytes, kFortMax));
   for (int i = 0; i < 56; i++) OwFortFlow(&s, 2, 1, Body);
   CHECK(u->level == 6 * 16);
   OwFortFlow(&s, 2, 1, Body);
@@ -728,7 +782,7 @@ static void Lamps(void) {
   static OwForts back;
   static uint8_t buf[kFortSaveBytes];
   OwFortPut(&s, buf);
-  CHECK(OwFortGet(&back, buf) && !memcmp(&back.use[0].push, &s.use[0].push, sizeof(s.use[0].push)));
+  CHECK(OwFortGet(&back, buf, kFortMax) && !memcmp(&back.use[0].push, &s.use[0].push, sizeof(s.use[0].push)));
   CHECK(OwFortArenaGate(4, 8) && OwFortHoused(4) && Part(4, 9, kFortChest)->a == kFortChestReward && Part(4, 9, kFortPipe));
 }
 
@@ -895,7 +949,7 @@ static void Tide(void) {
       CHECK(Lava(&s, room) == 16 * r->on);
       uint8_t bytes[kFortSaveBytes];
       OwFortPut(&s, bytes);
-      CHECK(OwFortGet(&copy, bytes) && OwFortUseOf(&copy, 6, room)->timer[r->water - 1] == s.use[0].timer[r->water - 1] && Lava(&copy, room) == Lava(&s, room));
+      CHECK(OwFortGet(&copy, bytes, kFortMax) && OwFortUseOf(&copy, 6, room)->timer[r->water - 1] == s.use[0].timer[r->water - 1] && Lava(&copy, room) == Lava(&s, room));
       s.man[0].x = start->x * 16, s.key[0] = 0;
       OwFortTick(&s, 1), Settled(&s);
       CHECK(Lava(&s, room) == 16 * r->on + kFortLavaDrain);
@@ -962,7 +1016,7 @@ static void Again(void) {
 }
 
 int main(void) {
-  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Citadel(), Castle(), Old(), Village();
+  for (seed = 1; seed <= 200; seed++) Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Citadel(), Castle(), Old(), Village(), Houses();
   seed = 1234;
   Place(), Spore(), Sunken(), Tower(), Manor(), Ruins(), Citadel(), Castle();
   Rooms();

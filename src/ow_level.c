@@ -380,11 +380,13 @@ uint8_t OwLightAt(int wx, int y) {
 
 int OwGhostLight(int x, int y) {
   int most = 0;
-  for (int slot = 0; slot < (g_simultaneous_coop ? OwZoneSlots() : 1); slot++)
-    if (OwWears(&g_ow.inv[slot], kOwItemGhostLamp)) {
+  for (int slot = 0; slot < (g_simultaneous_coop ? OwZoneSlots() : 1); slot++) {
+    int radius = OwWears(&g_ow.inv[slot], kOwItemGhostLamp) ? kOwLampRadius : OwWears(&g_ow.inv[slot], kOwItemLantern) ? kOwLanternRadius : 0;
+    if (radius) {
       int dx = x - (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) - 8, dy = y - (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) - 20;
-      most = IntMax(most, OwLightFalloff(dx, dy, 16 * kOwLampRadius));
+      most = IntMax(most, OwLightFalloff(dx, dy, 16 * radius));
     }
+  }
   return most;
 }
 

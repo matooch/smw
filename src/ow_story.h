@@ -5,8 +5,10 @@
 #include <stdbool.h>
 
 enum { kOwCastle = 8, kOwBowser = 9 };  // Where a stronghold's number goes: Bowser's castle, whose boss is Larry, his prize the open gate; and Bowser himself.
-enum { kOwMiniReznor = 1 };  // The bits of OwStory.minis.
-enum { kOwKeyTalkDays = 3, kOwKeyCount = 7, kOwAllKeys = (1 << kOwKeyCount) - 1, kOwAllRewards = (1 << (kOwKeyCount + 2)) - 1 };
+enum { kOwHouse = 10, kOwHouses = 3 };  // Ticket 088a: the numbers of the ghost houses are 10 to 12. They are no strongholds: no key, and nobody has to.
+// The bits of OwStory.minis. A house has one for its beaten Big Boo, and one for being found.
+enum { kOwMiniReznor = 1, kOwMiniBigBoo = 1 << 1, kOwMiniHouse = kOwMiniBigBoo << kOwHouses };
+enum { kOwKeyTalkDays = 3, kOwKeyCount = 7, kOwAllKeys = (1 << kOwKeyCount) - 1 };
 
 // Bit n-1 describes stronghold n. Neither bit = unfound, found only =
 // discovered, both = boss beaten. ST3 shares awards even with later joiners.
@@ -15,8 +17,8 @@ typedef struct OwStory {
   uint8_t keys[4];  // Global players, independent of zone slot assignments.
   uint8_t gate_open, bowser_beaten;  // The guardian of Bowser's gate is beaten; so is Bowser.
   uint8_t last_key;     // For the banner of a key: its number; kOwCastle for the gate.
-  uint16_t minis;       // A bit per beaten mini-boss.
-  uint16_t rewards[4];  // Per player, a bit per boss reward taken: strongholds 1-7, the gate, Bowser.
+  uint16_t minis;       // A bit per beaten mini-boss, and per ghost house that was found.
+  uint16_t rewards[4];  // Per player, a bit per boss reward taken: strongholds 1-7, the gate, Bowser, the ghost houses.
   uint32_t key_clock;   // World clock + 1 when the last key was won, 0 = none yet. People talk about it for three days.
   int32_t pipe_x;       // Left column of the travel pipe beside the first village, 0 = not risen yet.
   uint32_t light_day[4];  // Per player: the day + 1 on which a last light saved them last.
@@ -27,9 +29,11 @@ static inline uint8_t OwStoryBit(int n) {
   return n >= 1 && n <= kOwKeyCount ? 1u << (n - 1) : 0;
 }
 
-// The bit in OwStory.rewards: strongholds 1-7, the gate, Bowser.
+static inline bool OwIsHouse(int n) { return n >= kOwHouse && n < kOwHouse + kOwHouses; }
+
+// The bit in OwStory.rewards: strongholds 1-7, the gate, Bowser, the ghost houses.
 static inline uint16_t OwStoryReward(int n) {
-  return n >= 1 && n <= kOwKeyCount + 2 ? 1u << (n - 1) : 0;
+  return n >= 1 && n < kOwHouse + kOwHouses ? 1u << (n - 1) : 0;
 }
 
 // The guide knows planned strongholds too. Zero means the great gate.
