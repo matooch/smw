@@ -1,6 +1,11 @@
 #include "ow_input.h"
 #include "ow_mode.h"
 #include "ow_aim.h"
+#include "ow_edit.h"
+#include "ow_level.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "ow_hud.h"
 #include "ow_belt.h"
 #include "ow_zones.h"
@@ -275,8 +280,34 @@ bool OwInputZoom(void) {
   return z;
 }
 
+// SMW_OW_PADPLAY="300+Y;304-Y;400>32767,0;404>0,0;500=128;560=0": a controller for tests, by frame. + and - press and let go
+// B, Y, A, X, L (place) or R (break); > is the right stick, = the left one as SNES directions. Each step logs where the selector is.
+static void PadPlay(void) {
+  static const char names[] = "BYAXLR";
+  static const uint8_t buttons[] = {kGamepadBtn_A, kGamepadBtn_X, kGamepadBtn_B, kGamepadBtn_Y, kGamepadBtn_L2, kGamepadBtn_R2};
+  static int last = -1;
+  if (last == snes_frame_counter) return;
+  last = snes_frame_counter;
+  for (const char *s = getenv("SMW_OW_PADPLAY"); s; s = strchr(s, ';') ? strchr(s, ';') + 1 : NULL) {
+    int frame, n = 0, a = 0, b = 0;
+    char what;
+    if (sscanf(s, "%d%c%n", &frame, &what, &n) != 2 || (frame != last && frame + 2 != last)) continue;
+    if (frame + 2 == last) {
+      int tx, ty, cx, cy, x = (int16)player_xpos;
+      OwAimAnchor(x, (int16)player_ypos, &cx, &cy);
+      if (OwPlayerTarget(0, &tx, &ty)) printf("ow padplay f%d %.12s: at %d,%d faces %s, selector %+d,%+d on tile %d, window %d,%d\n", frame, s, g_ow.window_x0 + cx, g_ow.window_y0 + cy, player_facing_direction & 1 ? "right" : "left", tx - cx, ty - cy, OwTileAt(g_ow.window_x0 + tx, ty), g_ow.window_x0, g_ow.window_y0), fflush(stdout);
+      continue;
+    }
+    sscanf(s + n, "%d,%d", &a, &b);
+    if (what == '>') OwInputPadAxis(0, SDL_CONTROLLER_AXIS_RIGHTX, a, g_pads[0].dirs), OwInputPadAxis(0, SDL_CONTROLLER_AXIS_RIGHTY, b, g_pads[0].dirs);
+    else if (what == '=') g_pads[0].dirs = a, g_on_pad = true;
+    else if (strchr(names, s[n])) OwInputPadButton(0, buttons[strchr(names, s[n]) - names], what == '+');
+  }
+}
+
 uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   g_players = players;
+  if (!local) PadPlay();
   Device all = {0};
   const Device *used = NULL;  // The controller that aims for them.
   for (int i = -1; i < kMaxLocalPlayers; i++) {

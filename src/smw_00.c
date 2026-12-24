@@ -389,7 +389,7 @@ void HandleSPCUploads_UploadCreditsMusicBank() {  // 008159
 void SmwVectorNMI() {
   int trigger_line = -1;
   uint8 v0 = io_music_ch1;
-  if (io_music_ch1  || g_ram[kSmwRam_APUI02] == io_copy_of_music_ch1) {
+  if (io_music_ch1 || g_ow.active || g_ram[kSmwRam_APUI02] == io_copy_of_music_ch1) {  // The open world picks its own (ow_music.c).
     RtlApuWrite(APUI02, v0);
     io_copy_of_music_ch1 = v0;
     io_music_ch1 = 0;

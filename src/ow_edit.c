@@ -161,6 +161,13 @@ bool OwSetTile(int x, int y, uint16_t map16) {
 }
 
 // Every living player's body (bubbled, absent and dying players are skipped), not only the placer's: the others' positions sit in their saved contexts.
+// A foot or a hand over the tile beside the player is moved back into their own, which always has room for them.
+static void StepClear(int tx) {
+  int col = ((int16)player_xpos + 8) >> 4, x = (int16)player_xpos;
+  if (tx == col + 1 && x + 13 >= tx * 16) player_xpos = tx * 16 - 14;
+  if (tx == col - 1 && x + 2 < tx * 16 + 16) player_xpos = tx * 16 + 14;
+}
+
 static bool BodyInTile(int tx, int ty) {
   for (int p = 0; p < (g_simultaneous_coop ? g_simultaneous_players : 1); p++)
     if (SmwCoopPlayerAlive(p) && *SmwPlayerCtxByte(p, &player_current_state) != 9 &&
@@ -482,6 +489,7 @@ static void OwPlace(int player, int tx, int ty) {
       printf("ow place refused (no neighbour) p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
     return;
   }
+  if (g_ow.acts[player].aimed == kOwAimStepped) StepClear(tx);
   if (OwInvSelectedItem(inv) != kOwItemTorch && OwInvSelectedItem(inv) != kMatRope && BodyInTile(tx, ty)) {
     if (getenv("SMW_OW_TRACE"))
       printf("ow place blocked p%d x %d tile %d,%d\n", player, player_xpos, tx, ty), fflush(stdout);
@@ -845,6 +853,7 @@ bool OwDoorToggle(int tx, int ty) {
   int tile = OwTileAt(g_ow.window_x0 + tx, ty), top, bottom;
   if (!OwDoor(tile)) return false;
   DoorEnds(tx, ty, &top, &bottom);
+  if (tile == kMatDoor) StepClear(tx);
   for (int y = top; y <= bottom && tile == kMatDoor; y++)
     if (BodyInTile(tx, y)) return io_sound_ch3 = 42, true;
   for (int y = top; y <= bottom; y++) OwApplyTile(tx, y, OwTileToMap16(tile == kMatDoor ? kMatDoorShut : kMatDoor));

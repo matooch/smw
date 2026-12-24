@@ -1,4 +1,6 @@
 #include "ow_save.h"
+#include "ow_scene.h"
+#include "ow_village.h"
 #include <stdlib.h>
 #include <string.h>
 #include "ow_gen2.h"
@@ -818,13 +820,24 @@ size_t OwBundleAdd(uint8_t *buf, size_t used, const uint8_t *piece, size_t n) {
   return used + 4 + n;
 }
 
+// Version 43 grew trees. Not where someone has built or dug: there the air, or the hill behind, stays.
+static void KeepClear(OwWorldEdits *store, uint64_t seed, const OwEdit *e) {
+  OwGrove g;
+  uint8_t t;
+  if (!OwGroveNear(seed, e->x, e->y % kOwWorldRows, &g)) return;
+  for (int y = g.top; y < g.ground; y++)
+    for (int x = g.l; x <= g.r; x++)
+      if ((t = OwGenTile(seed, x, y), t == kMatWood || t == kMatLeaf || t == kMatLeafTop || t == kMatLedge) && !OwStoreFind(store, x, y, &t))
+        OwStoreSet(store, x, y, OwHillBody(OwGenTile(seed, g.l - 1, y)) ? OwGenTile(seed, g.l - 1, y) : OwHillBody(OwGenTile(seed, g.r + 1, y)) ? OwGenTile(seed, g.r + 1, y) : kMatAir);
+}
+
 const char *OwBundleParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out, OwWorldEdits *store) {
   static OwEdit edits[kOwRegionMaxEdits];
   if (n < 5 + 4 || memcmp(in, kBundleMagic, 5))
     return "not an open-world save bundle";
   size_t at = 5;
   uint32_t region = 0;
-  bool world = false;
+  bool world = false, old = false;
   while (at < n) {
     uint32_t len;
     if (n - at < 4 || (len = (uint32_t)Get(in + at, 4), n - at - 4 < len))
@@ -836,6 +849,7 @@ const char *OwBundleParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData
       if (why)
         return why;
       world = true;
+      old = piece[5] < 43;
       continue;
     }
     int rx, ry;
@@ -853,6 +867,7 @@ const char *OwBundleParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData
     region++;
     for (uint32_t i = 0; i < count; i++)
       OwStoreLoadEdit(store, edits[i].x, edits[i].y, edits[i].tile);
+    for (uint32_t i = 0; old && i < count; i++) KeepClear(store, seed, &edits[i]);
   }
   if (!world) return "bundle has no world file";
   if (region != out->nregions) {

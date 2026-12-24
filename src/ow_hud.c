@@ -2104,12 +2104,12 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
   } else if (!refused && solid) {
     refused = OwMineFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8), item) < 0;
   } else if (!refused && item != kOwItemBomb && item != kOwItemBounceCap && item != kOwItemCloudJar) {
-    if (!OwItemIsBlock(item)) return;
-    refused = OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty) || !OwPlaceSupported(tx, ty, item);
+    refused = !OwItemIsBlock(item) || OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty) || !OwPlaceSupported(tx, ty, item);
   }
-  if (refused) return;
+  // A controller's selector always shows where it is, dim where it can do nothing.
+  if (refused && (g_ow.acts[p].aimed != kOwAimStepped || o < 0 || g_ow.arena)) return;
   int cells = 1 << 4, slowest;
-  if (solid && !wall)
+  if (solid && !wall && !refused)
     cells = OwMineCells(p, tx, ty, g_ow.mine_left[p] ? g_ow.mine_total[p] * 4 / 3 : 0xffff, &slowest);
   int bottom = 0, middle = 0;
   // The tile's screen position: world pixels minus the layer 1 scroll the frame was drawn with. The NMI copies
@@ -2127,7 +2127,7 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
     if (i == 4) middle = (x0 + x1) / 2;
     bottom = IntMax(bottom, y1);
     occupied[used++] = (OwHudRect){x0, y0, x1 - x0, y1 - y0};
-    if (!solid) {
+    if (!solid && !refused) {
       int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
       Fill(&c, cx - 4, cy - 4, 9, 9, Ink);
       for (int d = -3; d <= 3; d++) {
@@ -2136,7 +2136,7 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
       }
     } else {
       int len = IntMin(5, (x1 - x0) / 2 - 1);
-      uint32_t color = g_ow.mine_left[p] ? Gold : Milk;
+      uint32_t color = refused ? 0xff8088a0 : g_ow.mine_left[p] ? Gold : Milk;
       for (int k = 0; k < 4; k++) {
         int x = k & 1 ? x1 - 2 : x0 + 1, y = k & 2 ? y1 - 2 : y0 + 1;
         int left = k & 1 ? x - len + 1 : x, top = k & 2 ? y - len + 1 : y;

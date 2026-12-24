@@ -1,3 +1,4 @@
+#include "ow_music.h"
 #include "common_rtl.h"
 #include "common_cpu_infra.h"
 #include "smw_spc_player.h"
@@ -431,6 +432,8 @@ const OwPad *RtlOwPad(int player) {
   return &g_ow_pads[player];
 }
 
+static struct ApuWriteEnt { uint8 ports[4]; } g_apu_write;  // What the next frame sends to the sound chip.
+
 static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) {
 
   if (g_did_finish_level_hook) {
@@ -503,8 +506,10 @@ static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) 
 
   snes_frame_counter++;
 
-  if (!coop || !coop->rollback)
+  if (!coop || !coop->rollback) {
+    if (g_ow.active && g_ow.booted) OwMusicStep(&g_apu_write.ports[2]);
     RtlPushApuState();
+  }
   return is_replay;
 }
 
@@ -830,15 +835,13 @@ void AddHiLo(uint8 *hi, uint8 *lo, uint16 v) {
 
 // Maintain a queue cause the snes and audio callback are not in sync.
 // If an entry is 255, it means unset.
-typedef struct ApuWriteEnt {
-  uint8 ports[4];
-} ApuWriteEnt;
+typedef struct ApuWriteEnt ApuWriteEnt;
 
 enum {
   kApuMaxQueueSize = 16,
 };
 
-static struct ApuWriteEnt g_apu_write_ents[kApuMaxQueueSize], g_apu_write;
+static struct ApuWriteEnt g_apu_write_ents[kApuMaxQueueSize];
 static uint8 g_apu_write_ent_pos, g_apu_queue_size, g_apu_time_since_empty;
 
 void RtlSetUploadingApu(bool uploading) {

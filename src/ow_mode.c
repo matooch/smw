@@ -16,6 +16,7 @@
 #include "ow_hud.h"
 #include "ow_craft.h"
 #include "ow_egg.h"
+#include "ow_music.h"
 #include "ow_trade.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
@@ -606,6 +607,7 @@ void OwBoot(void) {
   // upload the level music bank and clear the mute the player-select state left in
   // io_music_ch1 (a normal level entry ends with io_music_ch1 = 0).
   HandleSPCUploads_StrtSPCMscUpld(kSpcLevelMusicBank);
+  OwMusicReset();
   io_music_ch1 = 0;
   OwLoadStockLevel(kOwBootLevel);
   // The start position is set by the load above (OwSpawnPlayer: the save's position, or column 16 of the

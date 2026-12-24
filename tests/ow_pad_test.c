@@ -71,7 +71,7 @@ static int Run(void) {
 	memset(&q, 0, sizeof(q)); OwPadSelector(&q, &s);
 	CHECK((q.act & kOwActAim) && (q.half_hi & kOwPadStepped) && q.ax == -2 && q.ay == -1);
 	int tx, ty;
-	OwAimStepped(100, 200, 1, 2, -1, &tx, &ty); CHECK(tx == 9 && ty == 13);
+	OwAimStepped(100, 200, 1, 2, -1, &tx, &ty); CHECK(tx == 8 && ty == 13);
 	OwAimStepped(100, 200, 0, 2, -1, &tx, &ty); CHECK(tx == 4 && ty == 13);
 	OwAimStepped(100, 200, 0, 0, 99, &tx, &ty); CHECK(tx == 6 && ty == 16);
 

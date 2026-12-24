@@ -21,4 +21,9 @@ OwStyle OwStyleOf(uint64_t seed, int x);
 // Paints the groups that reach chunk (cx, cy) over the air of `out`.
 void OwScenePaint(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);
 
+// Ticket 192: the lone trees between the groups came later. A cell near one, for worlds from before: its columns, crown
+// and ground. False when (x, y) is not within 3 cells of one.
+typedef struct OwGrove { int l, r, top, ground; } OwGrove;
+bool OwGroveNear(uint64_t seed, int x, int y, OwGrove *out);
+
 #endif

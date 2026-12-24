@@ -85,6 +85,23 @@ static void Paths(void)
 	}
 }
 
+// Every tree gives wood, and most screens have one.
+static void Wood(uint64_t seed)
+{
+	int far = 0, bare = 0, trees = 0;
+	for (int c = 0; c < kW; c++) {
+		int left, wood = 0, foot = 0;
+		for (int r = 2; r < 40; r++) if (t[r][c] == kMatWood) wood = 1, foot = r;
+		trees += wood;
+		bare = wood || OwVillageSite(seed, kX0 + c, &left) ? 0 : bare + 1;
+		if (bare > far) far = bare;
+		OwGrove g;
+		if (wood && OwGroveNear(seed, kX0 + c, surf[c] - 40 + foot, &g)) CHECK(g.ground - g.top >= 4);
+	}
+	printf("seed %d: %d trees in %d columns, at most %d without\n", (int)seed, trees, kW, far);
+	CHECK(trees > kW / 60);
+}
+
 static int Clearings(uint64_t seed, int seen[kStyleCount])
 {
 	int bare = 0, most = 0;
@@ -152,6 +169,7 @@ static void Run(void)
 		Load(seed);
 		Reach(seed);
 		Paths();
+		Wood(seed);
 		int most = Clearings(seed, seen);
 		printf("seed %d: %d columns at most with nothing to climb\n", (int)seed, most);
 		CHECK(most <= 32);

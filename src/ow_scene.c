@@ -4,9 +4,9 @@
 #include <string.h>
 
 typedef enum Kind { kHill, kCap, kLedge, kTree, kBlocks, kCoins, kArc, kBushes, kPlants } Kind;
-// kCap and kLedge: x is the stalk's column, or kNoStalk. kTree: x is the trunk's.
-typedef struct Shape { uint8_t kind, layer; int l, r, top, x; } Shape;
-enum { kMaxShapes = 48, kNoStalk = INT32_MIN };
+// kCap and kLedge: x is the stalk's column, or kNoStalk. kTree: x is the trunk's. A tree or ledge with a layer is a grove's.
+typedef struct Shape { uint8_t kind, layer; int l, r, top, x, base; } Shape;  // base: the row a tree stands on, 0 for the ground.
+enum { kMaxShapes = 64, kNoStalk = INT32_MIN };
 
 typedef struct Scene {
 	uint64_t seed;
@@ -33,7 +33,7 @@ static int HighestGround(const Scene *s, int l, int r)
 static void Add(Scene *s, Kind kind, int layer, int l, int r, int top, int x)
 {
 	if (s->n < kMaxShapes && l <= r)
-		s->shape[s->n++] = (Shape){kind, layer, l, r, top, x};
+		s->shape[s->n++] = (Shape){kind, layer, l, r, top, x, 0};
 }
 
 // The top of a shape over l..r, `rise` rows above the ground there and above row `from`, whichever is higher. It is
@@ -255,6 +255,55 @@ static bool Clear(uint64_t seed, int x)
 	return !OwVillageSite(seed, x - 2, &left) && !OwVillageSite(seed, x + 2, &left) && !OwShaftNear(seed, x, 3);
 }
 
+// Wood within a short walk everywhere (ticket 192): lone trees on the ground that the groups leave free, never over
+// anything, and after all else so that nothing older moves.
+static bool RoomOnHill(const Scene *s, const Shape *hill, int n, int x)
+{
+	if (x - 2 < s->x0 || x + 2 >= s->x0 + kOwSceneW) return false;
+	for (int i = 0; i < n; i++) {
+		const Shape *a = &s->shape[i];
+		if (a == hill || a->l > x + 2 || a->r < x - 2) continue;
+		if (a->kind == kHill ? (a->top <= hill->top + 1 && a->top >= hill->top - 7) || (a->layer < hill->layer && a->top <= hill->top && a->l <= x && a->r >= x) :
+		    a->kind >= kBushes ? a->l <= x && a->r >= x : a->kind < kBlocks || (a->top <= hill->top + 3 && a->top >= hill->top - 8)) return false;
+	}
+	return true;
+}
+
+static void Groves(Scene *s)
+{
+	static const uint8_t percent[kStyleCount] = {95, 45, 95, 95, 70, 75, 90};
+	int n = s->n;
+	for (int l = s->x0; l + 4 < s->x0 + kOwSceneW;) {
+		int r = l + 4, x = l + 2, next = 0, top = GroundRow(s, x) - 4;
+		bool room = !(l < 22 && r > 10) && HighestGround(s, l, r) > top + 2;  // Column 16: the start.
+		for (int i = 0; i < n && !next; i++) {
+			const Shape *a = &s->shape[i];
+			bool low = a->kind >= kBushes;
+			if (low ? a->l <= x && a->r >= x : a->l - 1 <= r && a->r + 1 >= l) next = low ? l + 1 : a->r + 2;
+		}
+		if (next) { l = next > l ? next : l + 1; continue; }
+		for (int c = l; c <= r; c++) room &= Clear(s->seed, c);
+		if (!room || Roll(s, 100) >= percent[OwStyleOf(s->seed, x)]) { l += room ? 3 : 1; continue; }
+		if (Roll(s, 2)) {  // A tall one, with a branch to climb by.
+			int side = Roll(s, 2) ? 1 : -1, a = side > 0 ? x + 1 : l, b = side > 0 ? r : x - 1;
+			int branch = Above(s, a, b, kGround, 3);
+			Add(s, kLedge, 1, a, b, branch, kNoStalk);
+			top = branch - 4;
+		}
+		Add(s, kTree, 1, l, r, top, x);
+		l = r + 2 + Roll(s, 3);
+	}
+	for (int i = 0; i < n; i++) {  // And on the hills.
+		Shape hill = s->shape[i];
+		if (hill.kind != kHill || hill.r - hill.l < 4) continue;
+		int w = hill.r - hill.l - 3, from = Roll(s, w), take = Roll(s, 100), x = 0, at = 0;
+		for (; at < w && !RoomOnHill(s, &s->shape[i], s->n, x = hill.l + 2 + (from + at) % w); at++) {}
+		if (at == w || take >= percent[OwStyleOf(s->seed, x)] || s->n >= kMaxShapes) continue;
+		Add(s, kTree, 1, x - 2, x + 2, hill.top - 4, x);
+		s->shape[s->n - 1].base = hill.top;
+	}
+}
+
 static void Build(Scene *s, uint64_t seed, int cell)
 {
 	s->seed = seed, s->cell = cell, s->x0 = cell * kOwSceneW;
@@ -285,6 +334,7 @@ static void Build(Scene *s, uint64_t seed, int cell)
 		}
 		l = stop + 2;
 	}
+	Groves(s);
 	s->highest = kOwWorld2H;
 	for (int i = 0; i < s->n; i++)
 		if (s->shape[i].top && s->shape[i].top - 2 < s->highest) s->highest = s->shape[i].top - 2;
@@ -350,7 +400,7 @@ static void PaintShape(const Scene *s, const Shape *a, const Canvas *c)
 			}
 			last = in;
 		}
-		for (int y = a->top + 1; y < GroundRow(s, a->x); y++) Put(c, a->x, y, kMatWood);
+		for (int y = a->top + 1; y < (a->base ? a->base : GroundRow(s, a->x)); y++) Put(c, a->x, y, kMatWood);
 		break;
 	}
 	case kBlocks:
@@ -375,6 +425,23 @@ static void PaintShape(const Scene *s, const Shape *a, const Canvas *c)
 		break;
 	}
 	}
+}
+
+bool OwGroveNear(uint64_t seed, int x, int y, OwGrove *out)
+{
+	enum { kNear = 3 };
+	for (int at = x - 8; at <= x + 8; at += 8) {
+		const Scene *s = SceneAt(seed, (at - (at < 0 ? kOwSceneW - 1 : 0)) / kOwSceneW);
+		for (int i = 0; i < s->n; i++) {
+			const Shape *a = &s->shape[i];
+			if (a->kind != kTree || !a->layer) continue;
+			int base = a->base ? a->base : GroundRow(s, a->x);
+			if (x < a->l - kNear || x > a->r + kNear || y < a->top - kNear || y > base + kNear) continue;
+			*out = (OwGrove){a->l, a->r, a->top, base};
+			return true;
+		}
+	}
+	return false;
 }
 
 void OwScenePaint(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
