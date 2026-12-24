@@ -51,6 +51,10 @@ static void TestTools(void) {
 		CHECK(item->tool.kind == kToolDig && item->tool.reach && item->tool.swing_frames);
 	}
 	CHECK(OwDigFrames(kMatStalk, 44) == 4 && OwDigFrames(kMatCap, 44) == 2);
+	// Ticket 210: every digging tool hits an enemy for 1 and reaches 16 pixels.
+	for (int id = 0; id <= kOwItemIdMax; id++)
+		if (OwItem(id)->tool.kind == kToolDig)
+			CHECK(OwItem(id)->tool.damage == 1 && OwItem(id)->tool.reach == 16);
 }
 
 static void TestThrows(void) {
