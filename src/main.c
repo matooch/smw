@@ -1152,7 +1152,7 @@ static void OwDeviceScript(unsigned tick) {
 
 // Ticket 160. All start in a village with the trader's favourite in slot 1, a copper sword, a boomerang and bombs after it and 500 coins; use SMW_OW_LOG=1.
 // Ticket 190. SMW_OW_SCRIPT=196: plant the banner, trade with whoever comes, take a wall out of their house, hear the complaint, see them go
-//   (SMW_OW_CLOCK_JUMP=500:36000,620:36000,1420:36000,1560:36000,1600:36000). A partner stands by.
+//   (SMW_OW_CLOCK_JUMP=500:36000,620:36000,1420:36000,1600:36000,1640:36000). A partner stands by.
 // SMW_OW_SCRIPT=197: ask the guide of the first village to the town, then visit them there (SMW_OW_CONSOLE="200:tp village;800:tp town").
 // SMW_OW_SCRIPT=198: stay in the town and hit whatever comes near.
 static bool OwTownScript(int script, unsigned tick, uint32 *pad) {
