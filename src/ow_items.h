@@ -30,7 +30,7 @@ typedef struct OwItemDef {
   uint8_t dig_groups;  // A bench accepts both axes and picks.
 } OwItemDef;
 
-enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemWisp = 94, kOwItemSwiftShoes = 127, kOwItemLantern = 128, kOwItemMinerCharm = 129, kOwItemHeavyBoots = 132, kOwItemBounceCap = 133, kOwItemTideCharm = 134, kOwItemCloudJar = 135, kOwItemGhostLamp = 136, kOwItemWideGlove = 137, kOwItemEmberCloak = 138, kOwItemLastLight = 139, kOwItemTrowel = 140, kOwItemWoodPick = 142, kOwItemPipe = 143, kOwItemStoneWall = 144, kOwItemWindow = 148, kOwItemIdMax = 148 };  // The highest id with a row; above it OwItem returns a kKindNone row.
+enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemWisp = 94, kOwItemSwiftShoes = 127, kOwItemLantern = 128, kOwItemMinerCharm = 129, kOwItemHeavyBoots = 132, kOwItemBounceCap = 133, kOwItemTideCharm = 134, kOwItemCloudJar = 135, kOwItemGhostLamp = 136, kOwItemWideGlove = 137, kOwItemEmberCloak = 138, kOwItemLastLight = 139, kOwItemTrowel = 140, kOwItemWoodPick = 142, kOwItemPipe = 143, kOwItemStoneWall = 144, kOwItemWindow = 148, kOwItemBlueprint = 150, kOwItemIdMax = 150 };  // The highest id with a row; above it OwItem returns a kKindNone row.
 
 const OwItemDef *OwItem(uint8_t id);  // Never NULL: unknown ids return a kKindNone row.
 

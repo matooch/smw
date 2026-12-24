@@ -2,7 +2,7 @@
 // friend, or as good as SMW_OW_BOND=points; west of it are a chest and a field. Each play is a list of steps, one per player with /
 // between them, and SMW_OW_PLAY gives another. A step is a letter and up to two numbers, columns counted from the start:
 //   g walk to that column   s hotbar slot   p use what is at that column and row (0: the ground's top row, up is less)
-//   h the same, held until released by the next step, for n in the third number * 10 frames   b break there, held likewise
+//   h the same, held until released by the next step, for n in the third number * 10 frames   b break there, held likewise   a aim there
 //   v walk to that resident and talk   t talk on   c click that cell   u d l r one press that way   j jump, which confirms   x spin, which closes
 //   w wait n*10 frames   W wait until that hundredth of the day   i inventory   L log the town
 #include <stdio.h>
@@ -25,6 +25,8 @@ static const char *const kPlays[17] = {
   [0] = "w15 v0 t t t c1 w5 x v1 t t t c2 w5 x g2 p3,-1 w20 x L w60 L g-9 p-10,-1 w20 x v1 w20 t w10 x L",
   // 224: a crafter who makes planks, and a guard: later the night, for SMW_OW_CONSOLE="1700:spawn goomba".
   [1] = "w15 v0 t t t c3 w5 c4 w5 x v1 t t t c4 w5 x L g8 w60 L w60 L w60 L",
+  // 225: marks the first house, calls it HOME, places it in the west and builds part of it by hand.
+  [2] = "w10 s2 g4 p5,-2 c1 p6,-4 p12,0 c1 w5 L g-27 p-28,-2 c1 c1 w10 p-32,0 w10 s3 g-28 h-29,-1,2 h-29,-2,2 h-30,-1,2 h-29,-3,2 b-29,0,8 h-29,0,2 w20 L s2 p-31,-1 w40 L",
 };
 
 void OwWorkBoot(int script) {
@@ -53,6 +55,12 @@ void OwWorkBoot(int script) {
     g_ow.farm.plots[i] = (OwPlot){.x = x, .y = floor, .seed = i < 8 ? 110 : 0, .flags = i < 4 ? kTilled | kWet | kCompost : kTilled};
   }
   for (int p = 0; p < 4; p++) g_ow.inv[p] = (OwInv){.item = {kOwItemHammer}, .count = {1}};
+  for (int p = 0; script > 224 && p < 4; p++) {
+    static const uint8_t pack[][2] = {{kOwItemHammer, 1}, {kOwItemBlueprint, 1}, {kOwItemCopperPick, 1}, {kMatPlank, 60}, {54, 60}, {kMatDoor, 4}, {kOwTorch, 4}, {kMatBed, 1}, {kMatBench, 1}};
+    for (int i = 0; i < 9; i++) g_ow.inv[p].item[i] = pack[i][0], g_ow.inv[p].count[i] = pack[i][1];
+  }
+  for (int x = x0 - 36; script > 224 && x <= x0 - 28; x++)  // The ground as it grew.
+    for (int y = floor; y < floor + 6; y++) OwStoreSet(&g_ow.edits, x, y, kOwNoEdit);
   g_ow.clock = IntMax(g_ow.clock, kOwDayFrames / 100 * 3);
   if (getenv("SMW_OW_CLOCK")) g_ow.clock = atoi(getenv("SMW_OW_CLOCK"));
   g_ow.jobs.tick = g_ow.clock / kJobTick;
@@ -73,6 +81,8 @@ static void LogTown(int me) {
   }
   for (int i = 0; i < g_ow.town.count; i++) printf(" | npc %d state %d at %d hp %d", i, g_ow.town.actors[i].state, g_ow.town.left + g_ow.town.actors[i].x / 16 - g_ow.spawn_x, g_ow.town.actors[i].hp);
   int plots[4] = {0};
+  for (int i = 0; i < kSiteMax; i++)
+    if (g_ow.plans.site[i].plan.w) printf(" | site %d at %d %d to go", i, g_ow.plans.site[i].x - g_ow.spawn_x, OwSiteLeft(&g_ow.plans.site[i], &g_ow.edits, g_ow.seed, NULL));
   for (int i = 0; i < kFarmMax; i++) if (g_ow.farm.plots[i].flags) plots[OwCropStage(&g_ow.farm.plots[i], g_ow.clock)]++;
   printf(" | plots bare %d dry %d growing %d ripe %d\n", plots[0], plots[1], plots[2], plots[3]), fflush(stdout);
 }
@@ -119,9 +129,9 @@ void OwWorkScript(int script, uint32_t *pad, OwPad *aim) {
   switch (op) {
   case 'g': done = Walk(p, (g_ow.spawn_x + n[0]) * 16 + 8, pad); break;
   case 's': *pad = n[0] * kPadSlot, done = t > 1; break;
-  case 'p': case 'h': case 'b':
+  case 'p': case 'h': case 'b': case 'a':
     OwPadAim(aim, g_ow.spawn_x + n[0] - g_ow.window_x0, ground + n[1] - g_ow.window_y0, cx, cy);
-    if (t > 2 && t < (op == 'p' ? 5 : 3 + (unsigned)n[2] * 10)) *pad = op == 'b' ? kPadBreak : kPadPlace;
+    if (t > 2 && t < (op == 'p' ? 5 : 3 + (unsigned)n[2] * 10)) *pad = op == 'a' ? 0 : op == 'b' ? kPadBreak : kPadPlace;
     done = t > (op == 'p' ? 16 : 10 + (unsigned)n[2] * 10);
     break;
   case 'v':
@@ -139,7 +149,7 @@ void OwWorkScript(int script, uint32_t *pad, OwPad *aim) {
   case 'L': LogTown(me), done = true; break;
   default: done = true;
   }
-  if (done || (t == 1500 && !strchr("wWhb", op))) {
+  if (done || (t == 1500 && !strchr("wWhba", op))) {
     if (getenv("SMW_OW_LOG"))
       printf("ow work step f%u p%d %c%d %s at %d line %d \"%.24s\" menu %d\n", g_ow.clock, me, op, n[0], done ? "done" : "STUCK", (x >> 4) - g_ow.spawn_x, g_ow.dialogue.player[me].line,
              OwTalkText(g_ow.dialogue.player[me].line), g_ow.well_menu[me].open ? g_ow.well_menu[me].pipe : -1), fflush(stdout);

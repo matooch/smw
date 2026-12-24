@@ -66,6 +66,7 @@ const OwRecipe kOwRecipes[] = {
   { 102, 1, kStationBench, { 52, 59 }, { 2, 1 } },  // SIGN
   { 108, 1, kStationBench, { 52, 32 }, { 6, 1 } },  // TROUGH
   { 109, 1, kStationBench, { 52, 90 }, { 4, 6 } },  // NEST
+  { kOwItemBlueprint, 1, kStationBench, { 52, 90 }, { 2, 2 } },  // BLUEPRINT
   { 107, 1, kStationBench, { 52, 90, 33 }, { 10, 12, 5 } },  // TOWN BANNER
   { 48, 1, kStationBench, { 32 }, { 6 } },  // COPPER PICK
   { 40, 1, kStationBench, { 32, 3 }, { 2, 1 } },  // COP. SHOVEL

@@ -26,6 +26,7 @@ void OwWorkStep(void) {
   if (!g_ow_zones && !g_ow.arena) OwFlushWindow();  // Zones already journal each edit.
   OwWork w = Work();
   OwJobsStep(&w, g_ow.clock);
+  OwSitesClean(&g_ow.plans, &g_ow.edits, g_ow.seed);
 }
 
 void OwJobOpen(int player, const OwNpc *a) {

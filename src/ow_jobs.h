@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include "ow_chest.h"
 #include "ow_craft.h"
+#include "ow_plan.h"
 #include "ow_town.h"
 
 // Work for those who live in a player's town (ticket 191). Pure, unit-tested in tests/ow_jobs_test.c.

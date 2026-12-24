@@ -54,8 +54,9 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->wells.count > kWellMax || d->wells.pipes > kPipeMax) return 0;
   size_t nyoshi = 0;
   for (int i = 0; i < kYoshiMax; i++) nyoshi += d->yoshis.rec[i].stage != kYoshiNone;
-  static uint8_t work[kOwJobsBytes];
+  static uint8_t work[kOwJobsBytes + kOwPlansBytes];
   size_t nwork = OwJobsPut(work, &d->jobs);
+  nwork += OwPlansPut(work + nwork, &d->plans);
   size_t nhaunt = 0;
   for (int i = 0; i < kHauntMax; i++) nhaunt += d->towns.haunts.rec[i].state != kHauntFree;
   size_t n = 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
@@ -610,7 +611,10 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
         h.x < h.left || (int64_t)h.x - h.left > 2 * kTownReach) return "bad haunted home";
     out->towns.haunts.rec[i] = h;
   }
-  if (in[5] >= 41 && OwJobsGet(&out->jobs, in + work + 4, nwork) != nwork) return "bad work";
+  if (in[5] >= 41) {
+    size_t jobs = OwJobsGet(&out->jobs, in + work + 4, nwork);
+    if (!jobs || jobs + OwPlansGet(&out->plans, in + work + 4 + jobs, nwork - jobs) != nwork) return "bad work";
+  }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;
   if (has_beds) {  // Ticket 133: the bed respawn points.

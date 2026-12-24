@@ -14,6 +14,7 @@
 #include "ow_fort_game.h"
 #include "ow_aim.h"
 #include "ow_inv.h"
+#include "ow_plan_game.h"
 #include "ow_items.h"
 #include "ow_level.h"
 #include "ow_mode.h"
@@ -875,9 +876,15 @@ void OwPlayerEdit(int player) {
     OwMineContinue(player, tx, ty);
   else if ((press || ((a->held & kOwActBreak) && !g_ow.dig_cooldown[player])) && !TakeWall(player, tx, ty))  // Held: on to the next block, after a gap.
     OwMineStart(player, tx, ty);
-  if ((a->press & kOwActPlace) && !g_ow.inv[player].open)
+  bool site = OwSitePick(player, tx, ty) >= 0;
+  if ((a->press & kOwActPlace) && !g_ow.inv[player].open && !site)
     FarmAction(player, tx, ty);
-  if ((a->press & kOwActPlace) && OwInvSelectedItem(&g_ow.inv[player]) == kOwItemBounceCap)
+  if (site && (a->held & kOwActPlace) && !g_ow.inv[player].open) {  // The right block, whatever is in hand.
+    uint8_t was = g_ow.inv[player].selected;
+    g_ow.inv[player].selected = OwSitePick(player, tx, ty);
+    OwPlace(player, tx, ty);
+    g_ow.inv[player].selected = was;
+  } else if ((a->press & kOwActPlace) && OwInvSelectedItem(&g_ow.inv[player]) == kOwItemBounceCap)
     PlaceCap(player, tx, ty);
   else if ((a->press & kOwActPlace) && OwInvSelectedItem(&g_ow.inv[player]) == kOwItemCloudJar)
     ThrowJar(player, tx, ty);
