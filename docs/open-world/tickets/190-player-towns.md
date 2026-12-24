@@ -1,6 +1,6 @@
 # 190 — Found your own town: banner, valid houses, moving in
 
-Phase: villages · Depends on: 159 · Branch: ow/190-player-towns (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: villages · Depends on: 159 · Branch: ow/190-player-towns (from ow/int-1222) · Status: parts 0, 1 and the banner merged (faaf0c8); the rest: Opus running · Owner: Opus
 
 Design: [RELATIONSHIPS.md](../RELATIONSHIPS.md) section 6, steps R5 and R6; prices and recipes in [BALANCE.md](../BALANCE.md). The owner asked
 for it: "Found towns yes". Door, bed, chest, lamp, roof and back wall can be crafted and placed already; check each, and only fill gaps.
@@ -59,3 +59,8 @@ Nothing may be decided from who is looking. Moving in happens on the clock's mor
 - [ ] Online with delay (50-90 and 130-220 ms), two players, one far away: 0 diverged, with real rollbacks. Self-check: 0 mismatches.
 - [ ] A raid on a town is fought and ends. A generated village and its scripts (50-53, 18) behave as before.
 - [ ] A copy of an older world loads and plays; frames of every new picture and text viewed.
+
+## Progress
+Merged, installed 2026-12-24: walls (items 54, 144-148; stored in `g_ow.edits` 512 rows further down), `src/ow_house.c`, `src/ow_town.c`, banner
+(item 107, recipe hidden in `src/ow_craft.c` until people move in). World file 36, protocol 71, scripts 188, 189, 195.
+Left: steps 4-7, and unhiding the recipe. World file 37 and protocol 72, since 36 is on the owner's machine.

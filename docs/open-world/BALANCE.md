@@ -160,7 +160,7 @@ Boss gear is never crafted.
 | Output (id) | Count | Station | Inputs | Status |
 |---|---|---|---|---|
 | ROOF (53) | 4 | bench | 1 CAP + 2 PLANK | new |
-| BACK WALL (54) | 2 | hand | 1 PLANK | new |
+| WOOD, STONE, BRICK, S.BRICK, SAND WALL, WINDOW (54, 144-148) | 2 | hand | 1 PLANK, STONE, BRICK, STONE BRICK, SAND or GLASS | built, 190 |
 | FENCE (100) | 2 | bench | 1 PLANK + 1 STALK | new |
 | DOOR (55) | 1 | bench | 6 PLANK | new |
 | BED (56) | 1 | bench | 4 PLANK + 6 FIBER + 1 CAP | new |
