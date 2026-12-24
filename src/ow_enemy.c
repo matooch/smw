@@ -70,7 +70,7 @@ static void RewardKill(int player, uint8_t k) {
   if (!OwClaimReward(&g_ow.spr_paid, k)) return;
   const OwEnemyDef *def = OwEnemyBySprite(spr_spriteid[k]);
   g_ow.coins[player] += def->coins;
-  if (OwItem(def->item)->kind != kKindNone && OwHash3(g_ow.seed, g_ow.spawns, k) % def->odds == 0)
+  if (OwItem(def->item)->kind != kKindNone && (g_ow.ghost[k] || OwHash3(g_ow.seed, g_ow.spawns, k) % def->odds == 0))  // Those of a haunted home always leave a wisp.
     for (int i = 0; i < def->quantity; i++)
       OwInvAdd(&g_ow.inv[player], def->item);
 }

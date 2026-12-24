@@ -104,11 +104,11 @@ OwVillage OwNearestOutpost(uint64_t seed, int x)
 	return best;
 }
 
-bool OwClaim(OwClaims *claims, int player, const OwVillage *v, int x)
+bool OwClaim(OwClaims *claims, int player, const OwVillage *v, int x, unsigned haunted)
 {
 	int best = -1, distance = 0;
 	for (int i = 0; i < v->count; i++) {
-		bool taken = false;
+		bool taken = haunted >> i & 1;
 		for (int p = 0; p < 4; p++)
 			if (claims->house[p] == i + 1 && claims->left[p] == v->left)
 				taken = true;

@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "ow_haunt_game.h"
 #include "ow_hud.h"
 #include "ow_craft.h"
 #include "ow_egg.h"
@@ -57,7 +58,7 @@ bool OwIsResident(int player, int32_t village) {
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(ghost); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
   X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(well_menu); X(map);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
@@ -79,7 +80,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(ghost); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
   X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(well_menu); X(map);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
@@ -469,7 +470,7 @@ void OwBoot(void) {
     for (int p = 0; p < 4; p++)
       g_ow.inv[p] = (OwInv){.item = {54, kOwItemHammer, kOwItemBomb, kOwItemStoneWall, script == 189 ? kOwItemTrowel : 0}, .count = {20, 1, 5, 20, script == 189}};
   }
-  if (script >= 195 && script <= 198) {  // Ticket 190: a house for a town's banner to know, one without a light and one without a roof. Player one has the banner. 196-198: three good houses.
+  if ((script >= 195 && script <= 198) || script == 241 || script == 243) {  // Ticket 190: a house for a town's banner to know, one without a light and one without a roof. Player one has the banner. 196-198: three good houses.
     static const char *const art[] = {"#######", "#..i..#", "D.....#", "DB...C#", "#######"};
     static const uint8_t mats[] = {kMatPlank, kMatStoneBrick, kMatBrick}, walls[] = {54, kOwItemStoneWall, 147};
     for (int i = -60; i <= 60; i++)
@@ -489,8 +490,17 @@ void OwBoot(void) {
       OwStoreSet(&g_ow.edits, g_ow.spawn_x + 3, g_ow.window_y0 + 15, kMatBanner);
       OwTownAdd(&g_ow.towns, g_ow.spawn_x + 3, g_ow.window_y0 + 15, 0);
       OwFolkWarm(OwFolkGet(&g_ow.folks, OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, 16)).left, kNpcGuide), 0, 60);
-      for (int p = 0; script == 198 && p < 4; p++) g_ow.inv[p] = (OwInv){.item = {72}, .count = {1}, .equip = kOwItemFlower};
+      for (int p = 0; (script == 198 || script == 241 || script == 243) && p < 4; p++) g_ow.inv[p] = (OwInv){.item = {72}, .count = {1}, .equip = kOwItemFlower};
     }
+  }
+  if (script >= 240 && script <= 243) {  // Ticket 088c: whoever lived in the first house died on the first day.
+    OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
+    int32_t left = script & 1 ? g_ow.spawn_x + 3 - kTownReach : v.left;
+    OwFolkGet(&g_ow.folks, left, 0)->died = 1;
+    if (script & 1)
+      g_ow.towns.site[0].home[0] = (OwResident){.from = left, .bed_x = g_ow.spawn_x + 7, .bed_y = g_ow.window_y0 + 15, .door_x = g_ow.spawn_x + 6,
+                                                .floor = g_ow.window_y0 + 16, .gen = 1, .count = kTownHomes, .state = kHomeLived};
+    for (int p = 0; p < 4; p++) g_ow.inv[p] = (OwInv){.item = {72, 116}, .count = {1, 3}, .equip = kOwItemFlower};
   }
   if (script == 187) {  // Travel pipes far away and deep down, and two to build. SMW_OW_ONEPIPE=1: only the far one.
     for (int k = 0; k < (getenv("SMW_OW_ONEPIPE") ? 1 : 2); k++) {
@@ -1096,6 +1106,7 @@ void OwBootStep(void) {
     }
     OwRaidStep();
     OwBossGameStep();
+    OwHauntStep();
     OwFolkStep();
     OwYoshiStep();
     if (!g_ow.arena) OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
@@ -1630,6 +1641,7 @@ void OwPlayerInput(int p) {
                           !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open && OwAimOn(p, kOwBed))) {
     bool available = !player_current_state && misc_game_mode == 20 && OwIsNight(g_ow.clock) &&
                      OwAtBed(&bed_col, &bed_row) &&
+                     !OwHauntAt(&g_ow.towns.haunts, bed_col, bed_row - 1, 0) &&
                      !(g_ow.town.count && OwHostile(&g_ow.folks, player, g_ow.town.left));
     if (available || a->bed_question) {
       rest = available && a->bed_question && confirm && !back;
@@ -1717,7 +1729,7 @@ void OwPlayerInput(int p) {
         if (!back && g_ow.town.count) {
           OwVillage village = OwVillageAt(g_ow.seed, g_ow.town.left);
           int x = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
-          bool ok = OwClaim(&g_ow.claims, player, &village, x);
+          bool ok = OwClaim(&g_ow.claims, player, &village, x, OwHauntedHomes(&g_ow.towns.haunts, village.left));
           if (getenv("SMW_OW_LOG"))
             printf("ow claim p%d village %d house %d: %s\n", player, village.left,
                    g_ow.claims.house[player] - 1, ok ? "claimed" : "full"), fflush(stdout);

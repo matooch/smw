@@ -25,7 +25,7 @@ typedef struct {
 	uint8_t valid[4];
 } OwBeds;
 
-bool OwClaim(OwClaims *claims, int player, const OwVillage *v, int x);
+bool OwClaim(OwClaims *claims, int player, const OwVillage *v, int x, unsigned haunted);  // haunted: bit per house nobody can move into.
 bool OwCanBuild(const OwClaims *claims, int player, const OwVillage *v, int x, int y);
 OwVillage OwVillageAt(uint64_t seed, int x);
 OwVillage OwOutpostAt(uint64_t seed, int x);

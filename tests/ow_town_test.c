@@ -82,7 +82,7 @@ static void TestPeople(void) {
 	Draw(&s, 5010, 40, "#######/#.....#/D.....#/DB....#/#######");
 	CHECK(OwTownAdd(&t, 5000, 44, 1));
 	// The player sleeps in the first house, so the first to come takes the second. One a day.
-	beds.valid[2] = 1, beds.x[2] = 4956, beds.y[2] = 43;
+	beds.valid[2] = 1, beds.x[2] = 4956, beds.y[2] = 44;
 	OwTownSite *town = Morning(1);
 	CHECK(town->news == kTownCame && town->home[0].state == kHomeLived && town->home[0].bed_x == 4965 && town->home[0].door_x == 4964 && town->home[0].floor == 44 && town->level == 1);
 	CHECK(town->home[1].state == kHomeEmpty && town->home[0].east == 5 && town->home[0].west == 0);

@@ -107,6 +107,7 @@ typedef struct OwState {
   OwTown town;              // Residents of the village intersecting this zone.
   uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.
   uint16_t spr_paid;       // One reward per spawn, retained through shell and carry states.
+  uint16_t ghost[12];       // The ghost of a haunted home in this sprite slot: 1 + 4 * its record + its number (ticket 088c).
   uint8_t spr_hp[12];       // Enemy HP per normal sprite slot (ticket 053): set from OwEnemyBySprite when a slot becomes alive.
   uint8_t arena;            // This zone is a boss room of the original game: its fight's slot in bosses + 1. 0 = the world (ticket 084b).
   uint16_t arena_floor;     // Where its players came from and go back to: the lantern's column and floor row in the world,
