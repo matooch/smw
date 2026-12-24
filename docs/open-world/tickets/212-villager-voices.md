@@ -24,7 +24,8 @@ Phase: feel · Depends on: 192 · Agent: Qwen · Branch: ow/212-villager-voices 
 2. Three voices from the hash of npc, using quiet, short stock sounds. Good candidates on io_sound_ch3: 1 (coin) is too loud; try the message-box and
    menu sounds: search src/smw_0*.c for `io_sound_ch3 =` and `io_sound_ch1 =` and choose short clicks. List your choice and why.
 3. At most 8 blips per line, never two in a row without a gap. No sound for shop screens, only for spoken lines.
-4. Call it once per frame where the talk is handled in src/ow_mode.c, for every player who is talking.
+4. Leave the co-op protocol number alone: the merge raises it.
+5. Call it once per frame where the talk is handled in src/ow_mode.c, for every player who is talking.
 
 ## Accept
 - [ ] `make -j8` without warnings, `make test` passes, with tests: same input gives the same output, at most 8 blips per line, different villagers have

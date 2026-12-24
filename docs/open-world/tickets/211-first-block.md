@@ -6,7 +6,7 @@ Phase: fixes · Depends on: 192 · Agent: Qwen · Branch: ow/211-first-block · 
 that, I should only hit the one I can touch."
 
 ## Files
-- edit: src/ow_aim.c, src/ow_aim.h, src/ow_edit.c, tests/ow_aim_test.c, src/coop.c (only the protocol number)
+- edit: src/ow_aim.c, src/ow_aim.h, src/ow_edit.c, tests/ow_aim_test.c
 - do not touch anything else. All of these have LF line endings.
 
 ## Facts
@@ -26,7 +26,7 @@ that, I should only hit the one I can touch."
    player's middle (x + 8, y + 24) to the pointer's tile, instead of nothing. Out of reach stays nothing. Put the walk into src/ow_aim.c too and
    share the code with `OwAimVisible` where it is simple.
 4. Placing (`OwPlaceTarget`) with a pointer on a block still places against its near side.
-5. Raise the co-op protocol number by one.
+5. Leave the co-op protocol number alone: the merge raises it.
 
 ## Accept
 - [ ] `make -j8` without warnings, `make test` passes, with new tests: two blocks in a row, a gap then a block, up, down, all four diagonals with none, one

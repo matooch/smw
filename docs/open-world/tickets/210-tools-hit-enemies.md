@@ -6,7 +6,7 @@ Phase: fixes · Depends on: 192 · Agent: Qwen · Branch: ow/210-tools-hit-enemi
 tool when they are 'down' would be nice."
 
 ## Files
-- edit: src/ow_edit.c, src/ow_enemy.c, src/ow_items.h or src/ow_items.c, tests/ow_items_test.c, src/coop.c (only the protocol number)
+- edit: src/ow_edit.c, src/ow_enemy.c, src/ow_items.h or src/ow_items.c, tests/ow_items_test.c
 - do not touch anything else. All of these have LF line endings.
 
 ## Facts
@@ -26,7 +26,7 @@ tool when they are 'down' would be nice."
 3. In `OwToolAttack` and `OwEnemyToolHit`, accept status 8 or 9. Everything else that calls them keeps working. A villager's blow
    (`OwEnemyVillagerHit`) may keep to 8 only.
 4. An enemy that is down (status 9) and hit by any tool or sword dies from one hit: the same knock-away and reward as a normal kill.
-5. Raise the co-op protocol number by one, because old and new versions would play differently.
+5. Leave the co-op protocol number alone: the merge raises it.
 
 ## Accept
 - [ ] `make -j8` without warnings, `make test` passes, with a new check that every kToolDig item has damage 1 and reach 16.

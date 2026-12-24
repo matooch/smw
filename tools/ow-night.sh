@@ -111,7 +111,9 @@ $PROMPT"; }
     log "$T: PASS checks ($(git -C "$W" rev-list --count "$BASE"..HEAD) commits) — needs Claude review"
     echo "$T" >> "$NIGHT/done.txt"; PREV=ow/$T
   else
-    log "$T: FAIL — $(echo "$R" | tr '\n' ';')"; log "STOP"; exit 1
+    log "$T: FAIL — $(echo "$R" | tr '\n' ';')"
+    [ -n "${OW_NIGHT_KEEP_GOING:-}" ] && continue   # For tickets that don't build on each other.
+    log "STOP"; exit 1
   fi
 done < "$QUEUE"
 log "queue finished"
