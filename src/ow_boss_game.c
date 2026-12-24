@@ -242,7 +242,7 @@ static void MeetBigBoo(OwBoss *b, int slot, int player, int x, int feet) {
       io_sound_ch1 = 3;
       timer_display_player_kicking_pose = 12;
       if (Log())
-        printf("ow bigboo f%u p%d throws block %d, vx %d vy %d\n", g_ow.clock, player, held, b->shot[held].vx, (int8)b->shot[held].pad), fflush(stdout);
+        printf("ow bigboo f%u p%d throws block %d, vx %d vy %d from %d, he is at %d,%d in step %d\n", g_ow.clock, player, held, b->shot[held].vx, (int8)b->shot[held].pad, x, b->body[0].x >> 4, b->body[0].y >> 4, b->step), fflush(stdout);
     }
   }
   if (OwBigBooShown(b) < kBooSolid || b->step != kBooOut || b->state != kBossWalk) return;

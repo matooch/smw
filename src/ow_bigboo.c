@@ -8,7 +8,7 @@ enum {
   kHidden = 192, kStill = 80, kFadeIn = 48, kOut = 300, kHurt = 40, kFadeOut = 32,
   kTurnWait = 50,             // He looks round this long after you are behind him.
   kHigh = -108, kLow = -30,   // His middle, px over the floor.
-  kGravity = 3, kThrow = 46, kThrowUp = -96, kWall = 24,
+  kGravity = 3, kThrow = 46, kThrowUp = -96, kThrowOver = -40, kWall = 24,
 };
 
 static int Clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -63,7 +63,7 @@ static void Appear(OwBoss *b) {
   }
   b->target = OwBossNextPlayer(b->players, b->target);
   b->body[0].dir = b->px[b->target] * 16 < b->body[0].x ? -1 : 1;
-  b->body[0].vx = 0, b->attacks++;
+  b->body[0].vx = 0, b->body[0].y = kHigh * 16, b->attacks++;
 }
 
 // He drifts the way he looks, high and low by turns and down on his target when he is near, and looks round for whoever got behind him.
@@ -175,5 +175,5 @@ void OwBigBooThrow(OwBoss *b, int player, int dir, int run, int way) {
   OwBossShot *s = &b->shot[i];
   s->hit = 0, s->life = kBlockFlies;
   s->vx = way < 0 ? Clamp(run / 2, -24, 24) : way > 0 ? dir * 6 : dir * kThrow;
-  s->pad = (uint8_t)(way < 0 ? kThrowUp : way > 0 ? 0 : -16);
+  s->pad = (uint8_t)(way < 0 ? kThrowUp : way > 0 ? 0 : kThrowOver);
 }
