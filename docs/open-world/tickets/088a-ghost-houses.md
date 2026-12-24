@@ -1,6 +1,6 @@
 # 088a — Ghost houses and Big Boo
 
-Phase: 7 · Depends on: 083, 084, 087a, 190 · Branch: ow/088a-ghost-houses (from ow/int-1222) · Status: Opus running · Owner: Opus
+Phase: 7 · Depends on: 083, 084, 087a, 190 · Branch: ow/088a-ghost-houses (from ow/int-1222) · Status: done, merged 2026-12-24 (da5de75) · Owner: Opus
 
 Design: [STRONGHOLDS.md](../STRONGHOLDS.md) sections 2-4 and 9, [BOSSES.md](../BOSSES.md) sections 1 and 11.4, [BALANCE.md](../BALANCE.md)
 sections 4-6, [BIOMES.md](../BIOMES.md) (ghost house look). Patterns: `assets/forts/5-haunted-manor.txt` and [087a](087a-haunted-manor.md) for the
@@ -48,3 +48,8 @@ Part 2, Big Boo and the rewards:
       load. Self-check: 0 mismatches.
 - [ ] Strongholds 1-7 (one script each), scripts 190, 200, 204, 196 and 198 still pass. Frame time beside a house and inside it, against the base.
 - [ ] Frames viewed: every room, the house from afar by day and by night, Big Boo in each state, by one and by two players.
+
+## Result
+Merged da5de75: world file 38, protocol 73, scripts 218-222 (FINDFORT=9, 10, 11). `src/ow_bigboo.c`. Accessories 127-129 work, recipes visible.
+Open: difficulty not tried by hand (a test player that reacts 40 frames late mostly loses); quit and load only in house 1; not played by 3-4; shoes' top speed
+wobbles 47-50; torches against the Boos outside not tested; in 29 of 1,800 places a natural step of more than 3 blocks at the lot's edge.

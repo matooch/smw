@@ -180,7 +180,7 @@ Read TILESET_PIPELINE.md before any visual ticket. Order: merge the open chains 
 | 087f | [Magma citadel: Wendy and the ember cloak](087f-magma-citadel-end.md) | 087e, 084g | Done, 7fc5305 |
 | 086 | Strongholds 2-4 (spore keep, sunken fort, cloud tower) | 085 | content — to write |
 | 087 | Strongholds 5-7 (haunted manor, ruined fortress, magma citadel) | 086 | content — to write |
-| 088a | [Ghost houses and Big Boo](088a-ghost-houses.md) | 087a, 190 | Opus running |
+| 088a | [Ghost houses and Big Boo](088a-ghost-houses.md) | 087a, 190 | done |
 | 088b | Side strongholds: lookout, wreck, cloud nest | 088a | content — to write |
 | 088c | [Empty homes can become haunted](088c-haunted-homes.md) | 088a, 190 | to do, next |
 | 089a | [Bowser's castle: the way down, the great gate, Larry](089a-great-gate.md) | 087f, 084i | done |
@@ -217,6 +217,7 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 158c | [UI rebuild 3: chests, trade, smith, dialogue](158c-ui-people.md) | 158b | done |
 | 159 | [The start screen: continue, new world, delete, host, join](159-ui-new-screens.md) | 158, 089d | done, merged |
 | 190 | [Found your own town: banner, valid houses, moving in](190-player-towns.md) | 159 | done |
+| 191 | [Villager jobs and blueprints (R7-R9)](191-jobs-and-blueprints.md) | 160, 162, 190 | Opus running |
 | 160 | [Villagers: personality, relationships, permanent death (R1-R3)](160-villager-lives.md) | 145, 146 | accepted, merged |
 | 161 | [Super Mario Biome as its own app (A1)](161-standalone-app.md) | 143, 145 | accepted, merged |
 | 162 | [Eating, planting and harvest (F1, F2, F4, F5)](162-farming-and-food.md) | 155 | accepted, merged |
