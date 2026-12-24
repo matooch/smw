@@ -1,0 +1,92 @@
+# Ghost house 2 (ticket 088a): the plan of house 1, with two lamps that have to burn at once, and a Boo that follows.
+fort 11 whisper_hall 40x20
+
+room 1 at 0,11 18x9 "Family portraits"
+  a lamp 0 8 spare         # shows who is only paint
+  p portrait
+  q portrait 1
+  A door 1
+map
+##################
+#...........######
+#...........######
+...............A..
+...............A..
+.............#####
+..p.p.a.q.p..#####
+.............#####
+##################
+end
+
+room 2 at 18,11 22x9 "Round dance"
+  a lamp 0 10
+  c lamp 1 10
+  B door 0&1               # only while both burn
+  r ring 3 3 420
+map
+#################...##
+###..........####....#
+###..........####.####
+..............B......#
+...a....r.....B......#
+####.........#########
+####.........#########
+####.......c.#########
+######################
+end
+
+room 3 at 26,0 14x11 "Attic stairs"
+  a lamp 0 8
+  G ghost bridge
+  c lamp 1 5               # opens the wall at the top
+  W shy wall
+  P lantern
+  b enemy boo
+map
+##############
+#..#.........#
+#..W.........#
+#..W.c.......#
+#..#####.....#
+#..#####.....#
+#..#####.....#
+#..#####.GG..#
+...#####.....#
+.P.#####.a..b#
+#########...##
+end
+
+room 4 at 8,0 18x11 "Hall of whispers"
+  V bigboo 0               # awake while anyone is here; his channel goes on once he is beaten
+  A door 0
+map
+##################
+#................#
+#................#
+#................#
+#........V.......#
+#................#
+#................#
+#................#
+A.................
+A.................
+##################
+end
+
+room 5 at 0,0 8x11 "Vault"
+  S chest reward
+  C chest supply
+  H pipe
+map
+########
+########
+########
+########
+#......#
+#......#
+#......#
+#......#
+#.......
+#S.C.H..
+########
+end

@@ -193,6 +193,9 @@ static void HostRoom(OwFortUse *u) {
     u->dirty = 1;  // His bridge breaks, and comes back.
   if (guard && g_ow.story.minis & kOwMiniReznor)
     u->channels |= 1u << guard->channel;
+  for (int i = r->first; i < r->first + r->count; i++)
+    if (OwFortDefAt(f)->parts[i].kind == kFortBigBoo)
+      u->channels |= 1u << OwFortDefAt(f)->parts[i].channel, u->dirty = 1;
   if (u->dirty)
     Sync(u);
 }
@@ -809,13 +812,16 @@ bool OwFortWall(int x, int y) {
   return OwFortAt(g_ow.seed, x, y, &sx, &sy) && OwTileAt(x, y - g_ow.window_y0) != kOwTorch;
 }
 
-// Changed tiles in the box; a saved player there counts for many.
+// Changed tiles in the box; a saved player there counts for many, and so does what a town has claimed.
 static int EditsIn(int x0, int y0, int x1, int y1) {
   int n = 0;
   uint8_t tile;
   for (int y = y0; y <= y1; y++)
     for (int x = x0; x <= x1; x++)
       n += OwStoreFind(&g_ow.edits, x, y, &tile);
+  for (int i = 0; i < g_ow.towns.count; i++)
+    if (g_ow.towns.site[i].x + kTownReach >= x0 && g_ow.towns.site[i].x - kTownReach <= x1 && g_ow.towns.site[i].y >= y0 - 48)  // Not what is deep under it.
+      n += g_ow.towns.site[i].y <= y1 + 48 ? 10000 : 0;
   const OwSaveData *d = OwSavedPlayers();
   for (int p = -1; d && p < 4; p++) {
     if (p >= 0 && !d->player[p].zone)

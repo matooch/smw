@@ -155,6 +155,13 @@ static bool NearVillage(int wx) {
   return false;
 }
 
+enum { kHauntReach = 24, kHauntBoos = 3 };  // Columns around a house's lot, and how many there at a time.
+// Ghosts live in a ghost house, and drift around it at night.
+static bool Haunted(int wx, int wy) {
+  int sx, sy;
+  return OwFortAt(g_ow.seed, wx, wy, &sx, &sy) > kFortHouse || (OwIsNight(g_ow.clock) && OwFortHouseNear(g_ow.seed, wx, kHauntReach));
+}
+
 // These sprites can follow the player across habitat boundaries. Retire
 // them without a kill when they leave, including after a window shift.
 static void CheckHabitat(void) {
@@ -173,7 +180,7 @@ static void CheckHabitat(void) {
       int depth;
       int biome = OwDeepBiomeAt(g_ow.seed, wx, g_ow.window_y0 + row, &depth);
       if (fish ? biome == kBiomeIdFloodedMaze && (unsigned)row < kOwWindowH && OwTileAt(wx, row) == kMatWater
-               : biome == kBiomeIdGhostCellar) {
+               : biome == kBiomeIdGhostCellar || Haunted(wx, g_ow.window_y0 + row)) {
         // Ghosts go through walls, but the rooms of a stronghold have only their own.
         int sx, sy, f = fish ? 0 : OwFortAt(g_ow.seed, wx, g_ow.window_y0 + row, &sx, &sy), room = f ? OwFortRoomAt(f - 1, sx, sy) : 0;
         if (!room || OwFortHaunted(f - 1, room)) continue;
@@ -220,6 +227,7 @@ void OwSpawnGameStep(void) {
   if (!cave && OwFortAt(g_ow.seed, px, g_ow.window_y0 + playerRow, &sx, &sy)) return;  // Up in the tower.
   // Underground, roll at player depth first so the sprite determines
   // which attachment to search for. Both candidate columns are offscreen.
+  if (!cave && OwFortHouseNear(g_ow.seed, wx, 0)) return;  // Nothing lives in the yard, or under the floor.
   int airrow = cave ? playerRow : SpawnRow(wx, playerRow, false, false, false);
   if (!cave && airrow < 0) return;
   int biome = OwSpawnBiome(g_ow.seed, wx, g_ow.window_y0 + airrow);
@@ -228,6 +236,12 @@ void OwSpawnGameStep(void) {
       OwSpawnPick(g_ow.seed, frame, wx, g_ow.window_y0 + airrow, biome,
                   OwAliveEnemies(), OwIsNight(g_ow.clock));
   if (!id) return;
+  if (!cave && !sparring && Haunted(wx, g_ow.window_y0 + airrow)) {
+    int boos = 0;
+    for (int k = 0; k < kNormalSlots; k++) boos += spr_current_status[k] && spr_spriteid[k] == 0x37;
+    if (boos >= kHauntBoos) return;
+    id = 0x37, airrow -= 3;
+  }
   if (!sparring && !cave && !OwIsNight(g_ow.clock) && OwSettlementAt(&g_ow.towns, g_ow.seed, wx).count) return;  // Safe by day, as a village.
   if (id == kOwSprLakitu || id == kOwSprBigBoo) {
     for (int k = 0; k < kNormalSlots; k++)

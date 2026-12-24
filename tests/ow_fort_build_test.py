@@ -76,6 +76,32 @@ BROKEN_CASTLE = [
     ('a valve for other water', '  water 1 15 10 off ', '  water 2 15 10 off ', 'a torch cannot be reached'),
     ('no cap', '  c cap                    # like the spore', '  c exit                   # like the spore', 'a torch cannot be reached'),
 ]
+HOUSES = {}
+for name in ('10-crooked-house', '11-whisper-hall', '12-hollow-manor'):
+    with open(os.path.join(ROOT, 'assets', 'forts', name + '.txt')) as f:
+        HOUSES[name] = f.read()
+# Ghost houses (ticket 088a): every puzzle room needs its parts, and Big Boo a bare hall with a door that he alone opens.
+BROKEN_HOUSES = {'10-crooked-house': [
+    ('a hall with two false doors', '  R passage 11,7\n', '  R false 1,7\n', 'cannot get into room 2'),
+    ('a wall of light', '  W shy wall\n', '  W ghost wall\n', 'an expert gets past without the lamp'),
+    ('a pit for good', '  D false 1,4 ', '  D passage 15,7 ', 'expected a cell of the room to stand in'),
+    ('stairs that stay', '  G ghost bridge\n', '  G shy bridge\n', 'an expert gets past without the lamp'),
+    ('a hall that opens by itself', '  A door 0\nmap', '  A exit\nmap', 'has the room before the last one to himself'),
+    ('a door on another channel', '  A door 0\nmap', '  A door 1\nmap', 'cannot get into room 5'),
+    ('a pillar in the hall', '#........V.......#', '#....#...V.......#', 'needs a bare hall'),
+    ('no lantern before him', '  P lantern\n', '  P exit\n', 'needs one boss and a lantern'),
+    ('a vault without a way out', '  H pipe\n', '  H lantern\n', 'a vault with a chest and a pipe'),
+], '11-whisper-hall': [
+    ('nothing but paint', '  q portrait 1\n', '  q portrait\n', 'cannot get into room 2'),
+    ('a door for one lamp', '  B door 0&1 ', '  B door 0 ', 'an expert gets past without the lamp'),
+    ('a ring out of step', '  r ring 3 3 420\n', '  r ring 3 3 421\n', 'the period must divide'),
+    ('a wall that is only there in the light', '  W shy wall\n', '  W ghost wall\n', 'an expert gets past without the lamp'),
+], '12-hollow-manor': [
+    ('five doors in a row', '  Q order 4 13,7\n', '  Q order 3 13,7\n', 'order needs doors 1 to 4'),
+    ('a last door that leads nowhere', '  Q order 4 13,7\n', '  Q order 4 8,7\n', 'cannot get into room 2'),
+    ('a key that hangs for good', '  S shy bridge\n', '  S ghost bridge\n', 'cannot get into room 4'),
+    ('a lock without a key', '  K chest key falls\n', '  K chest supply falls\n', 'cannot get into room 4'),
+]}
 BROKEN_WATER = [
     ('water that leaves its room', '  water 0 15 7 off\n', '  water 0 14 7 off\n', 'the water runs out at 17,14'),
     ('a gate room whose lantern is off its floor', '#Z......\n#ZP.C.e.\n', '#ZP.....\n#Z#.C.e.\n', 'must be its floor'),
@@ -145,8 +171,9 @@ def check(text):
 assert subprocess.run([sys.executable, BUILD, '--check']).returncode == 0
 for good, what, old, new, reason in [(GOOD,) + b for b in BROKEN] + [(CAPS,) + b for b in BROKEN_CAPS] + [(WATER,) + b for b in BROKEN_WATER] + \
         [(CLOUDS,) + b for b in BROKEN_CLOUDS] + [(MANOR,) + b for b in BROKEN_MANOR] + \
-        [(RUINS,) + b for b in BROKEN_RUINS] + [(CITADEL,) + b for b in BROKEN_CITADEL] + [(CASTLE,) + b for b in BROKEN_CASTLE]:
+        [(RUINS,) + b for b in BROKEN_RUINS] + [(CITADEL,) + b for b in BROKEN_CITADEL] + [(CASTLE,) + b for b in BROKEN_CASTLE] + \
+        [(HOUSES[h],) + b for h in HOUSES for b in BROKEN_HOUSES[h]]:
     assert good.count(old) >= 1, what
     code, said = check(good.replace(old, new, 1))
     assert code and reason in said, '%s: %s' % (what, said)
-print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS + BROKEN_MANOR + BROKEN_RUINS + BROKEN_CITADEL + BROKEN_CASTLE))
+print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS + BROKEN_MANOR + BROKEN_RUINS + BROKEN_CITADEL + BROKEN_CASTLE + sum(BROKEN_HOUSES.values(), [])))

@@ -62,7 +62,7 @@ int main(void) {
 	a.nregions = 2, a.regions = regs;
 	a.found = 0x57;
 	a.beaten = 0x55;
-	a.minis = 0x201, a.rewards[2] = 0x41;
+	a.minis = 0x201 | kOwMiniBigBoo | kOwMiniHouse, a.rewards[2] = 0x41 | OwStoryReward(kOwHouse);
 	for (int p = 0; p < 4; p++) a.player[p].keys = a.beaten;
 	CHECK(OwMaskSet(&a.no_build, 32, 511, true));
 	CHECK(OwMaskSet(&a.no_build, -1, 0, true));
@@ -78,6 +78,8 @@ int main(void) {
 	a.forts.man[0] = (OwFortMan){0};
 	a.forts.key[2] = 1;
 	a.forts.place[0] = 7, a.forts.place[1] = 1200;
+	a.forts.save[kFortHouse] = (OwFortSave){.finished = 7, .checkpoint = 3, .chests = {1}};
+	a.forts.place[kFortHouse] = 9, a.forts.place[kFortMax - 1] = 1200;
 	size_t mask_bytes = 2 + 4 + 2 * kOwMaskBytes;
 	// Ticket 160: a dead villager in a house that lost one before, a friend, and a village at odds with player 1.
 	a.folks.rec[0] = (OwFolk){.left = v.left, .home = 1, .used = 1, .gen = 1, .died = 29001, .grudge = 2, .points = {4, 0, 100, 1}};
@@ -141,7 +143,7 @@ int main(void) {
 		}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 37);
+	CHECK(buf[5] == 38);
 	CHECK(n == kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
@@ -157,7 +159,7 @@ int main(void) {
 	CHECK(!OwMaskHas(&b.no_build, -32, 0) && !OwMaskHas(&b.no_build, 12, 1));
 	CHECK(b.inv[2].acc[1] == kOwItemHeavyBoots && !b.inv[2].acc[0] && b.key_clock == 777 && b.last_key == 3);
 	CHECK(!b.pipe_x && !b.light_day[0] && b.light_day[1] == 1 && b.light_day[3] == 0x12345678);
-	CHECK(b.minis == 0x201 && b.rewards[2] == 0x41 && !b.rewards[0] && !b.gate_open && !b.bowser_beaten);
+	CHECK(b.minis == (0x201 | kOwMiniBigBoo | kOwMiniHouse) && b.rewards[2] == (0x41 | OwStoryReward(kOwHouse)) && !b.rewards[0] && !b.gate_open && !b.bowser_beaten);
 	CHECK(b.found == 0x57 && b.beaten == 0x55 && !b.castle_open);
 	for (int p = 0; p < 4; p++) CHECK(b.player[p].keys == 0x55);
 	CHECK(!memcmp(&a.satchels, &b.satchels, sizeof(a.satchels)));
@@ -222,6 +224,21 @@ int main(void) {
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}
+	// v37 has no ghost houses: they are still to be placed, and the strongholds are as they were.
+	size_t behind = tail + kOwTownBytes + kOwLightBytes + pipe_bytes + yoshi_bytes + kMapBytes + 1 + kWellBytes + kSatchelBytes + kFarmBytes;
+	enum { kNew = kFortMax - kFortStory };
+	memmove(buf + n - behind - 2 * kNew, buf + n - behind, behind);
+	n -= 2 * kNew, behind += 2 * kFortStory + kOwAccBytes + kFortUses * 32 + 4;
+	memmove(buf + n - behind - 8 * kNew, buf + n - behind, behind);
+	n -= 8 * kNew;
+	buf[5] = 37;
+	SetChecksum(buf, n);
+	CHECK(!OwSaveParse(buf, n, 1234, &b));
+	CHECK(!b.forts.save[kFortHouse].finished && !b.forts.place[kFortHouse] && !b.forts.place[kFortMax - 1] && b.forts.place[1] == 1200);
+	CHECK(!memcmp(a.forts.save, b.forts.save, kFortStory * sizeof(OwFortSave)) && !memcmp(a.forts.key, b.forts.key, 4) && OwFortUseOf(&b.forts, 0, 5));
+	CHECK(!memcmp(&towns, &b.towns, sizeof(towns)) && b.nregions == 2);
+	OwSaveFree(&b);
+	memset(&a.forts.save[kFortHouse], 0, sizeof(OwFortSave));  // For the older versions below.
 	// v35 has no towns, and no walls, so no regions below the world.
 	// v36 has the towns without their people.
 	for (int version = 36; version >= 35; version--) {
@@ -345,13 +362,13 @@ int main(void) {
 	// A place must be one of the candidates, and only a stronghold that exists has one.
 	for (int bad = 0; bad < 2; bad++) {
 		memcpy(again, buf, n);
-		again[n - tail - kFortPlaceBytes + (bad ? 2 * kFortMax - 1 : 1)] = 5;
+		again[n - tail - 2 * kFortStory + (bad ? 2 * kFortStory - 1 : 1)] = 5;
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}
 	// v21 lacks the places: the first stronghold keeps the one it had, the second is still to be placed.
-	memmove(buf + n - tail - kFortPlaceBytes, buf + n - tail, tail);
-	n -= kFortPlaceBytes;
+	memmove(buf + n - tail - 2 * kFortStory, buf + n - tail, tail);
+	n -= 2 * kFortStory;
 	buf[5] = 21;
 	SetChecksum(buf, n);
 	CHECK(!OwSaveParse(buf, n, 1234, &b));
@@ -373,8 +390,8 @@ int main(void) {
 	CHECK(!b.inv[2].acc[1] && !b.key_clock && b.inv[2].helm == 80 && !memcmp(&a.forts.save, &b.forts.save, sizeof(a.forts.save)) && b.nregions == 2);
 	OwSaveFree(&b);
 	// v19 lacks the strongholds.
-	memmove(buf + n - tail - kFortSaveBytes, buf + n - tail, tail);
-	n -= kFortSaveBytes;
+	memmove(buf + n - tail - OwFortSaveBytes(kFortStory), buf + n - tail, tail);
+	n -= OwFortSaveBytes(kFortStory);
 	buf[5] = 19;
 	SetChecksum(buf, n);
 	CHECK(!OwSaveParse(buf, n, 1234, &b));

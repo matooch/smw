@@ -1,6 +1,7 @@
 // Surface scenery (ticket 164): chunk order, every top within a jump, a clear way along the ground, clear villages,
 // shafts and spawn, and something to climb every two screens.
 #include "test.h"
+#include "ow_fort.h"
 #include "ow_scene.h"
 #include "ow_village.h"
 #include "ow_world.h"
@@ -40,7 +41,7 @@ static void Load(uint64_t seed)
 }
 
 // Spread from the ground: a jump goes up at most kOwSceneRise rows and across at most 3 columns; a fall any number.
-static void Reach(void)
+static void Reach(uint64_t seed)
 {
 	memset(reached, 0, sizeof reached);
 	for (int c = 0; c < kW; c++) reached[40][c] = !OwPassable(t[40][c]);
@@ -59,7 +60,7 @@ static void Reach(void)
 	int tops = 0, missed = 0;
 	for (int c = 60; c < kW - 60; c++)
 		for (int r = 2; r < 40; r++)
-			if (OwOneWay(t[r][c]) && Stand(r, c)) tops++, missed += !reached[r][c];
+			if (OwOneWay(t[r][c]) && !OwFortHouseNear(seed, kX0 + c, kLotRamp) && Stand(r, c)) tops++, missed += !reached[r][c];
 	CHECK(tops > 1500);
 	CHECK(!missed);
 }
@@ -96,7 +97,7 @@ static int Clearings(uint64_t seed, int seen[kStyleCount])
 			climb |= OwOneWay(id) || id == kMatPipe || id == kMatBrick || id == kMatCoinBlock;
 		}
 		seen[OwStyleOf(seed, x)] += climb;
-		bare = climb || village ? 0 : bare + 1;
+		bare = climb || village || OwFortHouseNear(seed, x, kLotRamp) ? 0 : bare + 1;
 		if (bare > most) most = bare;
 	}
 	return most;
@@ -149,7 +150,7 @@ static void Run(void)
 	for (uint64_t seed = 1; seed <= 8; seed++) {
 		Order(seed);
 		Load(seed);
-		Reach();
+		Reach(seed);
 		Paths();
 		int most = Clearings(seed, seen);
 		printf("seed %d: %d columns at most with nothing to climb\n", (int)seed, most);

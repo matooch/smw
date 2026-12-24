@@ -1007,7 +1007,10 @@ static void FortHud(const Canvas *c, int player) {
                                       "Wide glove: picks and shovels dig\n3 by 3, at the slowest one's pace.",
                                       "Ember cloak: lava can't burn you.\nWalk on it like on ground.",
                                       "Last light: once a day, a hit that\nwould end you leaves you at 6 HP.",
-                                      "Trowel: on your belt it builds far,\nfast, and three blocks in a row."};
+                                      "Trowel: on your belt it builds far,\nfast, and three blocks in a row.",
+                                      "Lantern: worn, it lights the dark\naround you wherever you go.",
+                                      "Swift shoes: you are at full\nspeed in half the time.",
+                                      "Miner charm: every block\nbreaks a quarter faster."};
   for (int n = 1; n < countof(gifts); n++)
     if (s->rewards[player] & ~seen[player].rewards & OwStoryReward(n) && seen[player].fort >= 0) seen[player].gift = 300, seen[player].gift_of = n;
   seen[player].rewards = s->rewards[player];
@@ -1231,11 +1234,12 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
     MapMarkAt(&v, g_ow.wells.pipe[i].x, g_ow.wells.pipe[i].y, Pipes);
   for (int i = 0; i < OwFortCount(); i++) {
     int bit = OwStoryBit(OwFortDefAt(i)->number);
+    bool house = i >= kFortHouse;
     if (i == kFortCastle && g_ow.story.pipe_x)
       MapMarkAt(&v, g_ow.story.pipe_x, OwSurface2(g_ow.seed, g_ow.story.pipe_x), g_ow.story.gate_open ? Won : Fort);
-    if (!(g_ow.story.found & bit)) continue;
+    if (!(house ? g_ow.story.minis >> (i - kFortHouse) & kOwMiniHouse : g_ow.story.found & bit)) continue;
     const OwFortSite *site = OwFortSiteAt(g_ow.seed, i);
-    MapMarkAt(&v, site->stump, site->ground, g_ow.story.beaten & bit ? Won : Fort);
+    MapMarkAt(&v, site->stump, site->ground, (house ? OwStoryBossBeaten(OwFortDefAt(i)->number) : g_ow.story.beaten & bit) ? Won : Fort);
   }
   if (g_ow.beds.valid[p]) MapMarkAt(&v, g_ow.beds.x[p], g_ow.beds.y[p] - 1, Bed);
   for (int i = 0; i < g_ow.satchels.used; i++) {

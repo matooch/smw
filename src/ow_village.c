@@ -345,7 +345,7 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 	int x, y;
 	if ((cy == 4 || cy == 5) && OwEggChest(seed, &x, &y) && x - cx * kOwChunk >= 0 && x - cx * kOwChunk < kOwChunk && y / kOwChunk == cy)
 		out[y % kOwChunk][x - cx * kOwChunk] = kMatChest;
-	OwFortChunk(seed, cx, cy, out);  // Over caves, outposts and trees (ticket 082).
+	OwFortChunk(seed, cx, cy, true, out);  // Over caves, outposts and trees (ticket 082).
 }
 
 // Wells must keep their pre-150 sites, even in an older save. Query the original
@@ -357,7 +357,7 @@ bool OwWellBaseClear(uint64_t seed, int x, int y)
 		int row = y - j;
 		if (!j || (row & 31) == 31) {
 			Settle(false, seed, x >> 5, row >> 5, tiles);
-			OwFortChunk(seed, x >> 5, row >> 5, tiles);
+			OwFortChunk(seed, x >> 5, row >> 5, false, tiles);  // The ghost houses came later, and keep off the wells.
 		}
 		int t = tiles[row & 31][x & 31];
 		if (j ? t != kMatAir : t < kMatGrass || t > kMatIce) return false;

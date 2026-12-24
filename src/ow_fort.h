@@ -27,7 +27,8 @@ enum {
   // Ticket 087c.
   kFortCrusher,  // Two cells wide and high, no tile: solid to players on all sides. x, y: its lower left cell when it is up.
   kFortPlate,    // Its channel is on while something rests in its cell.
-  kFortGuard     // Ticket 089c: Reznor's wheel, its hub in the cell's upper left corner. Its channel goes on once he is beaten.
+  kFortGuard,    // Ticket 089c: Reznor's wheel, its hub in the cell's upper left corner. Its channel goes on once he is beaten.
+  kFortBigBoo    // Ticket 088a: Big Boo's hall. Its channel goes on once he is beaten.
 };
 enum { kFortChestKey, kFortChestSupply, kFortChestReward };
 
@@ -40,6 +41,7 @@ typedef struct OwFortPart {
                  // Portrait: a = it is a switch. Ring: a = radius in cells, b = places left out of kFortRingSize.
                  // Crusher: a = period in frames, b = the row it comes down to. Plate: a = seconds its channel stays on afterwards.
                  // Guard: a, b = the first and last column of the bridge under him, c = the row of the lava under that.
+                 // Big Boo: a, b = the first and last column of his hall, c = the row of its floor.
   uint8_t c;     // Beat: solid while (clock + c) % a < b; channel 1: a hatch over a cap, which a finished room leaves open. Lift: a, b = where it turns back, c = seconds until its channel goes off, or 0;
                  // channel kFortChannels: it always runs. Chest: 1 = it falls like a push block, more = seconds its
                  // channel runs once the key is taken, and then the key goes back. Hatch: a real door. Order: its number.
@@ -53,14 +55,16 @@ typedef struct OwFortRoom {
   uint8_t rate, start, left, right;
 } OwFortRoom;
 typedef struct OwFortDef {
-  uint8_t number, w, h, entry, rooms;  // number: 1-7 as in OwStoryFind, 8 is the castle (kOwCastle). entry: the row players stand in to come in.
+  uint8_t number, w, h, entry, rooms;  // number: 1-7 as in OwStoryFind, 8 is the castle (kOwCastle), 10-12 are the ghost houses (kOwHouse). entry: the row players stand in to come in.
   const char *const *map;  // '#' castle stone, 'o' a coin, '?' a coin block, else air.
   const OwFortPart *parts;
   const OwFortRoom *room;
 } OwFortDef;
 
 enum { kFortCastle = 7, kFortCastlePipe = -7 };  // Bowser's castle: its index, and the left column of the travel pipe on its apron.
-enum { kFortMax = 8, kFortUses = 8, kFortPushes = 8, kFortChannels = 4, kFortApron = 8, kFortTorch = 4, kFortEmptyFrames = 60, kFortBlink = 90 };
+// Whatever counts, gives keys, or was placed before the houses came, stops at kFortStory.
+enum { kFortStory = kFortCastle + 1, kFortHouse = kFortStory };  // The first of the ghost houses (ticket 088a), which stand on the surface.
+enum { kFortMax = 11, kFortUses = 8, kFortPushes = 8, kFortChannels = 4, kFortApron = 8, kFortTorch = 4, kFortEmptyFrames = 60, kFortBlink = 90 };
 
 // Rooms are numbered from 1 here, as in the room files. Room 0 is the apron.
 typedef struct OwFortSave {
@@ -111,7 +115,7 @@ const char *OwFortNews(int number);  // What its key brings back.
 // Placement and generation: pure functions of the seed.
 typedef struct OwFortSite {
   int x, y;            // World cell of the sheet's top left corner.
-  int left, top;       // The 80 x 60 rectangle of the forced biome; the castle's own corner.
+  int left, top;       // The 80 x 60 rectangle of the forced biome; the castle's and a house's own corner.
   OwBiomeId biome;
   int stump, ground;   // Middle column of the hollow stump and its shaft, or of the apron without one; the ground row there.
 } OwFortSite;
@@ -130,7 +134,13 @@ int OwFortAt(uint64_t seed, int x, int y, int *sx, int *sy);
 bool OwFortShaft(uint64_t seed, int x, int y);
 // The beanstalk up to the cloud tower: 1 its stem, 2..6 its leaves from the left, 0 elsewhere.
 int OwFortBeanstalk(uint64_t seed, int x, int y);
-void OwFortChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);  // Writes the strongholds over a finished chunk.
+// A house's lot: levelled ground, a way through under the house, and steps up to its porch, in columns -kLotYard..w + kLotYard - 1
+// from kLotRoof rows over the sheet down to the ground, kLotLegs rows under it.
+enum { kLotYard = 12, kLotRoof = 12, kLotLegs = 4, kLotRamp = 12 };  // Ramp: columns on either side where the ground may lead up or down to it.
+int OwFortHouseAt(uint64_t seed, int x, int y, int *sx, int *sy);  // Index + 1 of the house whose lot holds (x, y); 0 outside.
+int OwFortHouseNear(uint64_t seed, int x, int d);  // Index + 1 of the house whose lot is within d columns of x, or 0.
+// Writes the strongholds over a finished chunk; without `houses` only those of the story, for what must stay where it was before them.
+void OwFortChunk(uint64_t seed, int cx, int cy, bool houses, uint8_t out[kOwChunk][kOwChunk]);
 
 // State.
 int OwFortRoomAt(int f, int sx, int sy);  // Room number, 0 on the apron, -1 outside and in the castle's solid parts.
@@ -199,8 +209,9 @@ unsigned OwFortTick(OwForts *s, int players);
 
 // The saved part, little-endian and of fixed size (version 18 of the world file).
 enum { kFortPlaceBytes = 2 * kFortMax, kFortPlaces = 600 };  // Saved apart from the rest since version 22. Places 601 to 1200: the same candidates around the first village.
+static inline int OwFortSaveBytes(int forts) { return forts * 8 + kFortUses * 32 + 4; }
 enum { kFortSaveBytes = kFortMax * 8 + kFortUses * 32 + 4 };
 void OwFortPut(const OwForts *s, uint8_t *p);
-bool OwFortGet(OwForts *s, const uint8_t *p);  // False if a value cannot be right.
+bool OwFortGet(OwForts *s, const uint8_t *p, int forts);  // The first so many. False if a value cannot be right.
 
 #endif

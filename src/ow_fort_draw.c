@@ -12,6 +12,8 @@
 // the lava will stop, a dotted line of embers hangs in the column that starts it, and sparks mark the row it rises to next.
 // The castle (ticket 089a) is of dark red brick under caps of riveted iron, with cool blue halls behind. Its gate has a lock for each
 // key, in the color of its stronghold.
+// The ghost houses (ticket 088a) are wooden, with a crooked roof and light in their windows. From outside their front hides the
+// rooms, until someone on this screen goes in; inside they are of dark boards between brick columns, as dark as stronghold 5.
 #include "ow_fort_draw.h"
 #include <math.h>
 #include "ow_mode.h"
@@ -406,6 +408,179 @@ static uint16_t ManorBackdrop(int x, int y) {
 }
 
 uint16_t OwBooPixel(int x, int y, bool left) { return (unsigned)x < 16 && (unsigned)y < 16 ? Color(kBoo[y][left ? x : 15 - x]) : 0; }
+
+// ---- The ghost houses.
+
+static const uint8_t kHouseInk[kOwHouses][2][3] = {{{17, 12, 13}, {9, 9, 17}}, {{12, 15, 14}, {15, 7, 11}}, {{14, 11, 18}, {7, 13, 14}}};  // Boards and shingles, a house each.
+static uint16_t Shade(const uint8_t *c, int k) { return RGB(IntMax(0, IntMin(31, c[0] + k)), IntMax(0, IntMin(31, c[1] + k)), IntMax(0, IntMin(31, c[2] + k))); }
+
+// Boards upright, with nails, and a beam along every ledge.
+static uint16_t HouseWallPixel(int mask, int x, int y) {
+  int u = x & 15, v = y & 15, b = x & 7;
+  if (mask & 1 && v < 5)
+    return v == 0 ? RGB(24, 19, 15) : v == 4 ? RGB(4, 3, 5) : (x & 31) == 31 ? RGB(7, 5, 5) : v == 1 ? RGB(20, 15, 11) : RGB(15, 11, 9);
+  if ((mask & 4 && u < 2) || (mask & 8 && u > 13))
+    return u == 0 || u == 15 ? RGB(20, 15, 12) : RGB(6, 4, 6);
+  if (mask & 2 && v > 13)
+    return v == 15 ? RGB(4, 3, 5) : RGB(15, 11, 9);
+  uint32_t h = OwHash3(188, x >> 3, 0);
+  int k = b == 7 ? -4 : b == 0 ? 2 : (int)(h % 3) - 1, seam = (y + (int)(h >> 4 & 63)) & 63;
+  k += seam == 0 ? -4 : seam == 3 && (b == 2 || b == 5) ? 4 : (y / 3 + (int)(h >> 8)) % 11 == 0 && b > 1 && b < 6 ? -1 : 0;
+  return mask ? RGB(11 + k, 8 + k, 10 + k) : RGB(5 + k / 2, 4 + k / 2, 6 + k / 2);
+}
+
+// Boards between brick columns, and in every other bay a tall window with the moon behind a branch.
+static uint16_t HouseBackdrop(int x, int y) {
+  int px = x & 127, py = y % 160, wx = px - 72, wy = py - 64;
+  if (px < 20) {  // A column, on a foot and under a capital.
+    int row = y >> 3, bx = (x + (row & 1) * 6) % 12;
+    if (px == 0 || px == 19) return RGB(4, 3, 5);
+    int k = px < 5 ? 1 : px > 14 ? -2 : 0;
+    return (y & 7) == 7 || bx == 0 ? RGB(6 + k, 4 + k, 5 + k) : RGB(12 + k + (int)(OwHash3(189, bx < 0, row) % 2), 7 + k, 7 + k);
+  }
+  int half = 17, top = abs(wx * 2 + 1) > 22 ? -30 + (abs(wx) - 10) : -32;
+  if (OwHash3(190, x >> 7, y / 160) & 1 && wx >= -half && wx < half && wy >= top && wy < 34) {
+    if (wx < -half + 3 || wx >= half - 3 || wy < top + 3 || wy > 30) return RGB(13, 9, 10);
+    if (wx == 0 || wx == -1 || wy == 0) return RGB(9, 6, 8);
+    int mx = wx - 5, my = wy + 16, twig = wx + 12 + (wy + 20) / 3;
+    if (abs(twig - (wy > -8 ? 4 : 0)) < 2 && wy > -24) return RGB(3, 3, 7);
+    return mx * mx + my * my < 30 ? RGB(29, 29, 24) : mx * mx + my * my < 60 ? RGB(13, 15, 24) : RGB(6, 8, 17);
+  }
+  int ray = wx + wy / 3 - 24;  // The moonlight that falls in.
+  int k = OwHash3(190, x >> 7, y / 160) & 1 && wy >= 34 && ray > -half && ray < half ? 3 : 0;
+  if (py > 140) return py == 141 ? RGB(13 + k, 9 + k, 9 + k) : (x & 15) == 0 ? RGB(4, 3, 5) : RGB(9 + k, 6 + k, 7 + k);
+  return (x & 15) == 15 ? RGB(5, 4, 6) : (x & 15) == 0 ? RGB(10 + k, 8 + k, 10 + k) : RGB(8 + k, 6 + k, 8 + k);
+}
+
+// How high the roof is over the sheet's column of pixels, and which of its parts that is: 1 and 2 the gables, 3 the turret.
+static int RoofTop(int px, int py, int *part) {
+  static const struct { int x, half, high, lean; } gable[] = {{168, 206, 118, -14}, {486, 178, 96, 18}};
+  int best = 0;
+  *part = 0;
+  for (int i = 0; i < 2; i++) {
+    int up = IntMax(0, -py), dx = abs(px - gable[i].x - gable[i].lean * up / gable[i].high), top = gable[i].high - dx * gable[i].high / gable[i].half;
+    top += (gable[i].half - dx) * dx / (gable[i].half * 5);  // It sags.
+    if (top > best) best = top, *part = i + 1;
+  }
+  int dx = px - 330 - IntMax(0, -py) / 12;  // The turret leans, too.
+  int top = abs(dx) < 34 ? 132 : 0, hat = abs(dx) < 46 ? 128 + (46 - abs(dx)) * 58 / 46 : 0;
+  if (hat > top && -py >= 128 - 4) top = hat;
+  if (top > best && -py > best) best = top, *part = 3;
+  return best;
+}
+
+// A window: 28 wide, `high` high, about (0, 0), hung a little crooked. The light flickers, and now and then somebody looks out.
+static uint16_t WindowPixel(int dx, int dy, int high, uint32_t h, uint32_t clock, bool big) {
+  int half = big ? 18 : 14;
+  dy += ((int)(h & 3) - 1) * dx / 14;
+  if (dx < -half || dx >= half || dy < -high / 2 || dy >= high / 2 + 4) return 0;
+  if (dy >= high / 2) return dy == high / 2 ? RGB(24, 19, 15) : RGB(9, 7, 8);  // Its sill.
+  if (dx < 3 - half || dx >= half - 3 || dy < 3 - high / 2) return dx == -half || dy == -high / 2 ? RGB(24, 19, 15) : RGB(13, 10, 10);
+  if ((h >> 4) % 5 == 0) {  // Boarded up.
+    int a = abs(dy - dx / 2 - 6), b = abs(dy + dx / 3 + 5);
+    return a < 4 || b < 4 ? (a == 3 || b == 3 ? RGB(6, 4, 4) : RGB(17, 12, 8)) : RGB(3, 3, 6);
+  }
+  bool pane = dx == 0 || dx == -1 || dy == 0 || dy == -1;
+  if ((h >> 4) % 5 == 1) return pane ? RGB(9, 7, 8) : dx + dy < -6 ? RGB(7, 9, 15) : RGB(4, 5, 10);  // Dark.
+  if (pane) return RGB(14, 9, 5);
+  uint32_t turn = clock / 320 + (h >> 8);
+  if (turn % 7 == 0) {  // A Boo goes by behind it.
+    int bx = dx + 8 - ((int)(clock % 320) / 6 - 26), by = dy + 9 + (clock / 16 & 1);
+    if ((unsigned)bx < 16 && (unsigned)by < 16 && kBoo[by][bx] != '.') return kBoo[by][bx] == 'k' && by > 3 && by < 12 && bx > 3 && bx < 12 ? RGB(28, 21, 9) : RGB(9, 6, 5);
+  }
+  int glow = (clock / 7 + h) % 13 == 0 ? -2 : 0, d = (dx * dx + dy * dy) / 40;
+  return RGB(31 + glow, IntMax(16, 27 + glow - d), IntMax(4, 12 + glow - d));
+}
+
+static const int16_t kHouseWindow[6] = {76, 164, 270, 372, 482, 582};  // On both floors.
+static uint32_t WindowHash(int number, int n, int floor) { return OwHash3(193, n + 8 * floor, number) & 0x7ffffff; }
+
+// The front of the house, its roof, its porch and what holds it up. x, y: pixels from the sheet's corner. 0: the sky.
+static uint16_t HousePixel(int number, int px, int py, uint32_t clock) {
+  const uint8_t *board = kHouseInk[number - kOwHouse][0], *tile = kHouseInk[number - kOwHouse][1];
+  enum { kWide = 640, kFloor = 304, kGround = 368, kPorch = -kFortApron * 16 };
+  uint16_t c;
+  if (py >= 320) {  // Pillars of brick in the dark under the floor; under the porch a lattice.
+    if (px < kPorch - 48 || px >= kWide || py >= kGround) return 0;
+    if (px < kPorch) {  // The step.
+      int v = py - 336;
+      return v >= 0 && v < 7 ? (v == 0 ? Shade(board, 9) : v == 6 || (px & 15) == 15 ? Shade(board, -8) : Shade(board, 3)) : v >= 7 && (unsigned)(px - kPorch + 48) % 44 < 4 ? Shade(board, -5) : 0;
+    }
+    if (py < 326) return py == 325 ? RGB(3, 2, 4) : Shade(board, -4);
+    int pillar = (px + 128) % 96;
+    if (pillar < 18)
+      return pillar == 0 || pillar == 17 ? RGB(4, 3, 4) : (py & 7) == 7 || (pillar + (py >> 3 & 1) * 5) % 10 == 0 ? RGB(8, 5, 5) : pillar < 5 ? RGB(18, 10, 9) : pillar > 13 ? RGB(11, 6, 7) : RGB(15, 8, 8);
+    if (px < 0) return (px + py) % 14 < 2 || (px - py + 1024) % 14 < 2 ? Shade(board, -7) : RGB(3, 3, 6);
+    return py > kGround - 4 + (px * 7 >> 4 & 1) ? RGB(4, 4, 6) : RGB(3, 3, 6);
+  }
+  if (px < 0 && py >= 190) {  // The porch.
+    int slope = 196 + (px - kPorch) / -16 + 8;
+    if (px < kPorch - 10) return 0;
+    if (py >= kFloor) return px < kPorch ? 0 : py == kFloor ? Shade(board, 10) : py < kFloor + 6 ? ((px & 31) == 31 ? Shade(board, -6) : Shade(board, 4)) : py == kFloor + 6 ? RGB(3, 2, 4) : Shade(board, -4);
+    if (py >= slope && py < 224) {
+      int v = py - slope;
+      return py == 223 ? RGB(3, 3, 6) : py > 218 ? Shade(board, 2) : v == 0 ? Shade(tile, 9) : ((px + (v / 6 & 1) * 6) % 12 == 0 || v % 6 == 5) ? Shade(tile, -4) : Shade(tile, v % 6 == 0 ? 4 : 0);
+    }
+    if (py < 224) return 0;
+    int post = (px - kPorch) % 60;
+    if (post < 7) return post == 0 ? Shade(board, 7) : post == 6 ? Shade(board, -8) : Shade(board, 1);
+    if (py >= 280) return py < 284 ? (py == 280 ? Shade(board, 7) : Shade(board, -1)) : (px & 7) < 2 ? Shade(board, -4) : RGB(5, 4, 7);
+    if (py < 230 && (px & 15) < 12) return Shade(board, -5);  // A torn fringe under its eaves.
+    return 0;
+  }
+  if (py >= 0 && (px < 0 || px >= kWide)) {
+    return 0;
+  }
+  int part, top = RoofTop(px, py, &part);
+  if (py < 0) {
+    int stack = px - 560 - (-py) / 14;  // The chimney.
+    if (-py > top) {
+      if (stack >= 0 && stack < 26 && -py < 122) return -py > 114 ? (stack == 0 ? RGB(20, 12, 11) : RGB(13, 7, 8)) : (py & 7) == 0 || (stack + (py >> 3 & 1) * 5) % 10 == 0 ? RGB(8, 5, 5) : stack < 7 ? RGB(17, 9, 9) : RGB(13, 7, 7);
+      return -py < 192 && abs(px - 346) < 2 && -py > 150 ? RGB(6, 6, 9) : 0;  // The spire.
+    }
+    if (part == 3 && -py < 128) {  // The turret's room, with a round window.
+      int dx = px - 330 - (-py) / 12;
+      if (-py > 34 && (c = WindowPixel(dx, py + 92, 40, 0x12, clock, false))) return c;
+      return abs(dx) > 30 ? Shade(board, dx < 0 ? 6 : -7) : (-py) % 8 == 0 ? Shade(board, -6) : (-py) % 8 == 7 ? Shade(board, 4) : Shade(board, 0);
+    }
+    static const int attic[] = {158, 500};
+    if (part && part < 3) {
+      int dx = px - attic[part - 1], dy = py + (part == 1 ? 50 : 40), r = dx * dx + dy * dy;
+      if (r < 15 * 15) return r > 12 * 12 ? Shade(board, 6) : dx == 0 || dy == 0 ? RGB(14, 9, 5) : RGB(31, 25 - r / 30, 9);
+      if (r < 17 * 17) return RGB(4, 3, 5);
+    }
+    int edge = top + py, v = -py + (int)(OwHash3(191, px / 9, part) % 3), row = v / 9, u = (px + (row & 1) * 6 + 1200) % 12;
+    if (edge < 3) return Shade(tile, 11);
+    if (edge < 5) return Shade(tile, -5);
+    if (OwHash3(192, (px + (row & 1) * 6 + 1200) / 12, row) % 23 == 0) return RGB(4, 3, 6);  // Shingles that are gone.
+    int half = part == 3 ? 338 : part == 1 ? 168 : 486;
+    return v % 9 == 0 || u == 0 ? Shade(tile, -5) : Shade(tile, (v % 9 == 8 ? 4 : 0) + (px < half ? 2 : -2));
+  }
+  // The front: boards that sag between their posts.
+  static const int post[] = {0, 210, 424, 632};
+  for (int i = 0; i < 4; i++)
+    if ((unsigned)(px - post[i]) < 8) return px == post[i] ? Shade(board, 8) : px == post[i] + 7 ? Shade(board, -9) : Shade(board, 2);
+  if (py < 12) return py > 9 ? RGB(3, 3, 5) : py == 0 ? Shade(board, 7) : Shade(board, -3);  // The shade of the eaves.
+  if (py >= 156 && py < 170) return py == 156 ? Shade(board, 9) : py == 169 ? RGB(4, 3, 5) : (px & 63) == 63 ? Shade(board, -6) : Shade(board, 3);
+  if (px >= 8 && px < 34 && py >= 236 && py < kFloor) {  // The way in, from the side.
+    return px > 30 || py < 240 ? Shade(board, 6) : px > 28 || py < 242 ? RGB(4, 3, 4) : RGB(18 - (px - 8) / 2, 11 - (px - 8) / 3, 5);
+  }
+  for (int i = 0; i < 12; i++) {
+    int n = i / 2, floor = i & 1, dx = px - kHouseWindow[n], dy = py - (floor ? 238 : 82);
+    if (abs(dx) > 34) continue;
+    if ((c = WindowPixel(dx, dy, 58, WindowHash(number, n, floor), clock, true))) return c;
+    int leaf = abs(dx) - 20;  // Its shutters; some hang.
+    uint32_t h = OwHash3(194, n * 2 + (dx > 0), floor);
+    dy += h % 3 == 0 ? leaf : 0;
+    if (h % 5 && leaf >= 0 && leaf < 12 && dy >= -29 && dy < 29)
+      return leaf == 0 || leaf == 11 || dy == -29 || dy == 28 ? Shade(tile, -5) : (dy & 3) == 0 ? Shade(tile, 5) : Shade(tile, 0);
+  }
+  int bay = px < 210 ? 0 : px < 424 ? 1 : 2, sag = (px - post[bay]) * (post[bay + 1] - px) / (bay == 1 ? 1900 : 2800), v = (py - sag + 64) % 10, row = (py - sag + 64) / 10;
+  uint32_t h = OwHash3(195, (px + row * 37) >> 6, row);
+  if (((px + row * 37) & 63) == 0) return Shade(board, -7);
+  if (h % 29 == 0) return v == 0 ? RGB(3, 2, 4) : RGB(5, 4, 6);  // A board that is gone.
+  return v == 0 ? Shade(board, -7) : v == 9 ? Shade(board, 4) : Shade(board, (int)(h >> 5 & 3) - 2 - (v < 2));
+}
 
 // ---- Stronghold 6.
 
@@ -816,6 +991,8 @@ static uint16_t CastleBackdrop(int x, int y, uint32_t clock) {
 }
 
 uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
+  if (look.lot)
+    return HousePixel(look.number, look.lot_x * 16 + (x & 15), look.lot_y * 16 + (y & 15), clock);
   if (look.outside)
     return 0;
   if (look.number == 4)
@@ -824,6 +1001,8 @@ uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
     return Water(look, x, y, clock, SunkenBackdrop(x, y));
   if (look.number == 5)
     return Bright(look, x, y) ? ManorBackdrop(x, y) : Dim(ManorBackdrop(x, y));
+  if (OwIsHouse(look.number))
+    return Bright(look, x, y) ? HouseBackdrop(x, y) : Dim(HouseBackdrop(x, y));
   if (look.number == 6)
     return RuinBackdrop(x, y, clock);
   if (look.number == 8)  // Before its door is the cavern.
@@ -863,9 +1042,39 @@ static bool Open(int f, int sx, int sy) {  // What lies outside the sheet is roc
   return OwFortRoomAt(f, sx, sy) == 0 && OwFortTile(&g_ow.forts, f, sx, sy) != kMatCastleStone;
 }
 
+// The front of a house is away while someone on this screen is in it.
+static bool Inside(int f) {
+  for (int slot = 0; slot < OwZoneSlots(); slot++) {
+    const OwFortMan *m = &g_ow.forts.man[OwZonePlayer(slot)];
+    if (m->fort == f + 1 && m->room) return true;
+  }
+  return false;
+}
+
+bool OwFortLitWindow(int x, int y) {
+  int sx, sy, f = OwFortHouseAt(g_ow.seed, x, y, &sx, &sy) - 1;
+  for (int n = 0; n < 6 && f >= 0 && (sy == 5 || sy == 14); n++)
+    if (sx == kHouseWindow[n] / 16 && (WindowHash(OwFortDefAt(f)->number, n, sy == 14) >> 4) % 5 > 1) return !Inside(f);
+  return false;
+}
+
 bool OwFortLookAt(int x, int y, OwFortLook *look) {
   *look = (OwFortLook){0};
-  int sx, sy, push = 0, f = OwFortAt(g_ow.seed, x, y, &sx, &sy) - 1;
+  int sx, sy, push = 0, f = OwFortHouseAt(g_ow.seed, x, y, &sx, &sy) - 1;
+  if (f >= 0 && sy < OwFortDefAt(f)->h + kLotLegs - 1 && (sx < 0 || sx >= OwFortDefAt(f)->w || (unsigned)sy >= OwFortDefAt(f)->h || !Inside(f))) {
+    int tile = OwTileAt(x, y - g_ow.window_y0), entry = OwFortDefAt(f)->entry;
+    if (tile != kMatAir && tile != kMatLedge && tile != kMatCastleStone && ((unsigned)sx >= OwFortDefAt(f)->w || (unsigned)sy >= OwFortDefAt(f)->h))
+      return false;  // Someone has put it there.
+    look->number = OwFortDefAt(f)->number, look->lot = look->outside = true, look->lot_x = sx, look->lot_y = sy, look->light = 2;
+    look->water = look->raft = look->lava = look->lift_y = kFortDry;
+    look->art = kArtRoom;
+    if (sx == -2 && (sy == entry || sy == entry - 1))
+      look->art = kArtWayOut, look->row = sy != entry, look->state = !g_ow.forts.save[f].checkpoint;
+    else if (sy == entry && sx == -4)
+      look->art = kArtLantern, look->state = 1;
+    return true;
+  }
+  f = OwFortAt(g_ow.seed, x, y, &sx, &sy) - 1;
   if (f < 0 && OwCastlePipeAt(x, y)) {
     int left = g_ow.story.pipe_x, row = OwSurface2(g_ow.seed, left) - y;
     uint32_t since = g_ow.clock + 1 - g_ow.story.key_clock;
@@ -886,8 +1095,9 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   int number = OwFortDefAt(f)->number, entry = OwFortDefAt(f)->entry;
   look->number = number;
   look->water = look->raft = look->lava = look->lift_y = kFortDry;
-  int in = number == 5 || number == kOwCastle ? OwFortRoomAt(f, sx, sy) : 0;
-  bool lamps = number == 5;
+  bool dark = number == 5 || OwIsHouse(number);
+  int in = dark || number == kOwCastle ? OwFortRoomAt(f, sx, sy) : 0;
+  bool lamps = dark;
   for (int i = 0; in > 0 && i < OwFortDefAt(f)->room[in - 1].count; i++) {  // The nearest lamp that burns.
     const OwFortPart *lamp = &OwFortDefAt(f)->parts[OwFortDefAt(f)->room[in - 1].first + i];
     int dx = (lamp->x - sx) * 16 + 8, dy = (lamp->y - sy) * 16 + 8;
@@ -1123,7 +1333,7 @@ static uint16_t Shape(OwFortLook look, int x, int y, uint32_t clock) {
   case kArtCap: return OwCapPixel(look.row * 16 + u, v, look.state, look.state == 3 ? 3 : 0);
   case kArtStalk: return StalkPixel(look.state == 1 ? u - 16 : u, y);
   case kArtCoin: return CoinPixel(u, v, clock);
-  case kArtWall: return look.number == kOwCastle ? (Bright(look, x, y) ? CastlePixel(look.state, x, y) : Dim(CastlePixel(look.state, x, y))) : look.number == 7 ? CitadelPixel(look.state, x, y) : look.number == 6 ? RuinPixel(look.state, x, y) : look.number == 5 ? (Bright(look, x, y) ? ManorPixel(look.state, x, y) : Dim(ManorPixel(look.state, x, y))) : look.number == 4 ? CloudBrickPixel(look.state, x, y) : look.number == 3 ? CrystalPixel(look.state, x, y) : WallPixel(look.state, x, y);
+  case kArtWall: return look.number == kOwCastle ? (Bright(look, x, y) ? CastlePixel(look.state, x, y) : Dim(CastlePixel(look.state, x, y))) : look.number == 7 ? CitadelPixel(look.state, x, y) : look.number == 6 ? RuinPixel(look.state, x, y) : OwIsHouse(look.number) ? (Bright(look, x, y) ? HouseWallPixel(look.state, x, y) : Dim(HouseWallPixel(look.state, x, y))) : look.number == 5 ? (Bright(look, x, y) ? ManorPixel(look.state, x, y) : Dim(ManorPixel(look.state, x, y))) : look.number == 4 ? CloudBrickPixel(look.state, x, y) : look.number == 3 ? CrystalPixel(look.state, x, y) : WallPixel(look.state, x, y);
   }
   return Color(c);
 }
