@@ -83,8 +83,8 @@ bool OwToolAttack(int slot, uint8_t item, uint16_t *hits, OwToolRect box) {
   const OwToolDef *tool = &OwItem(item)->tool;
   bool hit = OwBossToolHit(slot, item, box.x, box.y, box.w, box.h);
   for (int k = 0; k < kNormalSlots; k++) {
-    if (spr_current_status[k] != 8 || !OwEnemyBySprite(spr_spriteid[k]))
-      continue;
+    if ((spr_current_status[k] != 8 && spr_current_status[k] != 9) || !OwEnemyBySprite(spr_spriteid[k]))
+      continue;  // Ticket 210: an enemy that is down (9) counts too.
     CollInfo ci;
     StandardSpriteToSpriteCollisionChecks_GetSpriteClippingA(k, &ci);
     int x = (int16)(ci.r4 | ci.r10 << 8), y = (int16)(ci.r5 | ci.r11 << 8);
@@ -110,12 +110,15 @@ bool OwToolAttack(int slot, uint8_t item, uint16_t *hits, OwToolRect box) {
 void OwEnemyVillagerHit(uint8_t k, int damage) { OwEnemyToolHit(k, damage, -1); }
 
 static void OwEnemyToolHit(uint8_t k, int damage, int player) {
-  if (!g_ow.active || k >= kNormalSlots || spr_current_status[k] != 8 || !OwEnemyBySprite(spr_spriteid[k]))
+  if (!g_ow.active || k >= kNormalSlots || !OwEnemyBySprite(spr_spriteid[k]))
+    return;
+  int down = spr_current_status[k] == 9 && player >= 0;  // Ticket 210: a tool also hits an enemy that is down; a villager's blow (player -1) keeps to 8.
+  if (spr_current_status[k] != 8 && !down)
     return;
   uint8_t id = spr_spriteid[k];
   if (player >= 0 && OwGhost(id) && OwWears(&g_ow.inv[player], kOwItemGhostLamp)) damage *= 2;
   int hp = g_ow.spr_hp[k] ? g_ow.spr_hp[k] : OwEnemyHpFor(id);
-  int left = hp > damage ? hp - damage : 0;
+  int left = down || hp <= damage ? 0 : hp - damage;  // One that is down dies from one hit.
   g_ow.spr_hp[k] = left || player < 0 ? left : 1;  // OwFolkStep sees the last one as a player's kill; OwEnemyHpStep then clears it.
   io_sound_ch1 = 2;
   if (left) {
