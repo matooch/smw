@@ -25,7 +25,7 @@ typedef enum OwTile {
 } OwTile;
 
 static inline int OwPassable(int t) {
-	return t == kOwAir || t == kMatWood || (t >= kMatLamp && t <= kMatRope) || t == kOwTorch || t == kMatTrough || t == kMatNest || OwFoliage(t) || OwLiquid(t) ||
+	return t == kOwAir || t == kMatWood || (t >= kMatLamp && t <= kMatRope) || t == kOwTorch || t == kMatTrough || t == kMatNest || t == kMatBanner || OwFoliage(t) || OwLiquid(t) ||
 	       OwOneWay(t) || OwHillBody(t) || t == kMatLeaf || t == kMatCoin || (t >= kOwBackWall && t <= kOwCap);
 }
 

@@ -1958,6 +1958,56 @@ static bool OwScriptPad(uint32 *pad) {
     if (tick % 20 == 0) printf("ow rope t%u: p%d %d,%d climbs %d air %d ropes %d\n", tick, slot, x, (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos), *SmwPlayerCtxByte(slot, &player_climbing_flag), *SmwPlayerCtxByte(slot, &player_in_air_flag), g_ow.inv[slot].count[0]);
     return true;
   }
+  if (script == 188 || script == 189) {  // Walls behind a bed, a lamp, a stone and air; then what takes them away.
+    static const struct { uint8_t slot; int8_t x, y; bool take; } steps[] = {
+      {1, -3, 0}, {1, -2, -2}, {1, 2, 0}, {4, 1, 0}, {4, 1, 0}, {4, 3, -1}, {4, 0, -4}, {4, 1, 0, true}, {4, 2, 0, true}, {2, -2, -2, true}, {3, 3, -1}, {1, -3, -1},
+    };
+    *pad = 0;
+    if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;
+    unsigned step = tick / 40 - 4, at = tick % 40;
+    if (tick >= 160 && step < countof(steps)) {
+      OwPadAim(&g_script_aim, steps[step].x, steps[step].y, 0, 0);
+      *pad = at == 5 ? kPadSlot * steps[step].slot : at >= 10 && at < 13 ? steps[step].take ? kPadBreak : kPadPlace : 0;
+      if (at == 30) {
+        int slot = g_coop && CoopLocalPlayer(g_coop) > 0;
+        const OwInv *v = &g_ow.inv[slot];
+        printf("ow walls t%u step %u: stored %u, held %d hammer %d bombs %d stone %d\n", tick, step, (unsigned)g_ow.edits.count, v->count[0], v->count[1], v->count[2], v->count[3]), fflush(stdout);
+      }
+    } else if (tick > 900) {
+      *pad = tick < 2000 ? 0x80 | (tick % 50 < 16) : 0;
+    }
+    return true;
+  }
+  if (script == 195) {  // Plants the banner, reads it, takes a wall out of the good house, reads it again. The partner tries to break the banner; at the end its founder does.
+    *pad = 0;
+    if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;
+    int slot = g_coop && CoopLocalPlayer(g_coop) > 0;
+    int x = g_ow.window_x0 * 16 + (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8, col = x >> 4;
+    int to = tick < 900 ? g_ow.spawn_x + 1 : tick < 1150 ? g_ow.spawn_x + 9 : g_ow.spawn_x + 1;
+    bool there = abs(x - to * 16 - 8) <= 4, banner = g_ow.towns.count > 0;
+    if (!slot && tick >= 150 && tick < 400) {
+      if (!there) *pad = x < to * 16 + 8 ? 0x80 : 0x40;
+      else if (!banner && tick >= 300) *pad = kPadPlace, OwPadAim(&g_script_aim, 2, 0, 0, 0);
+    } else if (slot && tick >= 420 && tick < 700) {
+      if (abs(x - to * 16 - 8) > 24) *pad = x < to * 16 + 8 ? 0x80 : 0x40;
+      else *pad = kPadBreak, OwPadAim(&g_script_aim, g_ow.spawn_x + 3 - col, 0, 0, 0);
+    } else if (!slot && (tick == 760 || tick == 1500)) {
+      *pad = kPadPlace, OwPadAim(&g_script_aim, g_ow.spawn_x + 3 - col, 0, 0, 0);
+    } else if (!slot && (tick == 880 || tick == 1620)) {
+      *pad = kPadInv;
+    } else if (!slot && tick > 890 && tick < 1450) {
+      if (!there) *pad = x < to * 16 + 8 ? 0x80 : 0x40;
+      else if (tick == 1100) *pad = kPadSlot * 2;
+      else if (tick == 1120) *pad = kPadBreak, OwPadAim(&g_script_aim, 1, -1, 0, 0);
+    } else if (!slot && tick >= 1650 && tick < 1900) {
+      *pad = kPadBreak, OwPadAim(&g_script_aim, g_ow.spawn_x + 3 - col, 0, 0, 0);
+      if (tick < 1655) *pad = kPadSlot;
+    }
+    if (tick % 100 == 0 || tick == 800 || tick == 1550)
+      printf("ow town t%u p%d at %d: towns %u menu %d founder %u stored %u\n", tick, slot, col - g_ow.spawn_x, g_ow.towns.count, g_ow.well_menu[slot].pipe,
+             g_ow.towns.site[0].founder, (unsigned)g_ow.edits.count), fflush(stdout);
+    return true;
+  }
   if (script == 187) {  // Builds a pipe, jumps on it, travels three times by the list and digs up the last one. A partner only watches.
     *pad = 0;
     if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;

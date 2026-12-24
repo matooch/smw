@@ -10,6 +10,7 @@
 #include "ow_rng.h"
 #include "ow_folk_game.h"
 #include "ow_enemy.h"
+#include "ow_spawn.h"
 #include "ow_fort_game.h"
 #include "ow_aim.h"
 #include "ow_inv.h"
@@ -79,7 +80,8 @@ bool OwApplyTile(int x, int y, uint16_t map16) {
 
 // Like OwTileAt, use world columns and window-relative rows across rebases.
 static bool TorchSupport(int wx, int y) {
-  return OwTorchSupported(OwTileAt(wx - 1, y), OwTileAt(wx + 1, y),
+  return OwWallAt(&g_ow.edits, wx, g_ow.window_y0 + y) ||
+         OwTorchSupported(OwTileAt(wx - 1, y), OwTileAt(wx + 1, y),
                           OwTileAt(wx, y - 1), OwTileAt(wx, y + 1));
 }
 
@@ -103,8 +105,8 @@ static bool ClearTile(int x, int y) {
 }
 
 static void DetachTorches(int player, int x, int y) {
-  static const int dx[] = {-1, 1, 0, 0}, dy[] = {0, 0, -1, 1};
-  for (int i = 0; i < 4; i++) {
+  static const int dx[] = {0, -1, 1, 0, 0}, dy[] = {0, 0, 0, -1, 1};  // The cell itself: its wall may be what went.
+  for (int i = 0; i < 5; i++) {
     int col = g_ow.window_x0 + x + dx[i], row = y + dy[i];
     if (!OwTorchAt(col, row) || TorchSupport(col, row)) continue;
     // As with other blocks, mining returns the drop and explosions do not.
@@ -139,7 +141,10 @@ static bool BreakTile(int player, int x, int y) {
   int pipe = OwPipeAt(&g_ow.wells, wx, wy);
   if (pipe >= 0) return player >= 0 && BreakPipe(pipe);  // Raiders and bombs can't cut a way home.
   uint8_t tile = OwTileAt(wx, y);
+  int town = tile == kMatBanner ? OwTownAt(&g_ow.towns, wx) : -1;
+  if (town >= 0 && player < 0) return false;
   if (!ClearTile(x, y)) return false;
+  if (town >= 0) OwTownDrop(&g_ow.towns, town);
   OwUproot(&g_ow.farm, wx, wy);
   OwFellCrown(g_ow.seed, wx, wy, tile, LiveTile, FellTile, player);
   if (tile == kOwChest)
@@ -217,7 +222,11 @@ int OwPipeSpot(int tx, int ty) {
 bool OwPlaceSupported(int x, int y, uint8_t item) {
   if (item == kOwItemPipe) return OwPipeSpot(x, y) >= 0;
   if (item == kOwItemTorch) return TorchSupport(g_ow.window_x0 + x, y);
-  return OwHasSolidNeighbour(BlockSupport(x - 1, y), BlockSupport(x + 1, y),
+  if (item == kMatBanner)
+    return AimSolid(AimTile(x, y + 1)) && !OwPassable(AimedTile(AimTile(x, y + 1))) &&
+           !OwTownRefusal(&g_ow.towns, g_ow.seed, g_ow.window_x0 + x, g_ow.window_y0 + y);
+  return OwWallAt(&g_ow.edits, g_ow.window_x0 + x, g_ow.window_y0 + y) ||
+         OwHasSolidNeighbour(BlockSupport(x - 1, y), BlockSupport(x + 1, y),
                              BlockSupport(x, y - 1), BlockSupport(x, y + 1));
 }
 
@@ -232,8 +241,50 @@ bool OwEditAllowed(int slot, int tx, int ty) {
   if (g_ow.arena || OwTileAt(x, ty) == kMatCastleStone) return false;
   if (OwFortWall(x, g_ow.window_y0 + ty)) return OwTorchSpot(slot, x, ty);
   if (OwYoshiEggAt(&g_ow.yoshis, x, g_ow.window_y0 + ty)) return false;
+  int town = OwTileAt(x, ty) == kMatBanner ? OwTownAt(&g_ow.towns, x) : -1;
+  if (town >= 0 && g_ow.towns.site[town].founder != (uint32_t)OwZonePlayer(slot)) return false;  // Only its founder ends a town.
   OwVillage v = g_ow.window_y0 + ty > 200 ? OwOutpostAt(g_ow.seed, x) : OwVillageAt(g_ow.seed, x);
   return OwCanBuild(&g_ow.claims, OwZonePlayer(slot), &v, x, g_ow.window_y0 + ty);
+}
+
+bool OwWallFits(int p, int tx, int ty) {
+  int x = g_ow.window_x0 + tx, y = g_ow.window_y0 + ty;
+  if (!OwItemWall(OwInvSelectedItem(&g_ow.inv[p])) || AimTile(tx, ty) < 0 || !OwEditAllowed(p, tx, ty) || OwIsNoBuild(x, y) ||
+      OwWallAt(&g_ow.edits, x, y) || OwTileAt(x, ty) == kOwBackWall) return false;
+  for (int i = 0; i < 5; i++) {
+    int nx = tx + (i == 1) - (i == 2), ny = ty + (i == 3) - (i == 4);
+    if (BlockSupport(nx, ny) || OwWallAt(&g_ow.edits, g_ow.window_x0 + nx, g_ow.window_y0 + ny)) return true;
+  }
+  return false;
+}
+
+// With an enemy about, a hammer is a weapon.
+static bool EnemyNear(int p) {
+  int x = *(uint16 *)SmwPlayerCtxByte(p, &player_xpos), y = *(uint16 *)SmwPlayerCtxByte(p, &player_ypos);
+  for (int k = 0; k < 12; k++)
+    if (spr_current_status[k] == 8 && OwEnemyBySprite(spr_spriteid[k]) &&
+        abs((int16)(spr_xpos_lo[k] | spr_xpos_hi[k] << 8) - (int16)x) < 160 && abs((int16)(spr_ypos_lo[k] | spr_ypos_hi[k] << 8) - (int16)y) < 112)
+      return true;
+  return false;
+}
+
+bool OwWallComesOff(int p, int tx, int ty) {
+  uint8_t item = OwInvSelectedItem(&g_ow.inv[p]);
+  int o = AimTile(tx, ty);
+  return o >= 0 && OwWallAt(&g_ow.edits, g_ow.window_x0 + tx, g_ow.window_y0 + ty) && OwPassable(AimedTile(o)) &&
+         (OwItemWall(item) || (item == kOwItemHammer && !EnemyNear(p))) && OwEditAllowed(p, tx, ty);
+}
+
+static bool TakeWall(int p, int tx, int ty) {
+  if (!OwWallComesOff(p, tx, ty)) return false;
+  int x = g_ow.window_x0 + tx, y = g_ow.window_y0 + ty;
+  if (g_ow.dig_cooldown[p] || !OwInvAdd(&g_ow.inv[p], OwWallAt(&g_ow.edits, x, y))) return true;  // A full pack leaves it up.
+  OwWallSet(&g_ow.edits, x, y, 0);
+  g_ow.dig_cooldown[p] = kOwDigCooldownFrames;
+  DetachTorches(p, tx, ty);
+  if (OwMineLog())
+    printf("ow wall taken f%u p%d at %d,%d\n", g_ow.clock, p, x, y), fflush(stdout);
+  return true;
 }
 
 static bool AimBlocks(int tx, int ty) { return !OwPassable(OwTileAt(g_ow.window_x0 + tx, ty)); }
@@ -244,7 +295,7 @@ static bool Trowel(int p) {
   uint8_t item = OwInvSelectedItem(v);
   bool has = false;
   for (int i = 0; i < kOwHotbar; i++) has |= v->item[i] == kOwItemTrowel && v->count[i];
-  return has && OwItemIsBlock(item) && item != kOwItemTorch && item != kOwItemPipe && item != kOwChest;
+  return has && OwItemIsBlock(item) && item != kOwItemTorch && item != kOwItemPipe && item != kOwChest && item != kMatBanner;
 }
 
 bool OwPlayerTarget(int p, int *tx, int *ty) {
@@ -375,7 +426,7 @@ bool OwPlaceTarget(int p, int *tx, int *ty) {
     return false;
   uint8_t item = OwInvSelectedItem(&g_ow.inv[p]);
   const OwActs *a = &g_ow.acts[p];
-  if (!OwItemIsBlock(item))
+  if (!OwItemIsBlock(item) || OwItemWall(item))
     return true;
   if (!a->aimed) {  // At an edge the tile in front hangs in the air: bridge one lower instead.
     if (!AimSolid(AimTile(*tx, *ty)) && !OwPlaceSupported(*tx, *ty, item) && !(*SmwPlayerCtxByte(p, &io_controller_hold1) & 12) &&
@@ -403,6 +454,15 @@ static void OwPlace(int player, int tx, int ty) {
   if (o < 0 || g_ow.dig_cooldown[player] || !OwEditAllowed(player, tx, ty))
     return;
   OwInv *inv = &g_ow.inv[player];
+  if (OwItemWall(OwInvSelectedItem(inv))) {
+    if (!OwWallFits(player, tx, ty)) return;
+    OwWallSet(&g_ow.edits, g_ow.window_x0 + tx, g_ow.window_y0 + ty, OwInvSelectedItem(inv));
+    if (OwMineLog())
+      printf("ow wall %d f%u p%d at %d,%d\n", OwInvSelectedItem(inv), g_ow.clock, player, g_ow.window_x0 + tx, g_ow.window_y0 + ty), fflush(stdout);
+    OwInvTakeSelected(inv);
+    g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
+    return;
+  }
   if ((AimSolid(o) && !PipeOverPlant(OwInvSelectedItem(inv), o)) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029).
     return;
   if (OwPlotAt(&g_ow.farm, g_ow.window_x0 + tx, g_ow.window_y0 + ty + 1)) return;
@@ -442,6 +502,10 @@ static void OwPlace(int player, int tx, int ty) {
   if (OwSetTile(tx, ty, OwTileToMap16(OwInvSelectedItem(inv)))) {
     if (OwMineLog())
       printf("ow placed at %d,%d\n", g_ow.window_x0 + tx, g_ow.window_y0 + ty);
+    if (OwInvSelectedItem(inv) == kMatBanner) {
+      OwTownAdd(&g_ow.towns, g_ow.window_x0 + tx, g_ow.window_y0 + ty, OwZonePlayer(player));
+      io_sound_ch3 = 10;
+    }
     OwInvTakeSelected(inv);
     g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
   } else if (chest) {
@@ -527,8 +591,9 @@ static void StepThrows(int player) {
   int y = g_ow.window_y0 * 16 + player_ypos + (player_current_power_up ? 16 : 24);
   int side = OwAimSide(player), dir = (side ? side == 2 : player_facing_direction & 1) ? 1 : -1;
   if (t->pending && !player_current_state) {
-    int item = t->pending & 255, meant = t->pending & kOwThrowMeant;
-    if (item == kOwItemHammer && !t->cooldown) {
+    int item = t->pending & 255, meant = t->pending & kOwThrowMeant, tx, ty;
+    if (item == kOwItemHammer && OwPlayerTarget(player, &tx, &ty) && TakeWall(player, tx, ty)) {
+    } else if (item == kOwItemHammer && !t->cooldown) {
       t->hammer = (OwFlight){x, y, meant, dir, 0};
       t->cooldown = kHammerCooldown;
     } else if (item == kOwItemBoomerang && !t->boomerang.dir) {
@@ -583,6 +648,12 @@ static void Detonate(int slot, const OwBomb *b) {
       }
       OwUproot(&g_ow.farm, wx, wy + 1);  // Blast reaches the stalk.
       uint8_t tile = OwTileAt(wx, y + dy);
+      if (OwPassable(tile) && OwWallAt(&g_ow.edits, wx, wy)) {
+        OwWallSet(&g_ow.edits, wx, wy, 0);
+        DetachTorches(-1, x + dx, y + dy);
+        if (OwMineLog())
+          printf("ow bomb f%u broke wall at %d,%d\n", g_ow.clock, wx, wy);
+      }
       if (!OwItem(OwMineAs(tile))->hardness)
         continue;
       // No drops. A rebase during the fuse can put cells outside the level table.
@@ -801,7 +872,7 @@ void OwPlayerEdit(int player) {
                         .left = OwItem(OwInvSelectedItem(&g_ow.inv[player]))->tool.swing_frames, .side = OwAimSide(player) };
   if (g_ow.mine_left[player])
     OwMineContinue(player, tx, ty);
-  else if (press || ((a->held & kOwActBreak) && !g_ow.dig_cooldown[player]))  // Held: on to the next block, after a gap.
+  else if ((press || ((a->held & kOwActBreak) && !g_ow.dig_cooldown[player])) && !TakeWall(player, tx, ty))  // Held: on to the next block, after a gap.
     OwMineStart(player, tx, ty);
   if ((a->press & kOwActPlace) && !g_ow.inv[player].open)
     FarmAction(player, tx, ty);

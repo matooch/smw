@@ -18,4 +18,8 @@ int OwTerrainBeginDraw(OwTerrainCellFn cell);
 // 0x8000 | BGR555. Returns 0 (out untouched) for air or unavailable art, else 1.
 int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint32_t clock, uint16_t *out);
 
+// Ticket 190: the wall (an OwItemWall id) behind that run, wherever out[i] is still 0. rim: a bit for each side of the cell
+// where the wall ends (left, right, up, down). The panes of a window stay 0.
+void OwWallRender(int wall, int rim, int wx, int wy, int n, uint16_t *out);
+
 #endif

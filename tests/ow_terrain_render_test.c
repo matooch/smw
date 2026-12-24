@@ -81,7 +81,7 @@ static void CheckBlockArt(void) {
 		CHECK(changed == (material == kOwTorch || material == kMatFurnace || material == kMatPot));
 		++count;
 	}
-	CHECK(count == 24);
+	CHECK(count == 25);
 	// Drawings without world ids yet must also survive the map build.
 	const int extra[] = {kBlockLadder, kBlockTable, kBlockChair, kBlockBanner};
 	for (int i = 0; i < 4; ++i) {

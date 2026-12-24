@@ -2,6 +2,7 @@
 #include "ow_terrain_pack.h"
 #include "ow_blob.h"
 #include "ow_world.h"
+#include "ow_items.h"
 #include "../assets/art/blocks.inc"
 #include "ow_matdraw.h"
 #include "ow_pocket_draw.h"
@@ -236,7 +237,7 @@ static int BlockRun(OwTerrainCellFn cell, int id, int wx, int wy, int n, uint32_
     [kMatBed] = kBlockBed, [kMatChest] = kBlockChest, [kMatVillageBench] = kBlockBench,
     [kMatStoneBrick] = kBlockStoneBrick, [kMatFence] = kBlockFence, [kMatLamp] = kBlockLamp, [kMatSign] = kBlockSign,
     [kMatRope] = kBlockRope, [kMatAnvil] = kBlockAnvil, [kMatPot] = kBlockPot, [kMatCharmTable] = kBlockCharmTable,
-    [kMatTrough] = kBlockTrough, [kMatNest] = kBlockNest,
+    [kMatTrough] = kBlockTrough, [kMatNest] = kBlockNest, [kMatBanner] = kBlockBanner,
   };
   if ((unsigned)id >= sizeof(art) || !art[id])
     return 0;
@@ -266,6 +267,17 @@ static int BlockRun(OwTerrainCellFn cell, int id, int wx, int wy, int n, uint32_
     out[i] = kBlockColors[c];
   }
   return 1;
+}
+
+void OwWallRender(int wall, int rim, int wx, int wy, int n, uint16_t *out) {
+  static const uint8_t art[] = {kBlockStoneWall, kBlockBrickWall, kBlockStoneBrickWall, kBlockSandWall, kBlockWindow};
+  int frame = wall == kMatBackWall ? kBlockBackWall : art[wall - kOwItemStoneWall], y = wy & 15;
+  for (int i = 0; i < n; i++) {
+    int x = (wx & 15) + i;
+    if (out[i]) continue;
+    bool edge = wall != kOwItemWindow && ((x == 0 && rim & 1) || (x == 15 && rim & 2) || (y == 0 && rim & 4) || (y == 15 && rim & 8));
+    out[i] = edge ? 0x8000 | 0x1c85 : kBlockColors[kBlockPixels[frame][y][x]];  // Coal dark.
+  }
 }
 
 int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint32_t clock, uint16_t *out) {

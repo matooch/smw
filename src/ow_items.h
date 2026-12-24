@@ -30,9 +30,12 @@ typedef struct OwItemDef {
   uint8_t dig_groups;  // A bench accepts both axes and picks.
 } OwItemDef;
 
-enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemHeavyBoots = 132, kOwItemBounceCap = 133, kOwItemTideCharm = 134, kOwItemCloudJar = 135, kOwItemGhostLamp = 136, kOwItemWideGlove = 137, kOwItemEmberCloak = 138, kOwItemLastLight = 139, kOwItemTrowel = 140, kOwItemWoodPick = 142, kOwItemPipe = 143, kOwItemIdMax = 143 };  // The highest id with a row; above it OwItem returns a kKindNone row.
+enum { kOwStrongholdKey = 22, kOwItemKey1 = 64, kOwItemHeavyBoots = 132, kOwItemBounceCap = 133, kOwItemTideCharm = 134, kOwItemCloudJar = 135, kOwItemGhostLamp = 136, kOwItemWideGlove = 137, kOwItemEmberCloak = 138, kOwItemLastLight = 139, kOwItemTrowel = 140, kOwItemWoodPick = 142, kOwItemPipe = 143, kOwItemStoneWall = 144, kOwItemWindow = 148, kOwItemIdMax = 148 };  // The highest id with a row; above it OwItem returns a kKindNone row.
 
 const OwItemDef *OwItem(uint8_t id);  // Never NULL: unknown ids return a kKindNone row.
+
+// Ticket 190: goes behind what stands in a cell (OwWallAt). 54, the wood one, was once a tile, and old worlds still have those.
+static inline int OwItemWall(uint8_t id) { return id == 54 || (id >= kOwItemStoneWall && id <= kOwItemWindow); }
 
 enum { kCapFrames = 600 };  // A bounce cap's life: 10 seconds.
 enum { kJarFrames = 480, kJarWait = 600, kJarTiles = 5 };  // A cloud bridge's life, the time from one throw to the next, and its length.

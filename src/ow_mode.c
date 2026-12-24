@@ -59,7 +59,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(well_menu); X(map);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(well_menu); X(map);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -81,7 +81,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(well_menu); X(map);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(well_menu); X(map);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -447,6 +447,43 @@ void OwBoot(void) {
       for (int j = 4; j < 18; j++)
         OwStoreSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, j >= 16 || (j == 5 && i >= 4) ? kMatStone : j > 5 && j < 15 && i == 4 ? kMatRope : kMatAir);
     for (int p = 0; p < 4; p++) g_ow.inv[p].item[0] = kMatRope, g_ow.inv[p].count[0] = 20;
+  }
+  if (script == 188 || script == 189) {  // Ticket 190: a room of each wall to the right, and things to put walls behind on the left. 189: with a trowel. SMW_OW_WALLS=1: walls everywhere, to time.
+    for (int i = -14; i <= 46; i++)
+      for (int j = 0; j < 22; j++) {
+        OwStoreSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, j < 16 ? kMatAir : kMatStone);
+        if (getenv("SMW_OW_WALLS")) OwWallSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, 145);
+      }
+    for (int k = 0; k < 6; k++)
+      for (int i = 0; i < 7; i++)
+        for (int j = 10; j < 16; j++) {
+          static const uint8_t blocks[] = {kMatPlank, kMatStone, kMatBrick, kMatStoneBrick, kMatSand, kMatPlank};
+          int x = g_ow.spawn_x + 5 + 7 * k + i, y = g_ow.window_y0 + j;
+          uint8_t tile = j == 10 || (i == 6 && j < 14) ? blocks[k] : j == 15 && i == 1 ? kMatBed : j == 15 && i == 4 ? kMatBench : j == 12 && i == 2 ? kMatLamp : j == 12 && i == 4 ? kOwTorch : 0;
+          if (tile) OwStoreSet(&g_ow.edits, x, y, tile);
+          OwWallSet(&g_ow.edits, x, y, k ? kOwItemStoneWall + k - 1 : 54);
+        }
+    static const int8_t things[][3] = {{-3, 15, kMatBed}, {-2, 13, kMatLamp}, {2, 15, kMatStone}, {-6, 15, kMatChest}};
+    for (int i = 0; i < 4; i++)
+      OwStoreSet(&g_ow.edits, g_ow.spawn_x + things[i][0], g_ow.window_y0 + things[i][1], things[i][2]);
+    for (int p = 0; p < 4; p++)
+      g_ow.inv[p] = (OwInv){.item = {54, kOwItemHammer, kOwItemBomb, kOwItemStoneWall, script == 189 ? kOwItemTrowel : 0}, .count = {20, 1, 5, 20, script == 189}};
+  }
+  if (script == 195) {  // Ticket 190: a house for a town's banner to know, one without a light and one without a roof. Player one has the banner.
+    static const char *const art[] = {"#######", "#..i..#", "D.....#", "DB...C#", "#######"};
+    static const uint8_t mats[] = {kMatPlank, kMatStoneBrick, kMatBrick}, walls[] = {54, kOwItemStoneWall, 147};
+    for (int i = -60; i <= 60; i++)
+      for (int j = 0; j < 22; j++)
+        OwStoreSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, j < 16 ? kMatAir : kMatStone);
+    for (int k = 0; k < 3; k++)
+      for (int j = 0; j < 5; j++)
+        for (int i = 0; i < 7; i++) {
+          int x = g_ow.spawn_x + 6 + 9 * k + i, y = g_ow.window_y0 + 12 + j;
+          char c = art[j][i];
+          OwStoreSet(&g_ow.edits, x, y, k == 2 && !j && i == 3 ? kMatAir : c == '#' ? mats[k] : c == 'D' ? kMatDoor : c == 'B' ? kMatBed : c == 'C' ? kMatBench : c == 'i' && k != 1 ? kOwTorch : kMatAir);
+          if (c != '#' && c != 'D') OwWallSet(&g_ow.edits, x, y, walls[k]);
+        }
+    for (int p = 0; p < 4; p++) g_ow.inv[p] = (OwInv){.item = {p ? 0 : kMatBanner, kOwItemHammer, kMatBanner}, .count = {!p, 1, 1}};
   }
   if (script == 187) {  // Travel pipes far away and deep down, and two to build. SMW_OW_ONEPIPE=1: only the far one.
     for (int k = 0; k < (getenv("SMW_OW_ONEPIPE") ? 1 : 2); k++) {
@@ -1158,7 +1195,7 @@ static bool PipeTravel(int player, int i) {
 // Down on a travel pipe, or use beside it: to the only other one at once, else a list.
 static bool PipeInput(int p, int player, bool use, bool down, int press, int cell, bool confirm, bool back) {
   OwWellMenu *m = &g_ow.well_menu[player];
-  bool open = m->open && m->pipe;
+  bool open = m->open && m->pipe == 1;
   if (!open && (m->open || (!use && !down))) return false;
   if (player_current_state || misc_game_mode != 20 || g_ow.arena || player_carrying_something_flag1) {
     if (open) *m = (OwWellMenu){0};
@@ -1192,6 +1229,32 @@ static bool PipeInput(int p, int player, bool use, bool down, int press, int cel
   if (OwPipeNth(m, index) >= 0) m->cursor = index;
   else while (m->cursor && OwPipeNth(m, m->cursor) < 0) m->cursor--;  // Someone took one away.
   if (confirm && OwPipeNth(m, m->cursor) >= 0) PipeTravel(player, OwPipeNth(m, m->cursor));
+  return true;
+}
+
+// A town's banner, used: which houses it knows and what they lack. Up and down go through the list.
+static bool BannerInput(int p, int player, bool use, int press, bool back) {
+  OwWellMenu *m = &g_ow.well_menu[player];
+  bool open = m->open && m->pipe == 3;
+  if (!open && (m->open || !use)) return false;
+  int x = g_ow.window_x0 * 16 + (int16)player_xpos + 8, tx, ty;
+  int feet = g_ow.window_y0 * 16 + (int16)player_ypos + (player_riding_yoshi_flag ? 48 : 32);
+  int i = OwTownAt(&g_ow.towns, OwTileOf(x));
+  const OwTownSite *site = i < 0 ? NULL : &g_ow.towns.site[i];
+  if (!site || player_current_state || misc_game_mode != 20 || g_ow.arena || player_carrying_something_flag1 ||
+      abs(x - site->x * 16 - 8) > 40 || abs(feet - site->y * 16 - 16) > 20) {
+    if (open) *m = (OwWellMenu){0};
+    return false;
+  }
+  if (!open) {
+    if (g_ow.acts[p].aimed && (!OwPlayerTarget(p, &tx, &ty) || g_ow.window_x0 + tx != site->x || g_ow.window_y0 + ty != site->y)) return false;
+    *m = (OwWellMenu){.open = 1, .pipe = 3, .origin = site->x, .origin_y = site->y};
+  } else if (back) {
+    *m = (OwWellMenu){0};
+  } else {
+    int to = m->cursor + (press >> 2 & 1) - (press >> 3 & 1);
+    m->cursor = IntMax(0, IntMin(to, kTownBeds - 1));
+  }
   return true;
 }
 
@@ -1512,6 +1575,10 @@ void OwPlayerInput(int p) {
     DamagePlayer_Kill();
   OwMapCursor *map = &g_ow.map.cursor[player];
   bool screen = was || map->open;
+  int tx, ty;  // A wall in hand goes behind a bed or a chest before that is used.
+  bool wall = use && !screen && !talk->line && !a->bed_question && !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open &&
+              OwPlayerTarget(p, &tx, &ty) && OwWallFits(p, tx, ty);
+  if (wall) use = false;
   int tab = screen && in->cell >= kPackTab && in->cell < kPackTab + 3 ? in->cell - kPackTab : -1;
   if (was && in->slot == kPackRelease && (v->page || in->cell > kOwSlots + kOwGearCells)) {
     OwPackCancel(&a->pack);
@@ -1568,7 +1635,7 @@ void OwPlayerInput(int p) {
     }
   }
   bool free = !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index;
-  if (PipeInput(p, player, use && free, (press & 4) && free, press, cell, confirm, back) ||
+  if (BannerInput(p, player, use && free, press, back) || PipeInput(p, player, use && free, (press & 4) && free, press, cell, confirm, back) ||
       WellInput(p, player, use && free, press, cell, confirm, back)) {
     player_xspeed = player_yspeed = 0;
     OwMineCancel(p);
@@ -1697,7 +1764,7 @@ void OwPlayerInput(int p) {
     a->used |= kOwActBreak;
     a->held &= ~kOwActBreak, a->press &= ~kOwActBreak;
   }
-  if (!was && !v->quiet && !player_current_state && misc_game_mode == 20 && (a->press & kOwActPlace) && OwYoshiUse(p)) {
+  if (!was && !v->quiet && !player_current_state && misc_game_mode == 20 && (a->press & kOwActPlace) && !wall && OwYoshiUse(p)) {
     OwMineCancel(p);
     a->used |= kOwActPlace;
     a->held &= ~kOwActPlace, a->press &= ~kOwActPlace;
