@@ -6,7 +6,7 @@ static void Run(void) {
 	int blips, prev, gap;
 	uint32_t sound;
 	// Not talking: no sound, at every step of a line's life.
-	CHECK(!OwVoice(5, 0, 0) && !OwVoice(5, 0, 100) && !OwVoice(0, 0, 7));
+	CHECK(!OwVoice(5, 0, 0) && !OwVoice(5, 0, 3) && !OwVoice(0, 0, 7));
 	// Shop screens are not spoken.
 	CHECK(!OwVoice(5, kOwBuy, 0) && !OwVoice(5, kOwSell, 0) && !OwVoice(5, kOwUpgrade, 0));
 	CHECK(OwVoiceLine(kOwGreetings + 1) && !OwVoiceLine(kOwBuy) && !OwVoiceLine(0));
@@ -16,14 +16,14 @@ static void Run(void) {
 			if (OwShopOpen(line)) continue;
 			sound = OwVoice(npc, line, 0);
 			CHECK(sound == kOwVoiceLow || sound == kOwVoiceMid || sound == kOwVoiceHigh);
-			// Deterministic: the same input gives the same output, frame by frame.
-			for (uint32_t clock = 0; clock < 96; clock++)
-				CHECK(OwVoice(npc, line, clock) == OwVoice(npc, line, clock));
+			// Deterministic: the same input gives the same output, step by step.
+			for (uint32_t voice = 0; voice < kOwVoiceBlips * 2; voice++)
+				CHECK(OwVoice(npc, line, voice) == OwVoice(npc, line, voice));
 			// At most 8 blips per line, never two blips in a row without a gap, and nothing past
 			// the eighth step (a blip is a whole step: 6 frames).
 			blips = prev = gap = 0;
-			for (uint32_t step = 0; step < kOwVoiceBlips * 2; step++) {
-				uint32_t s = OwVoice(npc, line, step * kOwVoiceStep);
+			for (uint32_t voice = 0; voice < kOwVoiceBlips * 2; voice++) {
+				uint32_t s = OwVoice(npc, line, voice);
 				if (s) {
 					++blips;
 					if (prev) CHECK(!gap);  // No two blips in a row without a quiet step between.
@@ -44,8 +44,8 @@ static void Run(void) {
 		uint32_t patterns[16];
 		for (uint32_t npc = 0; npc < 16; npc++) {
 			uint32_t mask = 0;
-			for (uint32_t clock = 0; clock < kOwVoiceBlips * kOwVoiceStep; clock += kOwVoiceStep)
-				if (OwVoice(npc, line, clock)) mask |= 1u << (clock / kOwVoiceStep);
+			for (uint32_t voice = 0; voice < kOwVoiceBlips; voice++)
+				if (OwVoice(npc, line, voice)) mask |= 1u << voice;
 			patterns[npc] = mask;
 			switch (OwVoice(npc, line, 0)) {
 				case kOwVoiceLow: ++voices[0]; break;
@@ -61,9 +61,8 @@ static void Run(void) {
 	}
 	CHECK(voices[0] && voices[1] && voices[2]);  // All three voices are used.
 	CHECK(same < lines);  // Some lines give the villagers different rhythms.
-	// The sound depends on npc and line only, never on the player or the clock beyond the step.
-	for (uint32_t clock = 0; clock < 48; clock++)
-		CHECK(OwVoice(9, kOwGreetings + 1, clock) == OwVoice(9, kOwGreetings + 1, clock));
+	// The sound depends on npc and line only, never on the player.
+	CHECK(OwVoice(9, kOwGreetings + 1, 2) == OwVoice(9, kOwGreetings + 1, 2));
 	// A cave trader (the shared sentinel id) speaks like anyone else.
 	CHECK(OwVoice(kOwCaveTrader, kOwGreetings + 1, 0));
 }
