@@ -4,9 +4,10 @@
 // Water that flows into what is opened beside it (ticket 226). Pure: the world is reached through callbacks. Water isn't
 // used up, and never gets above the top of the water it came from. Coordinates are world tiles; rows count downwards.
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
-enum { kFlowQueue = 2048, kFlowOpenings = 8, kFlowMost = 1500 };
+enum { kFlowQueue = 2048, kFlowOpenings = 8, kFlowMost = 1500, kFlowSaveBytes = 2 + 7 * kFlowOpenings + 7 * kFlowQueue };
 
 typedef struct OwFlowCell { int32_t x; int16_t y; uint8_t opening, pad; } OwFlowCell;
 // level: the top row that fills. left: cells it may still fill. queued: its cells still to spread from.
@@ -26,5 +27,8 @@ typedef struct OwFlowWorld {
 void OwFlowOpen(OwFlow *f, const OwFlowWorld *w, int x, int y);
 // Spreads from one cell.
 void OwFlowStep(OwFlow *f, const OwFlowWorld *w);
+// The world file: only what is queued. Put gives its size (at most kFlowSaveBytes); Get the bytes it read, 0 if bad.
+size_t OwFlowPut(uint8_t *out, const OwFlow *f);
+size_t OwFlowGet(OwFlow *f, const uint8_t *in, size_t n);
 
 #endif

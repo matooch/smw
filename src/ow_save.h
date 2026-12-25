@@ -37,6 +37,7 @@
 //   region:     "SMWRG", 1, seed u64, rx i32, ry i32, edit count u32, edits (x u8, y u8 inside the region, tile u8) sorted
 //               by (x, y), FNV-1a 32.
 //   bundle:     "SMWBN", then pieces (u32 length, bytes): world.dat first, then every region. What a host sends a joiner.
+// Version 50 adds flowing water to the work block (older: none). 44 to 49 are unused here.
 // Version 11 lacks the bed respawn points (loads as invalid), version 10 lacks the coin block refill table (loads as count 0), version 8 lacks claims, version 7 lacks dialogue, version 6 lacks coins (loads as zero), version 5 lacks player records.
 // Version 4 (one file saves/ow_<seed>.sav, u16 columns, at most 16384 edits) is converted by OwSaveParseV4; versions 1-3
 // (the old generator's world) are refused and kept as .bad.
@@ -56,6 +57,7 @@
 #include "ow_well.h"
 #include "ow_town.h"
 #include "ow_jobs.h"
+#include "ow_flow.h"
 #include "ow_map.h"
 #include "ow_story.h"
 #include "ow_yoshi.h"
@@ -90,6 +92,7 @@ typedef struct OwSaveData {
   OwTowns towns;               // Ticket 190; v36, with its people v37; empty homes v40.
   OwJobs jobs;                 // Ticket 191; v41, plans v42.
   OwPlans plans;
+  OwFlow flow;                 // Ticket 227; v50.
   OwPlayerRecord player[4];
   uint64_t seed;
   int32_t window_x0;
@@ -102,9 +105,9 @@ typedef struct OwSaveData {
   int32_t (*regions)[2];  // rx, ry; allocated by OwSaveParse (free with OwSaveFree), supplied by the caller to OwSaveSerialise.
 } OwSaveData;
 
-enum { kOwSaveVersion = 43, kOwHauntBytes = 30, kOwHomeBytes = 24, kOwSiteBytes = 16 + kTownHomes * kOwHomeBytes, kOwTownBytes = 1 + kOwSiteBytes * kTownMax, kOwLightBytes = 20, kPipeBytes = 8, kYoshiBytes = 40, kMapBytes = 68 * kMapPages + 8 * kMapTowns + 40, kWellBytes = 4 + 4 * kWellMax, kBagBytes = 12 + 2 * kSatchelSlots, kSatchelBytes = 2 + kSatchelMax * kBagBytes, kFarmBytes = 16 * kFarmMax + 4 * 10, kOwAccBytes = 12, kOwFolkBytes = 29, kOwStandingBytes = 40, kOwBossBytes = 12, kOwMarketBytes = 4 * 2 + 8 + 16 * kOwTalkSites, kOwPartBytes = 12, kOwMaskBytes = 12, kOwStoryBytes = 7, kChestBytes = 8 + 2 * kChestSlots, kOwRaidBytes = kRaidSites * 12 + 4, kOwClaimBytes = 4 * 5, kOwDialogueBytes = 4 * 8 + kOwTalkSites * 8 + 4, kOwRecordBytes = 16, kOwRegionVersion = 1, kOwV4MaxEdits = 16384, kOwRegionMaxEdits = kOwRegionTiles * kOwRegionTiles,
+enum { kOwSaveVersion = 50, kOwHauntBytes = 30, kOwHomeBytes = 24, kOwSiteBytes = 16 + kTownHomes * kOwHomeBytes, kOwTownBytes = 1 + kOwSiteBytes * kTownMax, kOwLightBytes = 20, kPipeBytes = 8, kYoshiBytes = 40, kMapBytes = 68 * kMapPages + 8 * kMapTowns + 40, kWellBytes = 4 + 4 * kWellMax, kBagBytes = 12 + 2 * kSatchelSlots, kSatchelBytes = 2 + kSatchelMax * kBagBytes, kFarmBytes = 16 * kFarmMax + 4 * 10, kOwAccBytes = 12, kOwFolkBytes = 29, kOwStandingBytes = 40, kOwBossBytes = 12, kOwMarketBytes = 4 * 2 + 8 + 16 * kOwTalkSites, kOwPartBytes = 12, kOwMaskBytes = 12, kOwStoryBytes = 7, kChestBytes = 8 + 2 * kChestSlots, kOwRaidBytes = kRaidSites * 12 + 4, kOwClaimBytes = 4 * 5, kOwDialogueBytes = 4 * 8 + kOwTalkSites * 8 + 4, kOwRecordBytes = 16, kOwRegionVersion = 1, kOwV4MaxEdits = 16384, kOwRegionMaxEdits = kOwRegionTiles * kOwRegionTiles,
        kOwRefillHeadBytes = 8, kOwRefillEntryBytes = 12, kOwBedEntryBytes = 9, kOwBedBytes = 4 * kOwBedEntryBytes,
-       kOwWorldFileMax = 4 + kOwJobsBytes + kOwPlansBytes + kOwTownBytes + 5 + kHauntMax * kOwHauntBytes + kOwLightBytes + kMapBytes + 1 + 1 + kPipeMax * kPipeBytes + 5 + kYoshiMax * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + kOwRefillN * kOwRefillEntryBytes + 4 + kChestMax * kChestBytes + 2 + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + kOwMaskWords * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + 4 + kFolkMax * kOwFolkBytes + 4 + kStandingMax * kOwStandingBytes + 4 + 4 };  // Plus 8 bytes a region.
+       kOwWorldFileMax = 4 + kOwJobsBytes + kOwPlansBytes + kFlowSaveBytes + kOwTownBytes + 5 + kHauntMax * kOwHauntBytes + kOwLightBytes + kMapBytes + 1 + 1 + kPipeMax * kPipeBytes + 5 + kYoshiMax * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + kOwRefillN * kOwRefillEntryBytes + 4 + kChestMax * kChestBytes + 2 + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + kOwMaskWords * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + 4 + kFolkMax * kOwFolkBytes + 4 + kStandingMax * kOwStandingBytes + 4 + 4 };  // Plus 8 bytes a region.
 enum { kOwRegionFileMax = 5 + 1 + 8 + 4 + 4 + 4 + kOwRegionMaxEdits * 3 + 4 };
 
 // Writes world.dat; returns its size, or 0 if cap is too small.

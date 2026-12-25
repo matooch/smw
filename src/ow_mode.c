@@ -64,7 +64,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(ghost); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(well_menu); X(map);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -86,7 +86,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(ghost); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(well_menu); X(map);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -1112,6 +1112,7 @@ void OwBootStep(void) {
     if (g_ow.clock == 390 && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21 && OwFlushWindow())
       OwLoadWindow(g_ow.window_x0);
     OwWorkStep();
+    OwFlowFrame();
     if (!g_ow.arena) {
       OwTownStep();
       OwNpcStep(&g_ow.town, &g_ow.folks, &g_ow.towns, g_ow.seed, g_ow.window_x0, g_ow.window_y0,

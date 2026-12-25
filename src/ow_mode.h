@@ -5,6 +5,7 @@
 // into one fixed level, skipping title, file select, player select and the overworld
 // map. See src/ow_mode.c and docs/open-world/spikes/S1-boot-into-level.md.
 #include <stdint.h>
+#include "ow_flow.h"
 #include "ow_chest.h"
 #include "ow_nobuild.h"
 #include "ow_fort.h"
@@ -104,6 +105,7 @@ typedef struct OwState {
   OwTowns towns;  // Ticket 190: founded by players. g_ow.town is where everyone near is.
   OwJobs jobs;    // Ticket 191: what the people of players' towns work at,
   OwPlans plans;  // and the blueprints and sites.
+  OwFlow flow;  // Ticket 227: water on its way into what was opened.
   OwWellMenu well_menu[4];
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).

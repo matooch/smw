@@ -44,6 +44,7 @@ OwToolRect OwToolHitBox(int player);
 void OwMineCancel(int player);
 
 // Ticket 192. A door is a column of door tiles, and all of it moves.
+void OwFlowFrame(void);  // Ticket 227: the water moves on, once a frame.
 bool OwDoorToggle(int tx, int ty);  // False: no door there. One that someone stands in stays open.
 void OwDoorBreak(int tx, int ty);
 bool OwDoorUse(int player);  // The nearest door of the loaded player.

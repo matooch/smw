@@ -120,7 +120,9 @@ int main(void) {
 	OwTowns towns = a.towns;
 	a.jobs.tick = 8333, a.jobs.job[4] = (OwJob){.left = -3048, .from = -3048, .chest_x = -3020, .chest_y = 119, .at = -3020, .gen = 7, .home = 1, .who_home = 1, .job = kJobFarm, .stop = kStopSeeds, .linked = 1};
 	a.plans.slot[2][3] = *OwReadyPlan(2), a.plans.site[1] = (OwSite){-3040, 100, *OwReadyPlan(0)};
-	const size_t work_bytes = 4 + 5 + kOwJobBytes + 18 + (3 + 2 * 65) + (3 + 2 * 35 + 8);
+	a.flow.opening[3] = (OwFlowOpening){130, 1400, 2, 1, 0}, a.flow.count = 2;
+	a.flow.cell[0] = (OwFlowCell){-3040, 131, 3, 0}, a.flow.cell[1] = (OwFlowCell){5000, 132, 3, 0};
+	const size_t work_bytes = 4 + 5 + kOwJobBytes + 18 + (3 + 2 * 65) + (3 + 2 * 35 + 8) + (2 + 7 * kFlowOpenings + 2 * 7);
 	a.towns.site[0].news = kTownCame, a.towns.site[0].news_who = 5;  // News is not saved.
 	a.light_day[1] = 1, a.light_day[3] = 0x12345678;
 	// Whatever can be placed must come back: one refused tile loses the whole world.
@@ -146,7 +148,7 @@ int main(void) {
 		}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 43);
+	CHECK(buf[5] == 50);
 	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
@@ -170,6 +172,7 @@ int main(void) {
 	CHECK(!memcmp(&towns, &b.towns, sizeof(towns)));
 	CHECK(b.jobs.tick == 8333 && !memcmp(&a.jobs.job[4], &b.jobs.job[0], sizeof(OwJob)) && !b.jobs.job[1].job);
 	CHECK(!memcmp(&a.plans, &b.plans, sizeof(a.plans)));
+	CHECK(!memcmp(&a.flow, &b.flow, sizeof(a.flow)));
 	CHECK(!memcmp(&a.farm, &b.farm, sizeof(a.farm)));
 	CHECK(!memcmp(&a.raids, &b.raids, sizeof(a.raids)));
 	CHECK(!memcmp(&a.claims, &b.claims, sizeof(a.claims)));

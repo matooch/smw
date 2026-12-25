@@ -137,6 +137,41 @@ static bool BreakPipe(int i) {
   return true;
 }
 
+// Ticket 227: water into what was opened. Rows outside the world, protected ground and houses read as bedrock.
+static int FlowTile(int wx, int wy) {
+  if (wy < 0 || wy >= kOwWorldRows || OwIsNoBuild(wx, wy)) return kMatBedrock;
+  OwVillage v = wy > 200 ? OwOutpostAt(g_ow.seed, wx) : OwVillageAt(g_ow.seed, wx);
+  for (int i = 0; i < v.count; i++)
+    if (wx >= v.houses[i].left && wx <= v.houses[i].right && wy >= v.houses[i].top && wy <= v.floor) return kMatBedrock;
+  int x = wx - g_ow.window_x0, y = wy - g_ow.window_y0;
+  return (unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH ? OwTileAt(wx, y) : OwWorldTile(&g_ow.edits, g_ow.seed, wx, wy);
+}
+
+static bool FlowFill(int wx, int wy) {
+  int x = wx - g_ow.window_x0, y = wy - g_ow.window_y0;
+  if (FlowTile(wx, wy) != kMatAir) return false;
+  if ((unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH) return OwApplyTile(x, y, OwTileToMap16(kMatWater));
+  OwStoreSet(&g_ow.edits, wx, wy, OwGenTile(g_ow.seed, wx, wy) == kMatWater ? kOwNoEdit : kMatWater);
+  return true;
+}
+
+static const OwFlowWorld kFlowWorld = {FlowTile, FlowFill};
+
+static void FlowOpen(int wx, int wy) {
+  int count = g_ow.flow.count;
+  if (g_ow.arena) return;
+  OwFlowOpen(&g_ow.flow, &kFlowWorld, wx, wy);
+  if (g_ow.flow.count > count && getenv("SMW_OW_LOG")) {
+    const OwFlowCell *c = &g_ow.flow.cell[(g_ow.flow.head + count) % kFlowQueue];
+    printf("ow flow open at %d,%d level %d\n", wx, wy, g_ow.flow.opening[c->opening].level), fflush(stdout);
+  }
+}
+
+void OwFlowFrame(void) {
+  if (!OwPrimaryZone() || g_ow.arena) return;
+  for (int i = 0; i < 2; i++) OwFlowStep(&g_ow.flow, &kFlowWorld);
+}
+
 static bool BreakTile(int player, int x, int y) {
   int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
   int pipe = OwPipeAt(&g_ow.wells, wx, wy);
@@ -152,6 +187,7 @@ static bool BreakTile(int player, int x, int y) {
     OwChestMine(&g_ow.chests, player < 0 ? NULL : &g_ow.inv[player],
                 player < 0 ? NULL : &g_ow.coins[player], g_ow.seed, wx, wy);
   DetachTorches(player, x, y);
+  FlowOpen(wx, wy);
   return true;
 }
 
@@ -887,6 +923,8 @@ bool OwDoorToggle(int tx, int ty) {
   for (int y = top; y <= bottom && tile == kMatDoor; y++)
     if (BodyInTile(tx, y, -1)) return io_sound_ch3 = 42, true;
   for (int y = top; y <= bottom; y++) OwApplyTile(tx, y, OwTileToMap16(tile == kMatDoor ? kMatDoorShut : kMatDoor));
+  for (int y = top; y <= bottom && tile == kMatDoorShut; y++)  // Water behind it comes through, either way.
+    FlowOpen(g_ow.window_x0 + tx - 1, g_ow.window_y0 + y), FlowOpen(g_ow.window_x0 + tx + 1, g_ow.window_y0 + y);
   io_sound_ch3 = 15;
   if (OwMineLog()) printf("ow door f%u %s at %d,%d\n", g_ow.clock, tile == kMatDoor ? "shut" : "open", g_ow.window_x0 + tx, g_ow.window_y0 + bottom), fflush(stdout);
   return true;
