@@ -196,6 +196,7 @@ static void Siege(OwRaid *r) {
 }
 
 void OwFolkStep(void) {
+  OwQuestSweep(&g_ow.quests, &g_ow.folks);
   const OwTown *town = &g_ow.town;
   OwRaid *raid = town->count ? RaidOn() : NULL;
   bool observed = false;

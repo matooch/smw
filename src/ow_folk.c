@@ -47,7 +47,9 @@ OwFolk *OwFolkFind(const OwFolks *f, int32_t left, int home) {
   return NULL;
 }
 
-static int Sum(const OwFolk *a) { return a->points[0] + a->points[1] + a->points[2] + a->points[3]; }
+static int Sum(const OwFolk *a) {  // Trust that was earned by a quest outweighs any liking.
+  return a->points[0] + a->points[1] + a->points[2] + a->points[3] + 1000 * (a->tier[0] + a->tier[1] + a->tier[2] + a->tier[3]);
+}
 
 static bool Kept(const OwFolk *a) { return a->died || a->gen || a->grudge; }
 

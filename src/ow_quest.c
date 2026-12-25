@@ -44,6 +44,58 @@ int OwQuestText(OwQuest q, char *out, size_t size) {
   return snprintf(out, size, "%s %d %s", verb, q.n, Name(q));
 }
 
+OwQuest OwQuestOf(uint64_t seed, const OwQuestEntry *e) {
+  return OwQuestFor(seed, (uint32_t)(e->left * 8 + e->home), OwQuestRole(e), e->tier);
+}
+
+OwQuestEntry *OwQuestFind(OwQuestLog *log, int player, int32_t left, int home) {
+  for (int i = 0; i < kQuestSlots; i++) {
+    OwQuestEntry *e = &log->e[player][i];
+    if (e->used && e->left == left && e->home == home) return e;
+  }
+  return NULL;
+}
+
+bool OwQuestTake(OwQuestLog *log, int player, int32_t left, int home, int role, int tier, int gen) {
+  if (OwQuestFind(log, player, left, home)) return false;
+  for (int i = 0; i < kQuestSlots; i++) {
+    OwQuestEntry *e = &log->e[player][i];
+    if (e->used) continue;
+    *e = (OwQuestEntry){.left = left, .home = home, .tier = tier, .used = (role + 1) | (gen & 31) << 3};
+    return true;
+  }
+  return false;
+}
+
+void OwQuestDrop(OwQuestEntry *e) { *e = (OwQuestEntry){0}; }
+
+unsigned OwQuestDefeat(OwQuestLog *log, uint64_t seed, int player, int sprite) {
+  unsigned done = 0;
+  for (int i = 0; i < kQuestSlots; i++) {
+    OwQuestEntry *e = &log->e[player][i];
+    if (!e->used) continue;
+    OwQuest q = OwQuestOf(seed, e);
+    if (!OwQuestCounts(q, sprite) || e->count >= q.n) continue;
+    if (++e->count == q.n) done |= 1u << i;
+  }
+  return done;
+}
+
+void OwQuestSweep(OwQuestLog *log, const OwFolks *f) {
+  for (int p = 0; p < 4; p++)
+    for (int i = 0; i < kQuestSlots; i++) {
+      OwQuestEntry *e = &log->e[p][i];
+      if (!e->used) continue;
+      const OwFolk *a = OwFolkFind(f, e->left, e->home);
+      if (!a || a->died || (a->gen & 31) != e->used >> 3) OwQuestDrop(e);
+    }
+}
+
+int OwTrust(int rules, const OwFolk *f, int player, bool founder) {
+  int tier = f ? f->tier[player] : 0;
+  return !tier && (!rules || founder) ? 1 : tier;
+}
+
 int OwQuestShort(OwQuest q, int have, char *out, size_t size) {
   return snprintf(out, size, "%s %d/%d", Name(q), have > q.n ? q.n : have < 0 ? 0 : have, q.n);
 }

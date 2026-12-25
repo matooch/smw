@@ -25,6 +25,7 @@
 #include "ow_well.h"
 #include "ow_town.h"
 #include "ow_jobs.h"
+#include "ow_quest.h"
 #include "ow_map.h"
 #include "ow_story.h"
 #include "ow_boss.h"
@@ -105,6 +106,7 @@ typedef struct OwState {
   OwJobs jobs;    // Ticket 191: what the people of players' towns work at,
   OwPlans plans;  // and the blueprints and sites.
   uint8_t rules;  // Ticket 229: what the world was made with, see OwWorldSetRules.
+  OwQuestLog quests;  // Ticket 231.
   OwWellMenu well_menu[4];
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).

@@ -26,6 +26,39 @@ int main(void) {
 	char text[32];
 	OwQuestShort(g, 4, text, sizeof(text));
 	CHECK(!strcmp(text, "GOOMBAS 4/10"));
+	{  // Ticket 231: the log.
+		static OwQuestLog log;
+		static OwFolks folks;
+		CHECK(OwQuestTake(&log, 1, -300, 2, kNpcTrader, 1, 0) && !OwQuestTake(&log, 1, -300, 2, kNpcTrader, 1, 0));
+		CHECK(OwQuestTake(&log, 0, -300, 2, kNpcTrader, 1, 0) && !OwQuestFind(&log, 2, -300, 2));
+		for (int i = 0; i < 3; i++) CHECK(OwQuestTake(&log, 1, 500, i, kNpcSmith, 2, 33));
+		CHECK(!OwQuestTake(&log, 1, 500, 4, kNpcSmith, 2, 0));
+		OwQuestDrop(OwQuestFind(&log, 1, 500, 1));
+		CHECK(!OwQuestFind(&log, 1, 500, 1) && OwQuestTake(&log, 1, 500, 4, kNpcSmith, 2, 0));
+		// Every defeat quest there is counts up to what is wanted, and says so once.
+		int defeats = 0;
+		for (int32_t left = 0; left < 4000; left += 100) {
+			memset(&log, 0, sizeof(log));
+			OwQuestTake(&log, 3, left, 0, kNpcTrader, 1, 0);
+			OwQuest q = OwQuestOf(1234, &log.e[3][0]);
+			if (q.kind != kQuestDefeat) continue;
+			defeats++;
+			for (int i = 1; i <= q.n; i++) CHECK(OwQuestDefeat(&log, 1234, 3, q.what) == (i == q.n ? 1u : 0u));
+			CHECK(!OwQuestDefeat(&log, 1234, 3, q.what) && log.e[3][0].count == q.n && !OwQuestDefeat(&log, 1234, 2, q.what));
+		}
+		CHECK(defeats > 0);
+		// Gone, dead and replaced villagers take their quests with them.
+		memset(&log, 0, sizeof(log));
+		for (int h = 0; h < 4; h++) OwQuestTake(&log, 0, 7, h, kNpcGuide, 1, 0);
+		OwFolkGet(&folks, 7, 0);
+		OwFolkGet(&folks, 7, 1)->died = 5;
+		OwFolkGet(&folks, 7, 2)->gen = 1;
+		OwQuestSweep(&log, &folks);
+		CHECK(OwQuestFind(&log, 0, 7, 0) && !OwQuestFind(&log, 0, 7, 1) && !OwQuestFind(&log, 0, 7, 2) && !OwQuestFind(&log, 0, 7, 3));
+		OwFolk a = {.tier = {0, 3}};
+		CHECK(OwTrust(1, NULL, 0, false) == 0 && OwTrust(0, NULL, 0, false) == 1 && OwTrust(1, &a, 0, true) == 1);
+		CHECK(OwTrust(0, &a, 1, false) == 3 && OwTrust(1, &a, 1, true) == 3);
+	}
 	if (g_fail) { printf("%d failed\n", g_fail); return 1; }
 	puts("ok");
 	return 0;

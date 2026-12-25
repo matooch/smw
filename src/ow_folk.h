@@ -53,6 +53,7 @@ typedef struct OwFolk {
   uint32_t stepped;
   uint8_t foe, moved;
   uint8_t away, pad;            // away: how many of gen moved to a town instead of dying. Saved, up to 15.
+  uint8_t tier[4];              // Per global player: how far their trust goes, 0-4 (ticket 231). Saved.
 } OwFolk;
 
 typedef struct OwStanding {     // How a village sees each player.
