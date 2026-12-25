@@ -18,6 +18,24 @@ int main(void) {
           CHECK(b.y + b.h <= a.y || b.x + b.w <= a.x);
         }
         if (n == 1) continue;
+        int left = a.x / 2 - (w - 256) / 2, top = a.y / 2;
+        for (int dy = -1; dy <= a.h / 2; dy++) {
+          for (int dx = -1; dx <= a.w / 2; dx++) {
+            int x = left + dx, y = top + dy;
+            bool inside = dx >= 0 && dx < a.w / 2 && dy >= 0 && dy < a.h / 2;
+            CHECK(OwPanePointer(a, w, &x, &y) == inside);
+            if (!inside) continue;
+            CHECK(x == 2 * dx - (a.w - 256) / 2 && y == 2 * dy);
+            OwPane crop = OwPaneCrop(a, 600, 112, 220, 84);
+            crop.x -= 172;
+            int sx, sy;
+            OwPaneToScreen(crop, a.w, x, y, &sx, &sy);
+            CHECK(sx == crop.x + (4 * dx + 1) * crop.w / (2 * a.w));
+            CHECK(sy == crop.y + (4 * dy + 1) * crop.h / (2 * a.h));
+            CHECK(OwPaneEdge(sx, crop.x, crop.w, a.w) <= 2 * dx);
+            CHECK(OwPaneEdge(sy, crop.y, crop.h, a.h) <= 2 * dy);
+          }
+        }
         for (int d = -400; d <= 400; d += 20) {
           OwPane c = OwPaneCrop(a, 600, 16, 300 + d, 112 + d);
           CHECK(c.x >= 0 && c.x + c.w <= 600 && c.y >= -16 && c.y + c.h <= 240);

@@ -45,8 +45,26 @@
 
 enum { kCell = 16 };
 static void Banner(const Canvas *c, int y, const char *text, uint32_t color);
+// Only P1 publishes pointer targets, even if a different zone draws last.
+static OwPane pane_crop, mouse_crop;
+static int g_hud_width = 256;
+
+static void HudPosition(int width, int sx, int sy, int *x, int *y) {
+  if (!pane_crop.w) {
+    OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx, sy, x, y);
+    return;
+  }
+  *x = OwPaneEdge(sx, pane_crop.x, pane_crop.w, width) - (width - 256) / 2;
+  *y = OwPaneEdge(sy, pane_crop.y, pane_crop.h, 224);
+}
+
+void OwHudToScreen(int x, int y, int *sx, int *sy) {
+  if (mouse_crop.w) OwPaneToScreen(mouse_crop, g_hud_width, x, y, sx, sy);
+  else OwCanvasToScreen(g_hud_width, SmwLocalCoopZoomQ8(), x, y, sx, sy);
+}
+
 static Canvas WorldCanvas(uint8_t *pixels, int pitch, int width, int scale) {
-  return (Canvas){pixels, pitch, scale, (width - 256) / 2, width, SmwLocalCoopZoomQ8()};
+  return (Canvas){pixels, pitch, scale, (width - 256) / 2, width, pane_crop.w ? 0 : SmwLocalCoopZoomQ8(), pane_crop};
 }
 
 static void Text(const Canvas *c, int x, int y, const char *text, uint32_t color) {
@@ -339,12 +357,20 @@ static void Hearts(const Canvas *c, int x, int y, int hp, int count) {
   }
 }
 
-void OwPaneHearts(uint8_t *pixels, int pitch, int slot) {
-  Canvas c = {pixels, pitch, 1, 0};
-  char id[] = {'P', '1' + OwZonePlayer(slot), 0};
-  Plate(&c, 4, 4, 114, 14, false);
-  Text(&c, 8, 8, id, Mint);
-  Hearts(&c, 25, 8, g_ow.hp[slot].hp, kOwMaxHp / 2);
+void OwPaneDraw(uint8_t *pixels, int pitch, int slot, int width, OwPane crop) {
+  int player = OwZonePlayer(slot);
+  pane_crop = crop;
+  OwHudDraw(pixels, pitch, width, 1, slot, 1, player);
+  OwInvUiDraw(pixels, pitch, width, 1, slot);
+  OwMapDraw(pixels, pitch, width, 1, player, g_simultaneous_players);
+  if (OwInputWaiting(player)) {
+    Canvas c = {pixels, pitch, 1, (width - 256) / 2};
+    char text[40];
+    snprintf(text, sizeof(text), "P%d WAITING FOR CONTROLLER", player + 1);
+    Plate(&c, 48, 101, 160, 22, false);
+    Text(&c, 56, 109, text, Gold);
+  }
+  pane_crop = (OwPane){0};
 }
 
 static void DayIcon(const Canvas *c, int x, int y) {
@@ -946,7 +972,7 @@ static void DrawWells(const Canvas *c) {
   };
   if (!OwWorldOn()) return;
   int camera = (int16)mirror_current_layer1_xpos;
-  int center = g_ow.window_x0 + ((camera + 128) >> 4);
+  int center = g_ow.window_x0 + ((camera + (c->crop.w ? c->crop.x + c->crop.w / 2 : 128)) >> 4);
   int radius = c->width / 32 + 2 + c->zoom_q8 / 4096;
   for (int col = center - radius; col <= center + radius; col++) {
     if (!OwWellHere(col)) continue;
@@ -981,8 +1007,11 @@ static void DrawWells(const Canvas *c) {
   }
 }
 
-static int g_hud_width = 256;
-int OwHudWidth(void) { return g_hud_width; }
+// Recorded exploration extents use the logical picture width regardless
+// of how many pixels the renderer gives P1's HUD.
+int OwHudWidth(void) {
+  return mouse_crop.w && g_simultaneous_players < 4 ? g_hud_width / 2 : g_hud_width;
+}
 int OwHudCell(int x, int y) { return OwPackHit(kit_hits, x, y); }
 
 static void Centered(const Canvas *c, int middle, int y, const char *text, uint32_t color) {
@@ -1258,6 +1287,9 @@ void OwHudLoss(int player, uint32_t coins, const OwInv *before, const OwInv *aft
 
 // Another world starts: what these pictures remember of the last one would show as news.
 void OwHudReset(void) {
+  mouse_crop = (OwPane){0};
+  g_hud_width = 256;
+  menu_badge = (OwHudRect){0};
   memset(light_seen, 0, sizeof(light_seen));
   memset(notices, 0, sizeof(notices));
   memset(crafts, 0, sizeof(crafts));
@@ -1305,12 +1337,12 @@ static void DrawSatchels(const Canvas *world, const Canvas *hud, int first, int 
     int dy = (b->y - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
     if (dx < -4096 || dx > 4096 || abs(dy) > 4096) continue;
     int x, y;
-    OwScreenToCanvas(world->width, world->zoom_q8, dx, dy, &x, &y);
+    HudPosition(world->width, dx, dy, &x, &y);
     if (x >= left && x <= right && y >= 0 && y <= 208) {
       SatchelIcon(world, dx, dy, b->death);
     } else if (b->death) {
       for (int j = first; j < first + count && j < 4; j++)
-        if (b->owner == OwZonePlayer(j) && (!g_ow_zones || b->owner == OwZoneLocalPlayer()))
+        if (b->owner == OwZonePlayer(j) && (pane_crop.w || !g_ow_zones || b->owner == OwZoneLocalPlayer()))
           SatchelIcon(hud, IntMax(left, IntMin(right, x)), IntMax(0, IntMin(208, y)), true);
     }
   }
@@ -1550,7 +1582,7 @@ int OwHudClick(int x, int y) {
 static void Belt(const Canvas *c, int slot, int n, int seat) {
   const OwInv *v = &g_ow.inv[slot];
   int player = OwZonePlayer(slot);
-  OwBelt b = OwBeltLayout(g_hud_width, n, seat, v->selected);
+  OwBelt b = OwBeltLayout(256 + 2 * c->offset, n, seat, v->selected);
   int span = (b.size + 1) * kOwHotbar - 1;
   bool top = n > 2 && seat < 2;
   if (g_ow.arena && n > 2 && !top) b.y += 3;  // The rooms' floors are low.
@@ -1579,7 +1611,7 @@ static void Belt(const Canvas *c, int slot, int n, int seat) {
   OwHudRect bounds = {b.x, b.y - 2, span, b.size + 2};
   bool visible = Claim(bounds);
   if (visible) {
-    if (!seat) mouse_belt = b;
+    if (player == mouse_player) mouse_belt = b;
     for (int i = 0; i < kOwHotbar; i++) {
       OwHudRect r = OwBeltCell(b, i);
       Plate(c, r.x, r.y, r.w, r.h, i == b.selected);
@@ -1603,7 +1635,7 @@ static void Belt(const Canvas *c, int slot, int n, int seat) {
         int bw = Measure(labels[i]) + 10;
         int bx = i ? 254 + c->offset - bw : 2 - c->offset;
         int by = bw + 3 > b.x + c->offset ? b.y - 17 : b.y + 4;
-        if (Label(c, bx, by, labels[i], Mint))
+        if (Label(c, bx, by, labels[i], Mint) && player == mouse_player)
           buttons[i] = (OwHudRect){bx, by, bw, 13};
       }
     }
@@ -1646,7 +1678,7 @@ static void ClockPlate(const Canvas *c, int n) {
   for (int y = 3; y < 85; y += 15) {
     if (!Claim((OwHudRect){x, y, w, 14})) continue;
     Plate(c, x, y, w, 14, false);
-    buttons[2] = (OwHudRect){x, y, w, 14};
+    if (!pane_crop.w || hud_local == mouse_player) buttons[2] = (OwHudRect){x, y, w, 14};
     DayIcon(c, x + 4, y + 3);
     Text(c, x + 15, y + 3, text, Gold);
     break;
@@ -1667,8 +1699,8 @@ static void UseBadge(const Canvas *c, int width, int slot) {
   int sx = (t.x - g_ow.window_x0) * 16 - (int16)mirror_current_layer1_xpos;
   int sy = (t.y - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
   int x, y, right, bottom;
-  OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx, sy, &x, &y);
-  OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx + 16 * t.w, sy + 16 * t.h, &right, &bottom);
+  HudPosition(width, sx, sy, &x, &y);
+  HudPosition(width, sx + 16 * t.w, sy + 16 * t.h, &right, &bottom);
   uint32_t color = t.locked ? Fog : Milk;
   for (int i = 0; i < 2; i++) {
     int xx = i ? right : x - 1, yy = i ? bottom : y - 1;
@@ -1717,24 +1749,28 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   DrawFood(&world);
   if (count > 4)
     count = 4;
-  g_hud_width = width;
-  menu_badge = (OwHudRect){0};
   used = fixed = 0;
-  mouse_belt = (OwBelt){0};
-  memset(buttons, 0, sizeof(buttons));
-  memset(kit_hits, 0, sizeof(kit_hits));
   hud_local = local;
-  mouse_player = local >= 0 ? local : g_ow_zones ? OwZoneLocalPlayer() : 0;
-  bool reading = g_ow.map.cursor[mouse_player].open;
+  int viewer = local >= 0 ? local : g_ow_zones ? OwZoneLocalPlayer() : 0;
+  mouse_player = pane_crop.w ? 0 : viewer;
+  if (viewer == mouse_player) {
+    g_hud_width = width;
+    mouse_crop = pane_crop;
+    menu_badge = (OwHudRect){0};
+    mouse_belt = (OwBelt){0};
+    memset(buttons, 0, sizeof(buttons));
+    memset(kit_hits, 0, sizeof(kit_hits));
+  }
+  bool reading = g_ow.map.cursor[viewer].open;
   for (int i = first; i < first + count; i++)
-    if (OwZonePlayer(i) == mouse_player && g_ow.inv[i].open) reading = true;
+    if (OwZonePlayer(i) == viewer && g_ow.inv[i].open) reading = true;
   compact = local < 0 && g_simultaneous_coop && g_simultaneous_players > 1;
   // Online has one local seat even when sharing a zone. Couch players keep
   // their global corners when another player leaves the visible zone.
   int locals = local < 0 && g_simultaneous_coop ? g_simultaneous_players : 1;
   for (int p = first; p < first + count && p < 4; p++) {
     int x, y;
-    OwScreenToCanvas(width, world.zoom_q8,
+    HudPosition(width,
         (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos,
         (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), &x, &y);
     occupied[used++] = (OwHudRect){x - 24, y - 32, 48, 64};
@@ -1747,7 +1783,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     if (local >= 0 && player != local) continue;
     bool panel = g_ow.chests.menu[player].index || g_ow.well_menu[player].open ||
                  g_ow.dialogue.player[player].line || g_ow.acts[p].bed_question;
-    if (panel && player == mouse_player) reading = true;
+    if (panel && player == viewer) reading = true;
     if (!panel && !g_ow.inv[p].open && !g_ow.map.cursor[player].open) {
       Belt(&c, p, locals, local < 0 ? player : 0);
       if (!g_ow.arena && !g_ow.sleeping[player] && !g_ow.inv[p].quiet && !*SmwPlayerCtxByte(p, &player_current_state))
@@ -1758,7 +1794,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   if (!g_ow.arena && (!reading || compact)) ClockPlate(&c, locals);
   DrawPlans(NULL, &c, first, count, local);
   for (int i = first; i < first + count && i < 4; i++)
-    if (!g_ow_zones || OwZonePlayer(i) == OwZoneLocalPlayer()) {
+    if (pane_crop.w || !g_ow_zones || OwZonePlayer(i) == OwZoneLocalPlayer()) {
       BossHud(&c, OwBossShown(OwZonePlayer(i)));
       FortHud(&c, OwZonePlayer(i));
       uint32_t color;
@@ -1796,7 +1832,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     if (local >= 0 && player != local) continue;
     PeoplePanel(&c, i, player, OwPackBounds(width, player, compact));
   }
-  EndingPictures(&c, mouse_player);
+  EndingPictures(&c, viewer);
   const char *cam = OwCamText();
   if (cam) {  // SMW_OW_CAMTUNE: the live camera values, with lines showing the up/down thresholds.
     Fill(&c, 0, g_ow_cam.up, 6, 1, 0xff40ff40), Fill(&c, 0, g_ow_cam.down, 6, 1, 0xffff4040);
@@ -1848,7 +1884,7 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
       if (ouch) strcpy(tag, "THAT HURT! STOP IT!");
       int tw = Measure(tag) + 10;
       int bx, by;
-      OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), nx - (int16)mirror_current_layer1_xpos + 8,
+      HudPosition(width, nx - (int16)mirror_current_layer1_xpos + 8,
                        ny - 32 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), &bx, &by);
       if (a->emote) Emote(&c, bx - 3, by - (near ? 22 : 10), a->emote);
       if (a->hp < a->hp_max && (near || !a->emote)) {
@@ -1940,7 +1976,7 @@ static void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   for (int i = first; i < first + count && i < 4; i++) {
     int player = OwZonePlayer(i);
-    if (g_ow_zones && player != OwZoneLocalPlayer()) continue;
+    if (!pane_crop.w && g_ow_zones && player != OwZoneLocalPlayer()) continue;
     // The player's world tile column and row, as OwInvUiDraw reads them.
     int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(i, &player_xpos) + 8) / 16;
     int ty = g_ow.window_y0 + (*(uint16 *)SmwPlayerCtxByte(i, &player_ypos) + 16) / 16;
@@ -2222,8 +2258,8 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
     int sy = (ty + i / 3 - 1) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
     // The world is drawn zoomed; this is not.
     int x0, y0, x1, y1;
-    OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx, sy, &x0, &y0);
-    OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx + 16, sy + 16, &x1, &y1);
+    HudPosition(width, sx, sy, &x0, &y0);
+    HudPosition(width, sx + 16, sy + 16, &x1, &y1);
     if (i == 4) middle = (x0 + x1) / 2;
     bottom = IntMax(bottom, y1);
     occupied[used++] = (OwHudRect){x0, y0, x1 - x0, y1 - y0};

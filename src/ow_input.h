@@ -9,9 +9,19 @@
 #include <SDL.h>
 #include "ow_pad.h"
 
+// A local session keeps its assignments across disconnects.
+enum { kOwKeyboard = -1, kOwMissingPad = -2, kOwWaitingPad = -3 };
+bool OwInputDevices(int players, int pads[4]);
+void OwInputStart(int players);
+void OwInputDisconnect(int pad);
+void OwInputConnect(int pad);
+bool OwInputWaiting(int player);
+void OwInputObserve(int slot);
+void OwInputMouseLeave(void);
+
 // Events. Each returns true if the open world uses that key.
 bool OwInputKey(SDL_Keycode key, int mod, bool pressed);
-void OwInputMouse(const SDL_Event *event, int x, int y);  // x, y: the pointer in the 256x224 picture; widescreen goes past it.
+void OwInputMouse(const SDL_Event *event, int x, int y);  // x, y: centred HUD coordinates in P1's picture.
 void OwInputPadButton(int pad, int button, bool pressed);  // kGamepadBtn_*, the triggers included.
 void OwInputPadAxis(int pad, int axis, int value, int dpad);  // dpad: the left stick as SNES directions.
 void OwInputClear(void);

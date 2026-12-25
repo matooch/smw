@@ -2,6 +2,7 @@
 #include "start_screen.h"
 #include "config.h"
 #include "ow_worlds.h"
+#include "ow_input.h"
 #include "ui_canvas.h"
 #include <inttypes.h>
 #include <stdio.h>
@@ -27,6 +28,7 @@ static void Page(enum Page next) {
 
 void StartShow(const char *message) {
   g_start.visible = true;
+  g_start.players = 1;
   g_start.joining = false;
   free(worlds);
   count = OwListWorlds(&worlds);
@@ -39,16 +41,24 @@ static int Rows(void) {
   switch (page) {
   case Home: return count ? 6 : 5;
   case Worlds: return count;
-  case New: case Actions: return 4;
+  case New: case Actions: return 5;
   case Rename: case Delete: return 2;
   case Join: return 3;
   }
   return 0;
 }
 
+static bool PlayerRow(int i) {
+  return (page == New && i == 3) || (page == Actions && i == 1);
+}
+
 static void Label(char *buf, int i, const GameMenu *menu) {
   static const char *const home[] = {"CONTINUE", "WORLDS", "NEW WORLD", "JOIN A FRIEND", "SETTINGS", "QUIT"};
-  static const char *const actions[] = {"PLAY", "HOST ONLINE", "RENAME", "DELETE"};
+  static const char *const actions[] = {"PLAY", "", "HOST ONLINE", "RENAME", "DELETE"};
+  if (PlayerRow(i)) {
+    snprintf(buf, 64, "PLAYERS    < %d >", g_start.players);
+    return;
+  }
   switch (page) {
   case Home: strcpy(buf, home[i + !count]); break;
   case Worlds: strcpy(buf, worlds[i].name); break;
@@ -104,7 +114,7 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
     }
     for (int i = first; i < Rows() && i < first + 6; i++) {
       Label(buf, i, menu);
-      bool danger = (page == Delete && i) || (page == Actions && i == 3);
+      bool danger = (page == Delete && i) || (page == Actions && i == 4);
       if ((page == Worlds || (page == Home && count && !i)) && worlds[i].problem) {
         strcat(buf, "  X");
         danger = true;
@@ -113,18 +123,32 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
     }
     const char *reason = notice;
     buf[0] = 0;
-    if (page == Worlds || (page == Home && count && !row)) {
+    if (page == New || page == Actions) {
+      int pads[4];
+      bool ready = OwInputDevices(g_start.players, pads);
+      for (int p = 0; p < g_start.players; p++) {
+        static const char *const family[] = {"XBOX", "SWITCH", "PS5", "PS4"};
+        int pad_id = pads[p];
+        if (pad_id >= 0)
+          snprintf(buf, sizeof(buf), "P%d PAD %d %s", p + 1, pad_id + 1, family[GamepadFamily(pad_id)]);
+        else snprintf(buf, sizeof(buf), "P%d %s", p + 1, pad_id == kOwKeyboard ? "MOUSE / KEYS" : "NO PAD");
+        UiText(&c, 20 + 110 * (p % 2), 142 + 12 * (p / 2), buf, 18, 1, pad_id == kOwMissingPad ? Rose : Milk);
+      }
+      if (!ready && !reason) reason = "CONNECT MORE CONTROLLERS TO PLAY";
+      if (page == Actions) strcpy(buf, worlds[selected].name);
+      else strcpy(buf, "LEAVE SEED EMPTY FOR RANDOM");
+    } else if (page == Worlds || (page == Home && count && !row)) {
       OwWorldInfo *w = worlds + row;
       if (page == Home) UiText(&c, 20, 158, w->name, 26, 1, Milk);
       if (w->problem) {
         if (!reason) reason = w->problem;
       } else snprintf(buf, sizeof(buf), "DAY %u   %s   KEYS %u/7", w->day, modes[w->difficulty], w->keys);
-    } else if (page == Actions || page == Delete) {
+    } else if (page == Delete) {
       UiText(&c, 20, 158, worlds[selected].name, 26, 1, Milk);
       snprintf(buf, sizeof(buf), "SEED %" PRIu64, worlds[selected].seed);
     } else if (page == Join) {
       snprintf(buf, sizeof(buf), "%.35s", found ? found : "TYPE ADDRESS OR USE AUTO");
-    } else if (page == New) strcpy(buf, "LEAVE SEED EMPTY FOR RANDOM");
+    }
     UiText(&c, 20, 172, reason ? reason : buf, 36, 1, reason ? Rose : Mint);
   }
   int family = GamepadFamily(IntMax(pad, 0));
@@ -163,10 +187,18 @@ static StartAction Launch(StartAction action) {
 }
 
 static StartAction Choose(GameMenu *m) {
+  int pads[4];
+  // The device line already explains what is missing. Check before creating a save.
+  if (((page == New && row == 4) || (page == Actions && !row)) && !OwInputDevices(g_start.players, pads))
+    return StartNone;
   switch (page) {
   case Home:
     switch (row + !count) {
-    case 0: selected = 0; return Launch(StartPlay);
+    case 0:
+      selected = 0;
+      if (worlds[0].problem) notice = worlds[0].problem;
+      else Page(Actions);
+      break;
     case 1:
       if (!count) notice = "NO WORLDS YET";
       else Page(Worlds);
@@ -190,9 +222,9 @@ static StartAction Choose(GameMenu *m) {
     }
     break;
   case Actions:
-    if (row < 2) return Launch(row ? StartHost : StartPlay);
+    if (!row || row == 2) return Launch(row ? StartHost : StartPlay);
     if (worlds[selected].legacy) notice = "PLAY ONCE TO UPGRADE FIRST";
-    else if (row == 2) strcpy(name, worlds[selected].name), Page(Rename);
+    else if (row == 3) strcpy(name, worlds[selected].name), Page(Rename);
     else Page(Delete);
     break;
   case Delete:
@@ -318,6 +350,9 @@ StartAction StartEvent(const SDL_Event *e, int x, int y, GameMenu *m) {
     notice = NULL;
   } else if (dy || k == SDLK_w || k == SDLK_s) {
     row = (row + Rows() + (dy ? dy : k == SDLK_s ? 1 : -1)) % Rows();
+    notice = NULL;
+  } else if (PlayerRow(row) && (dx || ok || k == SDLK_SPACE)) {
+    g_start.players = (g_start.players + 3 + (dx ? dx : 1)) % 4 + 1;
     notice = NULL;
   } else if (dx && page == New && row == 2) {
     g_start.difficulty = (g_start.difficulty + 3 + dx) % 3;

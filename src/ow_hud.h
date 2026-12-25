@@ -4,13 +4,15 @@
 // Open-world hotbar HUD (ticket 016). Display only: reads g_ow, draws into the frame like the GameMenuDraw* overlays,
 // never writes game state. Draws the hotbars of players first .. first+count-1 (at most 4) in their own corners.
 #include <stdint.h>
+#include "ow_panes.h"
 
 struct OwInv;
 void OwHudCraft(int player, int recipe);
 void OwHudLoss(int player, uint32_t coins, const struct OwInv *before, const struct OwInv *after);
 void OwHudReset(void);
 void OwMapDraw(uint8_t *pixels, int pitch, int width, int scale, int local, int players);
-void OwPaneHearts(uint8_t *pixels, int pitch, int slot);
+void OwPaneDraw(uint8_t *pixels, int pitch, int slot, int width, OwPane crop);
+void OwHudToScreen(int x, int y, int *sx, int *sy);
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count, int local);
 
 // Ticket 145, for the mouse, as the last frame was drawn: the picture's width, and the row or slot of the local player's
