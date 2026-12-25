@@ -1,5 +1,6 @@
 #include "ow_quest.h"
 #include <stdio.h>
+#include "ow_craft.h"
 #include "ow_npc.h"
 #include "ow_rng.h"
 #include "ow_spawn.h"
@@ -87,8 +88,20 @@ void OwQuestSweep(OwQuestLog *log, const OwFolks *f) {
       OwQuestEntry *e = &log->e[p][i];
       if (!e->used) continue;
       const OwFolk *a = OwFolkFind(f, e->left, e->home);
-      if (!a || a->died || (a->gen & 31) != e->used >> 3) OwQuestDrop(e);
+      // Without a record nothing has happened to them: one who died or moved keeps theirs.
+      if (a && a->died) OwQuestDrop(e);
+      else if ((a ? a->gen & 31 : 0) != e->used >> 3) OwQuestDrop(e);
     }
+}
+
+int OwQuestHave(OwQuest q, const OwStory *story, const OwInv *bag, const OwQuestEntry *e, int player) {
+  if (q.kind == kQuestDefeat) return e->count;
+  if (q.kind == kQuestKeys) return __builtin_popcount(story->keys[player]);
+  if (q.kind == kQuestBring) return OwInvCount(bag, q.what);
+  int houses = 0;  // Cleared for everyone, or its prize taken by this player.
+  for (int i = 0; i < kOwHouses; i++)
+    houses += (story->minis & kOwMiniBigBoo << i) || (story->rewards[player] & OwStoryReward(kOwHouse + i));
+  return houses;
 }
 
 int OwTrust(int rules, const OwFolk *f, int player, bool founder) {

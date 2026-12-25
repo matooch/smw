@@ -45,6 +45,7 @@
 
 enum { kCell = 16 };
 static void Banner(const Canvas *c, int y, const char *text, uint32_t color);
+static void QuestNews(const Canvas *c, int player, bool ready);
 // Only P1 publishes pointer targets, even if a different zone draws last.
 static OwPane pane_crop, mouse_crop;
 static int g_hud_width = 256;
@@ -1223,6 +1224,7 @@ static void FortHud(const Canvas *c, int player) {
   if (s->bowser_beaten && !seen[player].free && seen[player].fort >= 0 && !g_ow.arena) seen[player].news = 480;
   seen[player].free = s->bowser_beaten;
   if (seen[player].news && seen[player].news--) Banner(c, 58, "The Underhearth burns free!\nCome to the first village.", Gold);
+  QuestNews(c, player, seen[player].fort >= 0);
   HomeHud(c, player);
   // The gate speaks for itself. Nobody has to press anything for it.
   const OwFortPart *door = m->fort == kFortCastle + 1 && m->room ? OwFortGateOf(kFortCastle, m->room) : NULL;
@@ -1256,6 +1258,31 @@ static void FortHud(const Canvas *c, int player) {
   }
   if (fort != seen[player].fort) seen[player].fort = fort, seen[player].frames = fort ? 180 : 0;
   if (seen[player].frames && seen[player].frames--) Banner(c, 8, OwFortName(OwFortDefAt(fort - 1)->number), 0xffffffff);
+}
+
+static const char *QuestName(const OwQuestEntry *e) {
+  const OwFolk *a = OwFolkFind(&g_ow.folks, e->left, e->home);
+  OwPersona who;
+  return kNpcNames[OwWhoLives(&g_ow.towns, g_ow.seed, e->left, e->home, 5, a ? a->gen : 0, &who) % 32];
+}
+
+// Ticket 232: "10 GOOMBAS DONE", once, when the last one falls. Drawing only.
+static void QuestNews(const Canvas *c, int player, bool ready) {
+  static struct { unsigned done; int frames; char text[48]; } seen[4];
+  unsigned done = 0;
+  for (int i = 0; i < kQuestSlots; i++) {
+    const OwQuestEntry *e = &g_ow.quests.e[player][i];
+    OwQuest q = e->used ? OwQuestOf(g_ow.seed, e) : (OwQuest){0};
+    if (!e->used || q.kind != kQuestDefeat || e->count < q.n) continue;
+    done |= 1u << i;
+    if (!ready || seen[player].done >> i & 1) continue;
+    char what[32];
+    OwQuestText(q, what, sizeof(what));
+    snprintf(seen[player].text, sizeof(seen[player].text), "%s DONE\n%s", strchr(what, ' ') + 1, QuestName(e));
+    seen[player].frames = 240;
+  }
+  seen[player].done = done;
+  if (seen[player].frames && seen[player].frames--) Banner(c, 46, seen[player].text, Gold);
 }
 
 // Display only. The contents are a copy at death, independent of later pickups.

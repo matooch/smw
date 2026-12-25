@@ -69,6 +69,25 @@ int OwFolkLevel(int player, const OwNpc *a) {
   return OwLevelOf(OwFolkPoints(&g_ow.folks, g_ow.town.left, a->home, player));
 }
 
+int OwFolkTrust(int player, const OwNpc *a) {
+  return OwTrust(g_ow.rules, OwFolkFind(&g_ow.folks, g_ow.town.left, a->home), player, Own() && Own()->founder == (uint32_t)player);
+}
+
+OwQuestEntry *OwFolkAsk(int player, const OwNpc *a) {
+  int left = g_ow.town.left, tier = OwFolkTrust(player, a) + 1;
+  OwQuestEntry *e = OwQuestFind(&g_ow.quests, player, left, a->home);
+  if (e || tier > 4 || a->id == kOwCaveTrader) return e;
+  OwFolk *f = OwFolkGet(&g_ow.folks, left, a->home);
+  if (!f || !OwQuestTake(&g_ow.quests, player, left, a->home, a->role, tier, f->gen)) return NULL;
+  e = OwQuestFind(&g_ow.quests, player, left, a->home);
+  if (Log()) {
+    char text[32];
+    OwQuestText(OwQuestOf(g_ow.seed, e), text, sizeof(text));
+    printf("ow quest f%u p%d takes home %d of %d tier %d: %s\n", g_ow.clock, player, a->home, left, tier, text), fflush(stdout);
+  }
+  return e;
+}
+
 static bool Damage(const OwNpc *a, int damage, int player) {
   if (!damage || (player >= 0 && g_ow.folks.spare)) return false;
   OwFolk *f = OwFolkGet(&g_ow.folks, g_ow.town.left, a->home);

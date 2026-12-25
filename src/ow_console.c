@@ -12,6 +12,7 @@
 #include "ow_spawn.h"
 #include "ow_village.h"
 #include "ow_yoshi.h"
+#include "ow_folk_game.h"
 #include "ow_zones.h"
 #include "ui_canvas.h"
 #include "smw_rtl.h"
@@ -340,6 +341,15 @@ static void Haunt(void) {
       : "NO FREE HOUSE HERE: GO TO A VILLAGE OR A TOWN");
 }
 
+// Ticket 232 (debug): take the wish of the villager in home n here, as a talk would.
+static void Quest(const char *rest) {
+  int i = atoi(rest), taken = 0;
+  for (int s = 0, n = g_ow_zones ? OwZoneSlots() : 1; i >= 0 && i < g_ow.town.count && s < n; s++)  // Everyone here, for two-player tests.
+    taken += OwFolkAsk(OwZonePlayer(s), &g_ow.town.actors[i]) != NULL;
+  if (taken) g_done = true;
+  else Say("NO WISH THERE");
+}
+
 static void Help(void) {
   Say("GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL");
   Say("SPAWN GOOMBA 3, SPAWN YOSHI, BOSS LEMMY, RAID, HAUNT");
@@ -375,6 +385,8 @@ static void Execute(int slot, char *text) {
     Raid();
   } else if (!strcmp(text, "HAUNT")) {
     Haunt();
+  } else if (!strcmp(text, "QUEST")) {
+    Quest(rest);
   } else if (tp) {
     Teleport(player, rest);
   } else if (boss || ((give || spawn) && !*rest)) {

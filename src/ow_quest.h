@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "ow_folk.h"
+#include "ow_inv.h"
+#include "ow_story.h"
 
 enum { kQuestDefeat, kQuestBring, kQuestHouse, kQuestKeys };
 
@@ -33,7 +35,9 @@ OwQuestEntry *OwQuestFind(OwQuestLog *log, int player, int32_t left, int home);
 bool OwQuestTake(OwQuestLog *log, int player, int32_t left, int home, int role, int tier, int gen);
 void OwQuestDrop(OwQuestEntry *e);
 unsigned OwQuestDefeat(OwQuestLog *log, uint64_t seed, int player, int sprite);  // Bit per entry that became complete.
-void OwQuestSweep(OwQuestLog *log, const OwFolks *f);  // Drops those whose villager died or is gone.
+void OwQuestSweep(OwQuestLog *log, const OwFolks *f);  // Drops those whose villager died or is not who they were.
+// How far an entry is: enemies are counted in it, keys and houses are read from the story, things from the bag.
+int OwQuestHave(OwQuest q, const OwStory *story, const OwInv *bag, const OwQuestEntry *e, int player);
 // The tier that counts (f may be NULL). Rules 0 and the founder of a town: at least 1.
 int OwTrust(int rules, const OwFolk *f, int player, bool founder);
 

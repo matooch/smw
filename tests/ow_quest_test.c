@@ -54,7 +54,14 @@ int main(void) {
 		OwFolkGet(&folks, 7, 1)->died = 5;
 		OwFolkGet(&folks, 7, 2)->gen = 1;
 		OwQuestSweep(&log, &folks);
-		CHECK(OwQuestFind(&log, 0, 7, 0) && !OwQuestFind(&log, 0, 7, 1) && !OwQuestFind(&log, 0, 7, 2) && !OwQuestFind(&log, 0, 7, 3));
+		CHECK(OwQuestFind(&log, 0, 7, 0) && !OwQuestFind(&log, 0, 7, 1) && !OwQuestFind(&log, 0, 7, 2) && OwQuestFind(&log, 0, 7, 3));
+		static OwStory story;
+		static OwInv bag;
+		OwQuestEntry e = {.count = 3};
+		story.keys[2] = 5, story.minis = kOwMiniBigBoo, story.rewards[2] = OwStoryReward(kOwHouse + 1);
+		for (int i = 0; i < 12; i++) OwInvAdd(&bag, 23);
+		CHECK(OwQuestHave(g, &story, &bag, &e, 2) == 3 && OwQuestHave((OwQuest){kQuestKeys, 0, 3}, &story, &bag, &e, 2) == 2);
+		CHECK(OwQuestHave((OwQuest){kQuestHouse, 0, 2}, &story, &bag, &e, 2) == 2 && OwQuestHave((OwQuest){kQuestBring, 23, 10}, &story, &bag, &e, 2) == 12);
 		OwFolk a = {.tier = {0, 3}};
 		CHECK(OwTrust(1, NULL, 0, false) == 0 && OwTrust(0, NULL, 0, false) == 1 && OwTrust(1, &a, 0, true) == 1);
 		CHECK(OwTrust(0, &a, 1, false) == 3 && OwTrust(1, &a, 1, true) == 3);
