@@ -10,6 +10,7 @@
 
 void OwFolkStep(void);  // Per zone and frame, after OwNpcStep.
 void OwTownStep(void);  // Per zone and frame, before OwNpcStep.
+void OwVoiceStep(void);  // Per zone and frame (ticket 212): the blips of every talk in it, from the talk's own step counter.
 int OwFolkInviteTo(int player, const OwNpc *a);  // The town a player can ask someone in g_ow.town to move to, or -1.
 bool OwFolkInvite(int player, const OwNpc *a);
 int OwFolkLevel(int player, const OwNpc *a);

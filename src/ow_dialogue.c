@@ -234,4 +234,5 @@ void OwTalkAdvance(OwTalk *talk, int role, int fort) {
   else if (line < kOwNightLine || (line >= kOwTraitLine && line < kOwLovedLine) || (line >= kOwLikesLine && line <= kOwLostLine) || line >= kOwCommonLine)
     next = role == kNpcTrader ? kOwTradeLine : role == kNpcSmith ? kOwUpgradeLine : role == kNpcInnkeeper ? kOwLiveLine : fort ? kOwFortLine : kOwGateLine;
   *talk = next ? (OwTalk){talk->npc, next, next == kOwFortLine ? fort : 0} : (OwTalk){0};
+  talk->voice = 0;  // Ticket 212: the new line starts at its first frame, so its first blip sounds.
 }

@@ -14,6 +14,7 @@
 #include "ow_rng.h"
 #include "ow_spawn.h"
 #include "ow_trade.h"
+#include "ow_voice.h"
 #include "ow_zones.h"
 #include "smw_rtl.h"
 #include "variables.h"
@@ -390,4 +391,24 @@ bool OwBedOpen(int player) {
   int x = g_ow.beds.x[player];
   OwVillage v = g_ow.beds.y[player] > 200 ? OwOutpostAt(g_ow.seed, x) : OwSettlementAt(&g_ow.towns, g_ow.seed, x);
   return !v.count || !OwHostile(&g_ow.folks, player, v.left);
+}
+
+// Ticket 212: the blips of every talk in the zone. Every talk counts its own 6-frame steps in its
+// voice byte and OwVoice is pure in (npc, line, voice), so a rollback replay sounds the same; the
+// sound is not part of the simulation. A sound already set this frame (OwFolkStep, the raid, a
+// menu) wins, and the first talk to speak takes the channel.
+void OwVoiceStep(void) {
+  for (int p = 0; p < Slots(); p++) {
+    OwTalk *talk = &g_ow.dialogue.player[OwZonePlayer(p)];
+    if (!OwVoiceLine(talk->line)) continue;
+    uint32_t sound = OwVoice(talk->npc, (uint8_t)talk->line, talk->voice);
+    if (sound && !io_sound_ch3) {
+      io_sound_ch3 = sound;
+      if (Log())
+        printf("ow voice f%u p%d npc %u line %u blip %u step %u\n", g_ow.clock, OwZonePlayer(p), talk->npc, talk->line,
+               sound, talk->voice), fflush(stdout);
+    }
+    if (++talk->voice >= kOwVoiceStep * kOwVoiceBlips)
+      talk->voice = 0;  // The line goes quiet: the countdown wraps, not the blips (OwVoice stops at kOwVoiceBlips).
+  }
 }
