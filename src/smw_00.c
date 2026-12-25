@@ -1049,6 +1049,8 @@ void InitAndMainLoop_ProcessGameMode() {  // 009322
   // edit; everything else lives in src/ow_mode.c.
   if (g_ow.active)
     OwBootStep();
+  if (getenv("SMW_OW_FALLDBG") && snes_frame_counter >= 199 && snes_frame_counter <= 206)
+    printf("ow md dbg f%u mode %u ypos %d\n", snes_frame_counter, misc_game_mode, (int16)player_ypos), fflush(stdout);
   kInitAndMainLoop_GameModePtrs[misc_game_mode]();
 }
 
@@ -2318,6 +2320,9 @@ void GameMode14_InLevel() {  // 00a1da
         ResetSpritesFunc(0);
         if (g_simultaneous_coop)
           SmwStepLocalCoop();
+        if (getenv("SMW_OW_FALLDBG") && snes_frame_counter >= 199 && snes_frame_counter <= 206)
+          printf("ow gmidbg f%u nmito %x layout %x ypos %d cur %d air %d ys %d\n", snes_frame_counter, misc_nmito_use_flag,
+                 misc_level_layout_flags, (int16)player_ypos, (int16)player_current_ypos, player_in_air_flag, (int8)player_yspeed), fflush(stdout);
         HandleStandardLevelCameraScroll();
         HandleScrollSpriteAndLayer3Scrolling();
         CheckIfLevelTilemapsNeedScrollUpdate();
@@ -3646,6 +3651,9 @@ void GameMode14_InLevel_Return00C592() {  // 00c592
 }
 
 void GameMode14_InLevel_HandlePlayerState() {  // 00c593
+  if (getenv("SMW_OW_FALLDBG") && snes_frame_counter >= 199 && snes_frame_counter <= 206)
+    printf("ow hpsdbg f%u ypos %d air %d ys %d state %d\n", snes_frame_counter, (int16)player_ypos, player_in_air_flag,
+           (int8)player_yspeed, player_current_state), fflush(stdout);
   if (g_ow.active && !player_current_state && g_ow.dialogue.player[OwZonePlayer(SmwPlayerCtxLoaded())].line)
     return;
   kGameMode14_InLevel_PlayerStatePtrs[player_current_state]();
@@ -4635,6 +4643,8 @@ int8 SmwPlayerJumpSpeed(uint8 speed, bool spin) {
 void HandlePlayerPhysics() {  // 00d5f2
   uint8 v4;
   uint8 r1 = 0;
+  if (getenv("SMW_OW_FALLDBG") && snes_frame_counter >= 199 && snes_frame_counter <= 206)
+    printf("ow physdbg f%u ypos %d air %d ys %d\n", snes_frame_counter, (int16)player_ypos, player_in_air_flag, (int8)player_yspeed), fflush(stdout);
   if (!player_in_air_flag) {
     player_ducking_flag = 0;
     if (!player_sliding_on_ground && (io_controller_hold1 & 4) != 0) {
@@ -5159,6 +5169,8 @@ LABEL_31:
 }
 
 void UpdatePlayerSpritePosition() {  // 00dc2d
+  if (getenv("SMW_OW_FALLDBG") && snes_frame_counter >= 199 && snes_frame_counter <= 206)
+    printf("ow upspdbg f%u before ypos %d ys %d\n", snes_frame_counter, (int16)player_ypos, (int8)player_yspeed), fflush(stdout);
   uint8 tmp8a = player_yspeed;
   if (player_wall_walk_status) {
     uint8 v0 = player_xspeed;
@@ -5488,6 +5500,9 @@ void ResetPlayerLevelCollisionRAM() {  // 00eaa6
 
 void RunPlayerBlockCode() {  // 00eadb
   player_ypos_in_block = player_ypos & 0xF;
+  if (getenv("SMW_OW_FALLDBG") && snes_frame_counter >= 199 && snes_frame_counter <= 206)
+    printf("ow rbcdbg f%u ypos %d air %d ys %d blocked %x wall %d screens %d layout %x\n", snes_frame_counter, (int16)player_ypos,
+           player_in_air_flag, (int8)player_yspeed, player_blocked_flags, player_wall_walk_status, misc_screens_in_lvl, misc_level_layout_flags), fflush(stdout);
   if (!player_wall_walk_status) {
     RunPlayerBlockCode_EB77();
     return;
@@ -6326,6 +6341,10 @@ PairU16 GetPlayerLevelCollisionMap16ID_Entry2(uint8 k) {  // 00f465
   }
   blocks_currently_processed_map16_tile_lo = g_ram[r0w];
   uint8 v7 = LmHook_ModifyMap16IDForSpecialBlocks(g_ram[0x10000 + r0w]);
+  if (getenv("SMW_OW_FALLDBG") && snes_frame_counter >= 201 && snes_frame_counter <= 204)
+    printf("ow coldbg f%u k %u x %d y %d r0w %u tile %d hi %d at %d row %d tbl %x lm %d %x mode %d dir %x upd %x\n",
+           snes_frame_counter, k, (int16)blocks_xpos, (int16)blocks_ypos,
+           r0w, blocks_currently_processed_map16_tile_lo, v7, OwTileAt(blocks_xpos >> 4, blocks_ypos >> 4), blocks_ypos >> 4, blocks_map16_table_lo[(blocks_xpos >> 4) * 0x1b0 + (blocks_ypos >> 4) * 16 + (blocks_xpos & 15)] | blocks_map16_table_hi[(blocks_xpos >> 4) * 0x1b0 + (blocks_ypos >> 4) * 16 + (blocks_xpos & 15)] << 8, HAS_LM_FEATURE(kLmFeature_LoadLevel), L1_Screen_8bit_Lo[blocks_xpos >> 4] | L1_Screen_8bit_Hi[blocks_xpos >> 4] << 8, misc_level_mode_setting, camera_layer1_scrolling_direction, camera_layer1_row_column_to_update_left_up), fflush(stdout);
   return MakePairU16_AY(v7, blocks_currently_processed_map16_tile_lo);
 
 default_return:
@@ -6365,6 +6384,9 @@ void PlayerState00_CheckPlayerPitFall() {  // 00f595
   // Co-op players are measured against the level, not the shared camera.
   int lowest = SmwCoopLowestCameraY();
   uint16 top = lowest < 0 ? mirror_current_layer1_ypos : 0;
+  if (getenv("SMW_OW_FALLDBG") && snes_frame_counter >= 199 && snes_frame_counter <= 206)
+    printf("ow pitdbg f%u ypos %d top %d lowest %d air %d ys %d\n", snes_frame_counter, (int16)player_ypos, top, lowest,
+           player_in_air_flag, (int8)player_yspeed), fflush(stdout);
   if (!sign16(top - 128 - player_ypos))
     player_ypos = top - 128;
   if (OwWorldOn()) {  // Open world (ticket 103): the bottom of the world is bedrock, so the only pit is below the table.
@@ -6555,6 +6577,10 @@ void HandleStandardLevelCameraScroll() {  // 00f6db
 
 void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
   uint16 v7;
+  if (getenv("SMW_OW_FALLDBG") && snes_frame_counter >= 199 && snes_frame_counter <= 206)
+    printf("ow camdbg f%u ypos %d cam %d focus %d vscroll %d\n", snes_frame_counter, (int16)player_ypos,
+           (int16)mirror_current_layer1_ypos, (int16)SmwLocalCoopCameraFocus(player_ypos, true),
+           OwWorldOn() ? 1 : flag_layer1_vert_scroll_level_setting), fflush(stdout);
   // Open world: always vertical scroll (setting 1); the boot level only scrolls up while flying or climbing.
   uint8 vscroll = OwWorldOn() ? 1 : flag_layer1_vert_scroll_level_setting;
 
