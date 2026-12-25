@@ -342,7 +342,7 @@ static void TestWalk(void) {
 	CHECK(!OwJobOf(&a.jobs, X - kTownReach, 0)->stop);
 	int was[2] = {-1, -1}, low = 1 << 20, high = 0, work = 1 << 20;
 	for (uint32_t c = 0; c < 2 * kDay; c++) {
-		OwNpcStep(&seen, &a.folks, &a.towns, seed, X - 100, Y - 16, X, c, &a.jobs);
+		OwNpcStep(&seen, &a.folks, &a.towns, seed, X - 100, Y - 16, X, c, &a.jobs, NULL);
 		const OwNpc *g = &seen.actors[0];
 		int phase = c % kDay / 360;
 		CHECK(seen.left == X - kTownReach && g->persona.fights);

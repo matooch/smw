@@ -97,6 +97,7 @@ int main(void) {
 	a.forts.place[kFortHouse] = 9, a.forts.place[kFortMax - 1] = 1200;
 	size_t mask_bytes = 2 + 4 + 2 * kOwMaskBytes;
 	// Ticket 160: a dead villager in a house that lost one before, a friend, and a village at odds with player 1.
+	a.settle = (OwSettle){.day = 7, .left = -90, .here = 0x1c, .news = 5, .trader = 5};
 	a.quests.e[2][3] = (OwQuestEntry){.left = -77, .home = 4, .tier = 2, .count = 5, .used = 2 | 3 << 3};
 	a.folks.rec[0] = (OwFolk){.left = v.left, .tier = {0, 4, 1, 2}, .home = 1, .used = 1, .gen = 1, .died = 29001, .grudge = 2, .points = {4, 0, 100, 1}};
 	a.folks.rec[1] = (OwFolk){.left = -99, .home = 4, .used = 1, .hurt = 77, .wound = 3, .day = 9, .did = {0x31, 2, 4, 15}};
@@ -136,7 +137,7 @@ int main(void) {
 	OwTowns towns = a.towns;
 	a.jobs.tick = 8333, a.jobs.job[4] = (OwJob){.left = -3048, .from = -3048, .chest_x = -3020, .chest_y = 119, .at = -3020, .gen = 7, .home = 1, .who_home = 1, .job = kJobFarm, .stop = kStopSeeds, .linked = 1};
 	a.plans.slot[2][3] = *OwReadyPlan(2), a.plans.site[1] = (OwSite){-3040, 100, *OwReadyPlan(0)};
-	const size_t new_bytes = 1 + kOwQuestBytes;  // v60+: what follows the work, before the regions.
+	const size_t new_bytes = 1 + kOwQuestBytes + kOwSettleBytes;  // v60+: what follows the work, before the regions.
 	a.rules = 1;
 	const size_t work_bytes = 4 + 5 + kOwJobBytes + 18 + (3 + 2 * 65) + (3 + 2 * 35 + 8) + new_bytes;
 	a.towns.site[0].news = kTownCame, a.towns.site[0].news_who = 5;  // News is not saved.
@@ -164,12 +165,13 @@ int main(void) {
 		}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 62);
+	CHECK(buf[5] == 63);
 	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(b.rules == 1);
 	CHECK(!memcmp(&a.quests, &b.quests, sizeof(a.quests)));
+	CHECK(!memcmp(&a.settle, &b.settle, sizeof(a.settle)));
 	{  // Ticket 229: an older file has no rules number and loads with 0; one that can't be is refused.
 		static uint8_t old[sizeof(buf)];
 		size_t behind = 4 + 2 * 8 + 4, at = n - behind - new_bytes;

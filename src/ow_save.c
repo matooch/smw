@@ -61,7 +61,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   nwork += OwPlansPut(work + nwork, &d->plans);
   size_t nhaunt = 0;
   for (int i = 0; i < kHauntMax; i++) nhaunt += d->towns.haunts.rec[i].state != kHauntFree;
-  size_t n = kOwQuestBytes + 1 + 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t n = kOwSettleBytes + kOwQuestBytes + 1 + 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -232,6 +232,8 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     const OwQuestEntry *q = &d->quests.e[i / kQuestSlots][i % kQuestSlots];
     Put(p, (uint32_t)q->left, 4), p[4] = q->home, p[5] = q->tier, p[6] = q->count, p[7] = q->used;
   }
+  Put(p, d->settle.day, 4), Put(p + 4, (uint32_t)d->settle.left, 4);  // Ticket 237.
+  p[8] = d->settle.here, p[9] = d->settle.news, p[10] = d->settle.trader, p[11] = d->settle.smith, p += kOwSettleBytes;
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -364,6 +366,11 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 61) {
     if (n < quests + kOwQuestBytes) return "bad quests";
     regions += kOwQuestBytes;
+  }
+  size_t settle = regions;
+  if (in[5] >= 63) {
+    if (n < settle + kOwSettleBytes || in[settle + 8] >= 32 || in[settle + 9] > 5 || in[settle + 10] > 5 || in[settle + 11] > 5) return "bad village";
+    regions += kOwSettleBytes;
   }
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
@@ -640,6 +647,10 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     OwQuestEntry e = {.left = (int32_t)(uint32_t)Get(q, 4), .home = q[4], .tier = q[5], .count = q[6], .used = q[7]};
     if (e.used && ((e.used & 7) < 1 || (e.used & 7) > 4 || e.tier < 1 || e.tier > 4 || e.home >= 5)) return "bad quest";
     out->quests.e[i / kQuestSlots][i % kQuestSlots] = e;
+  }
+  if (in[5] >= 63) {
+    const uint8_t *q = in + settle;
+    out->settle = (OwSettle){.day = Get(q, 4), .left = (int32_t)(uint32_t)Get(q + 4, 4), .here = q[8], .news = q[9], .trader = q[10], .smith = q[11]};
   }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;

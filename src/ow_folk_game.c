@@ -439,6 +439,32 @@ bool OwFolkInvite(int player, const OwNpc *a) {
   return true;
 }
 
+// Ticket 237: somebody may move into the first village.
+static void SettleMorning(uint32_t day) {
+  OwSettle *s = &g_ow.settle;
+  if (!s->here) return;
+  OwVillage v = OwVillageAt(g_ow.seed, s->left);
+  int count = v.count > 5 ? 5 : v.count;
+  OwSettleWhy why = {.key = g_ow.story.beaten != 0};
+  for (int h = 0; h < count; h++) {
+    const OwFolk *f = OwFolkFind(&g_ow.folks, s->left, h);
+    int done = 0;
+    for (int p = 0; f && p < 4; p++) done = f->tier[p] > done ? f->tier[p] : done;
+    why.quests += done;
+    why.died |= f && f->died && (f->died - 1) / kOwDayFrames + 1 >= day;
+  }
+  unsigned claimed = 0;
+  for (int p = 0; p < 4; p++)
+    if (g_ow.claims.house[p] && g_ow.claims.left[p] == s->left) claimed |= 1u << (g_ow.claims.house[p] - 1);
+  for (int x = v.left - 24; !why.station && x <= v.right + 24; x++)  // Only what a player put there is in the store.
+    for (int y = v.floor - 12; y <= v.floor + 12; y++) {
+      uint8_t tile;
+      why.station |= OwStoreFind(&g_ow.edits, x, y, &tile) && (tile == kMatBench || tile == kMatFurnace);
+    }
+  if (OwSettleMorning(s, count, claimed, why, day) && Log())
+    printf("ow settle day %u home %d moves in, quests %d\n", day, s->news - 1, why.quests), fflush(stdout);
+}
+
 // Every town's morning, one a frame, by the first zone.
 void OwTownStep(void) {
   uint32_t day = g_ow.clock / kOwDayFrames;
@@ -461,6 +487,7 @@ void OwTownStep(void) {
   if (g_ow.towns.haunts.day == day) return;
   if (!g_ow_zones) OwFlushWindow();
   OwHauntMorningStep();
+  SettleMorning(day);
 }
 
 bool OwHomeOpen(int player) {

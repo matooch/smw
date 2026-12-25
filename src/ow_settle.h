@@ -9,6 +9,7 @@ typedef struct {
   uint8_t here;           // Bit per home whose first villager has come.
   uint8_t news;           // Home + 1 of who came last, for a banner.
   uint8_t trader, smith;  // Home + 1 where they live when a player has their own house; 0 = their own.
+  int32_t left;           // Ticket 237: the village this is about, the first one.
 } OwSettle;
 
 typedef struct {

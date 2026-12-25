@@ -171,6 +171,7 @@ void OwSaveBoot(void) {
   g_ow.jobs = g_loaded.jobs;
   g_ow.plans = g_loaded.plans;
   g_ow.quests = g_loaded.quests;
+  g_ow.settle = g_loaded.settle;
   g_ow.rules = g_loaded.rules;
   OwWorldSetRules(g_ow.rules);
   g_ow.raids = g_loaded.raids;
@@ -253,6 +254,7 @@ bool OwSaveWrite(void) {
   d.jobs = g_ow.jobs;
   d.plans = g_ow.plans;
   d.quests = g_ow.quests;
+  d.settle = g_ow.settle;
   d.rules = g_ow.rules;
   d.raids = g_ow.raids;
   d.refill = g_ow.refill;  // Ticket 132: the coin block refill table saves with the world.

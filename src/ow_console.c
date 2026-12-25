@@ -345,7 +345,7 @@ static void Haunt(void) {
 static void Quest(const char *rest) {
   int i = atoi(rest), taken = 0;
   for (int s = 0, n = g_ow_zones ? OwZoneSlots() : 1; i >= 0 && i < g_ow.town.count && s < n; s++)  // Everyone here, for two-player tests.
-    taken += OwFolkAsk(OwZonePlayer(s), &g_ow.town.actors[i]) != NULL;
+    taken += g_ow.town.actors[i].state != kNpcGone && OwFolkAsk(OwZonePlayer(s), &g_ow.town.actors[i]) != NULL;
   if (taken) g_done = true;
   else Say("NO WISH THERE");
 }

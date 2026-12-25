@@ -107,6 +107,7 @@ typedef struct OwState {
   OwPlans plans;  // and the blueprints and sites.
   uint8_t rules;  // Ticket 229: what the world was made with, see OwWorldSetRules.
   OwQuestLog quests;  // Ticket 231.
+  OwSettle settle;    // Ticket 237. All zero: everybody is there.
   OwWellMenu well_menu[4];
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).

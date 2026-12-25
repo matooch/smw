@@ -59,7 +59,8 @@ static void Overlay(OwNpc *a, const OwFolk *f, uint32_t clock) {
 
 static int Far(int left, int right, int x) { return x < left ? left - x : x > right ? x - right : 0; }
 
-void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed, int x0, int y0, int near, uint32_t clock, const OwJobs *jobs) {
+void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed, int x0, int y0, int near, uint32_t clock, const OwJobs *jobs,
+               const OwSettle *settle) {
   memset(town, 0, sizeof(*town));
   bool cave = y0 + kOwWindowH > 200;
   OwVillage v = cave ? OwNearestOutpost(seed, x0 + kOwWindowW / 2) : FindTown(seed, x0);
@@ -80,6 +81,11 @@ void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed
     for (int i = town->count = 0; i < kTownHomes; i++)
       if (site->home[i].state == kHomeLived) town->count = i + 1;
   int rank = 0;
+  // Ticket 237: in a world that fills up, who of a generated village is there.
+  bool first = settle && settle->here && v.left == settle->left;
+  unsigned lived = ~0u;
+  if (settle && settle->here && !site && !cave)
+    lived = first ? settle->here : OwSettleDistant(seed, v.left, town->count, abs(v.left - settle->left));
   int phase = OwDayPhase(clock);
   int travel = (clock % (kOwDayFrames / 100)) / 2;
   for (int i = 0; i < town->count; i++) {
@@ -88,6 +94,10 @@ void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed
     a->home = i;
     if (r && r->state != kHomeLived) {
       a->state = kNpcGone;
+      continue;
+    }
+    if (!(lived >> i & 1)) {
+      *a = (OwNpc){.home = i, .state = kNpcGone, .floor = v.floor, .door = (v.houses[i].left - v.left) * 16};
       continue;
     }
     OwFolk *f = OwFolkFind(folks, v.left, i);
@@ -100,7 +110,7 @@ void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed
     else if (a->id == kOwCaveTrader) a->who = --a->id;
     int graves = f ? gen - f->away + (f->died != 0) : 0;
     a->graves = graves > 255 ? 255 : graves;
-    a->role = i % kNpcRoles;
+    a->role = first && !site ? OwSettleRole(settle, i) : i % kNpcRoles;
     if (site) {  // The first homes get the trades that a town of this size has.
       a->role = f && f->died ? kNpcGuide : rank == 0 && site->level >= 2 ? kNpcTrader : rank == 1 && site->level >= 3 ? kNpcSmith : kNpcGuide;
       rank += !(f && f->died);
