@@ -324,6 +324,7 @@ bool OwPlayerTarget(int p, int *tx, int *ty) {
   }
   if (a->aimed == kOwAimStepped) {  // Always there: it is never out of reach or of sight.
     OwAimStepped(x, y, *SmwPlayerCtxByte(p, &player_facing_direction) & 1, a->wx, a->wy, tx, ty);
+    OwAimFirst((x + 8) >> 4, (y + 24) >> 4, tx, ty, AimBlocks);  // Ticket 211: the block I can touch, not the one behind it.
     return true;
   }
   int cx, cy;
@@ -331,7 +332,15 @@ bool OwPlayerTarget(int p, int *tx, int *ty) {
   *tx = a->wx - g_ow.window_x0;
   *ty = a->wy - g_ow.window_y0;
   int dx = *tx - cx, dy = *ty - cy;
-  return (OwInReach(dx, dy) || (Trowel(p) && dx * dx + dy * dy <= 10 * 11)) && OwAimVisible(x + 8, y + 24, *tx, *ty, AimBlocks);
+  if (!(OwInReach(dx, dy) || (Trowel(p) && dx * dx + dy * dy <= 10 * 11)))
+    return false;
+  if (OwAimVisible(x + 8, y + 24, *tx, *ty, AimBlocks))
+    return true;
+  int first, fty;  // Ticket 211: a block in reach hidden behind others: the first solid block on the straight line.
+  if (!OwAimHidden(x + 8, y + 24, *tx, *ty, AimBlocks, &first, &fty))
+    return false;
+  *tx = first, *ty = fty;
+  return true;
 }
 
 uint8_t OwAimSide(int p) {
