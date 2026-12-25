@@ -1660,6 +1660,11 @@ static void OwFallStep(int p) {
   int row = 16 * (int)g_ow.window_y0 + (int16)player_ypos;
   int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
   int feet = ((int16)player_ypos + 24) >> 4, under = ((int16)player_ypos + 32) >> 4;  // Window rows at and under the feet.
+  if (getenv("SMW_OW_FALLDBG") && p == 0 && snes_frame_counter >= 199 && snes_frame_counter <= 620)
+    printf("ow falldbg f%u row %d col %d feet %d under %d air %d ys %d state %d swim %d climb %d yoshi %d arena %d fall_from %d y0 %d x0 %d ypos %d\n",
+           snes_frame_counter, row, col, feet, under, player_in_air_flag, (int8)player_yspeed, player_current_state,
+           player_swimming_flag, player_climbing_flag, player_riding_yoshi_flag, g_ow.arena, a->fall_from, g_ow.window_y0,
+           g_ow.window_x0, (int16)player_ypos), fflush(stdout);
   if (player_current_state || player_swimming_flag || player_climbing_flag || player_riding_yoshi_flag || g_ow.arena ||
       OwLiquid(OwTileAt(col, feet))) {  // A hurt, a swim, a climb, a Yoshi, a boss room, or the water: no fall to judge.
     a->fall_from = 0;
