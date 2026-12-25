@@ -611,9 +611,6 @@ void OwBoot(void) {
   OwMusicReset();
   io_music_ch1 = 0;
   OwLoadStockLevel(kOwBootLevel);
-  // The start position is set by the load above (OwSpawnPlayer: the save's position, or column 16 of the
-  // window). Remember its world column as the respawn point (ticket 027).
-  g_ow.spawn_x = g_ow.window_x0 + (player_xpos >> 4);
   OwSaveBootDone();
 }
 
@@ -791,6 +788,8 @@ static void OwReturnBed(int player) {
     floor = pipe ? well->target_y : OwSurface2(g_ow.seed, x);
     *well = (OwWellMenu){0};
   }
+  bool first = !travel && !fort && !OwBedOpen(player);  // Ticket 221: nowhere of their own, so where the world began.
+  if (first) x = g_ow.spawn_x, floor = OwSurface2(g_ow.seed, x);
   bool reload = x < g_ow.window_x0 || x >= g_ow.window_x0 + kOwWindowW ||
                 floor < g_ow.window_y0 + 3 || floor >= g_ow.window_y0 + kOwWindowH - 4;
   if (reload) {
@@ -802,6 +801,18 @@ static void OwReturnBed(int player) {
     for (int k = 0; k < 12; k++)
       spr_current_status[k] = g_ow.spr_hp[k] = 0;
   }
+  if (first) {  // Someone may have dug or built there: the nearest column with a floor near the surface and room on it.
+    int sx = x, sy = floor;
+    bool found = false;
+    for (int d = 0; d <= 24 && !found; d++)
+      for (int s = -1; s <= 1 && !found; s += 2)
+        for (int y = sy - 8; y <= sy + 8 && !found; y++) {
+          int c = sx + s * d - g_ow.window_x0, r = y - g_ow.window_y0;
+          if (c >= 0 && c < kOwWindowW && r >= 2 && r < kOwWindowH && !OwPassable(OwTileAt(sx + s * d, r)) &&
+              OwPassable(OwTileAt(sx + s * d, r - 1)) && OwPassable(OwTileAt(sx + s * d, r - 2)))
+            x = sx + s * d, floor = y, found = true;
+        }
+  }
   int row = floor - g_ow.window_y0;
   player_xpos = player_current_xpos = (x - g_ow.window_x0) * 16 + (pipe && !spot ? 8 : 0);
   player_ypos = player_current_ypos = row * 16 - (player_riding_yoshi_flag ? 48 : 32);  // A rider's feet are lower: else they'd be stuck in the floor.
@@ -811,13 +822,13 @@ static void OwReturnBed(int player) {
     InitializeLevelLayer1And2Tilemaps();
   }
   if (OwHurtLog())
-    printf("ow respawn p%d %s at %d,%d\n", player, spot ? "prompt" : pipe ? "pipe" : travel ? "well" : fort ? "stronghold" : "bed", x, floor), fflush(stdout);
+    printf("ow respawn p%d %s at %d,%d\n", player, spot ? "prompt" : pipe ? "pipe" : travel ? "well" : fort ? "stronghold" : first ? "spawn" : "bed", x, floor), fflush(stdout);
 }
 
 // Keep a nearby death in the current window. A distant home gets its own
 // window between frames, after the zone has separated the returning player.
 void OwReturnHome(int player) {
-  if (g_ow.well_menu[player].pending || g_ow.forts.warp[player].fort || !g_ow.claims.house[player] || (!OwHomeOpen(player) && OwBedOpen(player))) {  // A queued return without a home is to this player's bed.
+  if (g_ow.well_menu[player].pending || g_ow.forts.warp[player].fort || !OwHomeOpen(player)) {  // Without a home: the queued return, the bed or the first spawn.
     OwReturnBed(player);
     return;
   }
@@ -927,7 +938,9 @@ void OwRespawn(void) {
     if (OwHurtLog())
       printf("ow respawn p%d: bed at %d,%d is gone\n", player, g_ow.beds.x[player], g_ow.beds.y[player]), fflush(stdout);
   }
-  if (OwFortRespawn(p) || OwHomeOpen(player) || OwBedOpen(player)) {
+  // Ticket 221: a spawn outside the window is gone to as a home is, not to the window's nearest column.
+  if (OwFortRespawn(p) || OwHomeOpen(player) || OwBedOpen(player) ||
+      g_ow.spawn_x < g_ow.window_x0 + 16 || g_ow.spawn_x >= g_ow.window_x0 + kOwWindowW - 16) {
     g_ow.dialogue.player[player] = (OwTalk){0};
     OwHpFill(&g_ow.hp[p]);
     player_xspeed = player_yspeed = player_current_state = 0;
