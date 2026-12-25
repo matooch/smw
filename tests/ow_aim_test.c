@@ -1,6 +1,13 @@
 #include "test.h"
 #include "ow_aim.h"
 
+// Ticket 211: a test world of 16x16 tiles. A cell blocks when g_blocks says so; outside, air.
+static bool g_blocks[16][16];
+static bool TBlocks(int tx, int ty) { return (unsigned)tx < 16 && (unsigned)ty < 16 && g_blocks[tx][ty]; }
+
+#define SET(x, y, v) do { g_blocks[x][y] = (v); } while (0)
+#define T2(a, b) do { a; b; } while (0)
+
 TEST_MAIN(
 	int tx; int ty;
 	// Small Mario standing on row 10 at column 16 (ypos = 10*16 - 32): front right, down, up.
@@ -42,4 +49,89 @@ TEST_MAIN(
 			CHECK(r ? tx * 16 > x + 13 && tx * 16 <= x + 29 : tx * 16 + 15 < x + 2 && tx * 16 + 15 >= x - 14);
 		}
 	}
+	// Ticket 211: OwAimFirst, the selector's first block from its anchor. The anchor is (8, 8); the anchor tile and
+	// the tile above it (the player's body) never block.
+	for (int i = 0; i < 16 * 16; i++) SET(i / 16, i % 16, false);
+	// A straight line checks the tile between: two blocks in a row, the near one first.
+	T2(tx = 10, ty = 8);
+	T2(SET(9, 8, true), SET(10, 8, true));
+	OwAimFirst(8, 8, &tx, &ty, TBlocks);
+	CHECK(tx == 9 && ty == 8);
+	// A gap then a block: the block is the first.
+	T2(tx = 10, ty = 8);
+	T2(SET(9, 8, false), SET(10, 8, true));
+	OwAimFirst(8, 8, &tx, &ty, TBlocks);
+	CHECK(tx == 10 && ty == 8);
+	// Down and left: the tile between, then the target.
+	T2(tx = 8, ty = 10);
+	T2(SET(8, 9, true), SET(8, 10, true));
+	OwAimFirst(8, 8, &tx, &ty, TBlocks);
+	CHECK(tx == 8 && ty == 9);
+	T2(SET(8, 9, false), SET(8, 10, false));
+	T2(tx = 6, ty = 8);
+	T2(SET(7, 8, true), SET(6, 8, true));
+	OwAimFirst(8, 8, &tx, &ty, TBlocks);
+	CHECK(tx == 7 && ty == 8);
+	T2(SET(7, 8, false), SET(6, 8, false));
+	// Up: the tile between is the body tile and never blocks, so the block above is the first.
+	T2(tx = 8, ty = 6);
+	T2(SET(8, 7, true), SET(8, 6, true));
+	OwAimFirst(8, 8, &tx, &ty, TBlocks);
+	CHECK(tx == 8 && ty == 6);
+	// The anchor tile never blocks either: a block on it and on the body tile stays, the target is still the first.
+	SET(8, 8, true);
+	OwAimFirst(8, 8, &tx, &ty, TBlocks);
+	CHECK(tx == 8 && ty == 6);
+	T2(SET(8, 8, false), T2(SET(8, 7, false), SET(8, 6, false)));
+	// Diagonals, nothing blocked: the target itself.
+	for (int sx = -1; sx <= 1; sx += 2)
+		for (int sy = -1; sy <= 1; sy += 2) {
+			T2(tx = 8 + sx * 2, ty = 8 + sy * 2);
+			OwAimFirst(8, 8, &tx, &ty, TBlocks);
+			CHECK(tx == 8 + sx * 2 && ty == 8 + sy * 2);
+		}
+	// One side tile of a diagonal step blocked: still open, the target itself.
+	T2(tx = 10, ty = 10);
+	SET(9, 8, true);  // The horizontal side of the first step; the vertical side (8, 9) is open.
+	OwAimFirst(8, 8, &tx, &ty, TBlocks);
+	CHECK(tx == 10 && ty == 10);
+	T2(SET(9, 8, false), SET(8, 9, true));
+	OwAimFirst(8, 8, &tx, &ty, TBlocks);
+	CHECK(tx == 10 && ty == 10);
+	// Both side tiles of a step blocked: the direction of the larger offset; on a tie, the horizontal.
+	SET(9, 8, true);  // (8, 9) is still blocked from above.
+	OwAimFirst(8, 8, &tx, &ty, TBlocks);  // Target (10, 10): a tie.
+	CHECK(tx == 9 && ty == 8);
+	T2(tx = 9, ty = 10);  // Offset 1, 2: the vertical offset is larger.
+	OwAimFirst(8, 8, &tx, &ty, TBlocks);
+	CHECK(tx == 8 && ty == 9);
+	T2(SET(9, 8, false), SET(8, 9, false));
+	// A target that is air behind a wall: the wall is the first.
+	T2(SET(9, 8, true), SET(10, 8, true));
+	T2(tx = 10, ty = 8);
+	OwAimFirst(8, 8, &tx, &ty, TBlocks);
+	CHECK(tx == 9 && ty == 8);
+	// Beyond two: nothing moves.
+	T2(tx = 11, ty = 8);
+	SET(9, 8, false);
+	OwAimFirst(8, 8, &tx, &ty, TBlocks);
+	CHECK(tx == 11 && ty == 8);
+	// OwAimHidden: a pointer on a solid block in reach hidden behind others; the first solid on the line, which the
+	// line can meet off the pointer's row.
+	int fx; int fy;
+	const int px = 8 * 16 + 8; const int py = 8 * 16 + 24;  // The player's middle, anchor (8, 8).
+	T2(SET(9, 8, true), SET(9, 9, true));
+	SET(10, 8, true);
+	CHECK(OwAimHidden(px, py, 10, 8, TBlocks, &fx, &fy));
+	CHECK(fx == 9 && fy == 9);
+	CHECK(!OwAimHidden(px, py, 9, 9, TBlocks, &fx, &fy));  // The near block itself: in sight.
+	// A wall one tile thick leaves a way under it: the far block is in sight, not hidden.
+	SET(9, 9, false);
+	CHECK(!OwAimHidden(px, py, 10, 8, TBlocks, &fx, &fy));
+	// Out of reach: nothing.
+	fx = fy = 0;
+	CHECK(!OwAimHidden(px, py, 13, 8, TBlocks, &fx, &fy));
+	// Not a block: nothing.
+	SET(10, 8, false);
+	CHECK(!OwAimHidden(px, py, 10, 8, TBlocks, &fx, &fy));
 )
