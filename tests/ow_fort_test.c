@@ -357,16 +357,16 @@ static void Village(void) {
   OwFortSetPlaces((uint16_t[kFortMax]){0}), OwWorldForget();
 }
 
-// Ticket 088a: three houses on the surface, at their distances, on ground of their own.
+// Tickets 088a, 244, 245: the houses on the surface, at their distances, on ground of their own.
 static void Houses(void) {
-  static const int near[] = {400, 1200, 2500}, far[] = {700, 2000, 4000};
-  int sx, sy, left, side[3];
+  static const int near[] = {400, 1200, 2500, 3000, 5000}, far[] = {700, 2000, 4000, 5000, 6500};
+  int sx, sy, left, side[kOwHouses];
   for (int h = 0; h < kOwHouses; h++) {
     int f = kFortHouse + h;
     const OwFortSite *s = OwFortSiteAt(seed, f);
     const OwFortDef *d = OwFortDefAt(f);
-    int distance = s->x + 20 - 16, x0 = s->x - kLotYard, x1 = s->x + d->w + kLotYard;
-    CHECK(d->number == kOwHouse + h && d->w == 40 && d->h == 20 && d->rooms == 5 && !OwFortRect(seed, s->x + 5, s->y + 5));
+    int distance = s->x + d->w / 2 - 16, x0 = s->x - kLotYard, x1 = s->x + d->w + kLotYard;
+    CHECK(d->number == kOwHouse + h && d->w == (h == 4 ? 58 : 40) && d->h == 20 && d->rooms == (h == 4 ? 7 : 5) && !OwFortRect(seed, s->x + 5, s->y + 5));
     CHECK(abs(distance) >= near[h] && abs(distance) <= far[h]);
     side[h] = distance > 0;
     for (int k = 0; k < f; k++) {

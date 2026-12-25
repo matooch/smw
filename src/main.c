@@ -1881,15 +1881,24 @@ static uint32 OwFortScript(int script) {
     {'R', 2}, {'w', 22}, {'t', 8}, {'w', 34}, {'j', 37}, {'w', 36}, {'e', 34},
     {'R', 3}, {'w', 34}, {'j', 38}, {'b', 0}, {'w', 37}, {'j', 33}, {'w', 31}, {'b', 0}, {'w', 27}, {'w', 22}, {'R', 4}, {'F', 0}, {'w', 10}, {'w', 3}, {'R', 5}, {'p', 0}, {'t', 4}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
   };
+  static const Step house5[] = {  // Ticket 245, with FINDFORT=13; no script for two yet.
+    {'w', 1}, {'R', 1}, {'w', 11}, {'j', 10}, {'j', 8}, {'w', 8}, {'p', 0}, {'t', 4}, {'w', 3}, {'p', 0}, {'t', 4}, {'w', 1}, {'w', 6}, {'p', 0}, {'t', 4}, {'w', 3}, {'p', 0}, {'t', 4}, {'j', 15}, {'w', 19},
+    {'R', 2}, {'w', 25}, {'t', 20}, {'j', 27}, {'w', 30}, {'j', 32}, {'w', 37},
+    {'R', 3}, {'w', 40}, {'G', 46}, {'w', 52}, {'j', 55}, {'w', 54}, {'e', 52},
+    {'R', 4}, {'w', 52}, {'j', 56}, {'b', 0}, {'w', 55}, {'j', 51}, {'w', 49}, {'b', 0}, {'w', 45}, {'w', 40},
+    {'R', 5}, {'j', 37}, {'b', 0}, {'w', 39}, {'p', 0}, {'t', 4}, {'w', 40}, {'j', 37}, {'j', 35}, {'w', 33}, {'p', 0}, {'t', 4}, {'w', 29}, {'b', 0}, {'w', 40}, {'w', 30}, {'w', 26},
+    {'R', 6}, {'F', 0}, {'w', 10}, {'w', 3}, {'R', 7}, {'p', 0}, {'t', 4}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
+  };
   static const struct { const Step *steps; unsigned count; } house[2][kOwHouses] = {
-    {{house1, countof(house1)}, {house2, countof(house2)}, {house3, countof(house3)}, {house4, countof(house4)}},
-    {{house1_partner, countof(house1_partner)}, {house2_partner, countof(house2_partner)}, {house3_partner, countof(house3_partner)}, {house4, countof(house4)}},
+    {{house1, countof(house1)}, {house2, countof(house2)}, {house3, countof(house3)}, {house4, countof(house4)}, {house5, countof(house5)}},
+    {{house1_partner, countof(house1_partner)}, {house2_partner, countof(house2_partner)}, {house3_partner, countof(house3_partner)}, {house4, countof(house4)}, {house5, countof(house5)}},
   };
   static unsigned at, t;
   static int stuck;
   static bool was_fast;
   bool fast;
   static int row, wet, longest, from_y, rests;
+  static int hall;
   static bool seen, lost;
   const Step *steps = script == 212 ? climb_partner : script >= 211 ? climb : script == 205 || script == 209 ? machines_partner : script >= 204 ? machines : script == 201 ? halls_partner : script >= 200 ? halls : script == 184 ? magma_yoshi : script == 151 || script == 156 ? magma_partner : script >= 150 ? magma : script == 130 || script == 135 || script == 136 ? ruin : script == 131 || script == 137 ? ruin_partner : script == 138 ? ruin_big : script == 139 ? ruin_yoshi : script == 132 ? ruin_crush : script == 134 ? ruin_again : script == 110 || script == 114 ? manor : script == 111 || script == 115 ? manor_partner : script == 116 ? manor_ghost : script == 112 ? manor_dark : script == 90 || script == 92 || script == 95 || script == 99 ? tower : script == 91 || script == 96 ? tower_partner : script == 63 || script == 84 ? sunken : script == 64 || script == 85 ? sunken_partner : script == 65 ? sunken_again : script == 60 || script == 62 || script == 74 ? spore : script == 61 || script == 75 ? spore_partner : script == 41 ? partner : script == 44 ? follower : solo;
   unsigned count = script == 212 ? countof(climb_partner) : script >= 211 ? countof(climb) : script == 205 || script == 209 ? countof(machines_partner) : script >= 204 ? countof(machines) : script == 201 ? countof(halls_partner) : script >= 200 ? countof(halls) : script == 184 ? countof(magma_yoshi) : script == 151 || script == 156 ? countof(magma_partner) : script >= 150 ? countof(magma) : script == 130 || script == 135 || script == 136 ? countof(ruin) : script == 131 || script == 137 ? countof(ruin_partner) : script == 138 ? countof(ruin_big) : script == 139 ? countof(ruin_yoshi) : script == 132 ? countof(ruin_crush) : script == 134 ? countof(ruin_again) : script == 110 || script == 114 ? countof(manor) : script == 111 || script == 115 ? countof(manor_partner) : script == 116 ? countof(manor_ghost) : script == 112 ? countof(manor_dark) : script == 90 || script == 92 || script == 95 || script == 99 ? countof(tower) : script == 91 || script == 96 ? countof(tower_partner) : script == 63 || script == 84 ? countof(sunken) : script == 64 || script == 85 ? countof(sunken_partner) : script == 65 ? countof(sunken_again) : script == 60 || script == 62 || script == 74 ? countof(spore) : script == 61 || script == 75 ? countof(spore_partner) : script == 41 ? countof(partner) : script == 44 ? countof(follower) : countof(solo);
@@ -2083,9 +2092,10 @@ static uint32 OwFortScript(int script) {
     if (!done && (script < 208 || script > 209 || lost)) OwReznorScript(slot, script == 207 || script == 210, &pad);
     break;
   case 'F':  // Big Boo. Back from the lantern the hall is to the left. 220 and 221 first stand still until he has won.
-    pad = m->room == 4 ? 0 : 0x40, done = OwStoryBossBeaten(OwFortDefAt(m->fort - 1)->number);
-    if (m->room == 3 && t > 60 && !lost) lost = true, printf("ow fort script f%u lost to Big Boo, back at %d,%d\n", g_ow.clock, m->x >> 4, (m->y + 31) >> 4), fflush(stdout);
-    if (!done && m->room == 4 && (script / 2 != 110 || lost)) OwBigBooScript(slot, &pad);
+    hall = OwFortDefAt(m->fort - 1)->rooms - 1;
+    pad = m->room == hall ? 0 : 0x40, done = OwStoryBossBeaten(OwFortDefAt(m->fort - 1)->number);
+    if (m->room == hall - 1 && t > 60 && !lost) lost = true, printf("ow fort script f%u lost to Big Boo, back at %d,%d\n", g_ow.clock, m->x >> 4, (m->y + 31) >> 4), fflush(stdout);
+    if (!done && m->room == hall && (script / 2 != 110 || lost)) OwBigBooScript(slot, &pad);
     break;
   case 'q': pad = 0, done = over || (use && use->clock % 720 / 10 == s.n); break;
   case 'h':  // Up through a hole, and then to the side.

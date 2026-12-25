@@ -5,7 +5,7 @@
 #include <stdbool.h>
 
 enum { kOwCastle = 8, kOwBowser = 9 };  // Where a stronghold's number goes: Bowser's castle, whose boss is Larry, his prize the open gate; and Bowser himself.
-enum { kOwHouse = 10, kOwHouses = 4 };  // Tickets 088a, 244: the numbers of the ghost houses are 10 to 13. They are no strongholds: no key, and nobody has to.
+enum { kOwHouse = 10, kOwHouses = 5 };  // Tickets 088a, 244, 245: the numbers of the ghost houses are 10 to 14. They are no strongholds: no key, and nobody has to.
 // The bits of OwStory.minis. A house has one for its beaten Big Boo, and one for being found.
 enum { kOwMiniReznor = 1, kOwMiniBigBoo = 1 << 1, kOwMiniHouse = kOwMiniBigBoo << 5 };  // Five bits of "beaten", so that a fifth house moves nothing.
 enum { kOwKeyTalkDays = 3, kOwKeyCount = 7, kOwAllKeys = (1 << kOwKeyCount) - 1 };
