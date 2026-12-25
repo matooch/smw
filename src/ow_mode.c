@@ -1648,6 +1648,47 @@ static void PackInput(int p, const OwPad *in, int press, bool confirm, bool spin
   else if (confirm || cell == kPackMove) OwPackPick(v, pack);
 }
 
+// Ticket 213: a long fall hurts. OwActs.fall_from is the world pixel row + 1 where the
+// fast fall began, 0 when not falling; acts saves, hashes and moves with its slot.
+static void OwFallStep(int p) {
+  OwActs *a = &g_ow.acts[p];
+  int row = 16 * (int)g_ow.window_y0 + (int16)player_ypos;
+  int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
+  int feet = ((int16)player_ypos + 24) >> 4, under = ((int16)player_ypos + 32) >> 4;  // Window rows at and under the feet.
+  if (player_current_state || player_swimming_flag || player_climbing_flag || player_riding_yoshi_flag || g_ow.arena ||
+      OwLiquid(OwTileAt(col, feet))) {  // A hurt, a swim, a climb, a Yoshi, a boss room, or the water: no fall to judge.
+    a->fall_from = 0;
+    return;
+  }
+  if (player_in_air_flag) {
+    int speed = (int8)player_yspeed;
+    if (speed >= 0x28) {
+      if (!a->fall_from)
+        a->fall_from = row + 1;
+    } else
+      a->fall_from = 0;  // A cape glide, a stomp or a bounce ends the fall.
+    return;
+  }
+  if (!a->fall_from)
+    return;
+  int pixels = row - (a->fall_from - 1);
+  a->fall_from = 0;
+  int damage = OwFallDamage(pixels);
+  if (g_ow.satchels.difficulty == kDeathEasy || OwTileAt(col, under) == kOwCap)
+    damage = 0;  // Easy deaths, and a mushroom cap, take the landing.
+  else
+    for (int i = 0; i < 4; i++) {
+      const OwCap *cap = &g_ow.caps[i];
+      if (cap->until > g_ow.clock && cap->x == col && cap->y - g_ow.window_y0 == under)
+        damage = 0;  // Or a bounce cap under the feet.
+    }
+  if (damage) {
+    OwPlayerHurt(damage);
+    if (OwHurtLog())
+      printf("ow fall p%d %d px damage %d\n", OwZonePlayer(p), pixels, damage), fflush(stdout);
+  }
+}
+
 static void OwInputDamage(int p) {
   g_ow.bombs[p].pending = 0;
   if (OwBlastHitsPlayer())
@@ -1662,6 +1703,7 @@ static void OwInputDamage(int p) {
     if (timer_player_hurt)
       timer_player_hurt = 30;
   }
+  OwFallStep(p);
   if (p == 0)
     OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
 }
