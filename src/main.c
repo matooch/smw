@@ -1464,7 +1464,7 @@ static void OwFolkScript(int script, unsigned tick, uint32 *pad) {
     else if (t == 200) *pad = kPadPlace;
     else if (t == 215 || t == 230 || t == 245) *pad = talk->line && !OwShopOpen(talk->line) ? kNext : 0;
     else if (t == 250 && talk->line == kOwBuy) {
-      int item = OwTradeOffers(g_ow.seed, talk->npc, &g_ow.inv[slot], g_ow.story.beaten).stock[0];
+      int item = OwTradeOffers(g_ow.seed, talk->npc, &g_ow.inv[slot], g_ow.story.beaten, 0).stock[0];
       printf("ow folk t%u p%d day %u level %d: %s costs %d\n", tick, player, g_ow.clock / kOwDayFrames, OwFolkLevel(player, a),
              OwItem(item)->name, OwPrice(item, false, OwLevelDiscount(OwFolkLevel(player, a)))), fflush(stdout);
     } else if (t == 255) *pad = talk->line == kOwBuy ? kNext : 0;

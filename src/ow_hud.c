@@ -591,7 +591,8 @@ static void TradeBox(const Canvas *c, int slot, int player, OwHudRect b, const c
   }
   OwUpgrade tools[kOwSlots];
   OwOffers o = {0};
-  if (!smith) o = OwTradeOffers(g_ow.seed, t->npc, v, g_ow.story.beaten);
+  int goods = OwFolkGoods(player, OwTownFind(&g_ow.town, t->npc));
+  if (!smith) o = OwTradeOffers(g_ow.seed, t->npc, v, g_ow.story.beaten, goods);
   int n = smith ? OwUpgrades(v, tools) : sell ? o.sells : o.buys;
   int cursor = OwListMove(t->cursor, 0, n), first = OwPeopleStart(cursor, rows);
   if (!n) {
@@ -629,14 +630,14 @@ static void TradeBox(const Canvas *c, int slot, int player, OwHudRect b, const c
     Text(c, x, y + step, text, bars < kOwUpgradeBars ? Rose : Milk);
     snprintf(text, sizeof(text), "COST %d COINS", u.price);
     Text(c, x, y + 2 * step, text, coins < u.price ? Rose : Milk);
-    reason = OwUpgradeRefusal(v, coins, u);
+    reason = OwUpgradeRefusal(v, coins, u, goods);
     *action = "UPGRADE";
   } else {
     OwMarket market = {&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten};
     int purse = OwPurseLeft(market, t->npc);
     const OwNpc *npc = OwTownFind(&g_ow.town, t->npc);
     int item = sell ? v->item[o.slots[cursor]] : o.stock[cursor];
-    int price = OwPrice(item, sell, npc ? OwLevelDiscount(OwFolkLevel(player, npc)) : 0);
+    int price = OwPrice(item, sell, npc ? OwTrustDiscount(goods, OwLevelDiscount(OwFolkLevel(player, npc))) : 0);
     *action = sell ? "SELL ONE" : "BUY ONE";
     Text(c, x, y, *action, Gold);
     snprintf(text, sizeof(text), "%s %d COINS", sell ? "GET" : "PAY", price);

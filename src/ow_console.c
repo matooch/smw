@@ -350,6 +350,16 @@ static void Quest(const char *rest) {
   else Say("NO WISH THERE");
 }
 
+// Ticket 234 (debug): TRUST n for everyone who lives here.
+static void Trust(int player, const char *rest) {
+  int n = IntMin(atoi(rest), 4);
+  for (int i = 0; n >= 0 && i < g_ow.town.count; i++) {
+    OwFolk *f = OwFolkGet(&g_ow.folks, g_ow.town.left, i);
+    if (f) f->tier[player] = n, g_done = true;
+  }
+  Say("TRUST %d HERE", n);
+}
+
 static void Help(void) {
   Say("GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL");
   Say("SPAWN GOOMBA 3, SPAWN YOSHI, BOSS LEMMY, RAID, HAUNT");
@@ -385,6 +395,8 @@ static void Execute(int slot, char *text) {
     Raid();
   } else if (!strcmp(text, "HAUNT")) {
     Haunt();
+  } else if (!strcmp(text, "TRUST")) {
+    Trust(player, rest);
   } else if (!strcmp(text, "QUEST")) {
     Quest(rest);
   } else if (tp) {

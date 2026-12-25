@@ -81,13 +81,35 @@ static void TestSmith(void) {
   }
 }
 
+// Ticket 234: trust opens goods, upgrades and discounts. 0 is an older world.
+static void TestTrust(void) {
+  OwInv v = {0};
+  for (uint32_t npc = 0; npc < 50; npc++) {
+    OwOffers old = OwTradeOffers(7, npc, &v, 3, 0), two = OwTradeOffers(7, npc, &v, 3, 2), one = OwTradeOffers(7, npc, &v, 3, 1);
+    CHECK(!memcmp(&old, &two, sizeof(old)) && one.buys == 3 && !memcmp(one.stock, two.stock, 3));
+    OwOffers three = OwTradeOffers(7, npc, &v, 3, 3), four = OwTradeOffers(7, npc, &v, 3, 4), again = OwTradeOffers(7, npc, &v, 3, 4);
+    CHECK(!memcmp(&four, &again, sizeof(four)) && three.buys == two.buys && four.buys == two.buys);
+    for (int k = 0; k < 4; k++) {  // Never above gold, whatever the keys and the trust.
+      OwOffers o = OwTradeOffers(7, npc, &v, (1 << (2 * k + 1)) - 1, 4);
+      for (int i = 0; i < o.buys; i++) CHECK(o.stock[i] != 52 && o.stock[i] != 80 + 5 && OwPrice(o.stock[i], false, 0));
+    }
+  }
+  OwUpgrade iron = {0, 37, 33, 40}, nova = {0, 72, 71, 100};
+  v.item[0] = 33, v.count[0] = 3;
+  CHECK(!OwUpgradeRefusal(&v, 500, iron, 1) && !OwUpgradeRefusal(&v, 500, iron, 0));
+  CHECK(!strcmp(OwUpgradeRefusal(&v, 500, nova, 3), "EARN MORE TRUST"));
+  CHECK(strcmp(OwUpgradeRefusal(&v, 500, nova, 4), "EARN MORE TRUST") && strcmp(OwUpgradeRefusal(&v, 500, nova, 0), "EARN MORE TRUST"));
+  CHECK(OwTrustDiscount(0, 10) == 10 && OwTrustDiscount(3, 10) == 15 && OwTrustDiscount(4, 10) == 20 && OwTrustDiscount(4, 20) == 25);
+}
+
 static void Run(void) {
+  TestTrust();
   TestPeopleLayout();
   TestSmith();
   for (int keys = 0; keys <= 7; keys++) {
     bool gear = false, power = false;
     for (int npc = 0; npc < 64; npc++) {
-      OwOffers o = OwTradeOffers(1, npc, &(OwInv){0}, (1 << keys) - 1);
+      OwOffers o = OwTradeOffers(1, npc, &(OwInv){0}, (1 << keys) - 1, 0);
       for (int i = 0; i < o.buys; i++) {
         int id = o.stock[i];
         if (id == 17 || id == 18) power = true;
@@ -113,8 +135,8 @@ static void Run(void) {
   int sizes = 0;
   bool sword = false, bomb = false;
   for (int npc = 0; npc < 64; npc++) {
-    OwOffers a = OwTradeOffers(1234, npc, &v, 0);
-    OwOffers b = OwTradeOffers(1234, npc, &v, 0);
+    OwOffers a = OwTradeOffers(1234, npc, &v, 0, 0);
+    OwOffers b = OwTradeOffers(1234, npc, &v, 0, 0);
     CHECK(a.buys >= 4 && a.buys <= 6 && a.buys == b.buys);
     sizes |= 1 << a.buys;
     for (int i = 0; i < a.buys; i++) {
@@ -131,7 +153,7 @@ static void Run(void) {
   CHECK(OwPrice(kOwItemGoldPick, false, 10) == 540);
   CHECK(OwPrice(kOwItemGoldPick, true, 10) == 300);
   OwTalk t = {0, kOwBuy, 0};
-  OwOffers o = OwTradeOffers(1, t.npc, &v, 0);
+  OwOffers o = OwTradeOffers(1, t.npc, &v, 0, 0);
   OwTradeInput(&t, 1, &v, &(uint32_t){0}, 0, -1, false, 0, market);
   CHECK(t.cursor == o.buys - 1);
   uint8_t item = o.stock[t.cursor];

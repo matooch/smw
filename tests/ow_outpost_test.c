@@ -62,7 +62,7 @@ static void Run(void) {
     CHECK(town.actors[0].state == kNpcWalk || town.actors[0].state == kNpcIdle);
   }
   OwInv inv = {0};
-  OwOffers o = OwTradeOffers(1, kOwCaveTrader, &inv, 0);
+  OwOffers o = OwTradeOffers(1, kOwCaveTrader, &inv, 0, 0);
   CHECK(o.buys == 5 && o.stock[0] == kOwItemTorch);
   for (int i = 1; i < o.buys; i++) CHECK(o.stock[i] == kMatCopper + i - 1);
   OwTalk talk = {kOwCaveTrader, kOwBuy, 0};

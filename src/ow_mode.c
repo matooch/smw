@@ -1906,7 +1906,7 @@ void OwPlayerInput(int p) {
         OwTradeInput(talk, g_ow.seed, v, &g_ow.coins[p], (press & 1) - (press >> 1 & 1),
                      (press >> 2 & 1) - (press >> 3 & 1), confirm,
                      OwLevelDiscount(OwFolkLevel(player, npc)),
-                     (OwMarket){&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten});
+                     (OwMarket){&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten, OwFolkGoods(player, npc)});
         if (g_ow.coins[p] != coins)
           OwFolkTraded(p);
       }

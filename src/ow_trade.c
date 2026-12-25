@@ -156,12 +156,18 @@ int OwPurseLeft(OwMarket m, uint32_t npc) {
   return budget - (m.state->day == m.day ? m.state->purse[i].spent[m.player] : 0);
 }
 
-OwOffers OwTradeOffers(uint64_t seed, uint32_t npc, const OwInv *v, uint8_t keys) {
+int OwTrustDiscount(int trust, int off) {
+  off += trust >= 4 ? 10 : trust == 3 ? 5 : 0;
+  return off > 25 ? 25 : off;
+}
+
+OwOffers OwTradeOffers(uint64_t seed, uint32_t npc, const OwInv *v, uint8_t keys, int trust) {
   OwOffers o = {0};
   if (npc == kOwCaveTrader) {
     o = (OwOffers){.stock = {kOwItemTorch, kMatCopper, kMatIron, kMatSilver, kMatGold}, .buys = 5};
   } else {
-    int tier = KeyCount(keys) / 2;
+    int tier = KeyCount(keys) / 2 + (trust >= 4 ? 2 : trust == 3);
+    if (tier > 3) tier = 3;  // Gold is the last that is sold.
     uint8_t pool[] = {1, 2, 3, 16, 24, 25, 26, 27, 48 + tier, 36 + tier, 40 + tier,
                       44 + tier, 76 + tier, 81 + tier, kOwItemBomb, 90, 59, 60, 111, 17, 18};
     int available = sizeof(pool) - (tier < 2 ? 2 : 0);
@@ -173,6 +179,7 @@ OwOffers OwTradeOffers(uint64_t seed, uint32_t npc, const OwInv *v, uint8_t keys
       o.stock[i] = pool[j];
       pool[j] = pool[available - i - 1];
     }
+    if (trust == 1) o.buys = 3;  // The basics: the first of their stock.
   }
   for (int i = 0; i < kOwSlots; i++)
     if (v->count[i] && OwPrice(v->item[i], true, 0))
@@ -197,7 +204,9 @@ int OwUpgrades(const OwInv *v, OwUpgrade list[kOwSlots]) {
   return n;
 }
 
-const char *OwUpgradeRefusal(const OwInv *v, uint32_t coins, OwUpgrade u) {
+const char *OwUpgradeRefusal(const OwInv *v, uint32_t coins, OwUpgrade u, int trust) {
+  // Trust 1 works copper tools (into iron), 2 iron, 3 silver, 4 gold into nova.
+  if (trust && OwItem(u.result)->tool_tier > trust + 1) return "EARN MORE TRUST";
   if (OwInvCount(v, u.bar) < kOwUpgradeBars) return "NEED MORE BARS";
   return coins < u.price ? "NEED MORE COINS" : NULL;
 }
@@ -209,7 +218,7 @@ void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx
     talk->cursor = OwListMove(talk->cursor, dy, n);
     if (confirm && n) {
       OwUpgrade u = list[talk->cursor];
-      if (!OwUpgradeRefusal(v, *coins, u)) {
+      if (!OwUpgradeRefusal(v, *coins, u, market.trust)) {
         OwInvRemove(v, u.bar, kOwUpgradeBars);
         *coins -= u.price;
         v->item[u.slot] = u.result;
@@ -219,7 +228,7 @@ void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx
     }
     return;
   }
-  OwOffers o = OwTradeOffers(seed, talk->npc, v, market.keys);
+  OwOffers o = OwTradeOffers(seed, talk->npc, v, market.keys, market.trust);
   if (dx)
     talk->line = dx > 0 ? kOwSell : kOwBuy;
   bool sell = talk->line == kOwSell;
@@ -250,7 +259,7 @@ void OwTradeInput(OwTalk *talk, uint64_t seed, OwInv *v, uint32_t *coins, int dx
     }
   } else {
     uint8_t item = o.stock[talk->cursor];
-    uint32_t price = OwPrice(item, false, off);
+    uint32_t price = OwPrice(item, false, OwTrustDiscount(market.trust, off));
     if (price && *coins >= price && OwInvAdd(v, item)) {
       *coins -= price;
       v->hand = 0;

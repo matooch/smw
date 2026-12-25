@@ -19,7 +19,7 @@
 #include "smw_rtl.h"
 #include "variables.h"
 
-enum { kNormalSlots = 12, kOnceASwing = 1 << 14 };
+enum { kNormalSlots = 12, kOnceASwing = 1 << 14, kBreadItem = 114 };
 
 static bool Log(void) {
   static int enabled = -1;
@@ -71,6 +71,12 @@ int OwFolkLevel(int player, const OwNpc *a) {
 
 int OwFolkTrust(int player, const OwNpc *a) {
   return OwTrust(g_ow.rules, OwFolkFind(&g_ow.folks, g_ow.town.left, a->home), player, Own() && Own()->founder == (uint32_t)player);
+}
+
+int OwFolkGoods(int player, const OwNpc *a) {
+  if (!g_ow.rules || !a || a->id == kOwCaveTrader) return 0;
+  int trust = OwFolkTrust(player, a);
+  return trust ? trust : 1;
 }
 
 OwQuestEntry *OwFolkAsk(int player, const OwNpc *a) {
@@ -407,6 +413,12 @@ void OwFolkTalk(int slot, const OwNpc *a, bool give) {
     OwFolkWarm(f, player, OwHasTrait(&mood.who, kTraitCheerful) ? 3 : 2);
     mood.page = SmallGift(a, &mood.who, mood.level, &g_ow.inv[slot]) ? kPageGift :
                 mood.level == kLevelBest ? kPageBest : mood.level == kLevelClose ? kPageClose : kPageNone;
+  }
+  // Ticket 234: an innkeeper who knows a player well enough gives a loaf a day. They have no shop, so the trade flag is free.
+  if (g_ow.rules && f && !asleep && a->role == kNpcInnkeeper && OwFolkTrust(player, a) >= 2 && !(f->day == g_ow.clock / kOwDayFrames + 1 && f->did[player] & kDidTrade) &&
+      OwInvAdd(&g_ow.inv[slot], kBreadItem)) {
+    OwFolkFirst(f, player, kDidTrade, g_ow.clock);
+    mood.page = kPageGift;
   }
   int friend = OwFolkFriend(g_ow.seed, left, a->home, g_ow.town.count);
   if (friend >= 0 && g_ow.town.actors[friend].state == kNpcGone && g_ow.town.actors[friend].graves && mood.page != kPageGift) mood.page = kPageLost;
