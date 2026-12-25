@@ -45,6 +45,7 @@ static bool g_applying;
 bool g_ow_hidden_draw;
 static const OwZonesHooks *g_hooks;
 static Round g_last;
+static int g_split;            // SMW_OW_SPLIT: 1 forces panes, 0 disables, unset follows occupied zones.
 static int g_local;            // The player this machine shows (SMW_OW_ZONES_LOCAL).
 
 // SMW_OW_ZONES_STATS=1: timings (ms) per round, printed every 600 rounds.
@@ -66,6 +67,7 @@ bool OwZonesOn(void) {
     g_stats = getenv("SMW_OW_ZONES_STATS") != NULL;
     g_delta = g_stats && atoi(getenv("SMW_OW_ZONES_STATS")) == 2;
     g_skipdraw = !getenv("SMW_OW_ZONES_SKIPDRAW") || atoi(getenv("SMW_OW_ZONES_SKIPDRAW"));
+    g_split = getenv("SMW_OW_SPLIT") ? !!atoi(getenv("SMW_OW_SPLIT")) : -1;
     g_local = getenv("SMW_OW_ZONES_LOCAL") ? atoi(getenv("SMW_OW_ZONES_LOCAL")) & 3 : 0;
   }
   return true;
@@ -578,11 +580,17 @@ static void Arenas(void) {
   }
 }
 
-static void RunRound(const Round *r, bool replay) {
+static void RunRound(const Round *r, bool replay, bool local) {
   home_mask = 0;
   double t0 = g_stats ? Now() : 0;
   Initialize();
   int shown = ShownZone();
+  // Use the same membership for all draws. Transfers at the end of this
+  // round first appear in the next round's pictures.
+  int panes = 0;
+  if (local && g_simultaneous_coop && g_simultaneous_players > 1 &&
+      (g_split < 0 ? M.zone[shown].nslots < g_simultaneous_players : g_split))
+    panes = g_simultaneous_players;
   uint32_t next_clock = M.clock;
   for (int z = 0; z < kMaxZones; z++) {
     if (!M.zone[z].used)
@@ -602,12 +610,13 @@ static void RunRound(const Round *r, bool replay) {
     double t1 = g_stats ? Now() : 0;
     RtlRunCoopFrame(&in, true);
     double t2 = g_stats ? Now() : 0;
-    g_ow_hidden_draw = !show;
-    g_ppu_skip_draw = !show && g_skipdraw;
-    g_hooks->draw();
+    // Only the shown zone feeds the APU, even when every zone is visible.
+    g_ow_hidden_draw = !show && !(panes && M.zone[z].nslots);
+    g_ppu_skip_draw = g_ow_hidden_draw && g_skipdraw;
+    g_hooks->draw(panes);
     g_ppu_skip_draw = false;
     g_ow_hidden_draw = false;
-    if (show)
+    if (show && !panes)
       g_hooks->capture();
     double t3 = g_stats ? Now() : 0;
     M.zone[z].cursor = OwStoreHead(&g_ow.edits);
@@ -634,7 +643,7 @@ static void RunRound(const Round *r, bool replay) {
   Enter(ShownZone());
   snes_frame_counter = M.frame;
   g_ow.clock = M.clock;
-  if (!replay)
+  if (!replay && !panes)
     g_hooks->restore();
   if (g_stats) {
     g_t_round += Now() - t0;
@@ -677,7 +686,7 @@ void OwZonesFrame(uint32_t inputs, const OwZonesHooks *hooks) {
   for (int p = 0; p < 4; p++)
     r.ow[p] = *RtlOwPad(p);
   g_last = r;
-  RunRound(&r, false);
+  RunRound(&r, false, true);
 }
 
 // ---- Save, load and hash of the whole multi-zone state (the snapshot of one frame, for rollback and the self-check).
@@ -687,7 +696,7 @@ void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, const OwPad ow[4]
   g_hooks = hooks;
   Round r = { pads, extra, apu };
   memcpy(r.ow, ow, sizeof(r.ow));
-  RunRound(&r, replay);
+  RunRound(&r, replay, false);
 }
 
 static size_t SharedBytes(void) {
@@ -856,7 +865,7 @@ void OwZonesSelfCheck(uint32_t inputs) {
   RtlLoadRollbackState(&state);
   double t_load = Now() - t;
   for (int i = 0; i < kSelfCheckFrames; i++)
-    RunRound(&rec[i], true);
+    RunRound(&rec[i], true, false);
   uint32_t again = CoopGameplayHash();
   saved = false;
   if (live != again) {
@@ -883,8 +892,15 @@ bool OwZonesPad(uint32_t *inputs) {
   unsigned t = tick++;
   uint32_t pad[4] = {0, 0, 0, 0};
   bool back = enabled == 1 && t >= 3600;
-  int players = enabled == 3 ? 4 : 2;
+  int players = enabled == 4 ? g_simultaneous_players : enabled == 3 ? 4 : 2;
   for (int p = 0; p < players; p++) {
+    // Walk 4: local parties of 2-4 part, wait, then retrace their steps.
+    if (enabled == 4) {
+      unsigned lag = p < 2 ? 0 : 40;
+      bool walk = (t >= 60 + lag && t < 180) || (t >= 280 && t < 400 - lag);
+      pad[p] = walk ? ((p & 1) == (t >= 280) ? 0x80 : 0x40) | (t % 40 < 16) : 0;
+      continue;
+    }
     bool right = (p & 1) == 0 ? !back : back;
     bool run = p < 2;  // Players 3 and 4 only walk, so they fall behind players 1 and 2 and split off too.
     pad[p] = t < 60 ? 0 : (right ? 0x80 : 0x40) | ((t + 20 * p) % 40 < 16 ? 0x1 : 0) | (t < 200 || !run ? 0 : 0x2);  // Y held from tick 200 is the run.
@@ -892,7 +908,7 @@ bool OwZonesPad(uint32_t *inputs) {
   static const unsigned kDig[2] = {400, 520};
   for (int p = 0; p < 2; p++) {
     unsigned d = t - kDig[p];
-    if (t >= kDig[p] && d < 70)
+    if (enabled != 4 && t >= kDig[p] && d < 70)
       pad[p] = d < 24 ? 0 : (d < 60 ? 0x20 | kPadBreak : 0);
   }
   OwPad ow[4];

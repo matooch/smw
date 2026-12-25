@@ -339,6 +339,14 @@ static void Hearts(const Canvas *c, int x, int y, int hp, int count) {
   }
 }
 
+void OwPaneHearts(uint8_t *pixels, int pitch, int slot) {
+  Canvas c = {pixels, pitch, 1, 0};
+  char id[] = {'P', '1' + OwZonePlayer(slot), 0};
+  Plate(&c, 4, 4, 114, 14, false);
+  Text(&c, 8, 8, id, Mint);
+  Hearts(&c, 25, 8, g_ow.hp[slot].hp, kOwMaxHp / 2);
+}
+
 static void DayIcon(const Canvas *c, int x, int y) {
   if (OwIsNight(g_ow.clock)) {
     const uint32_t col = 0xffdcdcf0;  // Pale moon: a crescent open to the right.

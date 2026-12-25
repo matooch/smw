@@ -25,7 +25,7 @@ void OwZonesSave(struct ByteArray *out);
 void OwZonesLoad(const struct ByteArray *in);
 uint32_t OwZonesHash(void);
 // Draw hooks main.c gives: draw runs the PPU for the zone that just ran, capture/restore keep the shown zone's image.
-typedef struct OwZonesHooks { void (*draw)(void); void (*capture)(void); void (*restore)(void); } OwZonesHooks;
+typedef struct OwZonesHooks { void (*draw)(int panes); void (*capture)(void); void (*restore)(void); } OwZonesHooks;
 // One frame of every zone. inputs: players 1 and 2 in bits 0-23 and the plugged-controller bits as main.c builds them.
 void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, const OwPad ow[4], bool replay, int local, const OwZonesHooks *hooks);
 void OwZonesFrame(uint32_t inputs, const OwZonesHooks *hooks);

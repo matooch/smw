@@ -2263,6 +2263,10 @@ static void SmwDrawCoopHud(void) {
 }
 
 void SmwDrawPpuFrame(void) {
+  SmwDrawPpuFrameRows(-1);
+}
+
+void SmwDrawPpuFrameRows(int extra_rows) {
   if (!OwWorldOn())
     memset(g_ppu->spriteBank, 0, sizeof(g_ppu->spriteBank));
   SmwConfigureWideLayers(g_ppu);
@@ -2332,7 +2336,8 @@ void SmwDrawPpuFrame(void) {
   SmwPlayerSetupDraw();
   SmwAlternatingOverworldDraw();
   SmwAlternatingDraw();
-  int extra_rows = SmwLocalCoopZoomRows();
+  if (extra_rows < 0) extra_rows = SmwLocalCoopZoomRows();
+  assert(extra_rows <= kLocalCoopExtraRowsMax);
   if (extra_rows && g_ppu->wideForegroundTile) {
     // The extra scanlines sample the level tile map outside the native view.
     for (int row = 0; row < extra_rows; ++row) {

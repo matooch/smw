@@ -39,6 +39,7 @@
 #include "ow_items.h"
 #include "ow_village.h"
 #include "ow_zones.h"
+#include "ow_panes.h"
 #include "ow_hud.h"
 #include "ow_aim.h"
 #include "ow_input.h"
@@ -314,32 +315,38 @@ static const uint32 *CoopSourceRow(const uint8 *ppu_pixels, int y, int rows) {
                                                       : ppu_pixels + y * kPpuFramePitch);
 }
 
-static void CopyCoopPixels(const uint8 *ppu_pixels, uint8 *pixel_buffer, size_t pitch) {
-  double zoom = SmwLocalCoopZoomQ8() / 256.0, s = (g_snes_height + 2 * zoom) / g_snes_height;
-  int rows = SmwLocalCoopZoomRows(), out_w = g_snes_width * 2, ky = g_menu.scanlines ? 1 : 2;
-  double left = kPpuExtraLeftRight - (g_snes_width * s - kPpuXPixels) / 2;
-  int extra = IntMin(kPpuExtraLeftRight, (int)ceil((g_snes_width * s - kPpuXPixels) / 2) + 1);
-  int col_lo = kPpuExtraLeftRight - extra, col_hi = kPpuExtraLeftRight + kPpuXPixels + extra;
+static void ScaleCoopPixels(const uint8 *ppu_pixels, uint8 *pixel_buffer, size_t pitch, int out_w, int out_h,
+                            double left, double top_y, double dx, double dy, int col_lo, int col_hi, int rows, bool scanlines) {
   static int col_index[kPpuBufferWidth * 2], col_weight[kPpuBufferWidth * 2];
   for (int x = 0; x < out_w; x++)
-    SharpBilinearTap(left + (x + 0.5) / 2 * s, 2 / s, col_lo, col_hi, &col_index[x], &col_weight[x]);
-  for (int y = 0; y < g_snes_height * ky; y++) {
+    SharpBilinearTap(left + (x + 0.5) * dx, 1 / dx, col_lo, col_hi, &col_index[x], &col_weight[x]);
+  for (int y = 0; y < out_h; y++) {
     int row, row_weight;
-    SharpBilinearTap((y + 0.5) / ky * s - zoom, ky / s, -rows, g_snes_height + rows, &row, &row_weight);
+    SharpBilinearTap(top_y + (y + 0.5) * dy, 1 / dy, -rows, g_snes_height + rows, &row, &row_weight);
     const uint32 *a = CoopSourceRow(ppu_pixels, row, rows), *b = CoopSourceRow(ppu_pixels, row + 1, rows);
-    uint32 *out = (uint32 *)(pixel_buffer + y * (2 / ky) * pitch);
+    uint32 *out = (uint32 *)(pixel_buffer + y * pitch);
     for (int x = 0; x < out_w; x++) {
       int i = col_index[x], w = col_weight[x];
       uint32 top = w ? LerpPixel(a[i], a[i + 1], w) : a[i];
       uint32 bottom = w ? LerpPixel(b[i], b[i + 1], w) : b[i];
       out[x] = row_weight ? LerpPixel(top, bottom, row_weight) : top;
     }
-    if (ky == 1) {
-      uint32 *scanline = (uint32 *)((uint8 *)out + pitch);
+    if (scanlines) {
+      uint32 *scanline = (uint32 *)((uint8 *)out + pitch / 2);
       for (int x = 0; x < out_w; x++)
         scanline[x] = DimPixel(out[x], g_menu.scanlines == 1 ? 222 : 174);
     }
   }
+}
+
+static void CopyCoopPixels(const uint8 *ppu_pixels, uint8 *pixel_buffer, size_t pitch) {
+  double zoom = SmwLocalCoopZoomQ8() / 256.0, s = (g_snes_height + 2 * zoom) / g_snes_height;
+  int rows = SmwLocalCoopZoomRows(), out_w = g_snes_width * 2, ky = g_menu.scanlines ? 1 : 2;
+  double left = kPpuExtraLeftRight - (g_snes_width * s - kPpuXPixels) / 2;
+  int extra = IntMin(kPpuExtraLeftRight, (int)ceil((g_snes_width * s - kPpuXPixels) / 2) + 1);
+  int col_lo = kPpuExtraLeftRight - extra, col_hi = kPpuExtraLeftRight + kPpuXPixels + extra;
+  ScaleCoopPixels(ppu_pixels, pixel_buffer, pitch * (2 / ky), out_w, g_snes_height * ky,
+                  left, -zoom, s / 2, s / ky, col_lo, col_hi, rows, ky == 1);
   // The status bar is drawn at its normal size over the zoomed world.
   const uint32 *hud = g_my_ppu->hudCapture;
   if (!hud)
@@ -416,24 +423,35 @@ void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
 // far below the surface the camera is. Render only: reads g_ow.clock and the camera, writes pixels;
 // nothing enters the snapshot or the hash. The camera's world row/column come from the layer 1
 // scroll, exactly as the selector does (ow_hud.c): screen centre is tile 8, 7 rows down of 14.
-static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height, int scale) {
+static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height, int scale, const OwPane *crop) {
   int cam_col = g_ow.window_x0 + 8 + (int16)mirror_current_layer1_xpos / 16;
   int cam_row = g_ow.window_y0 + 7 + (int16)mirror_current_layer1_ypos / 16;
+  if (crop) {
+    cam_col += (crop->x + crop->w / 2 - kPpuBufferWidth / 2) / 16;
+    cam_row += (crop->y + crop->h / 2 - kLocalCoopBaseRows / 2) / 16;
+  }
   OwTint t = OwTintFor(OwDayPhase(g_ow.clock), cam_row - OwSurface2(g_ow.seed, cam_col));
   if (t.r == 256 && t.g == 256 && t.b == 256) return;
 
   // Mirror CopyCoopPixels in Q8. At 50% the source spans twice the viewport.
   // Sample light at tile centres, including the ring beyond the viewport.
   // Interpolate between centres so a moving camera never snaps the glow.
-  int zoom = SmwLocalCoopZoomQ8();
+  int zoom = crop ? 0 : SmwLocalCoopZoomQ8();
   int step = (height * 256 + 2 * zoom) / (height * scale);
   int left = ((int16)mirror_current_layer1_xpos + 128) * 256 - width * scale * step / 2;
   int top = (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y) * 256 - zoom;
+  int step_y = step;
+  if (crop) {
+    left = ((int16)mirror_current_layer1_xpos + crop->x - kPpuExtraLeftRight) * 256;
+    top += crop->y * 256;
+    step = crop->w * 256 / width;
+    step_y = crop->h * 256 / height;
+  }
   left -= 8 * 256;
   top -= 8 * 256;
   int x0 = left >> 12, y0 = top >> 12;
   int cols = ((left + width * scale * step) >> 12) - x0 + 2;
-  int rows = ((top + height * scale * step) >> 12) - y0 + 2;
+  int rows = ((top + height * scale * step_y) >> 12) - y0 + 2;
   enum { W = kGameMenuMaxWidth * 2 / 16 + 3, H = 34, R = kOwLampRadius };
   assert(cols <= W && rows <= H);
   OwTint palette[257];
@@ -468,8 +486,8 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
       light[y][x] = IntMax(light[y][x], OwGhostLight((x0 + x) * 16 + 8, (y0 + y) * 16 + 8));
   for (int y = 0; y < height * scale; y++) {
     uint32 *out = (uint32 *)(pixel_buffer + (size_t)y * pitch);
-    int row = ((top + y * step) >> 12) - y0;
-    int frac = (top + y * step) & 4095;
+    int row = ((top + y * step_y) >> 12) - y0;
+    int frac = (top + y * step_y) & 4095;
     int line[W], chill[W];
     for (int i = 0; nhaunts && i < cols; i++)
       chill[i] = (cold[row][i] * (4096 - frac) + cold[row + 1][i] * frac) >> 12;
@@ -493,12 +511,84 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
     }
   }
 }
-// Zones: each zone's PPU half runs here; the shown zone's picture is kept and put back after the last zone.
-static uint8 g_zone_pixels[2][sizeof(g_pixels)];
-static void ZonesDraw(void) {
-  SetPpuViewports();
-  g_rtl_game_info->draw_ppu_frame();
+// Compose each zone while its PPU, extra rows, lighting and player slots
+// still belong together. Keep the finished canvas for paused redraws.
+static uint32 g_panes[2 * kLocalCoopBaseRows][2 * kGameMenuMaxWidth];
+static int g_pane_width;
+static uint64 g_zone_start;
+
+static void DrawPane(int slot, OwPane dst, OwPane src, int rows) {
+  uint8 *pixels = (uint8 *)&g_panes[dst.y][dst.x];
+  int pitch = sizeof(g_panes[0]);
+  if (dst.w == src.w && dst.h == src.h) {
+    for (int y = 0; y < dst.h; y++)
+      memcpy(pixels + y * pitch, CoopSourceRow(g_my_pixels, src.y + y, rows) + src.x, dst.w * 4);
+  } else {
+    ScaleCoopPixels(g_my_pixels, pixels, pitch, dst.w, dst.h, src.x, src.y,
+                    (double)src.w / dst.w, (double)src.h / dst.h, src.x, src.x + src.w, rows, false);
+  }
+  if (g_menu.scanlines)
+    for (int y = 1; y < dst.h; y += 2) {
+      uint32 *line = (uint32 *)(pixels + y * pitch);
+      for (int x = 0; x < dst.w; x++)
+        line[x] = DimPixel(line[x], g_menu.scanlines == 1 ? 222 : 174);
+    }
+  if (OwWorldOn() && g_ow.booted)
+    OwTintFrame(pixels, pitch, dst.w, dst.h, 1, &src);
+  OwPaneHearts(pixels, pitch, slot);
 }
+
+static uint8 g_zone_pixels[2][sizeof(g_pixels)];
+static void ZonesDraw(int panes) {
+  if (!panes || g_ow_hidden_draw) {
+    if (!g_ow_hidden_draw) g_pane_width = 0;
+    SetPpuViewports();
+    g_rtl_game_info->draw_ppu_frame();
+    return;
+  }
+  int slots = OwZoneSlots(), extra = 1, rows = 0;
+  OwPane dst[4], src[4];
+  // Keep the zone camera for a lone player, with a safety margin for the
+  // shorter half view. Shared cameras pan per player within the PPU buffer.
+  int margin = OwWorldOn() && misc_game_mode == 0x14 ? kLocalCoopBaseRows / 2 : 0;
+  for (int s = 0; s < slots; s++) {
+    dst[s] = OwPaneFor(panes, OwZonePlayer(s), g_snes_width, g_snes_height);
+    int x = kPpuBufferWidth / 2, y = g_snes_height / 2;
+    int py = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos) + 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    if (slots > 1) {
+      x = kPpuExtraLeftRight + (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
+      y = py;
+    } else if (dst[s].w > g_snes_width) {
+      y = IntMax(py - 48, IntMin(y, py + 48));
+    }
+    src[s] = OwPaneCrop(dst[s], kPpuBufferWidth, margin, x, y);
+    int right = kPpuBufferWidth - src[s].x - src[s].w;
+    extra = IntMax(extra, kPpuExtraLeftRight - IntMin(src[s].x, right));
+    rows = IntMax(rows, IntMax(-src[s].y, src[s].y + src[s].h - g_snes_height));
+  }
+  PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
+  SmwDrawPpuFrameRows(rows);
+  for (int s = 0; s < slots; s++)
+    DrawPane(s, dst[s], src[s], rows);
+  g_pane_width = g_snes_width;
+}
+
+static void CopyPanes(uint8 *pixels, int pitch) {
+  for (int y = 0; y < 2 * g_snes_height; y++) {
+    uint32 *line = (uint32 *)(pixels + y * pitch);
+    if (g_pane_width == g_snes_width) {
+      memcpy(line, g_panes[y], 2 * g_snes_width * 4);
+    } else {  // Framing changed while paused. The next live draw will use the new width.
+      for (int x = 0; x < 2 * g_snes_width; x++)
+        line[x] = g_panes[y][x * g_pane_width / g_snes_width];
+    }
+    if (y == g_snes_height - 1 || y == g_snes_height)
+      for (int x = 0; x < 2 * g_snes_width; x++) line[x] = 0x211928;
+    else if (g_simultaneous_players == 4 || (g_simultaneous_players == 3 && y > g_snes_height))
+      line[g_snes_width - 1] = line[g_snes_width] = 0x211928;
+  }
+}
+
 static void ZonesCapture(void) {
   memcpy(g_zone_pixels[0], g_pixels, sizeof(g_pixels));
   memcpy(g_zone_pixels[1], g_my_pixels, sizeof(g_my_pixels));
@@ -512,6 +602,8 @@ static const OwZonesHooks kOwZonesHooks = { ZonesDraw, ZonesCapture, ZonesRestor
 static void DrawPpuFrameWithPerf(bool redraw) {
   // Co-op renders at 2x so the zoomed view can be resampled cleanly.
   int render_scale = g_menu.scanlines || ((g_simultaneous_coop || SmwOwZoomPct() < 100) && g_other_image) ? 2 : 1;
+  bool panes = !redraw && g_ow_zones && !g_coop && g_pane_width != 0;
+  if (panes) render_scale = 2;
   uint8 *pixel_buffer = 0;
   int pitch = 0;
 
@@ -520,7 +612,9 @@ static void DrawPpuFrameWithPerf(bool redraw) {
                              &pixel_buffer, &pitch);
   if (!pixel_buffer)
     return;
-  if (!redraw) {
+  if (panes) {
+    CopyPanes(pixel_buffer, pitch);
+  } else if (!redraw) {
     CopyPpuPixels(pixel_buffer, pitch);
   } else if (g_display_perf || g_config.display_perf_title) {
     static float history[64], average;
@@ -553,9 +647,9 @@ static void DrawPpuFrameWithPerf(bool redraw) {
   if (g_got_mismatch_count)
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_got_mismatch_count, render_scale == 4);
 
-  if (OwWorldOn() && g_ow.booted)  // Ticket 108: the day/night tint, before the HUD overlays below.
-    OwTintFrame(pixel_buffer, pitch, g_snes_width, g_snes_height, render_scale);
-  if (g_ow.active && g_ow.booted) {  // Draw the live zone in slot order.
+  if (!panes && OwWorldOn() && g_ow.booted)  // Ticket 108: the day/night tint, before the HUD overlays below.
+    OwTintFrame(pixel_buffer, pitch, g_snes_width, g_snes_height, render_scale, NULL);
+  if (!panes && g_ow.active && g_ow.booted) {  // Draw the live zone in slot order.
     int local = g_coop ? CoopLocalPlayer(g_coop) : -1;
     int first = local < 0 ? 0 : local, count = g_coop ? 1 : g_simultaneous_coop ? g_simultaneous_players : 1;
     if (g_ow_zones) {
@@ -581,6 +675,17 @@ static void DrawPpuFrameWithPerf(bool redraw) {
     GameMenuDrawJoinHint(&g_menu, pixel_buffer, pitch, g_snes_width, render_scale, g_found_name);
   }
   OwConsoleDraw(pixel_buffer, pitch, g_snes_width, render_scale);
+  if (g_zone_start) {  // Simulation through composition, excluding frame dumps and vsync.
+    static double total;
+    static int count;
+    total += (double)(SDL_GetPerformanceCounter() - g_zone_start) * 1000.0 / SDL_GetPerformanceFrequency();
+    g_zone_start = 0;
+    if (++count == 600) {
+      printf("zones ms/frame (600 frames): %.3f\n", total / count);
+      fflush(stdout);
+      total = 0, count = 0;
+    }
+  }
   // Frame dump (ticket 013): after the port overlays, so it shows what the player sees.
   if (FrameDumpOnDraw(pixel_buffer, (size_t)pitch, g_snes_width, g_snes_height, render_scale)) {
     OwSaveWrite();  // The :quit path skips the normal exit.
@@ -787,6 +892,7 @@ static void ReturnToStart(const char *message) {
   if (g_coop_enabled) SetCoopPacing(false);
   g_coop_enabled = g_simultaneous_coop = g_paused = false;
   OwZonesReset();
+  g_pane_width = 0;
   OwSaveReset();
   OwStoreFree(&g_ow.edits);
   memset(&g_ow, 0, sizeof(g_ow));
@@ -3077,6 +3183,7 @@ error_reading:;
   bool running = true;
   uint32 lastTick = SDL_GetTicks();
   uint32 curTick = 0;
+  bool time_zones = getenv("SMW_OW_ZOOM_TIME") != NULL;
   uint32 frameCtr = 0;
   uint8 audiopaused = true;
   bool has_bug_in_title = false;
@@ -3459,6 +3566,7 @@ error_reading:;
     OwZonesPad(&inputs);  // After the extra inputs: with four players it sets players 3 and 4 itself.
     bool zones = OwZonesOn();  // Zones: one game per zone; OwZonesFrame runs them all, and the draw below only shows the picture.
     bool is_replay = false;
+    if (zones && time_zones) g_zone_start = SDL_GetPerformanceCounter();
     if (zones)
       OwZonesFrame(inputs, &kOwZonesHooks);
     else

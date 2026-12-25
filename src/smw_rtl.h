@@ -168,6 +168,7 @@ void SmwHideOamTile(OamEnt *tile);
 void SmwOffsetOamY(OamEnt *tile, int8 dy);
 void SmwReleaseLevelSprite(uint8 slot);
 void SmwDrawPpuFrame(void);
+void SmwDrawPpuFrameRows(int extra_rows);  // Rows above and below for split views, -1 for normal zoom.
 void SmwRunOneFrameOfGame(void);
 
 extern bool g_did_finish_level_hook;
