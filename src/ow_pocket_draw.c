@@ -143,3 +143,57 @@ uint16_t OwPocketBackdrop(OwBiomeId b, int x, int y)
 		return RGB(14 + d, 12 + d, 18 + d);  // Ticket 118's cave checker.
 	}
 }
+
+// Which lump a pixel is in: the nearest of one scattered point in every 8 pixel square, flattened. A lattice of squares
+// read as masonry.
+static uint32_t Lump(int x, int y)
+{
+	uint32_t best = 0;
+	int near = 1 << 30;
+	for (int cy = (y >> 3) - 1; cy <= (y >> 3) + 1; cy++)
+		for (int cx = (x >> 3) - 1; cx <= (x >> 3) + 1; cx++) {
+			uint32_t h = Hash(cx & 31, cy & 31);  // Wraps with the 256 pixel pattern.
+			int dx = x - (cx * 8 + (int)(h & 7)), dy = y - (cy * 8 + (int)(h >> 8 & 7)), d = dx * dx + 2 * dy * dy;
+			if (d < near)
+				near = d, best = h;
+		}
+	return best;
+}
+
+// 0 dark, 1 middle, 2 light. Worked out once: a screenful of nearest points every frame is too slow.
+static int Tone(int x, int y)
+{
+	static uint8_t tones[256][256];
+	static bool made;
+	if (!made) {
+		for (int j = 0; j < 256; j++)
+			for (int i = 0; i < 256; i++) {
+				uint32_t lump = Lump(i, j);
+				tones[j][i] = lump != Lump(i, j + 1) ? 0 : (lump >> 16) % 3 ? 1 : 2;
+			}
+		made = true;
+	}
+	return tones[y & 255][x & 255];
+}
+
+uint16_t OwRockBackdrop(int rock, int wx, int wy)
+{
+	// Dark, middle, light: the hue of the block in front at about 45% of its brightness.
+	static const uint16_t dirt[3] = {RGB(6, 4, 2), RGB(8, 5, 3), RGB(9, 6, 3)};
+	static const uint16_t stone[3] = {RGB(6, 6, 7), RGB(8, 8, 9), RGB(9, 9, 10)};
+	static const uint16_t sand[3] = {RGB(10, 8, 4), RGB(12, 10, 5), RGB(14, 12, 6)};
+	static const uint16_t clay[3] = {RGB(8, 5, 3), RGB(10, 6, 4), RGB(12, 7, 5)};
+	static const uint16_t gravel[3] = {RGB(7, 6, 5), RGB(9, 8, 7), RGB(10, 9, 8)};
+	static const uint16_t mud[3] = {RGB(4, 3, 2), RGB(6, 4, 3), RGB(7, 5, 3)};
+	static const uint16_t snow[3] = {RGB(10, 11, 13), RGB(13, 14, 16), RGB(15, 16, 18)};
+	static const uint16_t ice[3] = {RGB(6, 10, 13), RGB(9, 13, 15), RGB(11, 15, 17)};
+	const uint16_t *c = rock == kMatDirt ? dirt : rock == kMatSand ? sand : rock == kMatClay ? clay :
+		rock == kMatGravel ? gravel : rock == kMatMud ? mud : rock == kMatSnow ? snow : rock == kMatIce ? ice : stone;
+	return c[Tone(wx, wy)];
+}
+
+void OwRockEdge(int wx, int wy, int *sx, int *sy)
+{
+	*sx = wx + (int)(Hash(wx >> 3, wy >> 2) % 7) - 3;
+	*sy = wy + (int)((Hash(wx >> 2, wy >> 3) >> 8) % 7) - 3;
+}

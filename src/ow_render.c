@@ -62,9 +62,24 @@ static bool FarmRun(bool passable, int wx, int wy, int n, uint16_t *colors) {
 }
 
 // The blend field samples the same few cells many times per pixel. Memoize material reads for this draw only.
-static struct { int x, y, id, biome, plant, wall, rim; bool wood, passable; OwFortLook fort; const OwHaunt *haunt; } cells[32][64];
+static struct { int x, y, id, biome, plant, wall, rim, rock, sides; bool wood, passable; OwFortLook fort; const OwHaunt *haunt; } cells[32][64];
 static const OwHaunt *haunts[kHauntSeen];
 static int nhaunts;
+
+// Air runs have no pack pixels. Cache their surface boundary per column for this draw.
+static struct { int x, row; } surface[64];
+static bool cache_enabled;
+
+// True when a hole in the cell shows a cave wall, not the sky: more than 2 rows below the surface of that column
+// (ticket 118). The wall is OwPocketBackdrop; rows outside the window are included, as in 104.
+static bool Cave(int tx, int ty) {
+  int i = tx & 63;
+  if (!cache_enabled || !surface[i].row || surface[i].x != tx) {
+    surface[i].x = tx;
+    surface[i].row = OwSurface2(g_ow.seed, tx);
+  }
+  return ty - surface[i].row > 2;
+}
 
 static bool Closes(int x, int y) {
   return OwWallAt(&g_ow.edits, x, y) || !OwPassable(OwTileAt(x, y - g_ow.window_y0)) || OwTileAt(x, y - g_ow.window_y0) == kOwBackWall;
@@ -97,11 +112,35 @@ static int DrawTile(int x, int y) {
     cells[i][j].id = 1 + (cells[i][j].biome == kBiomeIdCount ? OwSceneLook(g_ow.seed, x, tile) : OwPocketLook(cells[i][j].biome, tile));
     if (tile == kMatPipe && OwPipeAt(&g_ow.wells, x, y) >= 0)
       cells[i][j].id = 1 + kMatPipe + 256 * (kStyleCount + 1);  // Looks the same everywhere, and like no other pipe.
+    // Ticket 225: behind a hole in ordinary rock is that rock, and the wall is shaded beside what is solid.
+    cells[i][j].rock = cells[i][j].sides = 0;
+    if (cells[i][j].biome == kBiomeIdCount && Cave(x, y)) {
+      cells[i][j].rock = OwBackRock(g_ow.seed, x, y);
+      cells[i][j].sides = !OwPassable(OwTileAt(x - 1, y - g_ow.window_y0)) | !OwPassable(OwTileAt(x + 1, y - g_ow.window_y0)) << 1 |
+                          !OwPassable(OwTileAt(x, y - 1 - g_ow.window_y0)) << 2 | !OwPassable(OwTileAt(x, y + 1 - g_ow.window_y0)) << 3;
+    }
     OwFortLookAt(x, y, &cells[i][j].fort);
     if (cells[i][j].fort.art && tile != kOwTorch)
       cells[i][j].id = 1 + kOwAir;  // Castle stone looks like the walls; a part stands out against them.
   }
   return cells[i][j].id - 1;
+}
+
+// The wall of a cave in ordinary rock, at a world pixel of a cell with a rock. Three pixels beside something solid are
+// one tone darker.
+static uint16_t RockWall(int rock, int sides, int wx, int wy) {
+  int sx, sy;
+  OwRockEdge(wx, wy, &sx, &sy);
+  if (sx >> 4 != wx >> 4 || sy >> 4 != wy >> 4) {
+    DrawTile(sx >> 4, sy >> 4);
+    int other = cells[(sy >> 4) & 31][(sx >> 4) & 63].rock;
+    if (other) rock = other;
+  }
+  uint16_t c = OwRockBackdrop(rock, wx, wy);
+  int x = wx & 15, y = wy & 15;
+  if ((sides & 1 && x < 3) || (sides & 2 && x > 12) || (sides & 4 && y < 3) || (sides & 8 && y > 12))
+    c = 0x8000 | (c >> 1 & 0x3def) + (c >> 2 & 0x1ce7);  // 3/4 of each channel.
+  return c;
 }
 
 static int Material(int x, int y) {
@@ -113,21 +152,6 @@ static int Material(int x, int y) {
 static int Unboarded(int x, int y) {
   int tile = DrawTile(x, y);
   return tile == kMatBackWall ? kMatAir : tile;
-}
-
-// Air runs have no pack pixels. Cache their surface boundary per column for this draw.
-static struct { int x, row; } surface[64];
-static bool cache_enabled;
-
-// True when a hole in the cell shows a cave wall, not the sky: more than 2 rows below the surface of that column
-// (ticket 118). The wall is OwPocketBackdrop; rows outside the window are included, as in 104.
-static bool Cave(int tx, int ty) {
-  int i = tx & 63;
-  if (!cache_enabled || !surface[i].row || surface[i].x != tx) {
-    surface[i].x = tx;
-    surface[i].row = OwSurface2(g_ow.seed, tx);
-  }
-  return ty - surface[i].row > 2;
 }
 
 static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors, bool *in_front) {
@@ -164,9 +188,12 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   if (wall) OwWallRender(wall, cells[(wy >> 4) & 31][(wx >> 4) & 63].rim, wx, wy, n, colors);
   if (cave) {
     OwBiomeId biome = cells[(wy >> 4) & 31][(wx >> 4) & 63].biome;
+    int rock = part.number || part.art ? 0 : cells[(wy >> 4) & 31][(wx >> 4) & 63].rock;
+    int sides = cells[(wy >> 4) & 31][(wx >> 4) & 63].sides;
     for (int i = 0; i < n; ++i)
       if (!colors[i])
-        colors[i] = part.number ? OwFortBackdrop(part, wx + i, wy, g_ow.clock) : OwPocketBackdrop(biome, wx + i, wy);
+        colors[i] = part.number ? OwFortBackdrop(part, wx + i, wy, g_ow.clock) :
+                    rock ? RockWall(rock, sides, wx + i, wy) : OwPocketBackdrop(biome, wx + i, wy);
   }
   if (FarmRun(cells[(wy >> 4) & 31][(wx >> 4) & 63].passable, wx, wy, n, colors)) {
     *in_front = false;

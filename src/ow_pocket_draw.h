@@ -22,4 +22,9 @@ int OwPocketDrawRun(OwTerrainCellFn cell, int wx, int wy, int n, uint32_t clock,
 // The wall behind the air of biome b (0x8000 | BGR555).
 uint16_t OwPocketBackdrop(OwBiomeId b, int x, int y);
 
+// The wall of a cave in ordinary rock (ticket 225): the rock that was there, dim, in irregular lumps.
+uint16_t OwRockBackdrop(int rock, int wx, int wy);
+// Where to take the rock of a world pixel from, so that two rocks don't meet in a straight line.
+void OwRockEdge(int wx, int wy, int *sx, int *sy);
+
 #endif
