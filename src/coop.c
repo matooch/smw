@@ -56,7 +56,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 82,
+  kProtocolVersion = 100,
   kMaxLinks = 3,  // The host's connections: four players.
   kNoPlayer = 0xff,
   kBufferSize = 2 * 1024 * 1024,
@@ -1028,7 +1028,9 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       welcome[1] = s->players;
       memcpy(welcome + 2, s->chars, 4);
       welcome[6] = s->simultaneous;
-      welcome[7] = g_ow.active | g_ow.folks.spare << 1 | g_ow.satchels.difficulty << 2;  // Open-world mode, its seed and its rules come from the host.
+      if (g_ow.active && !g_ow.booted)
+        g_ow.rules = (uint8)OwSaveRules(), OwWorldSetRules(g_ow.rules);  // Ticket 229: the joiner needs it before it generates.
+      welcome[7] = g_ow.active | g_ow.folks.spare << 1 | g_ow.satchels.difficulty << 2 | g_ow.rules << 4;  // Open-world mode, its seed and its rules come from the host.
       for (int i = 0; i < 8; i++)
         welcome[8 + i] = (uint8)(g_ow.seed >> (8 * i));
       fprintf(stderr, "Co-op: player %d joined\n", player + 1);
@@ -1068,13 +1070,15 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     return false;
   }
   if (kind == kWelcomePacket && s->phase == kHello && size == kWelcomeSize &&
-      data[1] >= 2 && data[1] <= 4 && data[0] < data[1] && data[6] <= 1 && (data[7] >> 2) <= kDeathHard) {
+      data[1] >= 2 && data[1] <= 4 && data[0] < data[1] && data[6] <= 1 && (data[7] >> 2 & 3) <= kDeathHard) {
     s->local_player = data[0];
     s->players = data[1];
     memcpy(s->chars, data + 2, 4);
     s->simultaneous = data[6];
     g_ow.folks.spare = data[7] >> 1 & 1;
-    g_ow.satchels.difficulty = data[7] >> 2;
+    g_ow.satchels.difficulty = data[7] >> 2 & 3;
+    g_ow.rules = data[7] >> 4;
+    OwWorldSetRules(g_ow.rules);
     g_ow.active = data[7] & 1;  // Before any checkpoint loads: its layout depends on it.
     g_ow.seed = 0;
     for (int i = 0; i < 8; i++)

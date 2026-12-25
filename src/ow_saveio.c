@@ -9,6 +9,7 @@
 #include "ow_zones.h"
 #include "ow_level.h"
 #include "ow_disk.h"
+#include "ow_world.h"
 #include "common_cpu_infra.h"
 #include "smw_rtl.h"
 #include "variables.h"
@@ -132,6 +133,20 @@ bool OwSaveSetStartBlob(const uint8_t *p, size_t n) {
 
 const OwSaveData *OwSavedPlayers(void) { return g_have ? &g_loaded : NULL; }
 
+int OwSaveRules(void) {
+  size_t n;
+  OwSaveStartBlob(&n);
+  if (g_have)
+    return g_loaded.rules;
+  if (g_joiner)
+    return g_ow.rules;
+  // SMW_OW_RULES=n (debug) sets a new world's number. Old scripts keep 0, so that they stay as they were.
+  const char *rules = getenv("SMW_OW_RULES"), *start = getenv("SMW_OW_START");
+  if (rules)
+    return atoi(rules) & 15;
+  return getenv("SMW_OW_SCRIPT") && !(start && atoi(start)) ? 0 : kOwRulesNow;
+}
+
 void OwSaveBoot(void) {
   size_t n;
   OwSaveStartBlob(&n);  // A host reads the file here if the start packet did not already; a joiner has its blob or none.
@@ -155,6 +170,8 @@ void OwSaveBoot(void) {
   g_ow.towns = g_loaded.towns;
   g_ow.jobs = g_loaded.jobs;
   g_ow.plans = g_loaded.plans;
+  g_ow.rules = g_loaded.rules;
+  OwWorldSetRules(g_ow.rules);
   g_ow.raids = g_loaded.raids;
   g_ow.refill = g_loaded.refill;  // Ticket 132: the coin block refill table comes back with the world (empty from a v10 save).
   g_ow.beds = g_loaded.beds;      // Ticket 133: the bed respawn points come back with the world (invalid from a v11 save).
@@ -234,6 +251,7 @@ bool OwSaveWrite(void) {
   d.towns = g_ow.towns;
   d.jobs = g_ow.jobs;
   d.plans = g_ow.plans;
+  d.rules = g_ow.rules;
   d.raids = g_ow.raids;
   d.refill = g_ow.refill;  // Ticket 132: the coin block refill table saves with the world.
   d.beds = g_ow.beds;      // Ticket 133: the bed respawn points save with the world.

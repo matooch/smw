@@ -12,6 +12,7 @@ const uint8_t *OwSaveStartBlob(size_t *size);      // Host: the valid save file'
 bool OwSaveSetStartBlob(const uint8_t *p, size_t n);  // Joiner: the host's bytes from the start packet; false if invalid.
 struct OwSaveData;
 const struct OwSaveData *OwSavedPlayers(void);
+int OwSaveRules(void);  // Ticket 229: the loaded world's rules number, else a new world's (a joiner: the welcome packet's).
 void OwSaveBoot(void);                             // In OwBoot, before the level loads: applies the save, if any.
 void OwSaveBootDone(void);                         // In OwBoot, after the level loaded.
 bool OwSaveSpawn(uint16_t *x, uint16_t *y);        // In OwSpawnPlayer: the saved position, during OwBoot only.

@@ -120,7 +120,9 @@ int main(void) {
 	OwTowns towns = a.towns;
 	a.jobs.tick = 8333, a.jobs.job[4] = (OwJob){.left = -3048, .from = -3048, .chest_x = -3020, .chest_y = 119, .at = -3020, .gen = 7, .home = 1, .who_home = 1, .job = kJobFarm, .stop = kStopSeeds, .linked = 1};
 	a.plans.slot[2][3] = *OwReadyPlan(2), a.plans.site[1] = (OwSite){-3040, 100, *OwReadyPlan(0)};
-	const size_t work_bytes = 4 + 5 + kOwJobBytes + 18 + (3 + 2 * 65) + (3 + 2 * 35 + 8);
+	const size_t new_bytes = 1;  // v60+: what follows the work, before the regions.
+	a.rules = 1;
+	const size_t work_bytes = 4 + 5 + kOwJobBytes + 18 + (3 + 2 * 65) + (3 + 2 * 35 + 8) + new_bytes;
 	a.towns.site[0].news = kTownCame, a.towns.site[0].news_who = 5;  // News is not saved.
 	a.light_day[1] = 1, a.light_day[3] = 0x12345678;
 	// Whatever can be placed must come back: one refused tile loses the whole world.
@@ -146,10 +148,25 @@ int main(void) {
 		}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 43);
+	CHECK(buf[5] == 60);
 	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
+	CHECK(b.rules == 1);
+	{  // Ticket 229: an older file has no rules number and loads with 0; one that can't be is refused.
+		static uint8_t old[sizeof(buf)];
+		size_t behind = 4 + 2 * 8 + 4, at = n - behind - new_bytes;
+		memcpy(old, buf, n);
+		old[at] = 16;
+		SetChecksum(old, n);
+		static OwSaveData c;
+		CHECK(OwSaveParse(old, n, 1234, &c) != NULL);
+		memmove(old + at, old + at + new_bytes, behind);
+		old[5] = 43;
+		SetChecksum(old, n - new_bytes);
+		CHECK(!OwSaveParse(old, n - new_bytes, 1234, &c) && !c.rules && c.nregions == 2);
+		OwSaveFree(&c);
+	}
 	CHECK(!memcmp(&a.explored, &b.explored, sizeof(a.explored)));
 	CHECK(OwArmor(&b.inv[2]) == 7);
 	CHECK(!memcmp(&folks, &b.folks, sizeof(folks)));
