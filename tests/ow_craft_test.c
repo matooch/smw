@@ -23,15 +23,26 @@ static uint8_t StationTile(int x, int y) {
 	return kMatAir;
 }
 
+static void HeartRecipe(void) {
+	// Ticket 218: the life heart, up to seven.
+	const OwRecipe *heart = Recipe(kOwItemLifeHeart);
+	OwInv h = {.item = {32, 33, 91}, .count = {6, 6, 10}};
+	CHECK(heart && OwCraft(&h, heart, 1 << kStationAnvil) && OwInvCount(&h, kOwItemLifeHeart) == 1);
+	CHECK(!OwHeartLimit(&h, kOwItemLifeHeart, 10) && OwHeartLimit(&h, kOwItemLifeHeart, 12) && OwHeartLimit(&h, kOwItemLifeHeart, 14));
+	OwInv none = {0};
+	CHECK(!OwHeartLimit(&none, kOwItemLifeHeart, 12) && OwHeartLimit(&none, kOwItemLifeHeart, 14) && !OwHeartLimit(&none, kOwItemTorch, 20));
+}
+
 TEST_MAIN(
 	CHECK(OwStationsNear(-4, 0, StationTile) == BENCH_MASK);
 	CHECK(OwStationsNear(10, 0, StationTile) == (BENCH_MASK | FURNACE_MASK));
 	CHECK(OwStationsNear(10, 7, StationTile) == FURNACE_MASK);
 	CHECK(!OwStationsNear(4, 1, StationTile));
+	HeartRecipe();
 	CHECK(!OwStationsNear(0, 0, StationTile));
 	OwInv v; OwInv saved;
 	// Every recipe's ids exist in the registry.
-	CHECK(kOwRecipeCount == 91);
+	CHECK(kOwRecipeCount == 92);
 	for (int i = 0; i < kOwRecipeCount; i++) {
 		const OwRecipe *r = &kOwRecipes[i];
 		int cost = 0;

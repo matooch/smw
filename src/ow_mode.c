@@ -1613,7 +1613,7 @@ static void PackInput(int p, const OwPad *in, int press, bool confirm, bool spin
     if (dy) OwInvRecipeMove(v, dy);
     if (confirm || cell == kPackMove) {
       int stations = OwStationsNear(g_ow.window_x0 + (player_xpos + 8) / 16, (player_ypos + 16) / 16, OwTileAt);
-      bool made = OwInvCraftPick(v, stations);
+      bool made = !OwHeartLimit(v, kOwRecipes[v->rcursor].out, OwHpMax(&g_ow.hp[p])) && OwInvCraftPick(v, stations);  // Ticket 218.
       io_sound_ch3 = made ? 10 : 42;
       OwHudCraft(OwZonePlayer(p), made ? v->rcursor : -1);
       if (OwHurtLog()) {

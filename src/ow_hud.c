@@ -2045,7 +2045,7 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
       int id = list[i], yy = y + (i - start) * 18;
       const OwRecipe *out = &kOwRecipes[id];
       OwInv test = view;
-      bool ready = OwRecipeVisible(out->out) && OwCraft(&test, out, stations);
+      bool ready = OwRecipeVisible(out->out) && !OwHeartLimit(&view, out->out, OwHpMax(&g_ow.hp[slot])) && OwCraft(&test, out, stations);
       bool focus = id == view.rcursor;
       OwHudRect box = {x + 106, yy, 126, 16};
       if (player == mouse_player) kit_hits[id + 1] = box;
@@ -2078,7 +2078,9 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
   const char *need = r->station && !(stations & (1 << r->station)) ? OwStationName(r->station) :
                      missing ? OwItem(missing)->name : NULL;
   const char *reason = NULL;
+  bool capped = OwHeartLimit(&view, r->out, OwHpMax(&g_ow.hp[slot]));
   if (!OwRecipeVisible(r->out)) reason = "LOCKED";
+  else if (capped) reason = small ? "ONLY DUNGEONS" : "ONLY DUNGEONS HOLD MORE";
   else if (need) {
     snprintf(text, sizeof(text), "NEED %s", need);
     reason = text;
@@ -2090,6 +2092,7 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
     snprintf(text, sizeof(text), "%d %s", r->out_count, OwItem(r->out)->name);
     Text(c, x + 6, line, text, Mint);
   } else Text(c, x, line, reason ? reason : "READY", reason ? Rose : Mint);
+  if (capped && small && !success) Text(c, x, line + 9, "HOLD MORE", Rose);
   if (!small) {
     snprintf(text, sizeof(text), "PAGE %d/%d", start / kPackRows + 1, (n + kPackRows - 1) / kPackRows);
     Text(c, x + 146, y + 14, text, Fog);

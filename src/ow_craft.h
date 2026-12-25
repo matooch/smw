@@ -34,6 +34,8 @@ bool OwRecipeVisible(uint8_t out);
 int OwInvCount(const OwInv *v, uint8_t item);
 // Caller checks the count first. Consume bag stacks before hotbar stacks.
 void OwInvRemove(OwInv *v, uint8_t item, uint8_t n);
+// Ticket 218: crafting stops at 7 hearts, those carried counted; only dungeons give more.
+bool OwHeartLimit(const OwInv *v, int out, int max_hp);
 // True when the station bit for r->station is set (or r needs none) and every input's count
 // is present in `v`.
 bool OwCanCraft(const OwInv *v, const OwRecipe *r, uint8_t stations);
