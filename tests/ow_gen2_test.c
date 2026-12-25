@@ -577,6 +577,39 @@ static void CheckSample(uint64_t seed, int x0, const Sample *s)
 	CHECK(biomesSeen >= 2);
 }
 
+// OwBackRock (ticket 224), and generation unchanged by it.
+static void CheckBackRock(void)
+{
+	static uint8_t a[kOwChunk][kOwChunk];
+	uint32_t h = 2166136261u;
+	for (int i = 0; i < 200; i++) {
+		OwGenChunk(1 + i % 4, (i * 37 % 401) - 200, 2 + i % 14, a);
+		h = (h ^ FnvBuf(&a[0][0], kOwChunk * kOwChunk)) * 16777619u;
+	}
+	printf("200 chunks hash %08x\n", h);
+	CHECK(h == 0x388e45e7u);
+	int rocks = 0, ores = 0;
+	for (uint64_t seed = 1; seed <= 20; seed++) {
+		for (int n = 0; n < 4; n++) {  // 4,096 cells a seed.
+			int cx = FastHash((int)seed * 101 + n) % 2000, cy = 3 + (unsigned)FastHash((int)seed * 7 + n * 13) % 12;
+			OwGenChunk(seed, cx, cy, a);
+			for (int i = 0; i < kOwChunk * kOwChunk; i++) {
+				int x = cx * kOwChunk + i % kOwChunk, y = cy * kOwChunk + i / kOwChunk, m = a[i / kOwChunk][i % kOwChunk], depth;
+				if (y < OwSurface2(seed, x) || OwDeepBiomeAt(seed, x, y, &depth) != kBiomeIdCount) continue;
+				int r = OwBackRock(seed, x, y);
+				int rock = m == kMatDirt || m == kMatStone || m == kMatSand || m == kMatClay || m == kMatGravel ||
+					m == kMatMud || m == kMatSnow || m == kMatIce;
+				if (rock || m == kMatGrass) { rocks++; CHECK(r == (m == kMatGrass ? kMatDirt : m)); }
+				if ((m >= kMatCopper && m <= kMatGem) || m == kMatCoal) {
+					ores++;
+					CHECK(r != m && r != kMatAir && r != kMatCoal);
+				}
+			}
+		}
+	}
+	CHECK(rocks > 10000 && ores > 100);
+}
+
 // Edge chunk columns for the ticket 054 seam test (defined outside TEST_MAIN:
 // brace initializers inside the macro body confuse the preprocessor).
 static const int kEdgeCx[5] = { kOwGen2MinCx, -1, 0, 1, kOwGen2MaxCx };
@@ -723,4 +756,6 @@ TEST_MAIN(
  		printf("1000 chunks at random x: %.3f s (hash %08x)\n", secs, h);
  		CHECK(secs < 1.0);
  	}
+
+	CheckBackRock();
  )

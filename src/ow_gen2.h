@@ -95,6 +95,7 @@ int     OwSurface2(uint64_t seed, int x);  // Surface row (0 = top of world).
 int     OwCavern(uint64_t seed, int x, int y);  // Large cavern noise only, excluding narrow tunnels.
 int     OwCaveCoinBlock(uint64_t seed, int x, int y);
 int     OwShaftNear(uint64_t seed, int x, int d);  // A shaft mouth within d columns of x.
+int     OwBackRock(uint64_t seed, int x, int y);  // The plain rock of a cell, carved or not; no ores.
 void    OwGenChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);  // out[row][col], material ids.
 
 #endif

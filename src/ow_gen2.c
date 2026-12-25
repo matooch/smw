@@ -514,6 +514,24 @@ static OwMat GenRock(uint64_t seed, int x, int y, int surf, OwGenVariant variant
 	return m;
 }
 
+// GenRock without ores, caves and shafts (coal is a patch roll, but an ore; grass is dirt).
+int OwBackRock(uint64_t seed, int x, int y)
+{
+	if (y >= kOwWorld2H - kGenFloorRows)
+		return kMatBedrock;
+	int surf = OwSurface2(seed, x), depth;
+	if (y < surf)
+		return kMatAir;
+	OwBiomeId deep = OwDeepBiomeAt(seed, x, y, &depth);
+	if (deep != kBiomeIdCount)
+		return OwPocketBody(deep);
+	OwGenVariant variant = OwColumnVariant(seed, x);
+	OwMat m = GenBaseMat(seed, x, y, surf, variant);
+	if (m == kMatStone)
+		m = GenStonePatch(seed, x, y, variant);
+	return m == kMatGrass ? kMatDirt : m == kMatCoal ? kMatStone : m;
+}
+
 // Moss and plants in the root hollow and the mushroom grotto. Bare dirt must be grass exactly where a dug-out dirt
 // tile would read back as grass (ow_level.c), or every such tile would count as a player's edit.
 static OwMat GenTile(uint64_t seed, int x, int y, int surf, OwGenVariant variant)
