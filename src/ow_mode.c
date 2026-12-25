@@ -1114,6 +1114,7 @@ void OwBootStep(void) {
     OwBossGameStep();
     OwHauntStep();
     OwFolkStep();
+    OwVoiceStep();  // Ticket 212: the blips of the talks, after the talk logic.
     OwDoorStep();
     OwYoshiStep();
     if (!g_ow.arena) OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
