@@ -497,13 +497,17 @@ static bool TakeReward(int slot, int player, int number) {
   static const uint8_t kReward[kOwHouse + kOwHouses] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove, [7] = kOwItemEmberCloak, [kOwCastle] = kOwItemLastLight, [kOwBowser] = kOwItemTrowel,
     [kOwHouse] = kOwItemLantern, [kOwHouse + 1] = kOwItemSwiftShoes, [kOwHouse + 2] = kOwItemMinerCharm};  // BALANCE 6.
   uint16_t *taken = &g_ow.story.rewards[player];
-  if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryReward(number) ||
-      !(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&g_ow.inv[slot], kReward[number]))
+  if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryReward(number))
     return false;
+  OwInv v = g_ow.inv[slot];  // Ticket 219: the reward and, from houses and the seven strongholds, a life heart: both or neither.
+  if (!(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&v, kReward[number]) ||
+      ((number <= 7 || OwIsHouse(number)) && !OwInvAdd(&v, kOwItemLifeHeart)))
+    return false;
+  g_ow.inv[slot] = v;
   *taken |= OwStoryReward(number);
   io_sound_ch1 = 15;
   if (Log())
-    printf("ow fort f%u p%d takes the reward, item %d\n", g_ow.clock, player, kReward[number]), fflush(stdout);
+    printf("ow fort f%u p%d takes the reward, item %d, life hearts %d\n", g_ow.clock, player, kReward[number], OwInvCount(&v, kOwItemLifeHeart)), fflush(stdout);
   return true;
 }
 

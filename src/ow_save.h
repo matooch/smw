@@ -22,7 +22,7 @@
 //               8 x place of a stronghold u16, 11 with the ghost houses [v38+] [v22+; v20 and v21 have the first one at its first place],
 //               256 plots (x i32, planted/ watered u32, y u16, seed/flags u8) [v23+],
 //               4 meals (wait/mining/armor/frost u16, food/eating u8) [v23+],
-//               difficulty/count u8, 32 satchels (x i32, born u32, y i16, owner/death u8, 33 ids and counts) [v24+],
+//               difficulty/count u8, 32 satchels (x i32, born u32, y i16, owner/death u8, 38 ids and counts, 33 before v45) [v24+],
 //               awake well count u32 and 128 columns i32 [v25+],
 //               last key u8 [v27+, did high nibbles hold last key heard],
 //               [v32+] FIFO index u32, 128 pages (index i32, 32 x u16 masks), town count u32,
@@ -32,7 +32,7 @@
 //               castle pipe's column i32 or 0, 4 x day + 1 of the last use of a last light u32 [v35+],
 //               town count u8, 8 x (banner x i32, y i32, founder u8 [v36+], day u32, arrivals u16, level u8, 5 homes of kOwHomeBytes [v37+]),
 //               last morning of the empty homes u32, count u8, empty and haunted homes of kOwHauntBytes [v40+; no v39],
-//               byte count u32, jobs (OwJobsPut, ow_jobs.h) and blueprints (OwPlansPut, ow_plan.h) [v42+; v41 had jobs of 21 bytes],
+//               byte count u32, jobs (OwJobsPut, ow_jobs.h) and blueprints (OwPlansPut, ow_plan.h) [v42+; v41 had jobs of 21 bytes], 4 x hearts in HP u8 [v44+], flow [v50+],
 //               rules number u8 (ticket 229) [v60+, zero before],
 //               the first village (day u32, left i32, here, news, trader, smith u8) [v63+, ticket 237, after the quests],
 //               4 players x 4 quests (left i32, home, tier, count, used u8) [v61+, ticket 231; a villager record ends
@@ -110,6 +110,7 @@ typedef struct OwSaveData {
   uint32_t clock;       // Day/night clock at save time (ticket 049).
   OwInv inv[4];         // Only item, count, selected, equip, helm, vest and acc are saved; the rest loads as zero.
   uint8_t hp[4];        // Current HP per player (ticket 029); armor derives from gear.
+  uint8_t hp_max[4];    // Ticket 216; v44, 20 before.
   uint32_t nregions;    // Regions that have a file.
   int32_t (*regions)[2];  // rx, ry; allocated by OwSaveParse (free with OwSaveFree), supplied by the caller to OwSaveSerialise.
 } OwSaveData;
@@ -117,7 +118,7 @@ typedef struct OwSaveData {
 enum { kOwQuestBytes = 4 * kQuestSlots * 8, kOwSettleBytes = 12 };
 enum { kOwSaveVersion = 63, kOwHauntBytes = 30, kOwHomeBytes = 24, kOwSiteBytes = 16 + kTownHomes * kOwHomeBytes, kOwTownBytes = 1 + kOwSiteBytes * kTownMax, kOwLightBytes = 20, kPipeBytes = 8, kYoshiBytes = 40, kMapBytes = 68 * kMapPages + 8 * kMapTowns + 40, kWellBytes = 4 + 4 * kWellMax, kBagBytes = 12 + 2 * kSatchelSlots, kSatchelBytes = 2 + kSatchelMax * kBagBytes, kFarmBytes = 16 * kFarmMax + 4 * 10, kOwAccBytes = 12, kOwFolkBytes = 33, kOwStandingBytes = 40, kOwBossBytes = 12, kOwMarketBytes = 4 * 2 + 8 + 16 * kOwTalkSites, kOwPartBytes = 12, kOwMaskBytes = 12, kOwStoryBytes = 7, kChestBytes = 8 + 2 * kChestSlots, kOwRaidBytes = kRaidSites * 12 + 4, kOwClaimBytes = 4 * 5, kOwDialogueBytes = 4 * 8 + kOwTalkSites * 8 + 4, kOwRecordBytes = 16, kOwRegionVersion = 1, kOwV4MaxEdits = 16384, kOwRegionMaxEdits = kOwRegionTiles * kOwRegionTiles,
        kOwRefillHeadBytes = 8, kOwRefillEntryBytes = 12, kOwBedEntryBytes = 9, kOwBedBytes = 4 * kOwBedEntryBytes,
-       kOwWorldFileMax = kOwSettleBytes + kOwQuestBytes + 1 + 4 + kOwJobsBytes + kOwPlansBytes + kFlowSaveBytes + kOwTownBytes + 5 + kHauntMax * kOwHauntBytes + kOwLightBytes + kMapBytes + 1 + 1 + kPipeMax * kPipeBytes + 5 + kYoshiMax * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + kOwRefillN * kOwRefillEntryBytes + 4 + kChestMax * kChestBytes + 2 + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + kOwMaskWords * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + 4 + kFolkMax * kOwFolkBytes + 4 + kStandingMax * kOwStandingBytes + 4 + 4 };  // Plus 8 bytes a region.
+       kOwWorldFileMax = kOwSettleBytes + kOwQuestBytes + 1 + 4 + kOwJobsBytes + kOwPlansBytes + 4 + kFlowSaveBytes + kOwTownBytes + 5 + kHauntMax * kOwHauntBytes + kOwLightBytes + kMapBytes + 1 + 1 + kPipeMax * kPipeBytes + 5 + kYoshiMax * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + kOwRefillN * kOwRefillEntryBytes + 4 + kChestMax * kChestBytes + 2 + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + kOwMaskWords * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + 4 + kFolkMax * kOwFolkBytes + 4 + kStandingMax * kOwStandingBytes + 4 + 4 };  // Plus 8 bytes a region.
 enum { kOwRegionFileMax = 5 + 1 + 8 + 4 + 4 + 4 + kOwRegionMaxEdits * 3 + 4 };
 
 // Writes world.dat; returns its size, or 0 if cap is too small.

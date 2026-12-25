@@ -12,5 +12,19 @@ bool OwHpDamage(OwHp *h, int damage) {
 }
 
 void OwHpFill(OwHp *h) {
-  h->hp = kOwMaxHp;
+  h->max = (uint8_t)OwHpMax(h);
+  h->hp = h->max;
+}
+
+bool OwHpGrow(OwHp *h) {
+  if (OwHpMax(h) >= kOwMaxHp) return false;
+  h->max = (uint8_t)(OwHpMax(h) + 2);
+  OwHpFill(h);
+  return true;
+}
+
+int OwFallDamage(int pixels) {
+  if (pixels < 192)
+    return 0;
+  return 2 + 2 * ((pixels - 192) / 64);
 }

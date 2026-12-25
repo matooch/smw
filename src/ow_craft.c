@@ -123,6 +123,7 @@ const OwRecipe kOwRecipes[] = {
   { 80, 1, kStationAnvil, { 71, 90, 79 }, { 4, 2, 1 } },  // NOVA HELM
   { 85, 1, kStationAnvil, { 71, 90, 84 }, { 6, 4, 1 } },  // NOVA VEST
   { 128, 1, kStationAnvil, { 27, 33, 113 }, { 2, 1, 2 } },  // LANTERN
+  { kOwItemLifeHeart, 1, kStationAnvil, { 32, 33, 91 }, { 6, 6, 10 } },  // LIFE HEART, see OwHeartLimit.
   // Cook pot
   { 114, 2, kStationPot, { 112 }, { 3 } },  // BREAD
   { 115, 1, kStationPot, { 111, 60 }, { 1, 1 } },  // STEW
@@ -158,6 +159,10 @@ int OwInvCount(const OwInv *v, uint8_t item) {
     if (v->item[i] == item)
       n += v->count[i];
   return n;  // Empty slots count 0, so item 0 returns 0.
+}
+
+bool OwHeartLimit(const OwInv *v, int out, int max_hp) {
+  return out == kOwItemLifeHeart && max_hp + 2 * OwInvCount(v, kOwItemLifeHeart) >= 14;
 }
 
 bool OwCanCraft(const OwInv *v, const OwRecipe *r, uint8_t stations) {

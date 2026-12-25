@@ -400,6 +400,7 @@ static void Execute(int slot, char *text) {
   } else if (!strcmp(text, "QUEST")) {
     Quest(rest);
   } else if (tp) {
+    g_ow.acts[slot].fall_from = 0;  // A teleport is not a fall.
     Teleport(player, rest);
   } else if (boss || ((give || spawn) && !*rest)) {
     char list[600] = "";

@@ -270,6 +270,7 @@ static GameMenuInfo GetGameMenuInfo(void) {
     .protocol = CoopProtocolVersion(),
     .online_status = g_coop ? CoopStatus(g_coop) : "",
     .found_host = g_found_name,
+    .difficulty = g_ow.active && !g_coop && !g_start.visible ? g_ow.satchels.difficulty : -1,  // Online it is shared state.
   };
 #ifdef __SWITCH__
   info.can_connect = false;
@@ -956,6 +957,7 @@ static void BeginWorld(StartAction action) {
   g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;
   g_ow.folks.spare = g_config.spare_villagers;
   OwSaveSetJoiner(joining);
+  OwSaveChooseDifficulty(joining ? -1 : (int)g_start.difficulty);
   OwInputStart(online ? 1 : g_start.players);
   if (!online) {
     g_simultaneous_players = g_start.players;
@@ -990,6 +992,9 @@ static void ApplyGameMenuAction(GameMenuAction action) {
                                          g_config.ignore_aspect_ratio ? 0 : g_snes_height);
     g_current_window_scale = g_menu.scale;
     ChangeWindowScale(0);
+    break;
+  case kMenuDifficulty:
+    g_ow.satchels.difficulty = g_menu.difficulty;
     break;
   case kMenuHudChanged:
     UpdateNativeViewport();
@@ -2850,7 +2855,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = 0;
     // Debug aid (ticket 053 acceptance): keep the test player at full HP so an early side-contact
     // hit cannot end the run before the three stomps are logged. The stomp path itself is unchanged.
-    if (g_ow.hp[0].hp < kOwMaxHp)
+    if (g_ow.hp[0].hp < OwHpMax(&g_ow.hp[0]))
       OwHpFill(&g_ow.hp[0]);
     int grounded = !g_ram[0x72];
     int dx = 0, adx = 0;

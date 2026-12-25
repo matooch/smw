@@ -56,6 +56,7 @@ typedef struct OwActs {
   uint8_t drop_frames, drop_slot, drop_item;
   uint8_t carry;       // Sprite slot + 1 of what they hold in a boss room, and kOwCarry* in the frame they let go (ow_arena.c).
   int32_t wx, wy;       // World tile under the pointer, set before anything moves in the frame. Stepped: as OwAimStepped takes it.
+  int32_t fall_from;    // Ticket 213: the world pixel row + 1 where the fast fall began, 0 when not falling.
 } OwActs;
 // The target is the block in front, wx, wy or a controller's selector (ticket 192). Beds, chests and people are used
 // by a pointer on them, or else from beside them.

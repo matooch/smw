@@ -31,6 +31,22 @@ static size_t DropTiers(uint8_t *p, size_t n, int32_t left) {
 	return n;
 }
 
+// Ticket 220: v44 wrote bags of 33. Makes a v44 file of a v45 one; `behind` is what follows the satchels.
+enum { kOldBag = 12 + 2 * kSatchelSlotsOld, kOldSatchelBytes = 2 + kSatchelMax * kOldBag };
+static size_t ToV44(uint8_t *buf, size_t n, size_t behind) {
+	uint8_t *bags = buf + n - behind - kSatchelBytes + 2;
+	for (int i = 0; i < kSatchelMax; i++) {
+		uint8_t *to = bags + i * kOldBag, *from = bags + i * kBagBytes;
+		memmove(to, from, 12 + kSatchelSlotsOld);
+		memmove(to + 12 + kSatchelSlotsOld, from + 12 + kSatchelSlots, kSatchelSlotsOld);
+	}
+	memmove(bags + kSatchelMax * kOldBag, bags + kSatchelMax * kBagBytes, behind);
+	n -= kSatchelMax * (kBagBytes - kOldBag);
+	buf[5] = 44;
+	SetChecksum(buf, n);
+	return n;
+}
+
 int main(void) {
 	static int32_t regs[2][2] = { { -3, 1 }, { 3900, 0 } };
 	a.raids.sites[1] = (OwRaid){-320, 4, 0xffff, 7, 2};
@@ -39,7 +55,8 @@ int main(void) {
 	a.inv[0].item[0] = 2, a.inv[0].count[0] = 99, a.inv[0].selected = 3, a.inv[3].item[31] = 1, a.inv[3].count[31] = 7;
 	a.inv[1].open = 1, a.inv[1].cursor = 9;  // Transient: not saved.
 	a.inv[2].item[4] = 32, a.inv[2].count[4] = 5, a.inv[2].item[5] = 48, a.inv[2].count[5] = 1;  // Review 036: crafted items save.
-	a.inv[0].equip = kOwItemFlower, a.hp[1] = 13, a.hp[2] = kOwMaxHp;  // Ticket 029: equip and hp are saved.
+	a.inv[0].equip = kOwItemFlower, a.hp[1] = 13, a.hp[2] = kOwMaxHp;
+	a.hp_max[0] = 10, a.hp_max[1] = 14, a.hp_max[2] = 20, a.hp_max[3] = 12;  // Ticket 029: equip and hp are saved.
 	// The v8 tools branch and v10 settlements share the same inventory layout.
 	a.inv[2].item[6] = kOwItemCopperSword, a.inv[2].count[6] = 1;
 	a.inv[2].item[7] = kOwItemBomb, a.inv[2].count[7] = 20;
@@ -139,9 +156,10 @@ int main(void) {
 	a.plans.slot[2][3] = *OwReadyPlan(2), a.plans.site[1] = (OwSite){-3040, 100, *OwReadyPlan(0)};
 	a.flow.opening[3] = (OwFlowOpening){130, 1400, 2, 1, 0}, a.flow.count = 2;
 	a.flow.cell[0] = (OwFlowCell){-3040, 131, 3, 0}, a.flow.cell[1] = (OwFlowCell){5000, 132, 3, 0};
+	const size_t flow_bytes = 2 + 7 * kFlowOpenings + 2 * 7;
 	const size_t new_bytes = 1 + kOwQuestBytes + kOwSettleBytes;  // v60+: what follows the work, before the regions.
 	a.rules = 1;
-	const size_t work_bytes = 4 + 5 + kOwJobBytes + 18 + (3 + 2 * 65) + (3 + 2 * 35 + 8) + (2 + 7 * kFlowOpenings + 2 * 7) + new_bytes;
+	const size_t work_bytes = 4 + 5 + kOwJobBytes + 18 + (3 + 2 * 65) + (3 + 2 * 35 + 8) + 4 + flow_bytes + new_bytes;
 	a.towns.site[0].news = kTownCame, a.towns.site[0].news_who = 5;  // News is not saved.
 	a.light_day[1] = 1, a.light_day[3] = 0x12345678;
 	// Whatever can be placed must come back: one refused tile loses the whole world.
@@ -222,6 +240,7 @@ int main(void) {
 	CHECK(b.seed == 1234 && b.window_x0 == -999936 && b.window_y0 == 105 && b.xpos == 300 && b.ypos == 0x1c0 && b.clock == 30000);
 	CHECK(b.inv[0].item[0] == 2 && b.inv[0].count[0] == 99 && b.inv[0].selected == 3 && b.inv[3].count[31] == 7 && !b.inv[1].open && !b.inv[1].cursor);
 	CHECK(b.inv[0].equip == kOwItemFlower && b.hp[0] == 0 && b.hp[1] == 13 && b.hp[2] == kOwMaxHp && b.hp[3] == 0);
+	CHECK(!memcmp(a.hp_max, b.hp_max, sizeof(a.hp_max)));
 	CHECK(b.nregions == 2 && b.regions[0][0] == -3 && b.regions[0][1] == 1 && b.regions[1][0] == 3900);
 	uint8_t again[sizeof(buf)];
 	CHECK(OwSaveSerialise(&b, again, sizeof(again)) == n && !memcmp(buf, again, n));  // Same data, same bytes.
@@ -298,15 +317,25 @@ int main(void) {
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}
-	// v40 has nobody at work.
-	memmove(buf + n - tail + 5, buf + n - tail + 5 + work_bytes, tail - 5 - work_bytes);
-	n -= work_bytes, tail -= work_bytes;
-	buf[5] = 40;
+	// v44: no rules, quests, settlers, tiers or flow, and bags of 33.
+	const size_t late = flow_bytes + new_bytes;
+	memmove(buf + n - 24 - late, buf + n - 24, 24);
+	n -= late, tail -= late;
+	uint32_t left_work = (uint32_t)(work_bytes - late - 4);
+	for (int i = 0; i < 4; i++) buf[n - tail + 5 + i] = (uint8_t)(left_work >> (8 * i));
 	n = DropTiers(buf, n, v.left);
 	folk_bytes -= 8;
 	for (int i = 0; i < 2; i++) memset(a.folks.rec[i].tier, 0, 4), memset(folks.rec[i].tier, 0, 4);
+	n = ToV44(buf, n, tail + kOwTownBytes + kOwLightBytes + pipe_bytes + yoshi_bytes + kMapBytes + 1 + kWellBytes);
+	CHECK(!OwSaveParse(buf, n, 1234, &b) && !memcmp(&a.satchels, &b.satchels, sizeof(a.satchels)));
+	OwSaveFree(&b);
+	// v40 has nobody at work.
+	memmove(buf + n - tail + 5, buf + n - tail + 5 + (work_bytes - late), tail - 5 - (work_bytes - late));
+	n -= (work_bytes - late), tail -= (work_bytes - late);
+	buf[5] = 40;
 	SetChecksum(buf, n);
 	CHECK(!OwSaveParse(buf, n, 1234, &b) && !memcmp(&towns, &b.towns, sizeof(towns)) && !b.jobs.job[0].job && b.nregions == 2);
+	CHECK(b.hp_max[0] == kOwMaxHp && b.hp_max[1] == kOwMaxHp && b.hp_max[3] == kOwMaxHp);  // Ticket 216.
 	OwSaveFree(&b);
 	// v38 has no list of empty homes: those in it that are empty for long stay as they are. v39 was never merged.
 	memmove(buf + n - tail, buf + n - tail + 5, tail - 5);
@@ -319,7 +348,7 @@ int main(void) {
 	CHECK(!memcmp(&towns, &b.towns, sizeof(towns)) && b.forts.save[kFortHouse].finished == a.forts.save[kFortHouse].finished);
 	OwSaveFree(&b);
 	// v37 has no ghost houses: they are still to be placed, and the strongholds are as they were.
-	size_t behind = tail + kOwTownBytes + kOwLightBytes + pipe_bytes + yoshi_bytes + kMapBytes + 1 + kWellBytes + kSatchelBytes + kFarmBytes;
+	size_t behind = tail + kOwTownBytes + kOwLightBytes + pipe_bytes + yoshi_bytes + kMapBytes + 1 + kWellBytes + kOldSatchelBytes + kFarmBytes;
 	enum { kNew = kFortMax - kFortStory };
 	memmove(buf + n - behind - 2 * kNew, buf + n - behind, behind);
 	n -= 2 * kNew, behind += 2 * kFortStory + kOwAccBytes + kFortUses * 32 + 4;
@@ -430,16 +459,16 @@ int main(void) {
 	// A valid checksum cannot make an oversized list or illegal stack safe.
 	for (int bad = 0; bad < 3; bad++) {
 		memcpy(again, buf, n);
-		uint8_t *bags = again + n - tail - kSatchelBytes;
+		uint8_t *bags = again + n - tail - kOldSatchelBytes;
 		if (!bad) bags[1] = kSatchelMax + 1;
 		else if (bad == 1) bags[2 + 12] = kOwItemKey1;
-		else bags[2 + 12 + kSatchelSlots] = 100;
+		else bags[2 + 12 + kSatchelSlotsOld] = 100;
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}
 	// v23 lacks satchels.
-	memmove(buf + n - tail - kSatchelBytes, buf + n - tail, tail);
-	n -= kSatchelBytes;
+	memmove(buf + n - tail - kOldSatchelBytes, buf + n - tail, tail);
+	n -= kOldSatchelBytes;
 	buf[5] = 23;
 	SetChecksum(buf, n);
 	CHECK(!OwSaveParse(buf, n, 1234, &b));

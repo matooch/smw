@@ -56,9 +56,10 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->wells.count > kWellMax || d->wells.pipes > kPipeMax) return 0;
   size_t nyoshi = 0;
   for (int i = 0; i < kYoshiMax; i++) nyoshi += d->yoshis.rec[i].stage != kYoshiNone;
-  static uint8_t work[kOwJobsBytes + kOwPlansBytes + kFlowSaveBytes];
+  static uint8_t work[kOwJobsBytes + kOwPlansBytes + 4 + kFlowSaveBytes];
   size_t nwork = OwJobsPut(work, &d->jobs);
   nwork += OwPlansPut(work + nwork, &d->plans);
+  memcpy(work + nwork, d->hp_max, 4), nwork += 4;
   nwork += OwFlowPut(work + nwork, &d->flow);
   size_t nhaunt = 0;
   for (int i = 0; i < kHauntMax; i++) nhaunt += d->towns.haunts.rec[i].state != kHauntFree;
@@ -326,7 +327,9 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 22) regions += 2 * nforts;
   size_t farm = regions;
   if (in[5] >= 23) regions += kFarmBytes;
-  if (in[5] >= 24) regions += kSatchelBytes;
+  int bag_slots = in[5] >= 45 ? kSatchelSlots : kSatchelSlotsOld;  // Ticket 220.
+  size_t satchels = 2 + kSatchelMax * (size_t)(12 + 2 * bag_slots);
+  if (in[5] >= 24) regions += satchels;
   size_t wells = regions;
   if (in[5] >= 25) regions += kWellBytes;
   size_t last_key = regions;
@@ -641,8 +644,17 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 41) {
     size_t jobs = OwJobsGet(&out->jobs, in + work + 4, nwork, in[5] == 41 ? 21 : kOwJobBytes);
     size_t used = jobs + (!jobs || in[5] == 41 ? 0 : OwPlansGet(&out->plans, in + work + 4 + jobs, nwork - jobs));
+    if (jobs && in[5] >= 44) {  // Ticket 216: the hearts, behind the plans.
+      if (nwork < used + 4) return "bad work";
+      memcpy(out->hp_max, in + work + 4 + used, 4), used += 4;
+    }
     size_t flow = jobs && in[5] >= 50 ? OwFlowGet(&out->flow, in + work + 4 + used, nwork - used) : 0;
     if (!jobs || (in[5] >= 50 && !flow) || used + flow != nwork) return "bad work";
+  }
+  for (int i = 0; i < 4; i++) {  // Older worlds keep 10 hearts.
+    if (in[5] < 44) out->hp_max[i] = kOwMaxHp;
+    int max = out->hp_max[i] ? out->hp_max[i] : kOwStartHp;  // 0: never played.
+    if (max > kOwMaxHp || out->hp[i] > max) return "bad hearts";
   }
   out->rules = in[5] >= 60 ? in[rules] : 0;
   for (int i = 0; in[5] >= 61 && i < 4 * kQuestSlots; i++) {
@@ -716,17 +728,17 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     }
   }
   if (in[5] >= 24) {
-    const uint8_t *q = in + wells - kSatchelBytes;
+    const uint8_t *q = in + wells - satchels;
     OwSatchels *s = &out->satchels;
     s->difficulty = *q++, s->used = *q++;
     if (s->difficulty > kDeathHard || s->used > kSatchelMax) return "bad satchel header";
-    for (int i = 0; i < s->used; i++, q += kBagBytes) {
+    for (int i = 0; i < s->used; i++, q += 12 + 2 * bag_slots) {
       OwSatchel *b = &s->bag[i];
       b->x = (int32_t)Get(q, 4), b->born = Get(q + 4, 4), b->y = (int16_t)Get(q + 8, 2);
       b->owner = q[10], b->death = q[11];
       if (b->owner >= 4 || b->death > 1) return "bad satchel";
-      for (int j = 0; j < kSatchelSlots; j++) {
-        uint8_t id = b->item[j] = q[12 + j], n = b->count[j] = q[12 + kSatchelSlots + j];
+      for (int j = 0; j < bag_slots; j++) {
+        uint8_t id = b->item[j] = q[12 + j], n = b->count[j] = q[12 + bag_slots + j];
         if (!id != !n || (id && OwItem(id)->kind == kKindNone) || OwItem(id)->kind == kKindKey || n > OwItem(id)->max_stack)
           return "bad satchel stack";
       }

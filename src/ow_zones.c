@@ -414,6 +414,7 @@ void OwZonesExport(OwSaveData *d) {
       if (d->player[p].zone) d->player[p].zone = p + 1;
     memcpy(d->inv, old->inv, sizeof(d->inv));
     memcpy(d->hp, old->hp, sizeof(d->hp));
+    memcpy(d->hp_max, old->hp_max, sizeof(d->hp_max));
   }
   for (int z = 0; z < kMaxZones; z++) {
     ZoneMeta *m = &M.zone[z];
@@ -427,6 +428,7 @@ void OwZonesExport(OwSaveData *d) {
       d->player[p] = (OwPlayerRecord){ m->slot_player[0] + 1, M.lives[p], g_ow.story.keys[p], x0, y0, x, y, g_ow.coins[s] };
       d->inv[p] = g_ow.inv[s];
       d->hp[p] = g_ow.hp[s].hp;
+      d->hp_max[p] = OwHpMax(&g_ow.hp[s]);
     }
   }
   Enter(live);

@@ -113,7 +113,7 @@ void OwMealTick(OwMeal *m, OwHp *hp) {
   if (!m->eating || --m->eating) return;
   if (hp->hp) {
     hp->hp += OwFoodHeal(m->food);
-    if (hp->hp > kOwMaxHp) OwHpFill(hp);
+    if (hp->hp > OwHpMax(hp)) OwHpFill(hp);
     if (m->food == 117) m->mining = 7200;
     if (m->food == 118) m->armor = 7200;
     if (m->food == 119) m->frost = 3600;

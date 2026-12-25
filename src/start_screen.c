@@ -41,12 +41,16 @@ static int Rows(void) {
   switch (page) {
   case Home: return count ? 6 : 5;
   case Worlds: return count;
-  case New: case Actions: return 5;
+  case New: return 5;
+  case Actions: return 6;
   case Rename: case Delete: return 2;
   case Join: return 3;
   }
   return 0;
 }
+
+// Ticket 223: the six rows of a saved world lie closer, so the lines under them fit.
+static int Pitch(void) { return page == Actions ? 16 : 18; }
 
 static bool PlayerRow(int i) {
   return (page == New && i == 3) || (page == Actions && i == 1);
@@ -54,7 +58,7 @@ static bool PlayerRow(int i) {
 
 static void Label(char *buf, int i, const GameMenu *menu) {
   static const char *const home[] = {"CONTINUE", "WORLDS", "NEW WORLD", "JOIN A FRIEND", "SETTINGS", "QUIT"};
-  static const char *const actions[] = {"PLAY", "", "HOST ONLINE", "RENAME", "DELETE"};
+  static const char *const actions[] = {"PLAY", "", "HOST ONLINE", "", "RENAME", "DELETE"};
   if (PlayerRow(i)) {
     snprintf(buf, 64, "PLAYERS    < %d >", g_start.players);
     return;
@@ -62,7 +66,10 @@ static void Label(char *buf, int i, const GameMenu *menu) {
   switch (page) {
   case Home: strcpy(buf, home[i + !count]); break;
   case Worlds: strcpy(buf, worlds[i].name); break;
-  case Actions: strcpy(buf, actions[i]); break;
+  case Actions:
+    if (i == 3) snprintf(buf, 64, "DIFFICULTY   %s", modes[g_start.difficulty]);
+    else strcpy(buf, actions[i]);
+    break;
   case Delete: strcpy(buf, i ? "MOVE TO TRASH" : "KEEP WORLD"); break;
   case Join:
     if (!i) snprintf(buf, 64, "ADDRESS  %.24s", *menu->address ? menu->address : "AUTO");
@@ -114,12 +121,12 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
     }
     for (int i = first; i < Rows() && i < first + 6; i++) {
       Label(buf, i, menu);
-      bool danger = (page == Delete && i) || (page == Actions && i == 4);
+      bool danger = (page == Delete && i) || (page == Actions && i == 5);
       if ((page == Worlds || (page == Home && count && !i)) && worlds[i].problem) {
         strcat(buf, "  X");
         danger = true;
       }
-      Button(&c, 19, 48 + (i - first) * 18, 218, buf, row == i, danger);
+      Button(&c, 19, 48 + (i - first) * Pitch(), 218, buf, row == i, danger);
     }
     const char *reason = notice;
     buf[0] = 0;
@@ -132,8 +139,10 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
         if (pad_id >= 0)
           snprintf(buf, sizeof(buf), "P%d PAD %d %s", p + 1, pad_id + 1, family[GamepadFamily(pad_id)]);
         else snprintf(buf, sizeof(buf), "P%d %s", p + 1, pad_id == kOwKeyboard ? "MOUSE / KEYS" : "NO PAD");
-        UiText(&c, 20 + 110 * (p % 2), 142 + 12 * (p / 2), buf, 18, 1, pad_id == kOwMissingPad ? Rose : Milk);
+        UiText(&c, 20 + 110 * (p % 2), 156 + 10 * (p / 2), buf, 18, 1, pad_id == kOwMissingPad ? Rose : Milk);
       }
+      static const char *const costs[] = {"YOU LEAVE YOUR PACK WHERE YOU FALL", "DEATH COSTS A FEW COINS", "YOU LEAVE EVERYTHING, FOR ONE DAY"};
+      UiText(&c, 20, 146, costs[g_start.difficulty], 36, 1, Milk);
       if (!ready && !reason) reason = "CONNECT MORE CONTROLLERS TO PLAY";
       if (page == Actions) strcpy(buf, worlds[selected].name);
       else strcpy(buf, "LEAVE SEED EMPTY FOR RANDOM");
@@ -149,7 +158,7 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
     } else if (page == Join) {
       snprintf(buf, sizeof(buf), "%.35s", found ? found : "TYPE ADDRESS OR USE AUTO");
     }
-    UiText(&c, 20, 172, reason ? reason : buf, 36, 1, reason ? Rose : Mint);
+    UiText(&c, 20, page == New || page == Actions ? 176 : 172, reason ? reason : buf, 36, 1, reason ? Rose : Mint);
   }
   int family = GamepadFamily(IntMax(pad, 0));
   snprintf(buf, sizeof(buf), "%s %s", pad < 0 ? "ENTER" : GamepadButtonName(family, kGamepadBtn_B), field && pad < 0 ? "DONE" : "SELECT");
@@ -181,8 +190,7 @@ static StartAction Launch(StartAction action) {
     notice = w.problem ? w.problem : "WORLD UNAVAILABLE";
     return StartNone;
   }
-  g_start.seed = w.seed;
-  g_start.difficulty = w.difficulty;
+  g_start.seed = w.seed;  // The difficulty is what the page shows (ticket 223).
   return action;
 }
 
@@ -197,7 +205,7 @@ static StartAction Choose(GameMenu *m) {
     case 0:
       selected = 0;
       if (worlds[0].problem) notice = worlds[0].problem;
-      else Page(Actions);
+      else Page(Actions), g_start.difficulty = worlds[0].difficulty;
       break;
     case 1:
       if (!count) notice = "NO WORLDS YET";
@@ -219,12 +227,14 @@ static StartAction Choose(GameMenu *m) {
     } else {
       selected = row;
       Page(Actions);
+      g_start.difficulty = worlds[selected].difficulty;
     }
     break;
   case Actions:
     if (!row || row == 2) return Launch(row ? StartHost : StartPlay);
-    if (worlds[selected].legacy) notice = "PLAY ONCE TO UPGRADE FIRST";
-    else if (row == 3) strcpy(name, worlds[selected].name), Page(Rename);
+    if (row == 3) g_start.difficulty = (g_start.difficulty + 1) % 3;
+    else if (worlds[selected].legacy) notice = "PLAY ONCE TO UPGRADE FIRST";
+    else if (row == 4) strcpy(name, worlds[selected].name), Page(Rename);
     else Page(Delete);
     break;
   case Delete:
@@ -304,8 +314,8 @@ StartAction StartEvent(const SDL_Event *e, int x, int y, GameMenu *m) {
         else if (y >= 153 && y < 169) key = 40 + (x - 19) / 74;
         else return StartNone;
       } else {
-        int i = row / 6 * 6 + (y - 48) / 18;
-        if (y < 48 || y >= 156 || i >= Rows()) return StartNone;
+        int i = row / 6 * 6 + (y - 48) / Pitch();
+        if (y < 48 || y >= 48 + 6 * Pitch() || i >= Rows()) return StartNone;
         if (row != i && (click || page != Home)) notice = NULL;
         row = i;
       }
@@ -354,7 +364,7 @@ StartAction StartEvent(const SDL_Event *e, int x, int y, GameMenu *m) {
   } else if (PlayerRow(row) && (dx || ok || k == SDLK_SPACE)) {
     g_start.players = (g_start.players + 3 + (dx ? dx : 1)) % 4 + 1;
     notice = NULL;
-  } else if (dx && page == New && row == 2) {
+  } else if (dx && ((page == New && row == 2) || (page == Actions && row == 3))) {
     g_start.difficulty = (g_start.difficulty + 3 + dx) % 3;
   } else if (ok || k == SDLK_SPACE) {
     notice = NULL;

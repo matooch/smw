@@ -1258,7 +1258,14 @@ static void FortHud(const Canvas *c, int player) {
   for (int n = 1; n < countof(gifts); n++)
     if (s->rewards[player] & ~seen[player].rewards & OwStoryReward(n) && seen[player].fort >= 0) seen[player].gift = 300, seen[player].gift_of = n;
   seen[player].rewards = s->rewards[player];
-  if (seen[player].gift && seen[player].gift--) Banner(c, 30, gifts[seen[player].gift_of], Gold);
+  if (seen[player].gift && seen[player].gift--) {
+    const char *gift = gifts[seen[player].gift_of];
+    if (seen[player].gift_of <= 7 || OwIsHouse(seen[player].gift_of)) {  // Ticket 219: both are named.
+      snprintf(text, sizeof(text), "%.*s and life heart", (int)strcspn(gift, ":"), gift);
+      Banner(c, 30, text, Gold);
+    }
+    Banner(c, 30, gift, Gold);
+  }
   if (g_ow.clock - LightSaved(player) < 240) Banner(c, 30, "Your last light saved you!\nIt burns again tomorrow.", Gold);
   if (s->bowser_beaten && !seen[player].free && seen[player].fort >= 0 && !g_ow.arena) seen[player].news = 480;
   seen[player].free = s->bowser_beaten;
@@ -1349,6 +1356,10 @@ void OwHudLoss(int player, uint32_t coins, const OwInv *before, const OwInv *aft
       n->item[n->stacks] = before->item[i], n->count[n->stacks++] = before->count[i];
   if (before->hcount && !after->hcount)
     n->item[n->stacks] = before->hitem, n->count[n->stacks++] = before->hcount;
+  const uint8_t was[] = {before->equip, before->helm, before->vest, before->acc[0], before->acc[1]};
+  const uint8_t is[] = {after->equip, after->helm, after->vest, after->acc[0], after->acc[1]};
+  for (int i = 0; i < countof(was); i++)
+    if (was[i] && !is[i]) n->item[n->stacks] = was[i], n->count[n->stacks++] = 1;
 }
 
 // Another world starts: what these pictures remember of the last one would show as news.
@@ -1365,14 +1376,27 @@ void OwHudReset(void) {
 
 static void DrawLoss(const Canvas *c, int player, int row) {
   LossNotice *n = &notices[player];
-  if (!n->active || g_ow.clock - n->clock >= 240) return;
-  int y = 28 + row * 30;
-  while (y <= 194 && !Claim((OwHudRect){16, y, 224, 27})) y += 3;
-  if (y > 194) return;
+  if (!n->active) return;
+  // Ticket 222: where the newest death bag lies, from where its owner stands now.
+  char where[44] = "";
+  const OwSatchel *bag = NULL;
+  for (int i = 0; i < g_ow.satchels.used; i++)
+    if (g_ow.satchels.bag[i].death && g_ow.satchels.bag[i].owner == player) bag = &g_ow.satchels.bag[i];
+  int px, py;
+  if (bag && g_ow.satchels.difficulty != kDeathEasy && OwZoneMapPosition(player, &px, &py)) {
+    int dx = bag->x - px, dy = bag->y - py;
+    int len = snprintf(where, sizeof(where), "YOUR BAG IS %d %s", abs(dx), dx < 0 ? "WEST" : "EAST");
+    if (abs(dy) > 10) snprintf(where + len, sizeof(where) - len, ", %d %s", abs(dy), dy < 0 ? "UP" : "DOWN");
+  }
+  if (g_ow.clock - n->clock >= (where[0] ? 600 : 240)) return;
+  int h = where[0] ? 36 : 27, y = 28 + row * (h + 3);
+  while (y <= 221 - h && !Claim((OwHudRect){16, y, 224, h})) y += 3;
+  if (y > 221 - h) return;
   char line[40];
   snprintf(line, sizeof(line), "P%d LOST %u COINS", player + 1, n->coins);
-  Plate(c, 16, y, 224, 27, false);
+  Plate(c, 16, y, 224, h, false);
   Text(c, 20, y + 2, line, 0xffffce66);
+  if (where[0]) Text(c, 20, y + 27, where, 0xffffffff);
   int start = (g_ow.clock - n->clock) / 80 * 13;
   if (start >= n->stacks) start = 0;
   for (int i = start; i < n->stacks && i < start + 13; i++)
@@ -1582,12 +1606,9 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
     MapMarkAt(&v, site->stump, site->ground, (house ? OwStoryBossBeaten(OwFortDefAt(i)->number) : g_ow.story.beaten & bit) ? Won : Fort);
   }
   if (g_ow.beds.valid[p]) MapMarkAt(&v, g_ow.beds.x[p], g_ow.beds.y[p] - 1, Bed);
-  for (int i = 0; i < g_ow.satchels.used; i++) {
-    const OwSatchel *b = &g_ow.satchels.bag[i];
-    if (b->death && b->owner == p) MapMarkAt(&v, b->x, b->y, Bag);
-  }
   int px, py;
-  if (OwZoneMapPosition(p, &px, &py)) {
+  bool here = OwZoneMapPosition(p, &px, &py);
+  if (here) {
     for (int i = 0; i < 4; i++) {
       int x, y;
       if (i == p || !OwZoneMapPosition(i, &x, &y)) continue;
@@ -1595,9 +1616,16 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
         y = py - 8 / v.scale;
       MapMarkAt(&v, x, y, Friend);
     }
-    MapMarkAt(&v, px, py, You);
   }
   if (e->pin_y[p]) MapMarkAt(&v, e->pin_x[p], e->pin_y[p] - 1, Pin);
+  // Ticket 222: a player's own death bags lie over every mark but their own.
+  for (int i = 0; i < g_ow.satchels.used; i++) {
+    const OwSatchel *b = &g_ow.satchels.bag[i];
+    int64_t dx = ((int64_t)b->x - v.x) * v.scale, dy = ((int64_t)b->y - v.y) * v.scale;
+    if (b->death && b->owner == p && llabs(dx) <= v.width / 2 - 8 && llabs(dy) <= v.height / 2 - 8)
+      SatchelIcon(v.c, v.centre + dx - 8, v.mid + dy - 8, true);
+  }
+  if (here) MapMarkAt(&v, px, py, You);
   for (int d = -1; d <= 1; d += 2) {
     Fill(c, v.centre + 5 * d, v.mid - 2, 1, 5, kMapInk[Pin]);
     Fill(c, v.centre - 2, v.mid + 5 * d, 5, 1, kMapInk[Pin]);
@@ -1733,7 +1761,7 @@ static void Belt(const Canvas *c, int slot, int n, int seat) {
       menu_badge = (OwHudRect){left, y, 19, 14};
       Fill(c, left + 4, y + 11, 11, 1, Mint);
     }
-    Hearts(c, left + 21, y + 4, g_ow.hp[slot].hp, kOwMaxHp / 2);
+    Hearts(c, left + 21, y + 4, g_ow.hp[slot].hp, OwHpMax(&g_ow.hp[slot]) / 2);
   }
   char text[48];
   int digits = snprintf(text, sizeof(text), "%u", (unsigned)g_ow.coins[slot]);
@@ -2200,7 +2228,7 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
       int id = list[i], yy = y + (i - start) * 18;
       const OwRecipe *out = &kOwRecipes[id];
       OwInv test = view;
-      bool ready = OwRecipeVisible(out->out) && OwCraft(&test, out, stations);
+      bool ready = OwRecipeVisible(out->out) && !OwHeartLimit(&view, out->out, OwHpMax(&g_ow.hp[slot])) && OwCraft(&test, out, stations);
       bool focus = id == view.rcursor;
       OwHudRect box = {x + 106, yy, 126, 16};
       if (player == mouse_player) kit_hits[id + 1] = box;
@@ -2233,7 +2261,9 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
   const char *need = r->station && !(stations & (1 << r->station)) ? OwStationName(r->station) :
                      missing ? OwItem(missing)->name : NULL;
   const char *reason = NULL;
+  bool capped = OwHeartLimit(&view, r->out, OwHpMax(&g_ow.hp[slot]));
   if (!OwRecipeVisible(r->out)) reason = "LOCKED";
+  else if (capped) reason = small ? "ONLY DUNGEONS" : "ONLY DUNGEONS HOLD MORE";
   else if (need) {
     snprintf(text, sizeof(text), "NEED %s", need);
     reason = text;
@@ -2245,6 +2275,7 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
     snprintf(text, sizeof(text), "%d %s", r->out_count, OwItem(r->out)->name);
     Text(c, x + 6, line, text, Mint);
   } else Text(c, x, line, reason ? reason : "READY", reason ? Rose : Mint);
+  if (capped && small && !success) Text(c, x, line + 9, "HOLD MORE", Rose);
   if (!small) {
     snprintf(text, sizeof(text), "PAGE %d/%d", start / kPackRows + 1, (n + kPackRows - 1) / kPackRows);
     Text(c, x + 146, y + 14, text, Fog);

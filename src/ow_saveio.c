@@ -29,6 +29,9 @@ static int32_t g_prev_pend[kOwMaxPendRegions][2];  // Regions the last save wrot
 static uint32_t g_nprev;
 
 void OwSaveSetJoiner(bool joiner) { g_joiner = joiner; }
+static int g_choice = -1;
+void OwSaveChooseDifficulty(int difficulty) { g_choice = difficulty; }
+int OwSaveChosenDifficulty(void) { return g_choice; }
 
 static void Dir(char *p, size_t n) { snprintf(p, n, "saves/ow_%llu", (unsigned long long)g_ow.seed); }
 static void WorldPath(char *p, size_t n) { Dir(p, n); size_t l = strlen(p); snprintf(p + l, n - l, "/world.dat"); }
@@ -164,6 +167,7 @@ void OwSaveBoot(void) {
   g_ow.no_build = g_loaded.no_build;
   g_ow.forts = g_loaded.forts;
   g_ow.satchels = g_loaded.satchels;
+  if (g_choice >= 0) g_ow.satchels.difficulty = g_choice;
   g_ow.farm = g_loaded.farm;
   g_ow.map.explored = g_loaded.explored;
   g_ow.wells = g_loaded.wells;
@@ -200,6 +204,7 @@ void OwSaveBoot(void) {
   for (int p = 0; p < 4; p++) {
     g_ow.story.keys[p] = g_loaded.player[p].keys;
     g_ow.coins[p] = g_loaded.player[p].coins;
+    g_ow.hp[p].max = g_loaded.hp_max[p];  // Ticket 216.
     g_ow.hp[p].hp = g_loaded.hp[p];  // Ticket 029: HP comes back with the world (armor does not save).
   }
   g_ow.clock = g_loaded.clock;       // Ticket 049: the day/night clock comes back with the world (0 from a v1/v2 save).
@@ -268,8 +273,14 @@ bool OwSaveWrite(void) {
   for (int p = 0; p < 4; p++) {
     d.player[p].coins = g_ow.coins[p];
     d.hp[p] = g_ow.hp[p].hp;         // Ticket 029: HP saves with the world.
+    d.hp_max[p] = OwHpMax(&g_ow.hp[p]);
   }
   if (g_ow_zones) OwZonesExport(&d);
+  else if (OwSavedPlayers())  // Ticket 215: played alone, the others keep their place for next time.
+    for (int p = 1; p < 4; p++) {
+      d.player[p] = OwSavedPlayers()->player[p];
+      d.player[p].coins = g_ow.coins[p];
+    }
   // A fight is never saved: its players are at the lantern and the gate is open.
   int bx, by;
   for (int p = 0; p < 4; p++)

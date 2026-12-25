@@ -847,7 +847,15 @@ static bool OpenAir(uint8_t tile) { return tile == kOwAir || OwHillBody(tile); }
 static void FarmAction(int slot, int tx, int ty) {
   OwInv *v = &g_ow.inv[slot];
   int item = OwInvSelectedItem(v), x = g_ow.window_x0 + tx;
-  if (item != 86 && item != 87 && item != 121 && !OwCropProduct(item) && !OwFoodHeal(item) && item) return;
+  if (item != 86 && item != 87 && item != 121 && !OwCropProduct(item) && !OwFoodHeal(item) && item != kOwItemLifeHeart && item) return;
+  if (item == kOwItemLifeHeart) {  // Ticket 217: one heart more, for good.
+    if (OwHpGrow(&g_ow.hp[slot])) {
+      OwInvTakeSelected(v);
+      io_sound_ch3 = 5;  // The 1-up.
+      if (OwMineLog()) printf("ow heart p%d max %d\n", OwZonePlayer(slot), OwHpMax(&g_ow.hp[slot])), fflush(stdout);
+    }
+    return;
+  }
   if ((!OwFoodHeal(item) || OwCropProduct(item)) && AimTile(tx, ty) >= 0) {
     if (OpenAir(OwTileAt(x, ty))) ty++;
     int y = g_ow.window_y0 + ty;

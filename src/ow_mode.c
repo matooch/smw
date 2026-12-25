@@ -621,9 +621,6 @@ void OwBoot(void) {
   OwMusicReset();
   io_music_ch1 = 0;
   OwLoadStockLevel(kOwBootLevel);
-  // The start position is set by the load above (OwSpawnPlayer: the save's position, or column 16 of the
-  // window). Remember its world column as the respawn point (ticket 027).
-  g_ow.spawn_x = g_ow.window_x0 + (player_xpos >> 4);
   OwSaveBootDone();
 }
 
@@ -801,6 +798,8 @@ static void OwReturnBed(int player) {
     floor = pipe ? well->target_y : OwSurface2(g_ow.seed, x);
     *well = (OwWellMenu){0};
   }
+  bool first = !travel && !fort && !OwBedOpen(player);  // Ticket 221: nowhere of their own, so where the world began.
+  if (first) x = g_ow.spawn_x, floor = OwSurface2(g_ow.seed, x);
   bool reload = x < g_ow.window_x0 || x >= g_ow.window_x0 + kOwWindowW ||
                 floor < g_ow.window_y0 + 3 || floor >= g_ow.window_y0 + kOwWindowH - 4;
   if (reload) {
@@ -812,6 +811,18 @@ static void OwReturnBed(int player) {
     for (int k = 0; k < 12; k++)
       spr_current_status[k] = g_ow.spr_hp[k] = 0;
   }
+  if (first) {  // Someone may have dug or built there: the nearest column with a floor near the surface and room on it.
+    int sx = x, sy = floor;
+    bool found = false;
+    for (int d = 0; d <= 24 && !found; d++)
+      for (int s = -1; s <= 1 && !found; s += 2)
+        for (int y = sy - 8; y <= sy + 8 && !found; y++) {
+          int c = sx + s * d - g_ow.window_x0, r = y - g_ow.window_y0;
+          if (c >= 0 && c < kOwWindowW && r >= 2 && r < kOwWindowH && !OwPassable(OwTileAt(sx + s * d, r)) &&
+              OwPassable(OwTileAt(sx + s * d, r - 1)) && OwPassable(OwTileAt(sx + s * d, r - 2)))
+            x = sx + s * d, floor = y, found = true;
+        }
+  }
   int row = floor - g_ow.window_y0;
   player_xpos = player_current_xpos = (x - g_ow.window_x0) * 16 + (pipe && !spot ? 8 : 0);
   player_ypos = player_current_ypos = row * 16 - (player_riding_yoshi_flag ? 48 : 32);  // A rider's feet are lower: else they'd be stuck in the floor.
@@ -821,13 +832,13 @@ static void OwReturnBed(int player) {
     InitializeLevelLayer1And2Tilemaps();
   }
   if (OwHurtLog())
-    printf("ow respawn p%d %s at %d,%d\n", player, spot ? "prompt" : pipe ? "pipe" : travel ? "well" : fort ? "stronghold" : "bed", x, floor), fflush(stdout);
+    printf("ow respawn p%d %s at %d,%d\n", player, spot ? "prompt" : pipe ? "pipe" : travel ? "well" : fort ? "stronghold" : first ? "spawn" : "bed", x, floor), fflush(stdout);
 }
 
 // Keep a nearby death in the current window. A distant home gets its own
 // window between frames, after the zone has separated the returning player.
 void OwReturnHome(int player) {
-  if (g_ow.well_menu[player].pending || g_ow.forts.warp[player].fort || !g_ow.claims.house[player] || (!OwHomeOpen(player) && OwBedOpen(player))) {  // A queued return without a home is to this player's bed.
+  if (g_ow.well_menu[player].pending || g_ow.forts.warp[player].fort || !OwHomeOpen(player)) {  // Without a home: the queued return, the bed or the first spawn.
     OwReturnBed(player);
     return;
   }
@@ -906,7 +917,7 @@ void OwRespawn(void) {
   g_ow.acts[p].bed_question = 0;
   g_ow.sleeping[player] = 0;  // Ticket 126: death ends the sleep.
   OwActs *a = &g_ow.acts[p];
-  a->drop_frames = 0;
+  a->drop_frames = a->fall_from = 0;  // A death ends the fall.
   int x = g_ow.window_x0 + OwTileOf((int16)player_xpos + 8);
   int y = g_ow.window_y0 + OwTileOf((int16)player_ypos + 24);
   if (a->fort && a->room)
@@ -923,7 +934,7 @@ void OwRespawn(void) {
   ClosePack(p);
   OwInv before = g_ow.inv[p];
   uint32_t loss = OwDeathLoss(&g_ow.satchels, &g_ow.inv[p], player, x, y, g_ow.clock,
-                              __builtin_popcount(g_ow.story.beaten), g_ow.coins[p]);
+                              g_ow.coins[p]);
   g_ow.coins[p] -= loss;
   OwHudLoss(player, loss, &before, &g_ow.inv[p]);
   if (OwHurtLog())
@@ -937,7 +948,9 @@ void OwRespawn(void) {
     if (OwHurtLog())
       printf("ow respawn p%d: bed at %d,%d is gone\n", player, g_ow.beds.x[player], g_ow.beds.y[player]), fflush(stdout);
   }
-  if (OwFortRespawn(p) || OwHomeOpen(player) || OwBedOpen(player)) {
+  // Ticket 221: a spawn outside the window is gone to as a home is, not to the window's nearest column.
+  if (OwFortRespawn(p) || OwHomeOpen(player) || OwBedOpen(player) ||
+      g_ow.spawn_x < g_ow.window_x0 + 16 || g_ow.spawn_x >= g_ow.window_x0 + kOwWindowW - 16) {
     g_ow.dialogue.player[player] = (OwTalk){0};
     OwHpFill(&g_ow.hp[p]);
     player_xspeed = player_yspeed = player_current_state = 0;
@@ -1094,7 +1107,7 @@ void OwBootStep(void) {
   for (int i = 0; i < jumps; i++)
     if (snes_frame_counter == (int)jump[i][0])
       g_ow.clock += (uint32_t)jump[i][1];
-  if (OwPrimaryZone()) OwExpire(&g_ow.satchels, g_ow.clock);
+  if (OwPrimaryZone()) OwExpire(&g_ow.satchels, g_ow.clock, g_ow.satchels.difficulty == kDeathHard ? 1 : 2);
   if (g_ow.arena) OwArenaStep();
   OwRefillStep();
   OwShiftTestStep();
@@ -1624,7 +1637,7 @@ static void PackInput(int p, const OwPad *in, int press, bool confirm, bool spin
     if (dy) OwInvRecipeMove(v, dy);
     if (confirm || cell == kPackMove) {
       int stations = OwStationsNear(g_ow.window_x0 + (player_xpos + 8) / 16, (player_ypos + 16) / 16, OwTileAt);
-      bool made = OwInvCraftPick(v, stations);
+      bool made = !OwHeartLimit(v, kOwRecipes[v->rcursor].out, OwHpMax(&g_ow.hp[p])) && OwInvCraftPick(v, stations);  // Ticket 218.
       io_sound_ch3 = made ? 10 : 42;
       OwHudCraft(OwZonePlayer(p), made ? v->rcursor : -1);
       if (OwHurtLog()) {
@@ -1659,6 +1672,47 @@ static void PackInput(int p, const OwPad *in, int press, bool confirm, bool spin
   else if (confirm || cell == kPackMove) OwPackPick(v, pack);
 }
 
+// Ticket 213: a long fall hurts. OwActs.fall_from is the world pixel row + 1 where the
+// fast fall began, 0 when not falling; acts saves, hashes and moves with its slot.
+static void OwFallStep(int p) {
+  OwActs *a = &g_ow.acts[p];
+  int row = 16 * (int)g_ow.window_y0 + (int16)player_ypos;
+  int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
+  int feet = ((int16)player_ypos + 24) >> 4, under = ((int16)player_ypos + 32) >> 4;  // Window rows at and under the feet.
+  if (player_current_state || player_swimming_flag || player_climbing_flag || player_riding_yoshi_flag || g_ow.arena ||
+      OwLiquid(OwTileAt(col, feet))) {  // A hurt, a swim, a climb, a Yoshi, a boss room, or the water: no fall to judge.
+    a->fall_from = 0;
+    return;
+  }
+  if (player_in_air_flag) {
+    int speed = (int8)player_yspeed;
+    if (speed >= 0x28) {
+      if (!a->fall_from)
+        a->fall_from = row + 1;
+    } else
+      a->fall_from = 0;  // A cape glide, a stomp or a bounce ends the fall.
+    return;
+  }
+  if (!a->fall_from)
+    return;
+  int pixels = row - (a->fall_from - 1);
+  a->fall_from = 0;
+  int damage = OwFallDamage(pixels);
+  if (g_ow.satchels.difficulty == kDeathEasy || OwTileAt(col, under) == kOwCap)
+    damage = 0;  // Easy deaths, and a mushroom cap, take the landing.
+  else
+    for (int i = 0; i < 4; i++) {
+      const OwCap *cap = &g_ow.caps[i];
+      if (cap->until > g_ow.clock && cap->x == col && cap->y - g_ow.window_y0 == under)
+        damage = 0;  // Or a bounce cap under the feet.
+    }
+  if (damage) {
+    OwPlayerHurt(damage);
+    if (OwHurtLog())
+      printf("ow fall p%d %d px damage %d\n", OwZonePlayer(p), pixels, damage), fflush(stdout);
+  }
+}
+
 static void OwInputDamage(int p) {
   g_ow.bombs[p].pending = 0;
   if (OwBlastHitsPlayer())
@@ -1673,6 +1727,7 @@ static void OwInputDamage(int p) {
     if (timer_player_hurt)
       timer_player_hurt = 30;
   }
+  OwFallStep(p);
   if (p == 0)
     OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
 }
@@ -1848,7 +1903,7 @@ void OwPlayerInput(int p) {
         all = false;
     if (all) {
       g_ow.clock = OwRest(g_ow.clock, g_ow.hp, OwZoneSlots());
-      if (OwPrimaryZone()) OwExpire(&g_ow.satchels, g_ow.clock);
+      if (OwPrimaryZone()) OwExpire(&g_ow.satchels, g_ow.clock, g_ow.satchels.difficulty == kDeathHard ? 1 : 2);
       for (int q = 0; q < OwZoneSlots(); q++)
         g_ow.sleeping[OwZonePlayer(q)] = 0;
     }

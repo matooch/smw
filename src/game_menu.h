@@ -8,7 +8,7 @@ enum { kGameMenuButtons = 12, kGameMenuMaxWidth = 524 };
 
 typedef enum GameMenuAction {
   kMenuNone, kMenuWindowChanged, kMenuHudChanged, kMenuFullscreen, kMenuSave, kMenuLoad,
-  kMenuHost, kMenuJoin, kMenuDisconnect, kMenuCheckpoint, kMenuReturn,
+  kMenuHost, kMenuJoin, kMenuDisconnect, kMenuCheckpoint, kMenuReturn, kMenuDifficulty,
 } GameMenuAction;
 
 typedef struct GameMenu {
@@ -16,6 +16,7 @@ typedef struct GameMenu {
   bool open, checkpoint_waiting, hud_edges;
   unsigned checkpoint_after;
   int tab, row, edit;
+  int difficulty;  // What the last kMenuDifficulty asks for.
   int framing, scale, scanlines, speed, slot;
   int ow_zoom;  // Open-world zoom percent: 100, 75, 66 or 50 (render only; SMW_OW_ZOOM overrides).
   SDL_Keycode bindings[kGameMenuButtons];
@@ -27,6 +28,7 @@ typedef struct GameMenu {
 typedef struct GameMenuInfo {
   bool online, can_connect;
   unsigned protocol, saved_frame, saved_turn;
+  int difficulty;  // Of the open world being played here, or -1: no such row.
   const char *online_status;
   const char *found_host;  // A co-op game found on the local network, or NULL.
 } GameMenuInfo;
