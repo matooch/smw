@@ -896,13 +896,14 @@ static bool SatchelLands(int x, int *y) {
 static void SettleSatchel(int *x, int *y) {
   int top = IntMax(0, IntMin(kOwWindowH - 2, *y - g_ow.window_y0));
   while (top > 0 && OwTileAt(*x, top) == kOwLava) top--;
-  for (int d = 0; d < 48; d++)
-    for (int side = -1; side <= 1; side += 2) {
-      int at = *x + side * d, row = top + g_ow.window_y0;
-      if (at < g_ow.window_x0 || at >= g_ow.window_x0 + kOwWindowW || !SatchelLands(at, &row)) continue;
-      *x = at, *y = row;
-      return;
-    }
+  for (int up = 0; up < 24 && up <= top; up += 4)  // Higher up where nothing near is in reach: a chasm full of lava.
+    for (int d = 0; d < 48; d++)
+      for (int side = -1; side <= 1; side += 2) {
+        int at = *x + side * d, row = top - up + g_ow.window_y0;
+        if (at < g_ow.window_x0 || at >= g_ow.window_x0 + kOwWindowW || !SatchelLands(at, &row)) continue;
+        *x = at, *y = row;
+        return;
+      }
 }
 
 void OwRespawn(void) {
