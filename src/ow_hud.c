@@ -1596,7 +1596,7 @@ static void Belt(const Canvas *c, int slot, int n, int seat) {
       menu_badge = (OwHudRect){left, y, 19, 14};
       Fill(c, left + 4, y + 11, 11, 1, Mint);
     }
-    Hearts(c, left + 21, y + 4, g_ow.hp[slot].hp, kOwMaxHp / 2);
+    Hearts(c, left + 21, y + 4, g_ow.hp[slot].hp, OwHpMax(&g_ow.hp[slot]) / 2);
   }
   char text[48];
   int digits = snprintf(text, sizeof(text), "%u", (unsigned)g_ow.coins[slot]);

@@ -4,9 +4,12 @@
 
 TEST_MAIN(
 	OwHp h; memset(&h, 0, sizeof(h));
-	// Fill: hp 20, armor untouched.
+	// Ticket 216: a new player gets 5 hearts, one with 10 keeps them.
 	OwHpFill(&h);
-	CHECK(h.hp == kOwMaxHp && h.armor == 0);
+	CHECK(h.hp == 10 && h.max == 10 && h.armor == 0);
+	h.max = kOwMaxHp;
+	OwHpFill(&h);
+	CHECK(h.hp == 20 && h.max == 20);
 	// 20 hp takes exactly 5 hits of 4; only the fifth returns true.
 	for (int i = 1; i <= 4; i++) {
 		CHECK(!OwHpDamage(&h, kOwHitDamage));

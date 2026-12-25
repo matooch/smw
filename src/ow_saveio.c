@@ -180,6 +180,7 @@ void OwSaveBoot(void) {
   for (int p = 0; p < 4; p++) {
     g_ow.story.keys[p] = g_loaded.player[p].keys;
     g_ow.coins[p] = g_loaded.player[p].coins;
+    g_ow.hp[p].max = g_loaded.hp_max[p];  // Ticket 216.
     g_ow.hp[p].hp = g_loaded.hp[p];  // Ticket 029: HP comes back with the world (armor does not save).
   }
   g_ow.clock = g_loaded.clock;       // Ticket 049: the day/night clock comes back with the world (0 from a v1/v2 save).
@@ -244,6 +245,7 @@ bool OwSaveWrite(void) {
   for (int p = 0; p < 4; p++) {
     d.player[p].coins = g_ow.coins[p];
     d.hp[p] = g_ow.hp[p].hp;         // Ticket 029: HP saves with the world.
+    d.hp_max[p] = OwHpMax(&g_ow.hp[p]);
   }
   if (g_ow_zones) OwZonesExport(&d);
   else if (OwSavedPlayers())  // Ticket 215: played alone, the others keep their place for next time.

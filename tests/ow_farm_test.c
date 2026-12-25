@@ -59,11 +59,11 @@ static void Storage(void) {
   CHECK(OwFarmUse(&a.farm, &v, 1, 17, 121, kMatDirt, 1));
   v = Held(121);
   CHECK(!OwFarmUse(&a.farm, &v, 1, 17, 121, kMatDirt, 2) && v.count[0]);
-  OwHp hp[2] = {{.hp = 5}, {.hp = 1}};
+  OwHp hp[2] = {{.hp = 5, .max = 20}, {.hp = 1, .max = 20}};
   a.clock = OwRest(24000, hp, 2);
   CHECK(hp[0].hp == 20 && hp[1].hp == 20 && a.clock == kOwDayFrames);
   a.seed = 1;
-  for (int i = 0; i < 4; i++) a.hp[i] = 20;
+  for (int i = 0; i < 4; i++) a.hp[i] = a.hp_max[i] = 20;
   size_t n = OwSaveSerialise(&a, bytes, sizeof(bytes));
   CHECK(n && !OwSaveParse(bytes, n, 1, &b));
   CHECK(!memcmp(&a.farm, &b.farm, sizeof(a.farm)));
@@ -76,7 +76,7 @@ static void Meals(void) {
   for (int i = 0; i < 10; i++) {
     OwMeal m = {0};
     OwInv v = Held(110 + i);
-    OwHp hp = {.hp = 1};
+    OwHp hp = {.hp = 1, .max = 20};
     CHECK(OwEat(&m, &v) == !!heal[i]);
     if (!heal[i]) continue;
     v = Held(110);

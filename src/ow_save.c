@@ -56,9 +56,10 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->wells.count > kWellMax || d->wells.pipes > kPipeMax) return 0;
   size_t nyoshi = 0;
   for (int i = 0; i < kYoshiMax; i++) nyoshi += d->yoshis.rec[i].stage != kYoshiNone;
-  static uint8_t work[kOwJobsBytes + kOwPlansBytes];
+  static uint8_t work[kOwJobsBytes + kOwPlansBytes + 4];
   size_t nwork = OwJobsPut(work, &d->jobs);
   nwork += OwPlansPut(work + nwork, &d->plans);
+  memcpy(work + nwork, d->hp_max, 4), nwork += 4;
   size_t nhaunt = 0;
   for (int i = 0; i < kHauntMax; i++) nhaunt += d->towns.haunts.rec[i].state != kHauntFree;
   size_t n = 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
@@ -615,7 +616,13 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   }
   if (in[5] >= 41) {
     size_t jobs = OwJobsGet(&out->jobs, in + work + 4, nwork, in[5] == 41 ? 21 : kOwJobBytes);
-    if (!jobs || jobs + (in[5] == 41 ? 0 : OwPlansGet(&out->plans, in + work + 4 + jobs, nwork - jobs)) != nwork) return "bad work";
+    size_t tail = in[5] >= 44 ? 4 : 0;  // Ticket 216: the hearts, behind the plans.
+    if (!jobs || jobs + tail > nwork || jobs + (in[5] == 41 ? 0 : OwPlansGet(&out->plans, in + work + 4 + jobs, nwork - tail - jobs)) + tail != nwork) return "bad work";
+  }
+  for (int i = 0; i < 4; i++) {  // Older worlds keep 10 hearts.
+    out->hp_max[i] = in[5] >= 44 ? in[work + 4 + nwork - 4 + i] : kOwMaxHp;
+    int max = out->hp_max[i] ? out->hp_max[i] : kOwStartHp;  // 0: never played.
+    if (max > kOwMaxHp || out->hp[i] > max) return "bad hearts";
   }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;

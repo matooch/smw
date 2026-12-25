@@ -926,7 +926,7 @@ static void Friend(OwBoss *b) {
     for (int i = 0; i < 4 && !(b->spots >> player & 1); i++) {
       int fx, fy, item = OwArenaFood(i, &fx, &fy);
       if (!item || b->shot[i].life > 255 - kFoodAir / 2 || abs(fx - x) > 14 || fy < feet - 34 || fy > feet + 8) continue;
-      g_ow.hp[s].hp = IntMin(kOwMaxHp, g_ow.hp[s].hp + (item == kOwItemFlower ? 10 : OwFoodHeal(item)));
+      g_ow.hp[s].hp = IntMin(OwHpMax(&g_ow.hp[s]), g_ow.hp[s].hp + (item == kOwItemFlower ? 10 : OwFoodHeal(item)));
       OwInv *v = &g_ow.inv[s];  // The flower is worn at once, over nothing or a mushroom.
       if (item == kOwItemFlower && v->equip < kOwItemCape && (!v->equip || OwInvAdd(v, v->equip))) v->equip = item;
       b->shot[i].life = 0;
@@ -1415,7 +1415,7 @@ static uint32_t RoofPad(int slot, int x, int y, bool air, unsigned tick, bool bl
 
 static bool Hungry(int slot, int player) {
   const OwMeal *meal = &g_ow.farm.meals[player];
-  return g_ow.hp[slot].hp <= kOwMaxHp / 2 && OwFoodHeal(g_ow.inv[slot].item[1]) && !meal->eating && !meal->wait;
+  return g_ow.hp[slot].hp <= OwHpMax(&g_ow.hp[slot]) / 2 && OwFoodHeal(g_ow.inv[slot].item[1]) && !meal->eating && !meal->wait;
 }
 
 bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {

@@ -24,7 +24,8 @@ int main(void) {
 	a.inv[0].item[0] = 2, a.inv[0].count[0] = 99, a.inv[0].selected = 3, a.inv[3].item[31] = 1, a.inv[3].count[31] = 7;
 	a.inv[1].open = 1, a.inv[1].cursor = 9;  // Transient: not saved.
 	a.inv[2].item[4] = 32, a.inv[2].count[4] = 5, a.inv[2].item[5] = 48, a.inv[2].count[5] = 1;  // Review 036: crafted items save.
-	a.inv[0].equip = kOwItemFlower, a.hp[1] = 13, a.hp[2] = kOwMaxHp;  // Ticket 029: equip and hp are saved.
+	a.inv[0].equip = kOwItemFlower, a.hp[1] = 13, a.hp[2] = kOwMaxHp;
+	a.hp_max[0] = 10, a.hp_max[1] = 14, a.hp_max[2] = 20, a.hp_max[3] = 12;  // Ticket 029: equip and hp are saved.
 	// The v8 tools branch and v10 settlements share the same inventory layout.
 	a.inv[2].item[6] = kOwItemCopperSword, a.inv[2].count[6] = 1;
 	a.inv[2].item[7] = kOwItemBomb, a.inv[2].count[7] = 20;
@@ -120,7 +121,7 @@ int main(void) {
 	OwTowns towns = a.towns;
 	a.jobs.tick = 8333, a.jobs.job[4] = (OwJob){.left = -3048, .from = -3048, .chest_x = -3020, .chest_y = 119, .at = -3020, .gen = 7, .home = 1, .who_home = 1, .job = kJobFarm, .stop = kStopSeeds, .linked = 1};
 	a.plans.slot[2][3] = *OwReadyPlan(2), a.plans.site[1] = (OwSite){-3040, 100, *OwReadyPlan(0)};
-	const size_t work_bytes = 4 + 5 + kOwJobBytes + 18 + (3 + 2 * 65) + (3 + 2 * 35 + 8);
+	const size_t work_bytes = 4 + 5 + kOwJobBytes + 18 + (3 + 2 * 65) + (3 + 2 * 35 + 8) + 4;  // 4: the hearts, v44.
 	a.towns.site[0].news = kTownCame, a.towns.site[0].news_who = 5;  // News is not saved.
 	a.light_day[1] = 1, a.light_day[3] = 0x12345678;
 	// Whatever can be placed must come back: one refused tile loses the whole world.
@@ -146,7 +147,7 @@ int main(void) {
 		}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 43);
+	CHECK(buf[5] == 44);
 	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
@@ -182,6 +183,7 @@ int main(void) {
 	CHECK(b.seed == 1234 && b.window_x0 == -999936 && b.window_y0 == 105 && b.xpos == 300 && b.ypos == 0x1c0 && b.clock == 30000);
 	CHECK(b.inv[0].item[0] == 2 && b.inv[0].count[0] == 99 && b.inv[0].selected == 3 && b.inv[3].count[31] == 7 && !b.inv[1].open && !b.inv[1].cursor);
 	CHECK(b.inv[0].equip == kOwItemFlower && b.hp[0] == 0 && b.hp[1] == 13 && b.hp[2] == kOwMaxHp && b.hp[3] == 0);
+	CHECK(!memcmp(a.hp_max, b.hp_max, sizeof(a.hp_max)));
 	CHECK(b.nregions == 2 && b.regions[0][0] == -3 && b.regions[0][1] == 1 && b.regions[1][0] == 3900);
 	uint8_t again[sizeof(buf)];
 	CHECK(OwSaveSerialise(&b, again, sizeof(again)) == n && !memcmp(buf, again, n));  // Same data, same bytes.
@@ -264,6 +266,7 @@ int main(void) {
 	buf[5] = 40;
 	SetChecksum(buf, n);
 	CHECK(!OwSaveParse(buf, n, 1234, &b) && !memcmp(&towns, &b.towns, sizeof(towns)) && !b.jobs.job[0].job && b.nregions == 2);
+	CHECK(b.hp_max[0] == kOwMaxHp && b.hp_max[1] == kOwMaxHp && b.hp_max[3] == kOwMaxHp);  // Ticket 216.
 	OwSaveFree(&b);
 	// v38 has no list of empty homes: those in it that are empty for long stay as they are. v39 was never merged.
 	memmove(buf + n - tail, buf + n - tail + 5, tail - 5);

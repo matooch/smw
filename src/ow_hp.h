@@ -7,18 +7,21 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-enum { kOwMaxHp = 20, kOwHitDamage = 4 };
+enum { kOwMaxHp = 20, kOwStartHp = 10, kOwHitDamage = 4 };
 
 // All uint8, no padding: saved and hashed as raw bytes.
 typedef struct OwHp {
-  uint8_t hp;     // Current HP, 0-kOwMaxHp.
+  uint8_t hp;     // Current HP, 0-OwHpMax.
   uint8_t armor;  // Armor subtracted from every hit.
+  uint8_t max, pad;  // Ticket 216: this player's hearts * 2. 0 is a new player.
 } OwHp;
+
+static inline int OwHpMax(const OwHp *h) { return h->max ? h->max : kOwStartHp; }
 
 // Applies `damage` after armor, at least 1. Returns true if this hit took hp to 0.
 // hp never goes below 0.
 bool OwHpDamage(OwHp *h, int damage);
-// Restores hp to kOwMaxHp (armor untouched).
+// Restores hp to the player's maximum (armor untouched).
 void OwHpFill(OwHp *h);
 // Ticket 213: how much a fall of `pixels` hurts. Below 192 (12 tiles) nothing; from 192
 // on 2, and 2 more for every further 64.
