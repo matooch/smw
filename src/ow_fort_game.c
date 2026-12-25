@@ -495,12 +495,12 @@ static bool Travel(int slot, int player, const OwFortMan *m) {
 // The boss's reward, once for each player: into the bag, or worn at once if there is a free place for it.
 static bool TakeReward(int slot, int player, int number) {
   static const uint8_t kReward[kOwHouse + kOwHouses] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove, [7] = kOwItemEmberCloak, [kOwCastle] = kOwItemLastLight, [kOwBowser] = kOwItemTrowel,
-    [kOwHouse] = kOwItemLantern, [kOwHouse + 1] = kOwItemSwiftShoes, [kOwHouse + 2] = kOwItemMinerCharm};  // BALANCE 6.
+    [kOwHouse] = kOwItemLantern, [kOwHouse + 1] = kOwItemSwiftShoes, [kOwHouse + 2] = kOwItemMinerCharm};  // BALANCE 6. The fourth house (ticket 244) gives a life heart alone.
   uint16_t *taken = &g_ow.story.rewards[player];
-  if (!kReward[number] || !OwStoryBossBeaten(number) || *taken & OwStoryReward(number))
+  if ((!kReward[number] && !OwIsHouse(number)) || !OwStoryBossBeaten(number) || *taken & OwStoryReward(number))
     return false;
   OwInv v = g_ow.inv[slot];  // Ticket 219: the reward and, from houses and the seven strongholds, a life heart: both or neither.
-  if (!(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&v, kReward[number]) ||
+  if ((kReward[number] && !(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&v, kReward[number])) ||
       ((number <= 7 || OwIsHouse(number)) && !OwInvAdd(&v, kOwItemLifeHeart)))
     return false;
   g_ow.inv[slot] = v;

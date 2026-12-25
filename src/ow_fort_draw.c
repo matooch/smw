@@ -411,7 +411,7 @@ uint16_t OwBooPixel(int x, int y, bool left) { return (unsigned)x < 16 && (unsig
 
 // ---- The ghost houses.
 
-static const uint8_t kHouseInk[kOwHouses][2][3] = {{{17, 12, 13}, {9, 9, 17}}, {{12, 15, 14}, {15, 7, 11}}, {{14, 11, 18}, {7, 13, 14}}};  // Boards and shingles, a house each.
+static const uint8_t kHouseInk[kOwHouses][2][3] = {{{17, 12, 13}, {9, 9, 17}}, {{12, 15, 14}, {15, 7, 11}}, {{14, 11, 18}, {7, 13, 14}}, {{9, 14, 12}, {11, 17, 7}}};  // Boards and shingles, a house each.
 static uint16_t Shade(const uint8_t *c, int k) { return RGB(IntMax(0, IntMin(31, c[0] + k)), IntMax(0, IntMin(31, c[1] + k)), IntMax(0, IntMin(31, c[2] + k))); }
 
 // Boards upright, with nails, and a beam along every ledge.

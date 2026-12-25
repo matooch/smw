@@ -249,7 +249,7 @@ static void MeetBigBoo(OwBoss *b, int slot, int player, int x, int feet) {
   int head = feet - (player_current_power_up && !player_ducking_flag ? 26 : 14), mid = (head + feet) / 2, tall = (feet - head) / 2;
   int dx = abs(x - (b->body[0].x >> 4)), dy = abs(mid - (b->body[0].y >> 4)) - tall;
   if (dy < 0) dy = 0;
-  if (dx * dx + dy * dy < 26 * 26) OwPlayerHurt(b->stronghold == kOwHouse + 2 ? kOwBossDefs[kOwBossBigBoo].heavy : kOwBossDefs[kOwBossBigBoo].touch);
+  if (dx * dx + dy * dy < 26 * 26) OwPlayerHurt(b->stronghold >= kOwHouse + 2 ? kOwBossDefs[kOwBossBigBoo].heavy : kOwBossDefs[kOwBossBigBoo].touch);
   for (int i = 0; i < OwBigBooRing(b) && !player_current_state; i++) {
     int bx, by;
     OwBigBooRinger(b, i, &bx, &by);

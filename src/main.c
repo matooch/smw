@@ -1876,9 +1876,14 @@ static uint32 OwFortScript(int script) {
     {'w', 1}, {'r', 2}, {'w', 3}, {'p', 0}, {'t', 4}, {'j', 15}, {'w', 19},
     {'r', 3}, {'w', 34}, {'j', 37}, {'w', 36}, {'e', 34}, {'r', 4}, {'w', 27}, {'w', 22}, {'F', 0}, {'r', 5}, {'w', 10}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
   };
+  static const Step house4[] = {  // Ticket 244, with FINDFORT=12. The partner table has it too: no script for two yet.
+    {'w', 2}, {'R', 1}, {'w', 7}, {'t', 20}, {'j', 9}, {'w', 12}, {'j', 14}, {'w', 19},
+    {'R', 2}, {'w', 22}, {'t', 8}, {'w', 34}, {'j', 37}, {'w', 36}, {'e', 34},
+    {'R', 3}, {'w', 34}, {'j', 38}, {'b', 0}, {'w', 37}, {'j', 33}, {'w', 31}, {'b', 0}, {'w', 27}, {'w', 22}, {'R', 4}, {'F', 0}, {'w', 10}, {'w', 3}, {'R', 5}, {'p', 0}, {'t', 4}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
+  };
   static const struct { const Step *steps; unsigned count; } house[2][kOwHouses] = {
-    {{house1, countof(house1)}, {house2, countof(house2)}, {house3, countof(house3)}},
-    {{house1_partner, countof(house1_partner)}, {house2_partner, countof(house2_partner)}, {house3_partner, countof(house3_partner)}},
+    {{house1, countof(house1)}, {house2, countof(house2)}, {house3, countof(house3)}, {house4, countof(house4)}},
+    {{house1_partner, countof(house1_partner)}, {house2_partner, countof(house2_partner)}, {house3_partner, countof(house3_partner)}, {house4, countof(house4)}},
   };
   static unsigned at, t;
   static int stuck;

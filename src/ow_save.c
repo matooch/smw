@@ -319,7 +319,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     regions = standings + 4 + Get(in + standings, 4) * kOwStandingBytes;
   }
   size_t forts = regions;
-  int nforts = in[5] >= 38 ? kFortMax : kFortCastle + 1;  // The ghost houses came with v38.
+  int nforts = in[5] >= 64 ? kFortMax : in[5] >= 38 ? kFortStory + 3 : kFortStory;  // Three ghost houses came with v38, two more places with v64.
   if (in[5] >= 20) regions += OwFortSaveBytes(nforts);
   size_t acc = regions;
   if (in[5] >= 21) regions += kOwAccBytes;
@@ -539,6 +539,8 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   if (in[5] >= 18) {
     const uint8_t *q = in + bosses;
     out->gate_open = q[0], out->bowser_beaten = q[1], out->minis = Get(q + 2, 2);
+    if (in[5] < 64)  // Three houses then: their "found" bits lay where house four's "beaten" is now.
+      out->minis = (out->minis & 15) | (out->minis >> 4 & 7) << 6;  // Where kOwMiniHouse is now.
     if (out->gate_open > out->castle_open || out->bowser_beaten > out->gate_open)
       return "bad boss progress";
     for (int i = 0; i < 4; i++) {

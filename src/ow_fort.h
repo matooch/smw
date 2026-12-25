@@ -64,7 +64,7 @@ typedef struct OwFortDef {
 enum { kFortCastle = 7, kFortCastlePipe = -7 };  // Bowser's castle: its index, and the left column of the travel pipe on its apron.
 // Whatever counts, gives keys, or was placed before the houses came, stops at kFortStory.
 enum { kFortStory = kFortCastle + 1, kFortHouse = kFortStory };  // The first of the ghost houses (ticket 088a), which stand on the surface.
-enum { kFortMax = 11, kFortUses = 8, kFortPushes = 8, kFortChannels = 4, kFortApron = 8, kFortTorch = 4, kFortEmptyFrames = 60, kFortBlink = 90 };
+enum { kFortMax = 13, kFortUses = 8, kFortPushes = 8, kFortChannels = 4, kFortApron = 8, kFortTorch = 4, kFortEmptyFrames = 60, kFortBlink = 90 };
 
 // Rooms are numbered from 1 here, as in the room files. Room 0 is the apron.
 typedef struct OwFortSave {

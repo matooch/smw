@@ -61,6 +61,7 @@ static const struct { OwBiomeId biome; int min, max, top, side; bool stump, well
   [kOwHouse] = {kBiomeIdCount, 400, 700, 0, 1, false, false, false, "Crooked house", NULL},  // Ghost houses, on the surface.
   [kOwHouse + 1] = {kBiomeIdCount, 1200, 2000, 0, -1, false, false, false, "Whisper hall", NULL},
   [kOwHouse + 2] = {kBiomeIdCount, 2500, 4000, 0, 1, false, false, false, "Hollow manor", NULL},
+  [kOwHouse + 3] = {kBiomeIdCount, 3000, 5000, 0, -1, false, false, false, "Clockwork lodge", NULL},
 };
 
 static bool Castle(const OwFortDef *d) { return d->number == kOwCastle; }

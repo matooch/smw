@@ -82,7 +82,7 @@ static void Ground(void) {
 						changed++, outside += !OwChasmAt(1234, cx * kOwChunk + c, NULL) && cy * kOwChunk + r < 180;
 		}
 	OwWorldSetRules(0);
-	CHECK(hash == 0x7db706a0d3a5beeull);  // Taken before the chasms went into the ground.
+	CHECK(hash == 0x1645edcedd5e3ebdull);  // Taken before the chasms went into the ground.
 	CHECK(changed > 1000 && !outside);
 }
 

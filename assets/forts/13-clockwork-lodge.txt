@@ -1,0 +1,91 @@
+# Ghost house 4 (ticket 244): plates and a clock. A plate has its channel while something stands on it, and for its seconds after.
+fort 13 clockwork_lodge 40x20
+
+room 1 at 0,11 18x9 "Still hall"
+  p plate 0                # one at each end of the trench: whichever way the block goes, it stays there
+  O push 2,7
+  A door 0
+map
+##################
+#..........#.....#
+...........#.....#
+...........#......
+...........#......
+...........A.#####
+...........A.#####
+##p..O..p#########
+##################
+end
+
+room 2 at 18,11 22x9 "Clock bridge"
+  p plate 0 5              # five seconds to get across
+  W door 0
+  B block 0 bridge
+  D false 1,4              # out of the pit again
+map
+#################..###
+########.............#
+########..........####
+.....W...............#
+....pW...............#
+######BBBBBBBBBB######
+######....D.....######
+######....D.....######
+######################
+end
+
+room 3 at 26,0 14x11 "Two clocks"
+  p lamp 0 3               # opens the near door for three seconds
+  q lamp 1 7               # the far door's, at the other end
+  A door 0
+  B door 1
+  r ring 3 4 504
+  P lantern
+map
+##############
+#..##........#
+#..##....r...#
+#..##........#
+#..##........#
+#..##........#
+#..##........#
+#..##........#
+...BA........#
+.P.BAp......q#
+#########..###
+end
+
+room 4 at 8,0 18x11 "Ballroom"
+  V bigboo 0               # awake while anyone is here; his channel goes on once he is beaten
+  A door 0
+map
+##################
+#................#
+#................#
+#................#
+#........V.......#
+#................#
+#................#
+#................#
+A.................
+A.................
+##################
+end
+
+room 5 at 0,0 8x11 "Vault"
+  S chest reward
+  C chest supply
+  H pipe
+map
+########
+########
+########
+########
+#......#
+#......#
+#......#
+#......#
+#.......
+#S.C.H..
+########
+end

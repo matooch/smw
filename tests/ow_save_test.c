@@ -17,6 +17,14 @@ static void SetChecksum(uint8_t *data, size_t len) {
 }
 
 // Before v61 the two villager records of this file had no tiers.
+// Takes out what v64 added for two more ghost houses: their places, and their progress. behind: the bytes after the places.
+static size_t DropHouses(uint8_t *p, size_t n, size_t behind) {
+	memmove(p + n - behind - 4, p + n - behind, behind);
+	n -= 4, behind += 2 * (kFortMax - 2) + kOwAccBytes + kFortUses * 32 + 4;
+	memmove(p + n - behind - 16, p + n - behind, behind);
+	return n - 16;
+}
+
 static size_t DropTiers(uint8_t *p, size_t n, int32_t left) {
 	uint8_t head[8] = {2, 0, 0, 0, (uint8_t)left, (uint8_t)(left >> 8), (uint8_t)(left >> 16), (uint8_t)((uint32_t)left >> 24)};
 	for (size_t i = 0; i + 8 < n; i++) {
@@ -111,7 +119,7 @@ int main(void) {
 	a.forts.key[2] = 1;
 	a.forts.place[0] = 7, a.forts.place[1] = 1200;
 	a.forts.save[kFortHouse] = (OwFortSave){.finished = 7, .checkpoint = 3, .chests = {1}};
-	a.forts.place[kFortHouse] = 9, a.forts.place[kFortMax - 1] = 1200;
+	a.forts.place[kFortHouse] = 9, a.forts.place[kFortStory + 2] = 1200;
 	size_t mask_bytes = 2 + 4 + 2 * kOwMaskBytes;
 	// Ticket 160: a dead villager in a house that lost one before, a friend, and a village at odds with player 1.
 	a.settle = (OwSettle){.day = 7, .left = -90, .here = 0x1c, .news = 5, .trader = 5};
@@ -194,7 +202,7 @@ int main(void) {
 		}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 63);
+	CHECK(buf[5] == 64);
 	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
@@ -211,7 +219,8 @@ int main(void) {
 		CHECK(OwSaveParse(old, n, 1234, &c) != NULL);
 		memmove(old + at, old + at + new_bytes, behind);
 		old[5] = 59;  // With the flow, which older ones lack.
-		size_t len = DropTiers(old, n - new_bytes, v.left);
+		size_t cut = DropHouses(old, n - new_bytes, 4 + a.nregions * 8 + 4 + 5 + work_bytes - new_bytes + kOwTownBytes + kOwLightBytes + pipe_bytes + yoshi_bytes + kMapBytes + 1 + kWellBytes + kSatchelBytes + kFarmBytes);
+		size_t len = DropTiers(old, cut, v.left);
 		SetChecksum(old, len);
 		CHECK(!OwSaveParse(old, len, 1234, &c) && !c.rules && !c.quests.e[2][3].used && !c.folks.rec[0].tier[1] && c.nregions == 2);
 		OwSaveFree(&c);
@@ -326,6 +335,15 @@ int main(void) {
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}
+	{  // v63 had three ghost houses, and their "found" bits from 1 << 4.
+		n = DropHouses(buf, n, tail + kOwTownBytes + kOwLightBytes + pipe_bytes + yoshi_bytes + kMapBytes + 1 + kWellBytes + kSatchelBytes + kFarmBytes);
+		buf[5] = 63;
+		SetChecksum(buf, n);
+		CHECK(!OwSaveParse(buf, n, 1234, &b) && b.forts.place[kFortStory + 2] == 1200 && !b.forts.place[kFortStory + 3]);
+		CHECK(b.minis == (kOwMiniReznor | kOwMiniBigBoo | kOwMiniHouse << 2));  // Its bit 6 was "found" for the third house.
+		OwSaveFree(&b);
+		buf[5] = 44;
+	}
 	// v44: no rules, quests, settlers, tiers or flow, and bags of 33.
 	const size_t late = flow_bytes + new_bytes;
 	memmove(buf + n - 24 - late, buf + n - 24, 24);
@@ -358,7 +376,7 @@ int main(void) {
 	OwSaveFree(&b);
 	// v37 has no ghost houses: they are still to be placed, and the strongholds are as they were.
 	size_t behind = tail + kOwTownBytes + kOwLightBytes + pipe_bytes + yoshi_bytes + kMapBytes + 1 + kWellBytes + kOldSatchelBytes + kFarmBytes;
-	enum { kNew = kFortMax - kFortStory };
+	enum { kNew = 3 };  // Since v64 gone already.
 	memmove(buf + n - behind - 2 * kNew, buf + n - behind, behind);
 	n -= 2 * kNew, behind += 2 * kFortStory + kOwAccBytes + kFortUses * 32 + 4;
 	memmove(buf + n - behind - 8 * kNew, buf + n - behind, behind);
