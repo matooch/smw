@@ -1,6 +1,6 @@
 # 224 — Which rock is behind a hole
 
-Part of: 201 · Agent: Qwen · Branch: ow/224-cave-rock · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 201 · Agent: Sonnet · Branch: ow/224-cave-rock · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 **Owner:** "Backgrounds in mining/underground need to look more like rock, or similar to the tile it was."
 

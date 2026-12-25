@@ -1,6 +1,6 @@
 # 228 — Water meets lava, torches and plants
 
-Part of: 202 · Agent: Qwen · Branch: ow/228-flow-meets · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 202 · Agent: Sonnet · Branch: ow/228-flow-meets · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Files
 src/ow_flow.*, tests/ow_flow_test.c, src/ow_edit.c

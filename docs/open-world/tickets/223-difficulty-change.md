@@ -1,6 +1,6 @@
 # 223 — Change the difficulty of a world
 
-Part of: 200 · Agent: Qwen · Branch: ow/223-difficulty-change · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 200 · Agent: Sonnet · Branch: ow/223-difficulty-change · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Files
 src/start_screen.c, src/ow_worlds.c or src/ow_saveio.c, src/game_menu.c (CRLF), src/main.c (CRLF)

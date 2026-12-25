@@ -1,6 +1,6 @@
 # 245 — A fifth ghost house: everything together
 
-Part of: 206 · Agent: Qwen · Branch: ow/245-ghost-house-five · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 206 · Agent: Sonnet · Branch: ow/245-ghost-house-five · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Files
 new assets/forts/14-*.txt, src/main.c (a script), tests/ow_fort_test.c

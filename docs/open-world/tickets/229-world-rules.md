@@ -1,6 +1,6 @@
 # 229 — A number that says which rules a world was made with
 
-Part of: 203 · Agent: Qwen · Branch: ow/229-world-rules · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 203 · Agent: Sonnet · Branch: ow/229-world-rules · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Why
 New ground and growing villages may only appear in worlds made from now on. Old worlds must stay as they are.

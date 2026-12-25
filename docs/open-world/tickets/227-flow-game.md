@@ -1,6 +1,6 @@
 # 227 — Water flows into what you dig
 
-Part of: 202 · Agent: Qwen · Branch: ow/227-flow-game · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 202 · Agent: Sonnet · Branch: ow/227-flow-game · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Files
 src/ow_mode.h, src/ow_mode.c, src/ow_edit.c, src/ow_edit.h, src/ow_zones.c, src/ow_save.*, src/ow_saveio.c, src/coop.c, tests/ow_save_test.c

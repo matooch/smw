@@ -1,6 +1,6 @@
 # 232 — Quests: what you do counts
 
-Part of: 203 · Agent: Qwen · Branch: ow/232-quest-count · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 203 · Agent: Sonnet · Branch: ow/232-quest-count · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Files
 src/ow_enemy.c, src/ow_mode.c, src/ow_quest.*, src/ow_folk_game.c

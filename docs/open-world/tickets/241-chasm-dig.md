@@ -1,6 +1,6 @@
 # 241 — Chasms: in the ground
 
-Part of: 205 · Agent: Qwen · Branch: ow/241-chasm-dig · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 205 · Agent: Sonnet · Branch: ow/241-chasm-dig · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Files
 src/ow_village.c (`OwWorldChunk`), src/ow_chasm.*, src/ow_scene.c, src/ow_spawn_game.c, tests

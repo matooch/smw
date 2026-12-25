@@ -1,6 +1,6 @@
 # 240 — Chasms: where they are
 
-Part of: 205 · Agent: Qwen · Branch: ow/240-chasm-plan · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 205 · Agent: Sonnet · Branch: ow/240-chasm-plan · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 **Owner:** "Deep pits that reach some areas in the overworld, and you must jump through the trees to avoid them. If you fall, you die. This is Mario after all."
 

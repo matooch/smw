@@ -1,6 +1,6 @@
 # 226 — Water that flows: the rules
 
-Part of: 202 · Agent: Qwen · Branch: ow/226-flow-rules · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 202 · Agent: Sonnet · Branch: ow/226-flow-rules · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 **Owner:** "When a block is broken next to water it should flow and occupy any void."
 

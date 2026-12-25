@@ -1,6 +1,6 @@
 # 214 — Split screen: every screen fits in its quarter
 
-Part of: 198 · Agent: Qwen · Branch: ow/214-panes-fit · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 198 · Agent: Sonnet · Branch: ow/214-panes-fit · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Context
 Codex wrote ticket 198 most of the way: `OwPaneDraw` in src/ow_hud.c draws one player's HUD and screens into their pane, `OwPanePointer` maps the mouse. It was cut off

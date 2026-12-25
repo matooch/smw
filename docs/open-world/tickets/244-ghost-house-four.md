@@ -1,6 +1,6 @@
 # 244 — A fourth ghost house: plates and a clock
 
-Part of: 206 · Agent: Qwen · Branch: ow/244-ghost-house-four · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 206 · Agent: Sonnet · Branch: ow/244-ghost-house-four · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 **Owner:** "Loved the puzzles, more of that and make them progressively more complex."
 

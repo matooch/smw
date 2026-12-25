@@ -1,6 +1,6 @@
 # 237 — A village that fills up: they move in
 
-Part of: 204 · Agent: Qwen · Branch: ow/237-settlers-arrive · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 204 · Agent: Sonnet · Branch: ow/237-settlers-arrive · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Files
 src/ow_npc.*, src/ow_haunt.c, src/ow_folk_game.c, src/ow_mode.*, src/ow_zones.c, src/ow_save.*, src/ow_saveio.c, src/coop.c, tests/ow_npc_test.c, tests/ow_haunt_test.c

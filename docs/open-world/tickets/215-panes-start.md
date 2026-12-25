@@ -1,6 +1,6 @@
 # 215 — Split screen: starting it, and coming back
 
-Part of: 198 · Agent: Qwen · Branch: ow/215-panes-start · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 198 · Agent: Sonnet · Branch: ow/215-panes-start · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Context
 Codex wrote most of ticket 198 and was cut off before testing. src/start_screen.c has a PLAYERS row, src/ow_input.c has `OwInputDevices`, `OwInputStart`, `OwInputDisconnect`,

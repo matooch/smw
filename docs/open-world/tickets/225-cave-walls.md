@@ -1,6 +1,6 @@
 # 225 — Caves look dug out of their own rock
 
-Part of: 201 · Agent: Qwen · Branch: ow/225-cave-walls · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 201 · Agent: Sonnet · Branch: ow/225-cave-walls · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Files
 src/ow_render.c, src/ow_pocket_draw.c, src/ow_pocket_draw.h, src/ow_terrain_render.c if needed. Drawing only.

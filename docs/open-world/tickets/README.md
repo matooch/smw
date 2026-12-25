@@ -252,37 +252,37 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 210 | [Every tool hurts a little, and you can hit an enemy that is down](210-tools-hit-enemies.md) | 192 | built, not reviewed (ow/night-1224) |
 | 211 | [You hit the block you can touch, not the one behind it](211-first-block.md) | 192 | built, not reviewed (ow/night-1224) |
 | 212 | [Villagers make a sound when they talk](212-villager-voices.md) | 192 | built, not reviewed (ow/night-1224) |
-| 213 | [A long fall hurts](213-fall-damage.md) | 205 | queued (Qwen) |
-| 214 | [Split screen: every screen fits in its quarter](214-panes-fit.md) | 198 | queued (Qwen) |
-| 215 | [Split screen: starting it, and coming back](215-panes-start.md) | 198 | queued (Qwen) |
-| 216 | [Each player has their own number of hearts](216-hearts-max.md) | 199 | queued (Qwen) |
-| 217 | [The life heart: one heart more, for good](217-life-heart.md) | 199 | queued (Qwen) |
-| 218 | [Craft a life heart, up to seven](218-life-heart-craft.md) | 199 | queued (Qwen) |
-| 219 | [Life hearts in ghost houses and strongholds](219-life-heart-found.md) | 199 | queued (Qwen) |
-| 220 | [What a death costs, by difficulty](220-death-loss.md) | 200 | queued (Qwen) |
-| 221 | [You wake at home, in your bed, or where the world began](221-death-wake.md) | 200 | queued (Qwen) |
-| 222 | [Where your bag is](222-bag-message.md) | 200 | queued (Qwen) |
-| 223 | [Change the difficulty of a world](223-difficulty-change.md) | 200 | queued (Qwen) |
-| 224 | [Which rock is behind a hole](224-cave-rock.md) | 201 | queued (Qwen) |
-| 225 | [Caves look dug out of their own rock](225-cave-walls.md) | 201 | queued (Qwen) |
-| 226 | [Water that flows: the rules](226-flow-rules.md) | 202 | queued (Qwen) |
-| 227 | [Water flows into what you dig](227-flow-game.md) | 202 | queued (Qwen) |
-| 228 | [Water meets lava, torches and plants](228-flow-meets.md) | 202 | queued (Qwen) |
-| 229 | [A number that says which rules a world was made with](229-world-rules.md) | 203 | queued (Qwen) |
-| 230 | [Quests: the table](230-quest-table.md) | 203 | queued (Qwen) |
-| 231 | [Quests: who trusts whom](231-quest-state.md) | 203 | queued (Qwen) |
-| 232 | [Quests: what you do counts](232-quest-count.md) | 203 | queued (Qwen) |
-| 233 | [Quests: talking about them](233-quest-talk.md) | 203 | queued (Qwen) |
-| 234 | [Quests: trust opens better goods](234-quest-trade.md) | 203 | queued (Qwen) |
-| 235 | [Quests: a list, and a mark over their heads](235-quest-list.md) | 203 | queued (Qwen) |
-| 236 | [A village that fills up: who is there](236-settlers-rules.md) | 204 | queued (Qwen) |
-| 237 | [A village that fills up: they move in](237-settlers-arrive.md) | 204 | queued (Qwen) |
-| 238 | [A village that fills up: seeing it](238-settlers-signs.md) | 204 | queued (Qwen) |
-| 239 | [Spikes](239-spikes.md) | 205 | queued (Qwen) |
-| 240 | [Chasms: where they are](240-chasm-plan.md) | 205 | queued (Qwen) |
-| 241 | [Chasms: in the ground](241-chasm-dig.md) | 205 | queued (Qwen) |
-| 242 | [Chasms: the way across](242-chasm-cross.md) | 205 | queued (Qwen) |
-| 243 | [Chambers underground with a reason to cross](243-deadly-chambers.md) | 205 | queued (Qwen) |
-| 244 | [A fourth ghost house: plates and a clock](244-ghost-house-four.md) | 206 | queued (Qwen) |
-| 245 | [A fifth ghost house: everything together](245-ghost-house-five.md) | 206 | queued (Qwen) |
-| 246 | [Check everything together](246-check-together.md) | 207 | queued (Qwen) |
+| 213 | [A long fall hurts](213-fall-damage.md) | 205 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 214 | [Split screen: every screen fits in its quarter](214-panes-fit.md) | 198 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 215 | [Split screen: starting it, and coming back](215-panes-start.md) | 198 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 216 | [Each player has their own number of hearts](216-hearts-max.md) | 199 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 217 | [The life heart: one heart more, for good](217-life-heart.md) | 199 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 218 | [Craft a life heart, up to seven](218-life-heart-craft.md) | 199 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 219 | [Life hearts in ghost houses and strongholds](219-life-heart-found.md) | 199 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 220 | [What a death costs, by difficulty](220-death-loss.md) | 200 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 221 | [You wake at home, in your bed, or where the world began](221-death-wake.md) | 200 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 222 | [Where your bag is](222-bag-message.md) | 200 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 223 | [Change the difficulty of a world](223-difficulty-change.md) | 200 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 224 | [Which rock is behind a hole](224-cave-rock.md) | 201 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 225 | [Caves look dug out of their own rock](225-cave-walls.md) | 201 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 226 | [Water that flows: the rules](226-flow-rules.md) | 202 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 227 | [Water flows into what you dig](227-flow-game.md) | 202 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 228 | [Water meets lava, torches and plants](228-flow-meets.md) | 202 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 229 | [A number that says which rules a world was made with](229-world-rules.md) | 203 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 230 | [Quests: the table](230-quest-table.md) | 203 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 231 | [Quests: who trusts whom](231-quest-state.md) | 203 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 232 | [Quests: what you do counts](232-quest-count.md) | 203 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 233 | [Quests: talking about them](233-quest-talk.md) | 203 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 234 | [Quests: trust opens better goods](234-quest-trade.md) | 203 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 235 | [Quests: a list, and a mark over their heads](235-quest-list.md) | 203 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 236 | [A village that fills up: who is there](236-settlers-rules.md) | 204 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 237 | [A village that fills up: they move in](237-settlers-arrive.md) | 204 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 238 | [A village that fills up: seeing it](238-settlers-signs.md) | 204 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 239 | [Spikes](239-spikes.md) | 205 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 240 | [Chasms: where they are](240-chasm-plan.md) | 205 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 241 | [Chasms: in the ground](241-chasm-dig.md) | 205 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 242 | [Chasms: the way across](242-chasm-cross.md) | 205 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 243 | [Chambers underground with a reason to cross](243-deadly-chambers.md) | 205 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 244 | [A fourth ghost house: plates and a clock](244-ghost-house-four.md) | 206 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 245 | [A fifth ghost house: everything together](245-ghost-house-five.md) | 206 | built by Sonnet, not reviewed (ow/239-last-lane) |
+| 246 | [Check everything together](246-check-together.md) | 207 | built by Sonnet, not reviewed (ow/239-last-lane) |

@@ -1,6 +1,6 @@
 # 238 — A village that fills up: seeing it
 
-Part of: 204 · Agent: Qwen · Branch: ow/238-settlers-signs · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 204 · Agent: Sonnet · Branch: ow/238-settlers-signs · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Files
 src/ow_hud.c, src/ow_haunt_game.c or wherever house looks are drawn. Drawing only.

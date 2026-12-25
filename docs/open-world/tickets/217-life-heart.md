@@ -1,6 +1,6 @@
 # 217 — The life heart: one heart more, for good
 
-Part of: 199 · Agent: Qwen · Branch: ow/217-life-heart · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 199 · Agent: Sonnet · Branch: ow/217-life-heart · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 **Owner:** "Gain it either by crafting a special advancement, or finding resources in dungeons."
 

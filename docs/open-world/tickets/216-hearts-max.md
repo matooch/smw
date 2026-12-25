@@ -1,6 +1,6 @@
 # 216 — Each player has their own number of hearts
 
-Part of: 199 · Agent: Qwen · Branch: ow/216-hearts-max · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 199 · Agent: Sonnet · Branch: ow/216-hearts-max · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 **Owner:** "Should start with less health."
 

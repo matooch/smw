@@ -1,6 +1,6 @@
 # 221 — You wake at home, in your bed, or where the world began
 
-Part of: 200 · Agent: Qwen · Branch: ow/221-death-wake · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 200 · Agent: Sonnet · Branch: ow/221-death-wake · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 **Owner:** "You respawn back at your base (if you have established a home at a village), otherwise at the original spawn point."
 

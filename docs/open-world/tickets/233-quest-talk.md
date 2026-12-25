@@ -1,6 +1,6 @@
 # 233 — Quests: talking about them
 
-Part of: 203 · Agent: Qwen · Branch: ow/233-quest-talk · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 203 · Agent: Sonnet · Branch: ow/233-quest-talk · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 ## Files
 src/ow_dialogue.h, src/ow_dialogue.c, tests/ow_dialogue_test.c, src/ow_folk_game.c, src/ow_mode.c, src/ow_hud.c, src/ow_save.c

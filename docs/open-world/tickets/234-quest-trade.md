@@ -1,6 +1,6 @@
 # 234 — Quests: trust opens better goods
 
-Part of: 203 · Agent: Qwen · Branch: ow/234-quest-trade · Status: queued 2026-12-25 · Read first: docs/open-world/QWEN.md (next to the tickets folder)
+Part of: 203 · Agent: Sonnet · Branch: ow/234-quest-trade · Status: built 2026-12-25, not reviewed (ow/239-last-lane) · Read first: docs/open-world/QWEN.md (next to the tickets folder)
 
 **Owner:** "Fulfilling more elaborate quests, like defeating a ghost house or a castle, unlocks more trading or upgrades."
 
