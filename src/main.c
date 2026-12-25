@@ -138,6 +138,11 @@ static int g_last_gamepad = -1;
 
 extern Snes *g_snes;
 
+// Count the whole party, even when only one person is in this zone.
+bool OwSoloSession(void) {
+  return !g_coop_enabled && (!g_simultaneous_coop || g_simultaneous_players == 1);
+}
+
 #ifdef __ANDROID__
 #include <android/log.h>
 #include <pthread.h>
@@ -2103,6 +2108,26 @@ static bool OwScriptPad(uint32 *pad) {
   unsigned s = tick++ / 60 % 10;
   g_script_aim = (OwPad){0};
   bool mouse = getenv("SMW_OW_MOUSE") != NULL;  // Scripts 18 and 27: the lists by mouse.
+  // 244 pack, 245 talk, 246 shop. FINDVILLAGE=1 CLOCK=21300 RAID=1 SPAWN=0.
+  if (script >= 244 && script <= 246) {
+    static unsigned start;
+    *pad = 0;
+    if (script == 244 && g_ow.clock == kRaidDusk - 8) *pad = 1;  // Open the pack in midair.
+    if (!start && g_ow.clock == kRaidDusk + 19) {
+      start = tick + 1;
+      if (script == 244) *pad = kPadInv;
+    }
+    unsigned age = tick - start;
+    if (start && age == 299 && OwReading(true)) *pad = kPadInv;
+    if (start && (age == 0 || age == 299 || age == 300 || age == 301)) {
+      printf("ow read %u pack %d line %d clock %u player %d,%d hp %d hurt %d raid %x", age, g_ow.inv[0].open,
+             g_ow.dialogue.player[0].line, g_ow.clock, player_xpos, player_ypos, g_ow.hp[0].hp, timer_player_hurt, g_ow.raids.sites[0].survivors);
+      for (int k = 0; k < 12; k++)
+        if (spr_current_status[k]) printf(" | %d:%02x %d,%d hp %d", k, spr_spriteid[k], GetSprXPos(k), GetSprYPos(k), g_ow.spr_hp[k]);
+      printf("\n"), fflush(stdout);
+    }
+    return true;
+  }
   if (script == 34 || script == 35)  // SMW_OW_BOSS=1: win with stomps only; 35 loses the first fight on purpose.
     return OwBossScript(script, pad);
   if ((script >= 70 && script <= 73) || (script >= 76 && script <= 83) || (script >= 100 && script <= 106) || script == 140 || (script >= 160 && script <= 166))  // SMW_OW_ARENA; see OwArenaScript.

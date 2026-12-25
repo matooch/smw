@@ -1049,7 +1049,7 @@ static void Homecoming(OwTown *town) {
 
 // Ticket 145: the pointer is an offset from where each player stood when their machine drew the last frame, so it is
 // made a world tile here, before the window or anyone moves.
-static void OwAimLatch(void) {
+void OwAimLatch(void) {
   for (int p = 0; p < 4; p++) {
     const OwPad *in = RtlOwPad(p);
     OwActs *a = &g_ow.acts[p];
@@ -1117,6 +1117,15 @@ void OwBootStep(void) {
       OwNpcStep(&g_ow.town, &g_ow.folks, &g_ow.towns, g_ow.seed, g_ow.window_x0, g_ow.window_y0,
                 g_ow.window_x0 + OwTileOf((int16)*(uint16 *)SmwPlayerCtxByte(0, &player_xpos)), g_ow.clock, &g_ow.jobs);
       Homecoming(&g_ow.town);
+    }
+    if ((g_ow.clock == kRaidDusk || g_ow.clock == kRaidDusk + 20) && getenv("SMW_OW_SCRIPT")) {
+      int script = atoi(getenv("SMW_OW_SCRIPT"));
+      if (script >= 244 && script <= 246 && g_ow.town.count) {
+        if (g_ow.clock == kRaidDusk)
+          OwSpawnEnemy(kOwSprGoomba, player_xpos + 80, (g_ow.town.floor - g_ow.window_y0 - 1) * 16);
+        else if (script != 244)  // Shops normally shut during a raid.
+          g_ow.dialogue.player[0] = (OwTalk){g_ow.town.actors[0].who, script == 245 ? kOwNightLine : kOwBuy};
+      }
     }
     OwRaidStep();
     OwBossGameStep();
@@ -1638,6 +1647,24 @@ static void PackInput(int p, const OwPad *in, int press, bool confirm, bool spin
   else if (confirm || cell == kPackMove) OwPackPick(v, pack);
 }
 
+static void OwInputDamage(int p) {
+  g_ow.bombs[p].pending = 0;
+  if (OwBlastHitsPlayer())
+    OwPlayerHurt(2);
+  int blow = OwFolkHitsPlayer(p);
+  if (blow)
+    OwPlayerHurt(blow);
+  // Lava bypasses armor and burns twice a second.
+  if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + (player_riding_yoshi_flag ? 44 : 28)) >> 4) == kOwLava && !timer_player_hurt && !OwWears(&g_ow.inv[p], kOwItemEmberCloak)) {
+    OwYoshiScorch(OwZonePlayer(p));
+    OwPlayerBurnt(2);
+    if (timer_player_hurt)
+      timer_player_hurt = 30;
+  }
+  if (p == 0)
+    OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
+}
+
 void OwPlayerInput(int p) {
   OwConsoleRun(p);
   // Ticket 145: move and jump are SNES buttons, the rest comes in the player's OwPad.
@@ -1654,21 +1681,9 @@ void OwPlayerInput(int p) {
   io_controller_press1 = (io_controller_press1 & ~0x40) | (a->press & kOwActPower ? 0x40 : 0);
   io_controller_hold2 &= 0x80;  // X, L and R do nothing.
   io_controller_press2 &= 0x80;
-  g_ow.bombs[p].pending = 0;
-  if (OwBlastHitsPlayer())
-    OwPlayerHurt(2);
-  int blow = OwFolkHitsPlayer(p);
-  if (blow)
-    OwPlayerHurt(blow);
-  // Lava bypasses armor and burns twice a second.
-  if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + (player_riding_yoshi_flag ? 44 : 28)) >> 4) == kOwLava && !timer_player_hurt && !OwWears(&g_ow.inv[p], kOwItemEmberCloak)) {
-    OwYoshiScorch(OwZonePlayer(p));
-    OwPlayerBurnt(2);
-    if (timer_player_hurt)
-      timer_player_hurt = 30;
-  }
-  if (p == 0)
-    OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
+  bool solo = OwSoloSession();
+  bool reading = misc_game_mode == 20 && OwReading(solo);
+  if (!reading) OwInputDamage(p);
   OwInv *v = &g_ow.inv[p];
   if (g_ow.active && !player_current_state)  // The equip slot is the power-up, every frame (ticket 029): hits never take it away.
     player_current_power_up = OwItemPowerUp(v->equip);
@@ -1727,12 +1742,12 @@ void OwPlayerInput(int p) {
                 !g_ow.well_menu[player].open && !g_ow.sleeping[player] && misc_game_mode == 20 && !player_current_state;
   if (toggle && was) ClosePack(p);
   if (MapInput(player, in, toggle, spin || use || in->cell == kPackCancel, ((press & 0x80) && !spin) || in->cell == kPackMove)) {
-    player_xspeed = player_yspeed = 0;
+    if (!solo) player_xspeed = player_yspeed = 0;
     OwMineCancel(p);
     OwTakeInput(p);
     return;
   }
-  if (OwBossInput(p)) {
+  if (!reading && OwBossInput(p)) {
     player_xspeed = player_yspeed = 0;
     OwTakeInput(p);
     return;
@@ -1758,7 +1773,7 @@ void OwPlayerInput(int p) {
       a->bed_question = available && !back && !rest ? choice : 0;
       if (back) v->quiet = 1;
       if (!rest) {
-        player_xspeed = player_yspeed = 0;
+        if (!solo) player_xspeed = player_yspeed = 0;
         OwTakeInput(p);
         return;
       }
@@ -1787,13 +1802,13 @@ void OwPlayerInput(int p) {
       BannerInput(p, player, use && free && (!aimed || target.kind == kUseBanner), press, back) ||
       PipeInput(p, player, use && free && (!aimed || target.kind == kUsePipe), target.kind == kUsePipe ? target.index : -1, (press & 4) && free, press, cell, confirm, back) ||
       WellInput(p, player, use && free && (!aimed || target.kind == kUseWell), aimed ? &target : NULL, press, cell, confirm, back)) {
-    player_xspeed = player_yspeed = 0;
+    if (!solo) player_xspeed = player_yspeed = 0;
     OwMineCancel(p);
     OwTakeInput(p);
     return;
   }
   if (ChestInput(player, p, !was && !talk->line && !v->quiet && !g_ow.sleeping[player] && use && (!aimed || target.kind == kUseChest), aimed ? &target : NULL, press, cell, confirm, back)) {
-    player_xspeed = player_yspeed = 0;
+    if (!solo) player_xspeed = player_yspeed = 0;
     OwTakeInput(p);
     return;
   }
@@ -1912,7 +1927,7 @@ void OwPlayerInput(int p) {
       v->quiet = !talk->line;
     }
     if (talk->line || v->quiet) {
-      player_xspeed = player_yspeed = 0;
+      if (!solo) player_xspeed = player_yspeed = 0;
       OwTakeInput(p);
       return;
     }

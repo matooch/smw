@@ -2351,6 +2351,13 @@ void SmwDrawPpuFrame(void) {
 }
 
 void SmwRunOneFrameOfGame(void) {
+  // Keep the last sprite positions and game counters. NMI still handles audio, uploads and menu input.
+  if (g_ow.active && misc_game_mode == 20 && OwReading(OwSoloSession())) {
+    OwAimLatch();
+    waiting_for_vblank = 0;
+    SmwVectorNMI();
+    return;
+  }
   if (g_ppu->extraLeftRight || g_ow.active)
     PpuResetWideSpritePositions(g_ppu);
   if (*(uint16 *)reset_sprites_y_function_in_ram == 0)

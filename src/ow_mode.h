@@ -125,6 +125,14 @@ typedef struct OwState {
 } OwState;
 extern OwState g_ow;
 
+// Jobs and blueprints use the well menu. Shops are dialogue lines.
+static inline bool OwReading(bool solo) {
+  return solo && g_ow.active && (g_ow.inv[0].open || g_ow.map.cursor[0].open || g_ow.chests.menu[0].index ||
+                                g_ow.well_menu[0].open || g_ow.acts[0].bed_question || g_ow.dialogue.player[0].line);
+}
+bool OwSoloSession(void);
+void OwAimLatch(void);
+
 // The level on the screen is the world. False in a boss room, where tiles, camera, sprites and picture are the original's.
 static inline bool OwWorldOn(void) { return g_ow.active && !g_ow.arena; }
 
