@@ -9,7 +9,7 @@
 #include "ow_world.h"
 
 enum { SOFT = 1, WOOD = 2, STONE = 4, PICK = SOFT | STONE, ROCK = 8 };  // ROCK: needs a pick to be worth digging.
-#define DIG(type, mask) { kToolDig, type, 16, 9, 0, 0, mask }
+#define DIG(type, mask) { kToolDig, type, 16, 9, 1, 0, mask }  // Ticket 210: damage 1, reach 16; the swing hits enemies as it digs.
 
 // The row for ids with no item: empty name, nothing stackable, no colors, nothing drawable.
 static const OwItemDef kNone = { "", kKindNone, 0, 0, 0, 0, 0, 0, 0 };

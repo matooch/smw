@@ -945,6 +945,10 @@ void OwPlayerEdit(int player) {
   if (press && OwItem(OwInvSelectedItem(&g_ow.inv[player]))->tool.kind == kToolDig)
     *swing = (OwSwing){ .item = OwInvSelectedItem(&g_ow.inv[player]),
                         .left = OwItem(OwInvSelectedItem(&g_ow.inv[player]))->tool.swing_frames, .side = OwAimSide(player) };
+  if (OwItem(swing->item)->tool.kind == kToolDig && swing->left) {  // Ticket 210: the swing also hits enemies, every frame; the digging goes on. No OwFolkAttack: a tool does not hurt villagers.
+    OwToolRect box = OwToolHitBox(player);
+    OwToolAttack(player, swing->item, &swing->hits, box);
+  }
   if (g_ow.mine_left[player])
     OwMineContinue(player, tx, ty);
   else if ((press || ((a->held & kOwActBreak) && !g_ow.dig_cooldown[player])) && !TakeWall(player, tx, ty))  // Held: on to the next block, after a gap.
