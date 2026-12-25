@@ -535,17 +535,32 @@ static void DrawPane(int slot, OwPane dst, OwPane src, int rows) {
     }
   if (OwWorldOn() && g_ow.booted)
     OwTintFrame(pixels, pitch, dst.w, dst.h, 1, &src);
-  OwPaneHearts(pixels, pitch, slot);
+  if (g_ow.booted) {
+    src.x -= kPpuExtraLeftRight;
+    OwPaneDraw(pixels, pitch, slot, dst.w, src);
+  }
 }
 
 static uint8 g_zone_pixels[2][sizeof(g_pixels)];
 static void ZonesDraw(int panes) {
+  if (!g_ow_hidden_draw && !g_coop && g_simultaneous_coop) {
+    for (int s = 0; s < OwZoneSlots(); s++) {
+      OwInputObserve(s);
+      // A detached controller needs its own waiting notice even before the party separates.
+      if (OwZoneSlots() == g_simultaneous_players && OwInputWaiting(OwZonePlayer(s)))
+        panes = g_simultaneous_players;
+    }
+  }
   if (!panes || g_ow_hidden_draw) {
-    if (!g_ow_hidden_draw) g_pane_width = 0;
+    if (!g_ow_hidden_draw) {
+      if (g_pane_width) OwInputMouseLeave();
+      g_pane_width = 0;
+    }
     SetPpuViewports();
     g_rtl_game_info->draw_ppu_frame();
     return;
   }
+  if (g_pane_width != g_snes_width) OwInputMouseLeave();
   int slots = OwZoneSlots(), extra = 1, rows = 0;
   OwPane dst[4], src[4];
   // Keep the zone camera for a lone player, with a safety margin for the
@@ -846,6 +861,14 @@ static void MenuMousePosition(int x, int y, int *menu_x, int *menu_y) {
   *menu_y = y;
 }
 
+static bool WorldMousePosition(int x, int y, int *mx, int *my) {
+  *mx = *my = -4096;
+  MenuMousePosition(x, y, mx, my);
+  if (!g_pane_width) return true;
+  if (OwInputWaiting(0)) return false;
+  return OwPanePointer(OwPaneFor(g_simultaneous_players, 0, g_snes_width, g_snes_height), g_snes_width, mx, my);
+}
+
 static void SetCoopPacing(bool enabled) {
   if (g_config.output_method == kOutputMethod_OpenGL) {
     SDL_GL_SetSwapInterval(enabled ? 0 : 1);
@@ -933,6 +956,12 @@ static void BeginWorld(StartAction action) {
   g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;
   g_ow.folks.spare = g_config.spare_villagers;
   OwSaveSetJoiner(joining);
+  OwInputStart(online ? 1 : g_start.players);
+  if (!online) {
+    g_simultaneous_players = g_start.players;
+    g_simultaneous_coop = g_start.players > 1;
+    SmwPlayerSetupDefaults(g_start.players, g_simultaneous_coop);
+  }
   ClearInputState();
   RtlReset(0);
   if (online) {
@@ -3168,6 +3197,7 @@ error_reading:;
 
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
+  if (g_ow.active && !g_coop) OwInputStart(g_simultaneous_coop ? g_simultaneous_players : 1);
 
   if (!g_start.enabled && !g_coop && g_config.autosave)
     HandleCommand(kKeys_Load + 0, true);
@@ -3283,7 +3313,11 @@ error_reading:;
         continue;
       }
       if ((was_open || g_ow.active) && event.type == SDL_MOUSEBUTTONDOWN) {
-        MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
+        if (was_open) MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
+        else if (!WorldMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y)) {
+          OwInputMouseLeave();
+          continue;
+        }
         if (!was_open && event.button.button == SDL_BUTTON_LEFT && OwHudMenuHit(mouse_x, mouse_y)) {
           g_menu.open = menu_dirty = true;
           ClearInputState();
@@ -3330,6 +3364,7 @@ error_reading:;
       case SDL_CONTROLLERDEVICEREMOVED:
         gi = GetGamepadInfo(event.cdevice.which);
         if (gi) {
+          if (g_ow.active) OwInputDisconnect(gi->index);
           memset(gi, 0, sizeof(GamepadInfo));
           gi->joystick_id = -1;
         }
@@ -3352,8 +3387,11 @@ error_reading:;
       case SDL_MOUSEWHEEL:
         if (SDL_GetModState() & KMOD_CTRL && event.wheel.y != 0)
           ChangeWindowScale(event.wheel.y > 0 ? 1 : -1);
-        else if (g_ow.active)
-          OwInputMouse(&event, 0, 0);
+        else if (g_ow.active) {
+          int x, y;
+          SDL_GetMouseState(&x, &y);
+          if (WorldMousePosition(x, y, &mouse_x, &mouse_y)) OwInputMouse(&event, mouse_x, mouse_y);
+        }
         break;
       case SDL_MOUSEMOTION:
       case SDL_MOUSEBUTTONUP:
@@ -3361,9 +3399,10 @@ error_reading:;
         if (g_ow.active) {
           int x = event.type == SDL_MOUSEMOTION ? event.motion.x : event.button.x;
           int y = event.type == SDL_MOUSEMOTION ? event.motion.y : event.button.y;
-          mouse_x = mouse_y = -4096;  // Off the picture.
-          MenuMousePosition(x, y, &mouse_x, &mouse_y);
-          OwInputMouse(&event, mouse_x, mouse_y);
+          if (WorldMousePosition(x, y, &mouse_x, &mouse_y))
+            OwInputMouse(&event, mouse_x, mouse_y);
+          else
+            OwInputMouseLeave();
           break;
         }
         if (event.type != SDL_MOUSEBUTTONDOWN)
@@ -3900,7 +3939,7 @@ static void OpenOneGamepad(int i) {
     int found_idx = -1;
     for (int i = 0; i < kMaxLocalPlayers + 1; i++) {
       uint8 j = scan_order[i];
-      if (j < kMaxLocalPlayers && g_config.enable_gamepad[j] && (i == 0 || g_gamepad[j].joystick_id == -1)) {
+      if (j < kMaxLocalPlayers && g_config.enable_gamepad[j] && g_gamepad[j].joystick_id == -1) {
         found_idx = j;
         break;
       }
@@ -3913,6 +3952,7 @@ static void OpenOneGamepad(int i) {
       gi->index = found_idx;
       gi->joystick_id = joystick_id;
       gi->family = PadFamily(SDL_GameControllerGetType(controller));
+      if (g_ow.active) OwInputConnect(found_idx);
     }
   }
 }

@@ -133,6 +133,13 @@ static int LocalSlot(int player) {  // The slot of a player in the zone on scree
   return -1;
 }
 
+void OwInputMouseLeave(void) {
+  hover = 0;
+  if (g_mouse) g_keys.held &= ~(kPadBreak | kPadPlace);
+  dragging = g_mouse = false;
+  g_drag_x = g_drag_y = 0;
+}
+
 void OwInputMouse(const SDL_Event *event, int x, int y) {
   if (event->type == SDL_MOUSEMOTION && g_on_pad && abs(x - g_mouse_x) <= 3 && abs(y - g_mouse_y) <= 3)
     return;
@@ -206,11 +213,62 @@ void OwInputMouse(const SDL_Event *event, int x, int y) {
   Press(&g_keys, bit, pressed);
 }
 
-static int PadPlayer(int pad) {  // With a controller too few, player 1 has mouse and keyboard and the rest the controllers.
+static int assigned[4];
+
+bool OwInputDevices(int players, int pads[4]) {
   int n = 0;
-  for (int i = 0; i < kMaxLocalPlayers; i++)
-    n += GamepadConnected(i);
-  return pad + (g_players > 1 && n < g_players);
+  for (int i = 0; i < kMaxLocalPlayers; i++) n += GamepadConnected(i);
+  int next = 0;
+  for (int p = 0; p < players; p++) {
+    if (!p && n < players) {
+      pads[p] = kOwKeyboard;
+      continue;
+    }
+    while (next < kMaxLocalPlayers && !GamepadConnected(next)) next++;
+    pads[p] = next < kMaxLocalPlayers ? next++ : kOwMissingPad;
+  }
+  return n + 1 >= players;
+}
+
+void OwInputStart(int players) {
+  g_players = players;
+  OwInputDevices(players, assigned);
+  g_on_pad = assigned[0] >= 0 && (players > 1 || GamepadLast() >= 0);
+  g_last_pad = g_on_pad ? assigned[0] : 0;
+  OwInputMouseLeave();
+  memset(g_screen, 0, sizeof(g_screen));
+  memset(g_pack, 0, sizeof(g_pack));
+  memset(g_map, 0, sizeof(g_map));
+}
+
+static int PadPlayer(int pad) {
+  if (g_players == 1) return pad == assigned[0] ? 0 : pad;
+  for (int p = 0; p < g_players; p++)
+    if (assigned[p] == pad) return p;
+  return kMaxLocalPlayers;
+}
+
+bool OwInputWaiting(int player) {
+  return g_players > 1 && player < g_players && assigned[player] == kOwWaitingPad;
+}
+
+void OwInputDisconnect(int pad) {
+  int p = PadPlayer(pad);
+  g_pads[pad] = (Device){.at.ahead = 1};
+  if (g_players > 1 && p < g_players) assigned[p] = kOwWaitingPad;
+}
+
+void OwInputConnect(int pad) {
+  if (g_players == 1) {
+    assigned[0] = pad;
+    return;
+  }
+  for (int p = 0; p < g_players; p++)
+    if (assigned[p] == kOwWaitingPad || assigned[p] == kOwMissingPad) {
+      assigned[p] = pad;
+      if (!p) g_last_pad = pad;
+      return;
+    }
 }
 
 void OwInputPadButton(int pad, int button, bool pressed) {
@@ -313,9 +371,38 @@ static void PadPlay(void) {
   }
 }
 
+// Only P1's zone is loaded while sampling local input. Remember the
+// controls each other player saw when their zone was last presented.
+typedef struct InputView {
+  bool level, screen, pack, right;
+  int page, selected;
+} InputView;
+static InputView views[4];
+
+static InputView ReadView(int slot, int player) {
+  const OwInv *v = &g_ow.inv[slot];
+  bool screen = g_ow.acts[slot].bed_question || v->open || g_ow.dialogue.player[player].line ||
+                g_ow.chests.menu[player].index || g_ow.well_menu[player].open;
+  return (InputView){misc_game_mode == 20, screen, v->open, *SmwPlayerCtxByte(slot, &player_facing_direction) & 1,
+                     v->page, v->selected};
+}
+
+void OwInputObserve(int slot) {
+  int p = OwZonePlayer(slot);
+  views[p] = ReadView(slot, p);
+  g_map[p] = g_ow.map.cursor[p].open;
+  g_screen[p] = g_map[p] || views[p].screen;
+  g_pack[p] = g_map[p] || views[p].pack;
+  if (!p) crafting = views[p].page;
+}
+
 uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   g_players = players;
   if (!local) PadPlay();
+  if (OwInputWaiting(local)) {
+    *pad = (OwPad){0};
+    return 0;
+  }
   Device all = {0};
   const Device *used = NULL;  // The controller that aims for them.
   for (int i = -1; i < kMaxLocalPlayers; i++) {
@@ -346,15 +433,16 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
     return all.held & 0xfff;
   }
   int s = LocalSlot(player);
-  if (s < 0 || misc_game_mode != 20)
-    return all.held & 0xfff;
-  g_screen[local] = g_ow.acts[s].bed_question || g_ow.inv[s].open || g_ow.dialogue.player[player].line || g_ow.chests.menu[player].index || g_ow.well_menu[player].open;
+  if (s < 0 && (!local || players == 1)) return all.held & 0xfff;
+  InputView view = s < 0 ? views[local] : ReadView(s, player);
+  if (!view.level) return all.held & 0xfff;
+  g_screen[local] = view.screen;
   if (g_screen[local]) {
     pad->cell = all.cell;
-    if (g_ow.inv[s].open) {
+    if (view.pack) {
       g_pack[local] = true;
-      if (!local) crafting = g_ow.inv[s].page;
-      if (all.tabs) pad->cell = kPackTab + (g_ow.inv[s].page + all.tabs % 3 + 3) % 3;
+      if (!local) crafting = view.page;
+      if (all.tabs) pad->cell = kPackTab + (view.page + all.tabs % 3 + 3) % 3;
       else if (all.cell && (all.slot == kPackClick || all.slot == kPackRight)) pad->slot = all.slot;
       else if (!local && release_pending) {
         pad->slot = kPackRelease;
@@ -368,16 +456,16 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   }
   pad->slot = all.slot;
   if (all.steps && !pad->slot)
-    pad->slot = OwBeltStep(g_ow.inv[s].selected, all.steps);
+    pad->slot = OwBeltStep(view.selected, all.steps);
   if (used && (local || g_on_pad)) {
-    ((Device *)used)->right = *SmwPlayerCtxByte(s, &player_facing_direction) & 1;
+    ((Device *)used)->right = view.right;
     OwPadSelector(pad, &used->at);
   }
   // Hovering a field control must not retarget the selector onto the
   // control itself, which would hide it before the click arrives.
   if (local == 0 && g_mouse && !(pad->act & kOwActAim) && !OwHudClick(g_mouse_x, g_mouse_y)) {
     int sx, sy, cx, cy;
-    OwCanvasToScreen(OwHudWidth(), SmwLocalCoopZoomQ8(), g_mouse_x, g_mouse_y, &sx, &sy);
+    OwHudToScreen(g_mouse_x, g_mouse_y, &sx, &sy);
     OwAimAnchor((int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos), (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos), &cx, &cy);
     OwPadAim(pad, OwTileOf(sx + (int16)mirror_current_layer1_xpos),
              OwTileOf(sy + (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y)), cx, cy);

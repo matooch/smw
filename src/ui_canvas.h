@@ -1,9 +1,10 @@
 #ifndef UI_CANVAS_H
 #define UI_CANVAS_H
 #include "common_rtl.h"
+#include "ow_panes.h"
 
 // A world canvas (width set) takes positions on the native screen and follows the zoom, clipped to the picture.
-typedef struct Canvas { uint8_t *pixels; int pitch, scale, offset, width, zoom_q8; } Canvas;
+typedef struct Canvas { uint8_t *pixels; int pitch, scale, offset, width, zoom_q8; OwPane crop; } Canvas;
 
 // A native position from the middle of the picture to output pixels.
 static int Zoomed(const Canvas *c, int from_middle, int size) {
@@ -13,7 +14,15 @@ static int Zoomed(const Canvas *c, int from_middle, int size) {
 }
 
 static void Fill(const Canvas *c, int x, int y, int w, int h, uint32_t color) {
-  if (c->width) {
+  if (c->crop.w) {
+    OwPane src = c->crop;
+    int right = IntMin(c->width, OwPaneEdge(x + w, src.x, src.w, c->width));
+    int bottom = IntMin(224, OwPaneEdge(y + h, src.y, src.h, 224));
+    x = IntMax(0, OwPaneEdge(x, src.x, src.w, c->width));
+    y = IntMax(0, OwPaneEdge(y, src.y, src.h, 224));
+    w = right - x, h = bottom - y;
+    if (w <= 0 || h <= 0) return;
+  } else if (c->width) {
     int right = IntMin(Zoomed(c, x + w - 128, c->width), c->width * c->scale);
     int bottom = IntMin(Zoomed(c, y + h - 112, 224), 224 * c->scale);
     x = Zoomed(c, x - 128, c->width), y = Zoomed(c, y - 112, 224);
