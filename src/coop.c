@@ -56,7 +56,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 89,
+  kProtocolVersion = 90,
   kMaxLinks = 3,  // The host's connections: four players.
   kNoPlayer = 0xff,
   kBufferSize = 2 * 1024 * 1024,
@@ -1028,7 +1028,7 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       welcome[1] = s->players;
       memcpy(welcome + 2, s->chars, 4);
       welcome[6] = s->simultaneous;
-      welcome[7] = g_ow.active | g_ow.folks.spare << 1 | g_ow.satchels.difficulty << 2;  // Open-world mode, its seed and its rules come from the host.
+      welcome[7] = g_ow.active | g_ow.folks.spare << 1 | g_ow.satchels.difficulty << 2 | (OwSaveChosenDifficulty() >= 0) << 4;  // Open-world mode, its seed and its rules come from the host.
       for (int i = 0; i < 8; i++)
         welcome[8 + i] = (uint8)(g_ow.seed >> (8 * i));
       fprintf(stderr, "Co-op: player %d joined\n", player + 1);
@@ -1074,7 +1074,8 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     memcpy(s->chars, data + 2, 4);
     s->simultaneous = data[6];
     g_ow.folks.spare = data[7] >> 1 & 1;
-    g_ow.satchels.difficulty = data[7] >> 2;
+    g_ow.satchels.difficulty = data[7] >> 2 & 3;
+    OwSaveChooseDifficulty(data[7] >> 4 & 1 ? g_ow.satchels.difficulty : -1);
     g_ow.active = data[7] & 1;  // Before any checkpoint loads: its layout depends on it.
     g_ow.seed = 0;
     for (int i = 0; i < 8; i++)
