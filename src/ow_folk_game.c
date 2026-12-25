@@ -461,7 +461,9 @@ static void SettleMorning(uint32_t day) {
       uint8_t tile;
       why.station |= OwStoreFind(&g_ow.edits, x, y, &tile) && (tile == kMatBench || tile == kMatFurnace);
     }
-  if (OwSettleMorning(s, count, claimed, why, day) && Log())
+  if (!OwSettleMorning(s, count, claimed, why, day)) return;
+  io_sound_ch3 = 0x29;  // The jingle of good news.
+  if (Log())
     printf("ow settle day %u home %d moves in, quests %d\n", day, s->news - 1, why.quests), fflush(stdout);
 }
 

@@ -788,6 +788,35 @@ static void DrawPlan(const Canvas *c, const OwPlan *plan, int x, int y, int slot
   }
 }
 
+// Ticket 238: a home somebody is still to move into: unlit at night, and a board at the door.
+static void DrawToLet(const Canvas *c) {
+  const OwSettle *s = &g_ow.settle;
+  const OwTown *town = &g_ow.town;
+  if (g_ow.arena || !s->here || !town->count || town->left != s->left) return;
+  OwVillage v = OwVillageAt(g_ow.seed, s->left);
+  for (int i = 0; i < town->count && i < v.count; i++) {
+    bool claimed = false;
+    for (int p = 0; p < 4; p++) claimed |= g_ow.claims.house[p] == i + 1 && g_ow.claims.left[p] == s->left;
+    if (s->here >> i & 1 || claimed) continue;
+    const OwHouse *h = &v.houses[i];
+    int y = (v.floor - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    int x = (h->left - g_ow.window_x0) * 16 - (int16)mirror_current_layer1_xpos;
+    if (OwIsNight(g_ow.clock)) {
+      int wx = x + (h->right - h->left) * 8 + 1;
+      Fill(c, wx, y - 44, 14, 14, 0xff624731);
+      Fill(c, wx + 2, y - 42, 10, 10, 0xff10141c);
+      Fill(c, wx + 6, y - 42, 2, 10, 0xff624731);
+      Fill(c, wx + 2, y - 38, 10, 2, 0xff624731);
+    }
+    x -= 16;  // Outside the door.
+    Fill(c, x + 7, y - 8, 2, 8, 0xff624731);
+    Fill(c, x, y - 18, 16, 11, 0xff10141c);
+    Fill(c, x + 1, y - 17, 14, 9, 0xffc39164);
+    for (int k = 0; k < 10; k += 3) Fill(c, x + 3 + k, y - 15, 2, 2, 0xff624731);  // "TO LET", too small to read.
+    for (int k = 0; k < 8; k += 3) Fill(c, x + 4 + k, y - 12, 2, 2, 0xff624731);
+  }
+}
+
 // Twice: under the HUD, and what goes into it.
 static void DrawPlans(const Canvas *world, const Canvas *hud, int first, int count, int local) {
   if (g_ow.arena) return;
@@ -1573,6 +1602,20 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
     Fill(c, v.centre + 5 * d, v.mid - 2, 1, 5, kMapInk[Pin]);
     Fill(c, v.centre - 2, v.mid + 5 * d, 5, 1, kMapInk[Pin]);
   }
+  const OwSettle *s = &g_ow.settle;
+  if (s->here) {  // Ticket 238: how many live in the first village.
+    OwVillage town = OwVillageAt(g_ow.seed, s->left);
+    int homes = IntMin(town.count, 5), people = 0;
+    for (int i = 0; i < homes; i++) people += s->here >> i & 1;
+    int64_t dx = (((int64_t)town.left + town.right) / 2 - v.x) * v.scale, dy = ((int64_t)town.floor - v.y) * v.scale;
+    if (llabs(dx) <= v.width / 2 - 20 && llabs(dy) <= v.height / 2 - 14) {
+      char text[12];
+      snprintf(text, sizeof(text), "%d OF %d", people, homes);
+      int tx = v.centre + dx - Measure(text) / 2, ty = v.mid + dy + 6;
+      Fill(c, tx - 2, ty - 1, Measure(text) + 4, 9, 0xff10141c);
+      Text(c, tx, ty, text, Milk);
+    }
+  }
   MapQuests(&v, p, top);
   if (!compact) {
     for (int i = 0; i < Marks; i++) {
@@ -1829,6 +1872,7 @@ static void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel
 
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count, int local) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
+  DrawToLet(&world);
   DrawPlans(&world, NULL, first, count, local);
   DrawWells(&world);
   DrawSatchels(&world, &c, first, count);
@@ -2025,6 +2069,14 @@ static void VillageNews(const Canvas *c, int player, int tx) {
     char news[32];
     snprintf(news, sizeof(news), s->news == kTownCame ? "%s MOVED IN!" : "%s LEFT TOWN.", kNpcNames[s->news_who % 32]);
     Banner(c, 60, news, s->news == kTownCame ? Mint : Rose);
+  }
+  // Ticket 238: somebody moved into the first village this morning.
+  const OwSettle *in = &g_ow.settle;
+  if (in->here && in->news && town->count && town->left == in->left && in->day == g_ow.clock / kOwDayFrames && g_ow.clock % kOwDayFrames < 480) {
+    char news[32];
+    snprintf(news, sizeof(news), "%s HAS MOVED IN", kNpcNames[town->actors[in->news - 1].who % 32]);
+    for (char *p = news; *p; p++) *p = toupper((unsigned char)*p);
+    Banner(c, 60, news, Mint);
   }
   for (int i = 0; i < kHauntMax; i++) {
     const OwHaunt *h = &g_ow.towns.haunts.rec[i];
