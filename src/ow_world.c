@@ -1,5 +1,6 @@
 // Open-world generated world for the game (ticket 102): generator v2 behind a chunk cache. Pure, integers only.
 #include "ow_world.h"
+#include "ow_chasm.h"
 #include "ow_well.h"
 #include "ow_village.h"
 
@@ -35,6 +36,7 @@ void OwWorldForget(void) {
 	g_last = -1;
 	OwOutpostForget();
 	OwWellForget();
+	OwChasmForget();
 }
 
 static int g_rules;
