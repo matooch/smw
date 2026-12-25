@@ -21,6 +21,8 @@ static inline int OwHpMax(const OwHp *h) { return h->max ? h->max : kOwStartHp; 
 // Applies `damage` after armor, at least 1. Returns true if this hit took hp to 0.
 // hp never goes below 0.
 bool OwHpDamage(OwHp *h, int damage);
+// Ticket 217: one heart more, and full. False at 10 hearts.
+bool OwHpGrow(OwHp *h);
 // Restores hp to the player's maximum (armor untouched).
 void OwHpFill(OwHp *h);
 // Ticket 213: how much a fall of `pixels` hurts. Below 192 (12 tiles) nothing; from 192

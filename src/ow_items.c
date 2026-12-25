@@ -164,6 +164,7 @@ static const OwItemDef kTable[kOwItemIdMax + 1] = {
   [kMatDoorShut] = { "", .map16 = 0x160 },  // A tile, never an item.
   [kOwItemBlueprint] = { "BLUEPRINT", kKindMaterial, 1, 0, 0, 0, 0, 0xff5e70ecu, 0xff363289u },
   [kOwItemWindow] = { "WINDOW", kKindMaterial, 99, 0, 0, 0, 0, 0xffc77a42u, 0xff74374au },
+  [kOwItemLifeHeart] = { "LIFE HEART", kKindMaterial, 9, 0, 0, 0, 0, 0xfff23d55u, 0xff98224eu },
 };
 
 const OwItemDef *OwItem(uint8_t id) {

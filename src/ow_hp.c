@@ -16,6 +16,13 @@ void OwHpFill(OwHp *h) {
   h->hp = h->max;
 }
 
+bool OwHpGrow(OwHp *h) {
+  if (OwHpMax(h) >= kOwMaxHp) return false;
+  h->max = (uint8_t)(OwHpMax(h) + 2);
+  OwHpFill(h);
+  return true;
+}
+
 int OwFallDamage(int pixels) {
   if (pixels < 192)
     return 0;

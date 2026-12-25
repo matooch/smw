@@ -29,6 +29,10 @@ TEST_MAIN(
 	CHECK(h.hp == 20 && h.armor == 9);
 	// Ticket 213: a long fall hurts. Below 192 px (12 tiles) nothing; from 192 on
 	// 2, and 2 more for every further 64.
+	// Ticket 217: life hearts, 5 up to 10.
+	OwHp g = {0};
+	for (int max = 12; max <= kOwMaxHp; max += 2) CHECK(OwHpGrow(&g) && g.max == max && g.hp == max);
+	CHECK(!OwHpGrow(&g) && g.max == kOwMaxHp);
 	CHECK(OwFallDamage(191) == 0);
 	CHECK(OwFallDamage(192) == 2);
 	CHECK(OwFallDamage(255) == 2);
