@@ -128,6 +128,7 @@ static void Move(OwFolks *f, OwFolk *old, int32_t left, int home) {
   *a = (OwFolk){.left = left, .home = home, .used = 1, .day = was.day, .hurt = was.hurt, .wound = was.wound, .grudge = was.grudge};
   memcpy(a->points, was.points, sizeof(a->points));
   memcpy(a->did, was.did, sizeof(a->did));
+  memcpy(a->tier, was.tier, sizeof(a->tier));
 }
 
 static void Arrive(OwTownSite *s, OwFolks *f, const OwHaunts *haunts, const OwWorldEdits *edits, const OwBeds *beds, uint64_t seed) {

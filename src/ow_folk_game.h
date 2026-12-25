@@ -14,6 +14,12 @@ void OwVoiceStep(void);  // Per zone and frame (ticket 212): the blips of every 
 int OwFolkInviteTo(int player, const OwNpc *a);  // The town a player can ask someone in g_ow.town to move to, or -1.
 bool OwFolkInvite(int player, const OwNpc *a);
 int OwFolkLevel(int player, const OwNpc *a);
+int OwFolkTrust(int player, const OwNpc *a);
+int OwFolkGoods(int player, const OwNpc *a);  // The trust their shop goes by: 0 where none is asked for.
+// The quest a player has with someone in g_ow.town, taken now if there is none. NULL: no more to ask, or no room.
+OwQuestEntry *OwFolkAsk(int player, const OwNpc *a);
+bool OwFolkWish(int slot, const OwNpc *a, OwTalk *talk);  // The page about their quest, before their trade. False: none.
+bool OwFolkGiveQuest(int slot, const OwNpc *a, OwTalk *talk);  // "GIVE 10 WOOD?" yes.
 void OwFolkTalk(int slot, const OwNpc *a, bool give);
 void OwFolkTraded(int slot);
 void OwFolkRaidWon(int slot);

@@ -37,6 +37,13 @@ void OwWorldForget(void) {
 	OwWellForget();
 }
 
+static int g_rules;
+int OwWorldRules(void) { return g_rules; }
+void OwWorldSetRules(int rules) {
+	if (rules != g_rules)
+		g_rules = rules, OwWorldForget();
+}
+
 uint8_t OwGenTile(uint64_t seed, int x, int y) {
 	if (y < 0)
 		return kMatAir;

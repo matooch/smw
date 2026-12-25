@@ -19,7 +19,7 @@
 #include "smw_rtl.h"
 #include "variables.h"
 
-enum { kNormalSlots = 12, kOnceASwing = 1 << 14 };
+enum { kNormalSlots = 12, kOnceASwing = 1 << 14, kBreadItem = 114 };
 
 static bool Log(void) {
   static int enabled = -1;
@@ -67,6 +67,80 @@ static OwTownSite *Own(void) {
 
 int OwFolkLevel(int player, const OwNpc *a) {
   return OwLevelOf(OwFolkPoints(&g_ow.folks, g_ow.town.left, a->home, player));
+}
+
+int OwFolkTrust(int player, const OwNpc *a) {
+  return OwTrust(g_ow.rules, OwFolkFind(&g_ow.folks, g_ow.town.left, a->home), player, Own() && Own()->founder == (uint32_t)player);
+}
+
+int OwFolkGoods(int player, const OwNpc *a) {
+  if (!g_ow.rules || !a || a->id == kOwCaveTrader) return 0;
+  int trust = OwFolkTrust(player, a);
+  return trust ? trust : 1;
+}
+
+OwQuestEntry *OwFolkAsk(int player, const OwNpc *a) {
+  int left = g_ow.town.left, tier = OwFolkTrust(player, a) + 1;
+  OwQuestEntry *e = OwQuestFind(&g_ow.quests, player, left, a->home);
+  if (e || tier > 4 || a->id == kOwCaveTrader) return e;
+  OwFolk *f = OwFolkGet(&g_ow.folks, left, a->home);
+  if (!f || !OwQuestTake(&g_ow.quests, player, left, a->home, a->role, tier, f->gen)) return NULL;
+  e = OwQuestFind(&g_ow.quests, player, left, a->home);
+  if (Log()) {
+    char text[32];
+    OwQuestText(OwQuestOf(g_ow.seed, e), text, sizeof(text));
+    printf("ow quest f%u p%d takes home %d of %d tier %d: %s\n", g_ow.clock, player, a->home, left, tier, text), fflush(stdout);
+  }
+  return e;
+}
+
+// What was asked for is done: they trust this player one step further.
+static bool Fulfil(int player, const OwNpc *a, OwQuestEntry *e, OwTalk *talk, int cursor) {
+  OwFolk *f = OwFolkGet(&g_ow.folks, g_ow.town.left, a->home);
+  if (!f) return false;
+  f->tier[player] = e->tier;
+  OwFolkWarm(f, player, 12);
+  OwQuestDrop(e);
+  io_sound_ch3 = 0x29;  // The "correct" jingle.
+  if (Log()) printf("ow quest f%u p%d done, home %d of %d trusts %d\n", g_ow.clock, player, a->home, g_ow.town.left, f->tier[player]), fflush(stdout);
+  *talk = (OwTalk){a->id, kOwDoneLine + a->who % 2, cursor};
+  return true;
+}
+
+static int Have(int slot, const OwQuestEntry *e) {
+  return OwQuestHave(OwQuestOf(g_ow.seed, e), &g_ow.story, &g_ow.inv[slot], e, OwZonePlayer(slot));
+}
+
+bool OwFolkWish(int slot, const OwNpc *a, OwTalk *talk) {
+  int player = OwZonePlayer(slot);
+  if (!g_ow.rules || a->id == kOwCaveTrader || OwRaidClosed(&g_ow.raids, g_ow.town.left, g_ow.clock)) return false;
+  int trust = OwFolkTrust(player, a), line = kOwProgressLine;
+  bool had = OwQuestFind(&g_ow.quests, player, g_ow.town.left, a->home);
+  OwQuestEntry *e = OwFolkAsk(player, a);
+  if (!e) {
+    if (trust) return false;  // Nothing more to ask, or no room for it: their trade will do.
+    line = kOwBusyLine;
+  } else {
+    OwQuest q = OwQuestOf(g_ow.seed, e);
+    if (Have(slot, e) >= q.n) {
+      if (q.kind != kQuestBring) return Fulfil(player, a, e, talk, 1);
+      line = kOwGiveLine;
+    } else if (!had) {
+      line = kOwWishLine + a->who / 2 % 2;
+    }
+  }
+  *talk = (OwTalk){a->id, line, trust > 0};
+  return true;
+}
+
+bool OwFolkGiveQuest(int slot, const OwNpc *a, OwTalk *talk) {
+  int player = OwZonePlayer(slot);
+  OwQuestEntry *e = OwQuestFind(&g_ow.quests, player, g_ow.town.left, a->home);
+  if (!e) return false;
+  OwQuest q = OwQuestOf(g_ow.seed, e);
+  if (q.kind != kQuestBring || Have(slot, e) < q.n) return false;
+  OwInvRemove(&g_ow.inv[slot], q.what, q.n);
+  return Fulfil(player, a, e, talk, 1);
 }
 
 static bool Damage(const OwNpc *a, int damage, int player) {
@@ -196,6 +270,7 @@ static void Siege(OwRaid *r) {
 }
 
 void OwFolkStep(void) {
+  OwQuestSweep(&g_ow.quests, &g_ow.folks);
   const OwTown *town = &g_ow.town;
   OwRaid *raid = town->count ? RaidOn() : NULL;
   bool observed = false;
@@ -339,6 +414,12 @@ void OwFolkTalk(int slot, const OwNpc *a, bool give) {
     mood.page = SmallGift(a, &mood.who, mood.level, &g_ow.inv[slot]) ? kPageGift :
                 mood.level == kLevelBest ? kPageBest : mood.level == kLevelClose ? kPageClose : kPageNone;
   }
+  // Ticket 234: an innkeeper who knows a player well enough gives a loaf a day. They have no shop, so the trade flag is free.
+  if (g_ow.rules && f && !asleep && a->role == kNpcInnkeeper && OwFolkTrust(player, a) >= 2 && !(f->day == g_ow.clock / kOwDayFrames + 1 && f->did[player] & kDidTrade) &&
+      OwInvAdd(&g_ow.inv[slot], kBreadItem)) {
+    OwFolkFirst(f, player, kDidTrade, g_ow.clock);
+    mood.page = kPageGift;
+  }
   int friend = OwFolkFriend(g_ow.seed, left, a->home, g_ow.town.count);
   if (friend >= 0 && g_ow.town.actors[friend].state == kNpcGone && g_ow.town.actors[friend].graves && mood.page != kPageGift) mood.page = kPageLost;
   OwTalkStart(&g_ow.dialogue, player, left, a, clock, &mood);
@@ -356,6 +437,34 @@ bool OwFolkInvite(int player, const OwNpc *a) {
   OwInvite(&g_ow.towns.site[to], g_ow.town.left, a->home, g_ow.town.count, OwFolkGet(&g_ow.folks, g_ow.town.left, a->home)->gen);
   if (Log()) printf("ow invite f%u p%d home %d of %d to town %d\n", g_ow.clock, player, a->home, g_ow.town.left, to), fflush(stdout);
   return true;
+}
+
+// Ticket 237: somebody may move into the first village.
+static void SettleMorning(uint32_t day) {
+  OwSettle *s = &g_ow.settle;
+  if (!s->here) return;
+  OwVillage v = OwVillageAt(g_ow.seed, s->left);
+  int count = v.count > 5 ? 5 : v.count;
+  OwSettleWhy why = {.key = g_ow.story.beaten != 0};
+  for (int h = 0; h < count; h++) {
+    const OwFolk *f = OwFolkFind(&g_ow.folks, s->left, h);
+    int done = 0;
+    for (int p = 0; f && p < 4; p++) done = f->tier[p] > done ? f->tier[p] : done;
+    why.quests += done;
+    why.died |= f && f->died && (f->died - 1) / kOwDayFrames + 1 >= day;
+  }
+  unsigned claimed = 0;
+  for (int p = 0; p < 4; p++)
+    if (g_ow.claims.house[p] && g_ow.claims.left[p] == s->left) claimed |= 1u << (g_ow.claims.house[p] - 1);
+  for (int x = v.left - 24; !why.station && x <= v.right + 24; x++)  // Only what a player put there is in the store.
+    for (int y = v.floor - 12; y <= v.floor + 12; y++) {
+      uint8_t tile;
+      why.station |= OwStoreFind(&g_ow.edits, x, y, &tile) && (tile == kMatBench || tile == kMatFurnace);
+    }
+  if (!OwSettleMorning(s, count, claimed, why, day)) return;
+  io_sound_ch3 = 0x29;  // The jingle of good news.
+  if (Log())
+    printf("ow settle day %u home %d moves in, quests %d\n", day, s->news - 1, why.quests), fflush(stdout);
 }
 
 // Every town's morning, one a frame, by the first zone.
@@ -380,6 +489,7 @@ void OwTownStep(void) {
   if (g_ow.towns.haunts.day == day) return;
   if (!g_ow_zones) OwFlushWindow();
   OwHauntMorningStep();
+  SettleMorning(day);
 }
 
 bool OwHomeOpen(int player) {

@@ -56,13 +56,13 @@ static void Run(void) {
   static OwFolks folks;
   static const OwTowns none;
   for (int tick = 0; tick <= kOwDayFrames; tick += 60) {
-    OwNpcStep(&town, &folks, &none, 1, v.right, v.floor - 16, 0, tick, NULL);
+    OwNpcStep(&town, &folks, &none, 1, v.right, v.floor - 16, 0, tick, NULL, NULL);
     CHECK(town.count == 1 && town.actors[0].role == kNpcTrader);
     CHECK(town.actors[0].id == kOwCaveTrader);
     CHECK(town.actors[0].state == kNpcWalk || town.actors[0].state == kNpcIdle);
   }
   OwInv inv = {0};
-  OwOffers o = OwTradeOffers(1, kOwCaveTrader, &inv, 0);
+  OwOffers o = OwTradeOffers(1, kOwCaveTrader, &inv, 0, 0);
   CHECK(o.buys == 5 && o.stock[0] == kOwItemTorch);
   for (int i = 1; i < o.buys; i++) CHECK(o.stock[i] == kMatCopper + i - 1);
   OwTalk talk = {kOwCaveTrader, kOwBuy, 0};

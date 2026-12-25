@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_enemy.h"
+#include "ow_zones.h"
 #include "ow_arena.h"
 #include "ow_mode.h"
 #include "ow_items.h"
@@ -73,6 +74,18 @@ static void RewardKill(int player, uint8_t k) {
   if (OwItem(def->item)->kind != kKindNone && (g_ow.ghost[k] || OwHash3(g_ow.seed, g_ow.spawns, k) % def->odds == 0))  // Those of a haunted home always leave a wisp.
     for (int i = 0; i < def->quantity; i++)
       OwInvAdd(&g_ow.inv[player], def->item);
+  // Ticket 232: everyone here who was asked for this enemy is that much further.
+  for (int s = 0, n = g_simultaneous_coop ? OwZoneSlots() : 1; s < n; s++) {
+    int p = OwZonePlayer(s);
+    if (OwQuestDefeat(&g_ow.quests, g_ow.seed, p, spr_spriteid[k])) io_sound_ch3 = 0x29;  // The "correct" jingle.
+    for (int i = 0; getenv("SMW_OW_LOG") && i < kQuestSlots; i++) {
+      const OwQuestEntry *e = &g_ow.quests.e[p][i];
+      char text[32];
+      if (!e->used || !OwQuestCounts(OwQuestOf(g_ow.seed, e), spr_spriteid[k])) continue;
+      OwQuestShort(OwQuestOf(g_ow.seed, e), e->count, text, sizeof(text));
+      printf("ow quest p%d %s\n", p, text), fflush(stdout);
+    }
+  }
 }
 
 // Only registered enemies in live normal slots participate. Player contexts

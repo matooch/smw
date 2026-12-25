@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include "ow_folk.h"
 #include "ow_jobs.h"
+#include "ow_settle.h"
 
 // Reserved conversation id for the shared cavern stock (saved in OwTalk).
 #define kOwCaveTrader UINT32_MAX
@@ -29,7 +30,8 @@ typedef struct {
 // Where everyone is. Steps the villagers who are off their daily walk, once a frame.
 // jobs: what those of players' towns do all day, or NULL.
 // near: the column of a player, to choose between a village and a town of players that are both in the window.
-void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed, int x0, int y0, int near, uint32_t clock, const OwJobs *jobs);
+void OwNpcStep(OwTown *town, OwFolks *folks, const OwTowns *towns, uint64_t seed, int x0, int y0, int near, uint32_t clock, const OwJobs *jobs,
+               const OwSettle *settle);  // Ticket 237: NULL or nothing in it: everybody is there.
 const OwNpc *OwTownFind(const OwTown *town, uint32_t id);  // NULL when they are not here, or dead.
 // Dialogue hook. Player centre and feet in pixels relative to the window.
 const OwNpc *OwNpcTalkTarget(const OwTown *town, int x0, int y0, int x, int feet);

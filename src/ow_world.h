@@ -60,6 +60,11 @@ uint8_t OwGenTile(uint64_t seed, int x, int y);
 void OwFellCrown(uint64_t seed, int x, int y, int trunk, uint8_t (*read_tile)(int, int),
                  void (*fell)(int, int, int, int), int player);
 
+// Ticket 229: the rules a world was made with, 0-15 (0: before there were any). New ground and growing villages only
+// where the number allows; the generator gets it through the setter, as it gets the strongholds' places.
+enum { kOwRulesNow = 1 };
+void    OwWorldSetRules(int rules);
+int     OwWorldRules(void);
 void    OwWorldForget(void);  // The strongholds have moved (OwFortSetPlaces): what was generated before is stale.
 // The window at world column x0, world row y0 (table row 0): out[row][col].
 void    OwGenWindowAt(uint64_t seed, int x0, int y0, uint8_t out[kOwWindowH][kOwWindowW]);

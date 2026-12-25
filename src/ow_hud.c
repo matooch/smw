@@ -45,6 +45,8 @@
 
 enum { kCell = 16 };
 static void Banner(const Canvas *c, int y, const char *text, uint32_t color);
+static void QuestNews(const Canvas *c, int player, bool ready);
+static const char *QuestName(const OwQuestEntry *e);
 // Only P1 publishes pointer targets, even if a different zone draws last.
 static OwPane pane_crop, mouse_crop;
 static int g_hud_width = 256;
@@ -426,7 +428,7 @@ static int KitButton(const Canvas *c, int player, int id, OwHudRect r, const cha
   return r.x + r.w + 2;
 }
 
-static void DialogueBox(const Canvas *c, int player, OwHudRect b, bool bed) {
+static void DialogueBox(const Canvas *c, int slot, int player, OwHudRect b, bool bed) {
   const OwTown *town = &g_ow.town;
   const OwNpc *npc = OwTownFind(town, g_ow.dialogue.player[player].npc);
   if (!bed && !npc) return;
@@ -467,12 +469,20 @@ static void DialogueBox(const Canvas *c, int player, OwHudRect b, bool bed) {
     if (line == kOwHouseLine) snprintf(needs, sizeof(needs), "%s", OwHouseNeeds(talk->cursor));
     if (line == kOwStopLine) OwJobStopText(needs, sizeof(needs), job ? job : &(OwJob){0});
     for (char *c = needs; *c; c++) *c = tolower((unsigned char)*c);
+    char wish[32] = "";
+    const OwQuestEntry *e = OwQuestFind(&g_ow.quests, player, town->left, npc->home);
+    if (e) {
+      OwQuest q = OwQuestOf(g_ow.seed, e);
+      if (line == kOwProgressLine) OwQuestShort(q, OwQuestHave(q, &g_ow.story, &g_ow.inv[slot], e, player), wish, sizeof(wish));
+      else OwQuestText(q, wish, sizeof(wish));
+      if (line == kOwGiveLine) memmove(wish, strchr(wish, ' ') + 1, strlen(strchr(wish, ' ')));  // "BRING 10 WOOD" without the verb.
+    }
     OwTalkFill(text, sizeof(text), OwTalkText(line), &(OwTalkWords){
       place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], needs[0] ? needs : OwItem(who.likes)->name, OwItem(who.dislikes)->name,
       line == kOwFortLine || egg ? IntMax((abs(way) + 25) / 50 * 50, 50)
                           : OwFine(&g_ow.folks, player, town->left, __builtin_popcount(g_ow.story.keys[player])),
       line == kOwUnbuiltLine ? planned[number] : OwFortName(OwFortDefAt(fort)->number), way < 0 ? "left" : "right",
-      egg ? egg_y < 160 ? "not very deep" : "down deep" : site->y < site->ground ? "in the sky" : site->top < 230 ? "near the top" : site->top < 340 ? "halfway down" : "very deep"});
+      egg ? egg_y < 160 ? "not very deep" : "down deep" : site->y < site->ground ? "in the sky" : site->top < 230 ? "near the top" : site->top < 340 ? "halfway down" : "very deep", wish});
   }
   y += small ? 24 : 18;
   Fill(c, x, y - 5, b.w - 12, 1, Rim);
@@ -582,7 +592,8 @@ static void TradeBox(const Canvas *c, int slot, int player, OwHudRect b, const c
   }
   OwUpgrade tools[kOwSlots];
   OwOffers o = {0};
-  if (!smith) o = OwTradeOffers(g_ow.seed, t->npc, v, g_ow.story.beaten);
+  int goods = OwFolkGoods(player, OwTownFind(&g_ow.town, t->npc));
+  if (!smith) o = OwTradeOffers(g_ow.seed, t->npc, v, g_ow.story.beaten, goods);
   int n = smith ? OwUpgrades(v, tools) : sell ? o.sells : o.buys;
   int cursor = OwListMove(t->cursor, 0, n), first = OwPeopleStart(cursor, rows);
   if (!n) {
@@ -620,14 +631,14 @@ static void TradeBox(const Canvas *c, int slot, int player, OwHudRect b, const c
     Text(c, x, y + step, text, bars < kOwUpgradeBars ? Rose : Milk);
     snprintf(text, sizeof(text), "COST %d COINS", u.price);
     Text(c, x, y + 2 * step, text, coins < u.price ? Rose : Milk);
-    reason = OwUpgradeRefusal(v, coins, u);
+    reason = OwUpgradeRefusal(v, coins, u, goods);
     *action = "UPGRADE";
   } else {
     OwMarket market = {&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten};
     int purse = OwPurseLeft(market, t->npc);
     const OwNpc *npc = OwTownFind(&g_ow.town, t->npc);
     int item = sell ? v->item[o.slots[cursor]] : o.stock[cursor];
-    int price = OwPrice(item, sell, npc ? OwLevelDiscount(OwFolkLevel(player, npc)) : 0);
+    int price = OwPrice(item, sell, npc ? OwTrustDiscount(goods, OwLevelDiscount(OwFolkLevel(player, npc))) : 0);
     *action = sell ? "SELL ONE" : "BUY ONE";
     Text(c, x, y, *action, Gold);
     snprintf(text, sizeof(text), "%s %d COINS", sell ? "GET" : "PAY", price);
@@ -777,6 +788,35 @@ static void DrawPlan(const Canvas *c, const OwPlan *plan, int x, int y, int slot
   }
 }
 
+// Ticket 238: a home somebody is still to move into: unlit at night, and a board at the door.
+static void DrawToLet(const Canvas *c) {
+  const OwSettle *s = &g_ow.settle;
+  const OwTown *town = &g_ow.town;
+  if (g_ow.arena || !s->here || !town->count || town->left != s->left) return;
+  OwVillage v = OwVillageAt(g_ow.seed, s->left);
+  for (int i = 0; i < town->count && i < v.count; i++) {
+    bool claimed = false;
+    for (int p = 0; p < 4; p++) claimed |= g_ow.claims.house[p] == i + 1 && g_ow.claims.left[p] == s->left;
+    if (s->here >> i & 1 || claimed) continue;
+    const OwHouse *h = &v.houses[i];
+    int y = (v.floor - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    int x = (h->left - g_ow.window_x0) * 16 - (int16)mirror_current_layer1_xpos;
+    if (OwIsNight(g_ow.clock)) {
+      int wx = x + (h->right - h->left) * 8 + 1;
+      Fill(c, wx, y - 44, 14, 14, 0xff624731);
+      Fill(c, wx + 2, y - 42, 10, 10, 0xff10141c);
+      Fill(c, wx + 6, y - 42, 2, 10, 0xff624731);
+      Fill(c, wx + 2, y - 38, 10, 2, 0xff624731);
+    }
+    x -= 16;  // Outside the door.
+    Fill(c, x + 7, y - 8, 2, 8, 0xff624731);
+    Fill(c, x, y - 18, 16, 11, 0xff10141c);
+    Fill(c, x + 1, y - 17, 14, 9, 0xffc39164);
+    for (int k = 0; k < 10; k += 3) Fill(c, x + 3 + k, y - 15, 2, 2, 0xff624731);  // "TO LET", too small to read.
+    for (int k = 0; k < 8; k += 3) Fill(c, x + 4 + k, y - 12, 2, 2, 0xff624731);
+  }
+}
+
 // Twice: under the HUD, and what goes into it.
 static void DrawPlans(const Canvas *world, const Canvas *hud, int first, int count, int local) {
   if (g_ow.arena) return;
@@ -922,8 +962,8 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   } else if (OwShopOpen(line)) {
     TradeBox(c, slot, player, b, &action);
   } else {
-    DialogueBox(c, player, b, bed);
-    action = bed ? "SLEEP" : line == kOwLiveLine ? "CLAIM" : line == kOwFineLine ? "PAY" :
+    DialogueBox(c, slot, player, b, bed);
+    action = bed ? "SLEEP" : line == kOwGiveLine ? "GIVE" : line == kOwLiveLine ? "CLAIM" : line == kOwFineLine ? "PAY" :
              line == kOwInviteLine ? "INVITE" : line == kOwJobLine ? "GIVE WORK" : line == kOwTradeLine ? "TRADE" : line == kOwUpgradeLine ? "SMITH" : "NEXT";
   }
   bool pad = OwPromptOnPad(player);
@@ -936,7 +976,7 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   }
   int w = small ? 48 : 80;
   char close[16];
-  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, Prompt(close, player, kGamepadBtn_A, "E", !small && !well && !chest && (line == kOwInviteLine || line == kOwJobLine) ? "NOT NOW" : "CLOSE"), false);
+  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, Prompt(close, player, kGamepadBtn_A, "E", !small && !well && !chest && (line == kOwInviteLine || line == kOwJobLine || line == kOwGiveLine) ? "NOT NOW" : "CLOSE"), false);
 }
 
 // Original stone ring and floating star, drawn in world pixels. Only the pool
@@ -1223,6 +1263,7 @@ static void FortHud(const Canvas *c, int player) {
   if (s->bowser_beaten && !seen[player].free && seen[player].fort >= 0 && !g_ow.arena) seen[player].news = 480;
   seen[player].free = s->bowser_beaten;
   if (seen[player].news && seen[player].news--) Banner(c, 58, "The Underhearth burns free!\nCome to the first village.", Gold);
+  QuestNews(c, player, seen[player].fort >= 0);
   HomeHud(c, player);
   // The gate speaks for itself. Nobody has to press anything for it.
   const OwFortPart *door = m->fort == kFortCastle + 1 && m->room ? OwFortGateOf(kFortCastle, m->room) : NULL;
@@ -1256,6 +1297,31 @@ static void FortHud(const Canvas *c, int player) {
   }
   if (fort != seen[player].fort) seen[player].fort = fort, seen[player].frames = fort ? 180 : 0;
   if (seen[player].frames && seen[player].frames--) Banner(c, 8, OwFortName(OwFortDefAt(fort - 1)->number), 0xffffffff);
+}
+
+static const char *QuestName(const OwQuestEntry *e) {
+  const OwFolk *a = OwFolkFind(&g_ow.folks, e->left, e->home);
+  OwPersona who;
+  return kNpcNames[OwWhoLives(&g_ow.towns, g_ow.seed, e->left, e->home, 5, a ? a->gen : 0, &who) % 32];
+}
+
+// Ticket 232: "10 GOOMBAS DONE", once, when the last one falls. Drawing only.
+static void QuestNews(const Canvas *c, int player, bool ready) {
+  static struct { unsigned done; int frames; char text[48]; } seen[4];
+  unsigned done = 0;
+  for (int i = 0; i < kQuestSlots; i++) {
+    const OwQuestEntry *e = &g_ow.quests.e[player][i];
+    OwQuest q = e->used ? OwQuestOf(g_ow.seed, e) : (OwQuest){0};
+    if (!e->used || q.kind != kQuestDefeat || e->count < q.n) continue;
+    done |= 1u << i;
+    if (!ready || seen[player].done >> i & 1) continue;
+    char what[32];
+    OwQuestText(q, what, sizeof(what));
+    snprintf(seen[player].text, sizeof(seen[player].text), "%s DONE\n%s", strchr(what, ' ') + 1, QuestName(e));
+    seen[player].frames = 240;
+  }
+  seen[player].done = done;
+  if (seen[player].frames && seen[player].frames--) Banner(c, 46, seen[player].text, Gold);
 }
 
 // Display only. The contents are a copy at death, independent of later pickups.
@@ -1425,6 +1491,62 @@ static void MapTerrain(const MapView *v, int *budget) {
   }
 }
 
+// Ticket 235: quest art, 8 x 8.
+static void QuestArt(const Canvas *c, int x, int y, const uint8_t row[8], uint32_t color) {
+  for (int pass = 0; pass < 2; pass++)
+    for (int j = 0; j < 8; j++)
+      for (int i = 0; i < 8; i++)
+        if (row[j] >> i & 1)
+          Fill(c, x + i - !pass, y + j - !pass, pass ? 1 : 3, pass ? 1 : 3, pass ? color : 0xff10141c);
+}
+static const uint8_t kQuestBang[8] = {0x18, 0x3c, 0x3c, 0x18, 0x18, 0x00, 0x18, 0x18};
+static const uint8_t kQuestAsk[8] = {0x3c, 0x66, 0x60, 0x30, 0x18, 0x00, 0x18, 0x18};
+static const uint8_t kQuestFlag[8] = {0x1e, 0x7e, 0xfe, 0x1a, 0x02, 0x02, 0x02, 0x07};
+static const uint8_t kQuestTick[8] = {0x00, 0x80, 0xc0, 0x61, 0x33, 0x1e, 0x0c, 0x00};
+
+static int SlotOf(int player) {
+  for (int s = 0, n = g_ow_zones ? OwZoneSlots() : 4; s < n; s++)
+    if (OwZonePlayer(s) == player) return s;
+  return -1;
+}
+
+static bool QuestDone(const OwQuestEntry *e, int player, int slot, char *text, size_t size) {
+  OwQuest q = OwQuestOf(g_ow.seed, e);
+  int have = OwQuestHave(q, &g_ow.story, &g_ow.inv[slot], e, player);
+  if (text) OwQuestShort(q, have, text, size);
+  return have >= q.n;
+}
+
+// Flags on the villages that wait for something, and a list of what.
+static void MapQuests(const MapView *v, int p, int top) {
+  int slot = SlotOf(p), lines = 0, wide = 0;
+  if (slot < 0) return;
+  char text[kQuestSlots][48];
+  bool done[kQuestSlots];
+  for (int i = 0; i < kQuestSlots; i++) {
+    const OwQuestEntry *e = &g_ow.quests.e[p][i];
+    if (!e->used) continue;
+    OwVillage town = OwSettlementAt(&g_ow.towns, g_ow.seed, e->left + 1);
+    int64_t dx = (((int64_t)town.left + town.right) / 2 - v->x) * v->scale, dy = ((int64_t)town.floor - 3 - v->y) * v->scale;
+    if (town.count && llabs(dx) <= v->width / 2 - 8 && llabs(dy) <= v->height / 2 - 8)
+      QuestArt(v->c, v->centre + dx - 1, v->mid + dy - 8, kQuestFlag, Gold);
+    char what[32];
+    done[lines] = QuestDone(e, p, slot, what, sizeof(what));
+    snprintf(text[lines], sizeof(text[0]), "%s %s", QuestName(e), what);
+    if (Measure(text[lines]) + 18 > v->width) snprintf(text[lines], sizeof(text[0]), "%s", what);  // A quarter pane.
+    wide = IntMax(wide, Measure(text[lines]));
+    lines++;
+  }
+  if (!lines) return;
+  int x = v->centre - v->width / 2 + 2;
+  Fill(v->c, x, top + 2, wide + 16, lines * 10 + 3, 0xff10141c);
+  for (int i = 0; i < lines; i++) {
+    int y = top + 5 + i * 10;
+    if (done[i]) QuestArt(v->c, x + 3, y - 1, kQuestTick, Mint);
+    Text(v->c, x + 13, y, text[i], done[i] ? Mint : Milk);
+  }
+}
+
 static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
   const OwMap *map = &g_ow.map;
   const OwMapCursor *m = &map->cursor[p];
@@ -1480,6 +1602,21 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
     Fill(c, v.centre + 5 * d, v.mid - 2, 1, 5, kMapInk[Pin]);
     Fill(c, v.centre - 2, v.mid + 5 * d, 5, 1, kMapInk[Pin]);
   }
+  const OwSettle *s = &g_ow.settle;
+  if (s->here) {  // Ticket 238: how many live in the first village.
+    OwVillage town = OwVillageAt(g_ow.seed, s->left);
+    int homes = IntMin(town.count, 5), people = 0;
+    for (int i = 0; i < homes; i++) people += s->here >> i & 1;
+    int64_t dx = (((int64_t)town.left + town.right) / 2 - v.x) * v.scale, dy = ((int64_t)town.floor - v.y) * v.scale;
+    if (llabs(dx) <= v.width / 2 - 20 && llabs(dy) <= v.height / 2 - 14) {
+      char text[12];
+      snprintf(text, sizeof(text), "%d OF %d", people, homes);
+      int tx = v.centre + dx - Measure(text) / 2, ty = v.mid + dy + 6;
+      Fill(c, tx - 2, ty - 1, Measure(text) + 4, 9, 0xff10141c);
+      Text(c, tx, ty, text, Milk);
+    }
+  }
+  MapQuests(&v, p, top);
   if (!compact) {
     for (int i = 0; i < Marks; i++) {
       int x = b.x + 13 + i % 5 * 45, y = footer + 6 + i / 5 * 10;
@@ -1735,6 +1872,7 @@ static void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel
 
 void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count, int local) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2}, world = WorldCanvas(pixels, pitch, width, pixel_scale);
+  DrawToLet(&world);
   DrawPlans(&world, NULL, first, count, local);
   DrawWells(&world);
   DrawSatchels(&world, &c, first, count);
@@ -1875,6 +2013,15 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
       int nx = (town->left - g_ow.window_x0) * 16 + a->x;
       int ny = (a->floor - g_ow.window_y0) * 16;
       bool near = a == speaker && !(tagged & (1u << k));
+      // Ticket 235: "!" what they asked for is there, "?" they have a wish this player has not heard.
+      const OwQuestEntry *wish = OwQuestFind(&g_ow.quests, player, town->left, a->home);
+      const uint8_t *mark = wish ? QuestDone(wish, player, i, NULL, 0) ? kQuestBang : NULL :
+                            g_ow.rules && a->id != kOwCaveTrader && !OwFolkTrust(player, a) ? kQuestAsk : NULL;
+      if (mark) {
+        int mx, my;
+        HudPosition(width, nx - (int16)mirror_current_layer1_xpos + 8, ny - 32 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), &mx, &my);
+        QuestArt(&c, near || a->emote || a->hp < a->hp_max ? mx + 9 : mx - 4, my - 11, mark, mark == kQuestBang ? Gold : 0xffb8bcc8);  // Beside whatever else is over their head.
+      }
       if (!near && !a->emote && a->hp == a->hp_max) continue;
       char tag[40];
       snprintf(tag, sizeof(tag), "%s - %s", kNpcNames[a->who % 32], kNpcRoleWords[a->role % kNpcRoles]);
@@ -1922,6 +2069,14 @@ static void VillageNews(const Canvas *c, int player, int tx) {
     char news[32];
     snprintf(news, sizeof(news), s->news == kTownCame ? "%s MOVED IN!" : "%s LEFT TOWN.", kNpcNames[s->news_who % 32]);
     Banner(c, 60, news, s->news == kTownCame ? Mint : Rose);
+  }
+  // Ticket 238: somebody moved into the first village this morning.
+  const OwSettle *in = &g_ow.settle;
+  if (in->here && in->news && town->count && town->left == in->left && in->day == g_ow.clock / kOwDayFrames && g_ow.clock % kOwDayFrames < 480) {
+    char news[32];
+    snprintf(news, sizeof(news), "%s HAS MOVED IN", kNpcNames[town->actors[in->news - 1].who % 32]);
+    for (char *p = news; *p; p++) *p = toupper((unsigned char)*p);
+    Banner(c, 60, news, Mint);
   }
   for (int i = 0; i < kHauntMax; i++) {
     const OwHaunt *h = &g_ow.towns.haunts.rec[i];

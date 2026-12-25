@@ -62,7 +62,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   nwork += OwFlowPut(work + nwork, &d->flow);
   size_t nhaunt = 0;
   for (int i = 0; i < kHauntMax; i++) nhaunt += d->towns.haunts.rec[i].state != kHauntFree;
-  size_t n = 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t n = kOwSettleBytes + kOwQuestBytes + 1 + 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -142,6 +142,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     p[18] = a->home;
     memcpy(p + 19, a->points, 4), memcpy(p + 23, a->did, 4);
     p[27] = a->wound, p[28] = a->grudge | a->away << 4;
+    memcpy(p + 29, a->tier, 4);
     p += kOwFolkBytes;
   }
   Put(p, d->folks.villages, 4), p += 4;
@@ -227,6 +228,13 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     p += kOwHauntBytes;
   }
   Put(p, nwork, 4), memcpy(p + 4, work, nwork), p += 4 + nwork;
+  *p++ = d->rules;  // Ticket 229.
+  for (int i = 0; i < 4 * kQuestSlots; i++, p += 8) {  // Ticket 231.
+    const OwQuestEntry *q = &d->quests.e[i / kQuestSlots][i % kQuestSlots];
+    Put(p, (uint32_t)q->left, 4), p[4] = q->home, p[5] = q->tier, p[6] = q->count, p[7] = q->used;
+  }
+  Put(p, d->settle.day, 4), Put(p + 4, (uint32_t)d->settle.left, 4);  // Ticket 237.
+  p[8] = d->settle.here, p[9] = d->settle.news, p[10] = d->settle.trader, p[11] = d->settle.smith, p += kOwSettleBytes;
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -302,9 +310,10 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   size_t bosses = regions;
   if (in[5] >= 18) regions += kOwBossBytes;
   size_t folks = regions, standings = 0;
+  size_t folk_bytes = in[5] >= 61 ? kOwFolkBytes : 29;
   if (in[5] >= 19) {
     if (n < folks + 4 || Get(in + folks, 4) > kFolkMax) return "bad villager count";
-    standings = folks + 4 + Get(in + folks, 4) * kOwFolkBytes;
+    standings = folks + 4 + Get(in + folks, 4) * folk_bytes;
     if (n < standings + 4 || Get(in + standings, 4) > kStandingMax) return "bad village count";
     regions = standings + 4 + Get(in + standings, 4) * kOwStandingBytes;
   }
@@ -349,6 +358,21 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     if (n < work + 4 || (nwork = Get(in + work, 4)) > n - work - 4) return "bad work";
     regions += 4 + nwork;
   }
+  size_t rules = regions;
+  if (in[5] >= 60) {
+    if (n < rules + 1 || in[rules] > 15) return "bad rules number";
+    regions++;
+  }
+  size_t quests = regions;
+  if (in[5] >= 61) {
+    if (n < quests + kOwQuestBytes) return "bad quests";
+    regions += kOwQuestBytes;
+  }
+  size_t settle = regions;
+  if (in[5] >= 63) {
+    if (n < settle + kOwSettleBytes || in[settle + 8] >= 32 || in[settle + 9] > 5 || in[settle + 10] > 5 || in[settle + 11] > 5) return "bad village";
+    regions += kOwSettleBytes;
+  }
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -389,7 +413,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwTalk *t = &talk->player[i];
       t->line = Get(q + 4, 2);
       t->cursor = Get(q + 6, 2);
-      int last = in[5] >= 41 ? kOwLineEnd - 1 : in[5] >= 40 ? kOwJobLine - 1 : in[5] >= 37 ? kOwComingLine : in[5] >= 27 ? kOwCastleLine : in[5] >= 21 ? kOwFortLine : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
+      int last = in[5] >= 62 ? kOwLineEnd - 1 : in[5] >= 41 ? kOwWishLine - 1 : in[5] >= 40 ? kOwJobLine - 1 : in[5] >= 37 ? kOwComingLine : in[5] >= 27 ? kOwCastleLine : in[5] >= 21 ? kOwFortLine : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
       int limit = in[5] >= 19 ? kPages : 1;
       if (OwShopOpen(t->line)) limit = kOwSlots;
       if (t->line == kOwFortLine && in[5] >= 27) limit = kOwKeyCount + 1;
@@ -620,6 +644,17 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     size_t flow = jobs && in[5] >= 50 ? OwFlowGet(&out->flow, in + work + 4 + used, nwork - used) : 0;
     if (!jobs || (in[5] >= 50 && !flow) || used + flow != nwork) return "bad work";
   }
+  out->rules = in[5] >= 60 ? in[rules] : 0;
+  for (int i = 0; in[5] >= 61 && i < 4 * kQuestSlots; i++) {
+    const uint8_t *q = in + quests + 8 * i;
+    OwQuestEntry e = {.left = (int32_t)(uint32_t)Get(q, 4), .home = q[4], .tier = q[5], .count = q[6], .used = q[7]};
+    if (e.used && ((e.used & 7) < 1 || (e.used & 7) > 4 || e.tier < 1 || e.tier > 4 || e.home >= 5)) return "bad quest";
+    out->quests.e[i / kQuestSlots][i % kQuestSlots] = e;
+  }
+  if (in[5] >= 63) {
+    const uint8_t *q = in + settle;
+    out->settle = (OwSettle){.day = Get(q, 4), .left = (int32_t)(uint32_t)Get(q + 4, 4), .here = q[8], .news = q[9], .trader = q[10], .smith = q[11]};
+  }
   uint32_t count = Get(in + regions, 4);
   const uint8_t *p = in + regions + 4;
   if (has_beds) {  // Ticket 133: the bed respawn points.
@@ -644,10 +679,13 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   }
   if (standings) {
     const uint8_t *q = in + folks + 4;
-    for (uint32_t i = 0; i < Get(in + folks, 4); i++, q += kOwFolkBytes) {
+    for (uint32_t i = 0; i < Get(in + folks, 4); i++, q += folk_bytes) {
       OwFolk a = {.left = (int32_t)(uint32_t)Get(q, 4), .died = Get(q + 4, 4), .hurt = Get(q + 8, 4), .day = Get(q + 12, 4),
                   .gen = Get(q + 16, 2), .home = q[18], .used = 1, .wound = q[27], .grudge = q[28] & 15, .away = q[28] >> 4};
       memcpy(a.points, q + 19, 4), memcpy(a.did, q + 23, 4);
+      if (in[5] >= 61) memcpy(a.tier, q + 29, 4);
+      for (int j = 0; j < 4; j++)
+        if (a.tier[j] > 4) return "bad villager";
       for (int j = 0; j < 4; j++)
         if (a.points[j] > 100 || (a.did[j] >> 4) > kOwKeyCount) return "bad villager";
       if (a.home >= 5 || (a.away && in[5] < 37) || a.away > a.gen || OwFolkFind(&out->folks, a.left, a.home)) return "bad villager";

@@ -64,7 +64,8 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(ghost); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(quests); X(settle);
+  OwWorldSetRules(g_ow.rules);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
   g_ow.snap_head = OwStoreHead(&g_ow.edits);  // On a save this is what is written; on a load the snapshot's value replaces it.
@@ -86,7 +87,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(clock); X(town); X(spawns); X(spr_hp); X(spr_paid); X(ghost); X(raider); X(raid_left); X(refill); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
-  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map);
+  X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(quests); X(settle);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -238,6 +239,8 @@ void OwBoot(void) {
     return;
   OwCamInit();  // SMW_OW_CAMY / SMW_OW_CAMTUNE (debug camera tuning).
   g_ow.booted = true;
+  g_ow.rules = (uint8_t)OwSaveRules();  // Before anything is generated.
+  OwWorldSetRules(g_ow.rules);
   // SMW_OW_X0=n starts in the window at world column n (rounded down to a multiple of kOwRebaseCols; any int32, ticket 107).
   // SMW_OW_GIVE=1: every player starts with 99 dirt in slot 0, 30 stone in slot 1 (ticket 039: enough for a bench)
   // and one of each power-up item in bag slots 8-10 (ticket 029). Debug, offline only: a joiner does not have the variable.
@@ -330,6 +333,12 @@ void OwBoot(void) {
       g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     }
   }
+  // Ticket 237: in a new world the first village starts with two people. A loaded world brings its own.
+  g_ow.settle = (OwSettle){0};
+  if (g_ow.rules) {
+    OwVillage v = OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, 16));
+    g_ow.settle = (OwSettle){.left = v.left, .here = OwSettleStart(IntMin(v.count, 5))};
+  }
   bool settle = getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 19;
   OwVillage outpost = {0};
   if (getenv("SMW_OW_FINDOUTPOST") && atoi(getenv("SMW_OW_FINDOUTPOST")))
@@ -411,6 +420,7 @@ void OwBoot(void) {
   for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
+  fprintf(stderr, "ow rules %d\n", g_ow.rules);
   for (int i = 0; i < kOwRecipeCount; i++)
     if (kOwRecipes[i].out == kOwBench)
       for (int p = 0; p < 4; p++) g_ow.inv[p].rcursor = i;
@@ -1116,7 +1126,7 @@ void OwBootStep(void) {
     if (!g_ow.arena) {
       OwTownStep();
       OwNpcStep(&g_ow.town, &g_ow.folks, &g_ow.towns, g_ow.seed, g_ow.window_x0, g_ow.window_y0,
-                g_ow.window_x0 + OwTileOf((int16)*(uint16 *)SmwPlayerCtxByte(0, &player_xpos)), g_ow.clock, &g_ow.jobs);
+                g_ow.window_x0 + OwTileOf((int16)*(uint16 *)SmwPlayerCtxByte(0, &player_xpos)), g_ow.clock, &g_ow.jobs, &g_ow.settle);
       Homecoming(&g_ow.town);
     }
     if ((g_ow.clock == kRaidDusk || g_ow.clock == kRaidDusk + 20) && getenv("SMW_OW_SCRIPT")) {
@@ -1903,13 +1913,21 @@ void OwPlayerInput(int p) {
         OwTradeInput(talk, g_ow.seed, v, &g_ow.coins[p], (press & 1) - (press >> 1 & 1),
                      (press >> 2 & 1) - (press >> 3 & 1), confirm,
                      OwLevelDiscount(OwFolkLevel(player, npc)),
-                     (OwMarket){&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten});
+                     (OwMarket){&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten, OwFolkGoods(player, npc)});
         if (g_ow.coins[p] != coins)
           OwFolkTraded(p);
       }
     } else if (click || back || (a->press & kOwActBreak)) {  // A line of talk goes on with a click anywhere.
       const OwNpc *npc = OwTownFind(&g_ow.town, talk->npc);
-      if (back && talk->line != kOwInviteLine && talk->line != kOwJobLine)
+      if (talk->line == kOwGiveLine) {  // Yes hands it over; anything else is not yet.
+        if (back || !click || !npc || !OwFolkGiveQuest(p, npc, talk)) talk->line = kOwLaterLine;
+      }
+      else if (talk->line >= kOwDoneLine && talk->line < kOwOpenLine && !back && npc) {
+        int trust = OwFolkTrust(player, npc);  // What is open now.
+        talk->line = trust == 1 ? kOwOpenLine + npc->role : kOwMoreLine;
+        talk->voice = 0;
+      }
+      else if (back && talk->line != kOwInviteLine && talk->line != kOwJobLine)
         *talk = (OwTalk){0};
       else if (talk->line == kOwJobLine && click && !back) {
         *talk = (OwTalk){0};
@@ -1919,8 +1937,10 @@ void OwPlayerInput(int p) {
         talk->line = kOwComingLine;
       } else {
         bool told = talk->line == kOwEggLine, asked = talk->line == kOwInviteLine || talk->line == kOwComingLine || talk->line == kOwJobLine;
+        bool wished = talk->line >= kOwWishLine;
         OwTalkAdvance(talk, npc->role, OwStoryNextFort(g_ow.story.beaten));
         bool work = talk->line == kOwTradeLine || talk->line == kOwUpgradeLine || talk->line == kOwLiveLine || talk->line == kOwFortLine || talk->line == kOwGateLine;
+        if (work && !asked && !told && !wished && OwFolkWish(p, npc, talk)) work = false;
         if (work && !asked && !told && OwFolkInviteTo(player, npc) >= 0) *talk = (OwTalk){talk->npc, kOwInviteLine, 0};
         if (work && !asked && OwTownOf(&g_ow.towns, g_ow.town.left) >= 0) *talk = (OwTalk){talk->npc, kOwJobLine, 0};
         if (talk->line == kOwGateLine && g_ow.story.gate_open) talk->line = kOwCastleLine;

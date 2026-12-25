@@ -25,6 +25,9 @@ enum { kOwGreetings = 4, kOwNightLine = 1 + kNpcRoles * kOwGreetings,
        kOwInviteLine, kOwComingLine,
        kOwHauntLine,  // Ticket 088c, three: a neighbour of a haunted home.
        kOwJobLine = kOwHauntLine + 3, kOwStopLine,  // Ticket 191. Stop: what their job lacks is read from its record.
+       // Ticket 233, quests. cursor 1: the villager's trade follows.
+       kOwWishLine, kOwProgressLine = kOwWishLine + 2, kOwGiveLine, kOwLaterLine, kOwBusyLine,
+       kOwDoneLine, kOwOpenLine = kOwDoneLine + 2, kOwMoreLine = kOwOpenLine + kNpcRoles,
        kOwLineEnd, kOwTalkSites = 64 };
 enum { kPageNone, kPageGift, kPageClose, kPageBest, kPageLost, kPages };
 typedef struct {
@@ -68,6 +71,7 @@ typedef struct {
   const char *town, *name, *gift, *hate;
   uint32_t n;
   const char *fort, *way, *deep;
+  const char *wish;  // {wish}: the quest, at most 24 letters.
 } OwTalkWords;
 void OwTalkFill(char *out, size_t size, const char *text, const OwTalkWords *w);
 

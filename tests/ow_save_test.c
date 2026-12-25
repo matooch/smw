@@ -16,6 +16,21 @@ static void SetChecksum(uint8_t *data, size_t len) {
 	for (int i = 0; i < 4; i++) data[len - 4 + i] = (uint8_t)(h >> (8 * i));
 }
 
+// Before v61 the two villager records of this file had no tiers.
+static size_t DropTiers(uint8_t *p, size_t n, int32_t left) {
+	uint8_t head[8] = {2, 0, 0, 0, (uint8_t)left, (uint8_t)(left >> 8), (uint8_t)(left >> 16), (uint8_t)((uint32_t)left >> 24)};
+	for (size_t i = 0; i + 8 < n; i++) {
+		if (memcmp(p + i, head, 8)) continue;
+		for (int k = 0; k < 2; k++) {
+			size_t at = i + 4 + 29 * k + 29;
+			memmove(p + at, p + at + 4, n - at - 4), n -= 4;
+		}
+		return n;
+	}
+	CHECK(!"villagers not found");
+	return n;
+}
+
 int main(void) {
 	static int32_t regs[2][2] = { { -3, 1 }, { 3900, 0 } };
 	a.raids.sites[1] = (OwRaid){-320, 4, 0xffff, 7, 2};
@@ -82,7 +97,9 @@ int main(void) {
 	a.forts.place[kFortHouse] = 9, a.forts.place[kFortMax - 1] = 1200;
 	size_t mask_bytes = 2 + 4 + 2 * kOwMaskBytes;
 	// Ticket 160: a dead villager in a house that lost one before, a friend, and a village at odds with player 1.
-	a.folks.rec[0] = (OwFolk){.left = v.left, .home = 1, .used = 1, .gen = 1, .died = 29001, .grudge = 2, .points = {4, 0, 100, 1}};
+	a.settle = (OwSettle){.day = 7, .left = -90, .here = 0x1c, .news = 5, .trader = 5};
+	a.quests.e[2][3] = (OwQuestEntry){.left = -77, .home = 4, .tier = 2, .count = 5, .used = 2 | 3 << 3};
+	a.folks.rec[0] = (OwFolk){.left = v.left, .tier = {0, 4, 1, 2}, .home = 1, .used = 1, .gen = 1, .died = 29001, .grudge = 2, .points = {4, 0, 100, 1}};
 	a.folks.rec[1] = (OwFolk){.left = -99, .home = 4, .used = 1, .hurt = 77, .wound = 3, .day = 9, .did = {0x31, 2, 4, 15}};
 	OwFolks folks = a.folks;
 	a.folks.rec[1].mode = kFolkFight, a.folks.rec[1].x = 55, a.folks.rec[1].stepped = 9;  // The moment is not saved.
@@ -122,7 +139,9 @@ int main(void) {
 	a.plans.slot[2][3] = *OwReadyPlan(2), a.plans.site[1] = (OwSite){-3040, 100, *OwReadyPlan(0)};
 	a.flow.opening[3] = (OwFlowOpening){130, 1400, 2, 1, 0}, a.flow.count = 2;
 	a.flow.cell[0] = (OwFlowCell){-3040, 131, 3, 0}, a.flow.cell[1] = (OwFlowCell){5000, 132, 3, 0};
-	const size_t work_bytes = 4 + 5 + kOwJobBytes + 18 + (3 + 2 * 65) + (3 + 2 * 35 + 8) + (2 + 7 * kFlowOpenings + 2 * 7);
+	const size_t new_bytes = 1 + kOwQuestBytes + kOwSettleBytes;  // v60+: what follows the work, before the regions.
+	a.rules = 1;
+	const size_t work_bytes = 4 + 5 + kOwJobBytes + 18 + (3 + 2 * 65) + (3 + 2 * 35 + 8) + (2 + 7 * kFlowOpenings + 2 * 7) + new_bytes;
 	a.towns.site[0].news = kTownCame, a.towns.site[0].news_who = 5;  // News is not saved.
 	a.light_day[1] = 1, a.light_day[3] = 0x12345678;
 	// Whatever can be placed must come back: one refused tile loses the whole world.
@@ -148,10 +167,28 @@ int main(void) {
 		}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 50);
+	CHECK(buf[5] == 63);
 	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
+	CHECK(b.rules == 1);
+	CHECK(!memcmp(&a.quests, &b.quests, sizeof(a.quests)));
+	CHECK(!memcmp(&a.settle, &b.settle, sizeof(a.settle)));
+	{  // Ticket 229: an older file has no rules number and loads with 0; one that can't be is refused.
+		static uint8_t old[sizeof(buf)];
+		size_t behind = 4 + 2 * 8 + 4, at = n - behind - new_bytes;
+		memcpy(old, buf, n);
+		old[at] = 16;
+		SetChecksum(old, n);
+		static OwSaveData c;
+		CHECK(OwSaveParse(old, n, 1234, &c) != NULL);
+		memmove(old + at, old + at + new_bytes, behind);
+		old[5] = 59;  // With the flow, which older ones lack.
+		size_t len = DropTiers(old, n - new_bytes, v.left);
+		SetChecksum(old, len);
+		CHECK(!OwSaveParse(old, len, 1234, &c) && !c.rules && !c.quests.e[2][3].used && !c.folks.rec[0].tier[1] && c.nregions == 2);
+		OwSaveFree(&c);
+	}
 	CHECK(!memcmp(&a.explored, &b.explored, sizeof(a.explored)));
 	CHECK(OwArmor(&b.inv[2]) == 7);
 	CHECK(!memcmp(&folks, &b.folks, sizeof(folks)));
@@ -265,6 +302,9 @@ int main(void) {
 	memmove(buf + n - tail + 5, buf + n - tail + 5 + work_bytes, tail - 5 - work_bytes);
 	n -= work_bytes, tail -= work_bytes;
 	buf[5] = 40;
+	n = DropTiers(buf, n, v.left);
+	folk_bytes -= 8;
+	for (int i = 0; i < 2; i++) memset(a.folks.rec[i].tier, 0, 4), memset(folks.rec[i].tier, 0, 4);
 	SetChecksum(buf, n);
 	CHECK(!OwSaveParse(buf, n, 1234, &b) && !memcmp(&towns, &b.towns, sizeof(towns)) && !b.jobs.job[0].job && b.nregions == 2);
 	OwSaveFree(&b);
