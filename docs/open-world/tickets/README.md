@@ -234,21 +234,55 @@ Order and scope: [REMAINING.md](../REMAINING.md). Controls: [CONTROLS.md](../CON
 | 173 | [Helm and vest on the player](173-armor-look.md) | 151 | accepted, merged |
 | 172 | [The world map](172-world-map.md) | 145, 168 | accepted, merged |
 | 150 | [Plants for every biome](150-biome-plants.md) | 144, 147, 162 | accepted, merged |
-| 193 | [The caterpillar keeps together](193-caterpillar.md) | 192 | queued (Codex) |
-| 194 | [Y uses things, and things show it](194-y-interacts.md) | 193 | queued (Codex) |
-| 195 | [Place from the hand, use the furnace, see what you made](195-hands-and-stations.md) | 194 | queued (Codex) |
-| 196 | [Alone, the world waits while you read](196-solo-freeze.md) | 195 | queued (Codex) |
-| 197 | [Split screen: the views](197-split-screen-views.md) | 196 | queued (Codex) |
-| 198 | [Split screen: HUD, screens and starting it](198-split-screen-ui.md) | 197 | queued (Codex) |
-| 199 | [Start with less health and earn more](199-hearts.md) | 196 | queued (Codex) |
-| 200 | [Death costs your things](200-death-costs.md) | 199 | queued (Codex) |
-| 201 | [Caves look dug out of their own rock](201-cave-walls.md) | 196 | queued (Codex) |
-| 202 | [Water flows into what you dig](202-water-flows.md) | 196 | queued (Codex) |
-| 203 | [Trust is earned: quests for villagers](203-village-quests.md) | 200 | queued (Codex) |
-| 204 | [The first village fills up over time](204-village-grows.md) | 203 | queued (Codex) |
-| 205 | [Ground that can kill you](205-deadly-ground.md) | 200, 202 | queued (Codex) |
-| 206 | [More puzzles, step by step harder](206-more-puzzles.md) | 194 | queued (Codex) |
-| 207 | [Check the whole night's work together](207-night-check.md) | whatever passed | queued (Codex) |
-| 210 | [Every tool hurts a little, and you can hit an enemy that is down](210-tools-hit-enemies.md) | 192 | queued (Qwen) |
-| 211 | [You hit the block you can touch, not the one behind it](211-first-block.md) | 192 | queued (Qwen) |
-| 212 | [Villagers make a sound when they talk](212-villager-voices.md) | 192 | queued (Qwen) |
+| 193 | [The caterpillar keeps together](193-caterpillar.md) | 192 | built, not reviewed (ow/night-1224) |
+| 194 | [Y uses things, and things show it](194-y-interacts.md) | 193 | built, not reviewed (ow/night-1224) |
+| 195 | [Place from the hand, use the furnace, see what you made](195-hands-and-stations.md) | 194 | built, not reviewed (ow/night-1224) |
+| 196 | [Alone, the world waits while you read](196-solo-freeze.md) | 195 | built, not reviewed (ow/night-1224) |
+| 197 | [Split screen: the views](197-split-screen-views.md) | 196 | built, not reviewed (ow/night-1224) |
+| 198 | [Split screen: HUD, screens and starting it](198-split-screen-ui.md) | 197 | half built by Codex; the rest is 214, 215 |
+| 199 | [Start with less health and earn more](199-hearts.md) | 196 | split into 216-219 |
+| 200 | [Death costs your things](200-death-costs.md) | 199 | split into 220-223 |
+| 201 | [Caves look dug out of their own rock](201-cave-walls.md) | 196 | split into 224, 225 |
+| 202 | [Water flows into what you dig](202-water-flows.md) | 196 | split into 226-228 |
+| 203 | [Trust is earned: quests for villagers](203-village-quests.md) | 200 | split into 229-235 |
+| 204 | [The first village fills up over time](204-village-grows.md) | 203 | split into 236-238 |
+| 205 | [Ground that can kill you](205-deadly-ground.md) | 200, 202 | split into 213, 239-243 |
+| 206 | [More puzzles, step by step harder](206-more-puzzles.md) | 194 | split into 244, 245 |
+| 207 | [Check the whole night's work together](207-night-check.md) | whatever passed | now 246 |
+| 210 | [Every tool hurts a little, and you can hit an enemy that is down](210-tools-hit-enemies.md) | 192 | built, not reviewed (ow/night-1224) |
+| 211 | [You hit the block you can touch, not the one behind it](211-first-block.md) | 192 | built, not reviewed (ow/night-1224) |
+| 212 | [Villagers make a sound when they talk](212-villager-voices.md) | 192 | built, not reviewed (ow/night-1224) |
+| 213 | [A long fall hurts](213-fall-damage.md) | 205 | queued (Qwen) |
+| 214 | [Split screen: every screen fits in its quarter](214-panes-fit.md) | 198 | queued (Qwen) |
+| 215 | [Split screen: starting it, and coming back](215-panes-start.md) | 198 | queued (Qwen) |
+| 216 | [Each player has their own number of hearts](216-hearts-max.md) | 199 | queued (Qwen) |
+| 217 | [The life heart: one heart more, for good](217-life-heart.md) | 199 | queued (Qwen) |
+| 218 | [Craft a life heart, up to seven](218-life-heart-craft.md) | 199 | queued (Qwen) |
+| 219 | [Life hearts in ghost houses and strongholds](219-life-heart-found.md) | 199 | queued (Qwen) |
+| 220 | [What a death costs, by difficulty](220-death-loss.md) | 200 | queued (Qwen) |
+| 221 | [You wake at home, in your bed, or where the world began](221-death-wake.md) | 200 | queued (Qwen) |
+| 222 | [Where your bag is](222-bag-message.md) | 200 | queued (Qwen) |
+| 223 | [Change the difficulty of a world](223-difficulty-change.md) | 200 | queued (Qwen) |
+| 224 | [Which rock is behind a hole](224-cave-rock.md) | 201 | queued (Qwen) |
+| 225 | [Caves look dug out of their own rock](225-cave-walls.md) | 201 | queued (Qwen) |
+| 226 | [Water that flows: the rules](226-flow-rules.md) | 202 | queued (Qwen) |
+| 227 | [Water flows into what you dig](227-flow-game.md) | 202 | queued (Qwen) |
+| 228 | [Water meets lava, torches and plants](228-flow-meets.md) | 202 | queued (Qwen) |
+| 229 | [A number that says which rules a world was made with](229-world-rules.md) | 203 | queued (Qwen) |
+| 230 | [Quests: the table](230-quest-table.md) | 203 | queued (Qwen) |
+| 231 | [Quests: who trusts whom](231-quest-state.md) | 203 | queued (Qwen) |
+| 232 | [Quests: what you do counts](232-quest-count.md) | 203 | queued (Qwen) |
+| 233 | [Quests: talking about them](233-quest-talk.md) | 203 | queued (Qwen) |
+| 234 | [Quests: trust opens better goods](234-quest-trade.md) | 203 | queued (Qwen) |
+| 235 | [Quests: a list, and a mark over their heads](235-quest-list.md) | 203 | queued (Qwen) |
+| 236 | [A village that fills up: who is there](236-settlers-rules.md) | 204 | queued (Qwen) |
+| 237 | [A village that fills up: they move in](237-settlers-arrive.md) | 204 | queued (Qwen) |
+| 238 | [A village that fills up: seeing it](238-settlers-signs.md) | 204 | queued (Qwen) |
+| 239 | [Spikes](239-spikes.md) | 205 | queued (Qwen) |
+| 240 | [Chasms: where they are](240-chasm-plan.md) | 205 | queued (Qwen) |
+| 241 | [Chasms: in the ground](241-chasm-dig.md) | 205 | queued (Qwen) |
+| 242 | [Chasms: the way across](242-chasm-cross.md) | 205 | queued (Qwen) |
+| 243 | [Chambers underground with a reason to cross](243-deadly-chambers.md) | 205 | queued (Qwen) |
+| 244 | [A fourth ghost house: plates and a clock](244-ghost-house-four.md) | 206 | queued (Qwen) |
+| 245 | [A fifth ghost house: everything together](245-ghost-house-five.md) | 206 | queued (Qwen) |
+| 246 | [Check everything together](246-check-together.md) | 207 | queued (Qwen) |
