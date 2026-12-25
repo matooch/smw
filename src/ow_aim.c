@@ -41,22 +41,84 @@ bool OwInReach(int dx, int dy) {
 	return dx * dx + dy * dy <= kOwReach * (kOwReach + 1);
 }
 
-// Walk a straight line pixel by pixel to a point inside each side of the target. The first tile that blocks ends the
-// line; getting into the target is seeing it.
-bool OwAimVisible(int px, int py, int tx, int ty, bool (*blocks)(int tx, int ty)) {
+// Ticket 211: (x, y) is open on the walk: the anchor tile or the tile above it (the player's body) never block, or
+// nothing blocks there.
+static bool AimFree(int cx, int cy, int x, int y, bool (*blocks)(int tx, int ty)) {
+	return (x == cx && y == cy) || (x == cx && y == cy - 1) || !blocks(x, y);
+}
+
+// Ticket 211: the first blocking tile from the anchor (cx, cy) towards (tx, ty), which is at most 2 columns and 2 rows
+// away, or the target itself when nothing blocks on the way. The anchor tile and the tile above it (the player's body)
+// never block. A straight line checks the tile between; a diagonal keeps going while one of the two side tiles of each
+// step is open, and when both are blocked takes the direction the offset is larger, the horizontal one on a tie.
+void OwAimFirst(int cx, int cy, int *tx, int *ty, bool (*blocks)(int tx, int ty)) {
+	if (!(*tx >= cx - kOwStepReach && *tx <= cx + kOwStepReach && *ty >= cy - kOwStepReach && *ty <= cy + kOwStepReach))
+		return;
+	int x = cx, y = cy;
+	for (int i = 0; i < 8; i++) {  // 8 steps, more than the 2 + 2 tiles the target is away: a safety net.
+		if (x == *tx && y == *ty)
+			break;  // The target is the first block.
+		if (!AimFree(cx, cy, x, y, blocks))
+			break;
+		int dx = *tx - x, dy = *ty - y, sx = dx > 0 ? 1 : dx < 0 ? -1 : 0, sy = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+		int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+		if (dx && dy) {
+			if (AimFree(cx, cy, x + sx, y, blocks) || AimFree(cx, cy, x, y + sy, blocks)) {  // A side tile of the step is open.
+				x += sx, y += sy;
+				continue;
+			}
+			if (ax >= ay)
+				x += sx;  // The direction the offset is larger; the horizontal one on a tie.
+			else
+				y += sy;
+		} else {
+			x += sx, y += sy;
+		}
+	}
+	*tx = x, *ty = y;
+}
+
+// The first solid tile on the straight line from pixel (px, py) to tile (tx, ty), through (*fx, *fy), or false when
+// there is none: each of the four side points of the target is tried, a side point that reaches the target is seeing
+// it, the first side point a tile blocks ends on that tile.
+static bool AimFirstOn(int px, int py, int tx, int ty, bool (*blocks)(int tx, int ty), int *fx, int *fy) {
 	static const int8_t kPoints[4][2] = {{1, 8}, {14, 8}, {8, 1}, {8, 14}};
+	bool seen = false;
 	for (int k = 0; k < 4; k++) {
 		int dx = tx * 16 + kPoints[k][0] - px, dy = ty * 16 + kPoints[k][1] - py;
 		int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, n = ax > ay ? ax : ay;
 		for (int i = 0; i <= n; i++) {
 			int x = (px + (n ? dx * i / n : 0)) >> 4, y = (py + (n ? dy * i / n : 0)) >> 4;
 			if (x == tx && y == ty)
-				return true;
-			if (blocks(x, y))
-				break;
+				return false;  // This side point sees the target.
+			if (blocks(x, y)) {
+				if (!seen)
+					*fx = x, *fy = y;
+				seen = true;
+				break;  // This side point is blocked; try the next.
+			}
 		}
 	}
-	return false;
+	return seen;
+}
+
+// Walk a straight line pixel by pixel to a point inside each side of the target. The first tile that blocks ends the
+// line; getting into the target is seeing it.
+bool OwAimVisible(int px, int py, int tx, int ty, bool (*blocks)(int tx, int ty)) {
+	int fx, fy;
+	return !AimFirstOn(px, py, tx, ty, blocks, &fx, &fy);
+}
+
+// Ticket 211: a pointer on a solid block that is in reach but hidden behind others. True when the pointer's tile
+// (tx, ty) is in reach and a solid block; (*fx, *fy) becomes the first solid block on the straight line from pixel
+// (px, py) to the pointer's tile, or they stay -1 when the line finds none.
+bool OwAimHidden(int px, int py, int tx, int ty, bool (*blocks)(int tx, int ty), int *fx, int *fy) {
+	*fx = *fy = -1;
+	if (!OwInReach(tx - (px >> 4), ty - (py >> 4)) || !blocks(tx, ty))
+		return false;
+	if (!AimFirstOn(px, py, tx, ty, blocks, fx, fy))
+		return false;
+	return true;
 }
 
 bool OwBodyOverlapsTile(int xpos, int ypos, int big, int tx, int ty) {

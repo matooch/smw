@@ -26,9 +26,19 @@ enum { kOwStepReach = 2 };
 void OwAimStepped(int xpos, int ypos, int facing_right, int ahead, int down, int *tx, int *ty);
 void OwAimAnchor(int xpos, int ypos, int *cx, int *cy);
 bool OwInReach(int dx, int dy);
+// Ticket 211: from the anchor tile (cx, cy) towards (*tx, *ty), at most 2 columns and 2 rows away, move (*tx, *ty) to
+// the first blocking tile on the way, or leave it. The anchor tile and the tile above it (the player's body) never
+// block. For a straight line the tile between is checked. For a diagonal a way counts as open if one of the two side
+// tiles of each step is open; if both are blocked the target is the one in the direction the offset is larger, and on a
+// tie the horizontal one.
+void OwAimFirst(int cx, int cy, int *tx, int *ty, bool (*blocks)(int tx, int ty));
 // True if a line from pixel (px, py) gets to tile (tx, ty) before a tile that blocks: a block fully behind others is
 // out of sight. The target itself never blocks.
 bool OwAimVisible(int px, int py, int tx, int ty, bool (*blocks)(int tx, int ty));
+// Ticket 211: a pointer on a block that is in reach but hidden behind others. True if the pointer's tile (tx, ty) is
+// in reach and a solid block; (*fx, *fy) becomes the first solid block on the straight line from pixel (px, py) to the
+// pointer's tile, or they stay -1 when there is none.
+bool OwAimHidden(int px, int py, int tx, int ty, bool (*blocks)(int tx, int ty), int *fx, int *fy);
 // True if a player body (SMW clip box: x+2..x+13; y+20 small or y+6 big, down to feet = ypos + 32) overlaps tile (tx, ty).
 bool OwBodyOverlapsTile(int xpos, int ypos, int big, int tx, int ty);
 
