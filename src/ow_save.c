@@ -856,7 +856,7 @@ const char *OwRegionParse(const uint8_t *in, size_t n, uint64_t seed, int *rx, i
     if (e.tile >= 63 && e.tile <= 65) e.tile = kMatTuft + e.tile - 63;
     // Water: a valve in the Sunken fort writes it as edits.
     bool known = *ry >= kOwWorldRows / kOwRegionTiles ? OwItemWall(e.tile) :
-        OwFoliage(e.tile) || OwHillBody(e.tile) || OwNaturalMaterial(e.tile) || OwCraftedBlock(e.tile) || e.tile == kOwTorch || e.tile == kMatCastleStone || e.tile == kMatWater || e.tile == kMatPipe || e.tile == kOwCoinBlock || e.tile == kOwUsedBlock;
+        OwFoliage(e.tile) || OwHillBody(e.tile) || OwNaturalMaterial(e.tile) || OwCraftedBlock(e.tile) || e.tile == kOwTorch || e.tile == kMatCastleStone || e.tile == kMatWater || e.tile == kMatPipe || e.tile == kMatSpikes || e.tile == kOwCoinBlock || e.tile == kOwUsedBlock;
     if (!known || (i && (p[0] << 8 | p[1]) <= (p[-3] << 8 | p[-2])))
       return "bad edit list";
     out[i] = e;

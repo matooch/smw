@@ -1490,6 +1490,7 @@ static uint32_t MapColour(int t) {
   if (t <= kMatBedrock) return natural[t];
   if (t == kOwWater) return 0xff368bdf;
   if (t == kOwLava) return 0xfffe5824;
+  if (t == kMatSpikes) return 0xffc8ccd8;
   if (OwFoliage(t) || t == kMatLeaf) return 0xff498759;
   return OwPassable(t) ? 0xff40556b : 0xffc39164;
 }

@@ -177,7 +177,7 @@ static bool CastleBox(const char *spec) {
 
 static bool CanStand(int x, int y) {  // For SMW_OW_FINDBIOME.
   uint8_t t = OwGenTile(g_ow.seed, x, y), up = OwGenTile(g_ow.seed, x, y - 1);
-  return (!OwPassable(t) || OwOneWay(t)) && OwPassable(up) && !OwOneWay(up) && up != kOwLava;
+  return (!OwPassable(t) || OwOneWay(t)) && OwPassable(up) && !OwOneWay(up) && up != kOwLava && up != kMatSpikes;
 }
 
 bool OwFindBiome(int biome, int from, int want, int *spawn_x, int *row) {
@@ -882,7 +882,7 @@ void OwReturnHome(int player) {
 static bool SatchelLands(int x, int *y) {
   for (int row = *y - g_ow.window_y0; row >= 0 && row < kOwWindowH - 1; row++) {
     int here = OwTileAt(x, row), below = OwTileAt(x, row + 1);
-    if (here == kOwLava || !OwPassable(here)) return false;
+    if (here == kOwLava || here == kMatSpikes || !OwPassable(here)) return false;
     if (!OwPassable(below) || OwOneWay(below)) {
       *y = row + g_ow.window_y0;
       return true;
@@ -1234,7 +1234,7 @@ bool OwPipeOpen(const OwPipe *at, int rows) {
     int x = at->x + (i & 1), y = at->y - 1 - i / 2, row = y - g_ow.window_y0;
     int t = (unsigned)(x - g_ow.window_x0) < kOwWindowW && (unsigned)row < kOwWindowH ? OwTileAt(x, row) :
             OwWorldTile(&g_ow.edits, g_ow.seed, x, y);  // The store can lag behind the live table, as for a well.
-    if (!OwPassable(t) || t == kOwLava) return false;
+    if (!OwPassable(t) || t == kOwLava || t == kMatSpikes) return false;
   }
   return true;
 }
@@ -1726,6 +1726,11 @@ static void OwInputDamage(int p) {
     OwPlayerBurnt(2);
     if (timer_player_hurt)
       timer_player_hurt = 30;
+  }
+  if (!player_riding_yoshi_flag && !timer_player_hurt) {  // Ticket 239: spikes at the body or the feet.
+    int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
+    if (OwTileAt(col, ((int16)player_ypos + 20) >> 4) == kMatSpikes || OwTileAt(col, ((int16)player_ypos + 31) >> 4) == kMatSpikes)
+      OwPlayerHurt(4);
   }
   OwFallStep(p);
   if (p == 0)

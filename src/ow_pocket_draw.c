@@ -73,6 +73,24 @@ static uint16_t Ledge(int id, int x, int y, bool left, bool right)
 	return x > 7 && dx * dx + dy * dy < 7 ? RGB(31, 28, 26) : y == top + 1 ? RGB(31, 17, 19) : RGB(26, 6, 12);
 }
 
+// Four grey points standing on the cell's floor: light on the left, a dark outline.
+static uint16_t Spikes(int x, int y)
+{
+	int i = x & 3;
+	if (y < 5)
+		return 0;
+	uint16_t dark = RGB(4, 4, 7), light = RGB(30, 31, 31), grey = RGB(17, 18, 21);
+	if (y == 5)
+		return i == 1 ? dark : 0;
+	if (y == 15)
+		return dark;
+	if (y < 9)
+		return i == 1 ? light : i < 3 ? dark : 0;
+	if (y < 12)
+		return i == 1 ? light : i == 2 ? grey : dark;
+	return i == 0 ? light : i == 3 ? dark : grey;
+}
+
 static uint16_t Stalk(int id, int x, int wy)
 {
 	if (id == kLookPost) {
@@ -107,6 +125,9 @@ int OwPocketDrawRun(OwTerrainCellFn cell, int wx, int wy, int n, uint32_t clock,
 			if (!out[i] && stalk)
 				out[i] = Stalk(cell(tx, ty + 1), (wx & 15) + i, wy);
 		}
+	} else if (id == kMatSpikes) {
+		for (int i = 0; i < n; i++)
+			out[i] = Spikes((wx & 15) + i, wy & 15);
 	} else if (id >= kLookPost && id <= kLookRoot) {
 		for (int i = 0; i < n; i++)
 			out[i] = Stalk(id, (wx & 15) + i, wy);

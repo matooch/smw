@@ -222,7 +222,7 @@ static bool Stands(int x, int floor) {
   if (OwPassable(ground) && !OwOneWay(ground)) return false;
   for (int y = floor - 2; y < floor; y++) {
     int t = OwWorldTile(&g_ow.edits, g_ow.seed, x, y);
-    if (!OwPassable(t) || t == kOwLava) return false;
+    if (!OwPassable(t) || t == kOwLava || t == kMatSpikes) return false;
   }
   return true;
 }
@@ -393,6 +393,12 @@ static void Execute(int slot, char *text) {
     Time(rest);
   } else if (!strcmp(text, "RAID")) {
     Raid();
+  } else if (!strcmp(text, "SPIKES")) {  // Ticket 239: a row of spikes ahead, for tests.
+    int n = IntMax(1, IntMin(atoi(rest), 8));
+    for (int i = 0; i < n; i++)
+      OwApplyTile((((int16)player_xpos + 8) >> 4) + (player_facing_direction & 1 ? 2 + i : -2 - i), ((int16)player_ypos + 31) >> 4,
+                  OwTileToMap16(kMatSpikes));
+    Say("SPIKES");
   } else if (!strcmp(text, "HAUNT")) {
     Haunt();
   } else if (!strcmp(text, "TRUST")) {

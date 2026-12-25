@@ -53,6 +53,7 @@ uint16_t OwTileToMap16(uint8_t t) {
   if (t >= kMatHillTop && t <= kMatLeaf) return 0x70 + t - kMatHillTop;
   if (t == kMatPipe) return 0x15f;
   if (t == kOwCoin) return 0x2b;  // SMW's own coin.
+  if (t == kMatSpikes) return 0x7b;
   if (t == kOwPlank || t == kOwRoof) return 0x134 + t - kOwPlank;
   if (t >= kOwBackWall && t <= kOwCap) return 0x60 + t - kOwBackWall;
   switch (t) {
@@ -79,6 +80,7 @@ uint8_t OwMap16ToTile(uint16_t m) {
   if (m >= 0x70 && m <= 0x77) return kMatHillTop + m - 0x70;
   if (m == 0x15f) return kMatPipe;
   if (m == 0x2b) return kOwCoin;
+  if (m == 0x7b) return kMatSpikes;
   if (m >= 0x67 && m <= 0x69) return kOwTuft + m - 0x67;
   if (m == 0x134 || m == 0x135) return kOwPlank + m - 0x134;
   if (m >= 0x60 && m <= 0x66) return kOwBackWall + m - 0x60;
@@ -103,6 +105,17 @@ uint8_t OwMap16ToTile(uint16_t m) {
         return t;
     return kOwAir;
   }
+}
+
+// ROM-bound, so no unit test can reach it: the self-check asks once that every tile with a Map16 reads back as itself.
+void OwLevelCheck(void) {
+  int bad = 0;
+  for (int t = 0; t < kMatEnd; t++) {
+    uint16_t m = OwTileToMap16(t);
+    if (m != kMap16Blank && t != kOwItemPipe && OwMap16ToTile(m) != t)  // The pipe item places kMatPipe cells.
+      printf("ow map16 tile %d reads back as %d (map16 %x)\n", t, OwMap16ToTile(m), m), bad++;
+  }
+  printf("ow map16 check: %d of %d tiles differ\n", bad, kMatEnd), fflush(stdout);
 }
 
 static int TableOffset(int x, int y) { return (x >> 4) * 0x1b0 + y * 16 + (x & 15); }

@@ -42,7 +42,9 @@ typedef enum OwMat {
 	// Ticket 164: surface scenery. Tops are solid from above only. A hill's number is how far back it stands.
 	kMatHillTop, kMatHillTop1, kMatHillTop2, kMatHill, kMatHill1, kMatHill2,
 	kMatLeafTop, kMatLeaf,
-	kMatPipe, kMatCoin, kMatEnd
+	kMatPipe, kMatCoin,
+	kMatSpikes,  // Ticket 239: walked into, and it hurts. Mines as stone.
+	kMatEnd
 } OwMat;
 
 static inline int OwLiquid(int id) {
@@ -69,7 +71,7 @@ static inline int OwDoor(int id) {
 // The item whose hardness and drop a tile has.
 static inline int OwMineAs(int id) {
 	return id == kMatLedge ? kMatStalk : OwHillTop(id) ? kMatDirt : id == kMatLeafTop || id == kMatLeaf ? kMatWood :
-	       id == kMatPipe ? kMatStone : id == kMatDoorShut ? kMatDoor : id;
+	       id == kMatPipe || id == kMatSpikes ? kMatStone : id == kMatDoorShut ? kMatDoor : id;
 }
 
 static inline int OwFoliage(int id) {

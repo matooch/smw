@@ -25,6 +25,7 @@ enum {
   kMap16PieceSingle = kMap16PieceTop,  // An isolated block looks like a top.
 };
 
+void OwLevelCheck(void);  // Map16 and back, for every tile.
 uint16_t OwTileToMap16(uint8_t t);    // Our OwTile id -> default Map16 number (tileset-dependent; no ROM data here).
 uint8_t OwMap16ToTile(uint16_t m);    // Level table Map16 -> OwTile (the ground pieces read as their kind; anything else not a solid reads as air).
 uint16_t OwAutotileAt(int x, int y);   // The look Map16 of the ground tile at window (x, y) from the table's neighbours; stone and air pass through.

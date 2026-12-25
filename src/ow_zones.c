@@ -860,6 +860,9 @@ void OwZonesSelfCheck(uint32_t inputs) {
     enabled = getenv("SMW_OW_SELFCHECK") != NULL;
   if (!enabled || !g_ow.booted || !M.started)
     return;
+  static bool checked;
+  if (!checked && !g_ow.arena)
+    OwLevelCheck(), checked = true;
   if (!saved) {
     if (++tick < kSelfCheckPeriod)
       return;
