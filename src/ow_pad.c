@@ -78,3 +78,17 @@ void OwPadSelector(OwPad *pad, const OwSelector *s) {
   OwPadAim(pad, s->ahead, s->down, 0, 0);
   pad->half_hi |= kOwPadStepped;
 }
+
+bool OwPadSeats(int players, unsigned connected, int pads[4]) {
+  int n = 0, next = 0;
+  for (int i = 0; i < 4; i++) n += connected >> i & 1;
+  for (int p = 0; p < players; p++) {
+    if (!p && n < players) {
+      pads[p] = kOwKeyboard;
+      continue;
+    }
+    while (next < 4 && !(connected >> next & 1)) next++;
+    pads[p] = next < 4 ? next++ : kOwMissingPad;
+  }
+  return n + 1 >= players;
+}

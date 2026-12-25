@@ -246,6 +246,11 @@ bool OwSaveWrite(void) {
     d.hp[p] = g_ow.hp[p].hp;         // Ticket 029: HP saves with the world.
   }
   if (g_ow_zones) OwZonesExport(&d);
+  else if (OwSavedPlayers())  // Ticket 215: played alone, the others keep their place for next time.
+    for (int p = 1; p < 4; p++) {
+      d.player[p] = OwSavedPlayers()->player[p];
+      d.player[p].coins = g_ow.coins[p];
+    }
   // A fight is never saved: its players are at the lantern and the gate is open.
   int bx, by;
   for (int p = 0; p < 4; p++)

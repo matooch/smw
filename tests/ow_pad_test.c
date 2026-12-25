@@ -83,6 +83,20 @@ static int Run(void) {
 	CHECK(!OwAimVisible(px, py, 8, 13, Blocks) && !OwAimVisible(px, py, 10, 12, Blocks));  // Buried.
 	g_solid[10][10] = 1; CHECK(OwAimVisible(px, py, 10, 10, Blocks) && !OwAimVisible(px, py, 11, 10, Blocks));  // Behind a block.
 	g_solid[11][8] = 0; CHECK(OwAimVisible(px, py, 8, 12, Blocks));  // Dug open.
+
+	// Ticket 215: 1-4 players with 0-4 controllers.
+	for (int players = 1; players <= 4; players++)
+		for (int n = 0; n <= 4; n++) {
+			int pads[4];
+			CHECK(OwPadSeats(players, (1u << n) - 1, pads) == (n + 1 >= players));
+			CHECK(pads[0] == (n < players ? kOwKeyboard : 0));
+			for (int p = 1; p < players; p++) {
+				int want = n < players ? p - 1 : p;
+				CHECK(pads[p] == (want < n ? want : kOwMissingPad));
+			}
+		}
+	int gap[4];
+	CHECK(OwPadSeats(2, 1 << 1 | 1 << 3, gap) && gap[0] == 1 && gap[1] == 3);
 	return 0;
 }
 

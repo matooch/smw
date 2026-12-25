@@ -216,18 +216,9 @@ void OwInputMouse(const SDL_Event *event, int x, int y) {
 static int assigned[4];
 
 bool OwInputDevices(int players, int pads[4]) {
-  int n = 0;
-  for (int i = 0; i < kMaxLocalPlayers; i++) n += GamepadConnected(i);
-  int next = 0;
-  for (int p = 0; p < players; p++) {
-    if (!p && n < players) {
-      pads[p] = kOwKeyboard;
-      continue;
-    }
-    while (next < kMaxLocalPlayers && !GamepadConnected(next)) next++;
-    pads[p] = next < kMaxLocalPlayers ? next++ : kOwMissingPad;
-  }
-  return n + 1 >= players;
+  unsigned connected = 0;
+  for (int i = 0; i < kMaxLocalPlayers; i++) connected |= (unsigned)GamepadConnected(i) << i;
+  return OwPadSeats(players, connected, pads);
 }
 
 void OwInputStart(int players) {

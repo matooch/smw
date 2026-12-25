@@ -48,4 +48,9 @@ enum { kSelectorDelay = 18, kSelectorRepeat = 7 };
 void OwSelectorStep(OwSelector *s, int x, int y, bool facing_right);  // Once a frame.
 void OwPadSelector(OwPad *pad, const OwSelector *s);
 
+// Ticket 215: who holds what. `connected` has a bit per controller 0-3; pads[p] is player p's controller, or one of these.
+// With fewer controllers than players, P1 has mouse and keyboard. False: two or more too few.
+enum { kOwKeyboard = -1, kOwMissingPad = -2, kOwWaitingPad = -3 };
+bool OwPadSeats(int players, unsigned connected, int pads[4]);
+
 #endif

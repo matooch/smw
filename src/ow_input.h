@@ -10,7 +10,6 @@
 #include "ow_pad.h"
 
 // A local session keeps its assignments across disconnects.
-enum { kOwKeyboard = -1, kOwMissingPad = -2, kOwWaitingPad = -3 };
 bool OwInputDevices(int players, int pads[4]);
 void OwInputStart(int players);
 void OwInputDisconnect(int pad);
