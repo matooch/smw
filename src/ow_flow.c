@@ -53,7 +53,12 @@ void OwFlowStep(OwFlow *f, const OwFlowWorld *w)
 		int x = c.x + kTo[i][0], y = c.y + kTo[i][1];
 		if (kTo[i][0] && w->tile(x, y) == kMatDoor)
 			x += kTo[i][0];
-		if (y >= o->level && w->tile(x, y) == kMatAir)
+		if (y < o->level)
+			continue;
+		int t = w->tile(x, y);
+		if (t == kMatLava)
+			w->harden(x, y);
+		else if (OwFlowEmpty(t))
 			Pour(f, w, c.opening, x, y);
 	}
 	if (!o->queued)

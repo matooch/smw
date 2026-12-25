@@ -149,13 +149,19 @@ static int FlowTile(int wx, int wy) {
 
 static bool FlowFill(int wx, int wy) {
   int x = wx - g_ow.window_x0, y = wy - g_ow.window_y0;
-  if (FlowTile(wx, wy) != kMatAir) return false;
+  if (!OwFlowEmpty(FlowTile(wx, wy))) return false;
   if ((unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH) return OwApplyTile(x, y, OwTileToMap16(kMatWater));
   OwStoreSet(&g_ow.edits, wx, wy, OwGenTile(g_ow.seed, wx, wy) == kMatWater ? kOwNoEdit : kMatWater);
   return true;
 }
 
-static const OwFlowWorld kFlowWorld = {FlowTile, FlowFill};
+static void FlowHarden(int wx, int wy) {
+  int x = wx - g_ow.window_x0, y = wy - g_ow.window_y0;
+  if ((unsigned)x < kOwWindowW && (unsigned)y < kOwWindowH) OwApplyTile(x, y, OwTileToMap16(kMatStone));
+  else OwStoreSet(&g_ow.edits, wx, wy, OwGenTile(g_ow.seed, wx, wy) == kMatStone ? kOwNoEdit : kMatStone);
+}
+
+static const OwFlowWorld kFlowWorld = {FlowTile, FlowFill, FlowHarden};
 
 static void FlowOpen(int wx, int wy) {
   int count = g_ow.flow.count;

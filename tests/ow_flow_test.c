@@ -1,4 +1,5 @@
 // Ticket 226: water that flows, on small maps. '#' stone, '~' water, ' ' air, 'o' the block that is broken.
+// Ticket 228: 'L' lava, 'S' the stone it becomes, '!' torch, '"' plant, '$' coin, 'D' an open door.
 #include <string.h>
 #include "test.h"
 #include "ow_flow.h"
@@ -12,18 +13,22 @@ static int Tile(int x, int y)
 {
 	if ((unsigned)x >= kW || (unsigned)y >= kH)
 		return kMatStone;
-	return map[y][x] == '~' ? kMatWater : map[y][x] == ' ' ? kMatAir : kMatStone;
+	char c = map[y][x];
+	return c == '~' ? kMatWater : c == ' ' ? kMatAir : c == 'L' ? kMatLava : c == '!' ? kOwTorch : c == '"' ? kMatPlant :
+	       c == '$' ? kMatCoin : c == 'D' ? kMatDoor : kMatStone;
 }
 
 static bool Fill(int x, int y)
 {
-	if (Tile(x, y) != kMatAir)
+	if (!OwFlowEmpty(Tile(x, y)))
 		return false;
 	map[y][x] = '~', filled++;
 	return true;
 }
 
-static const OwFlowWorld kWorld = {Tile, Fill};
+static void Harden(int x, int y) { map[y][x] = 'S'; }
+
+static const OwFlowWorld kWorld = {Tile, Fill, Harden};
 static OwFlow flow;
 
 static void Load(const char *const *rows, int n)
@@ -77,6 +82,17 @@ static void Tests(void)
 	static const char *const dry[] = {"###", "#o ", "###"}, *const dryW[] = {"###", "#  ", "###"};
 	CASE(dry, dryW);
 	CHECK(!flow.count && !filled);
+
+	// Onto lava: it turns to stone and the water stops there.
+	static const char *const lava[] = {"#~###", "#~o##", "## ##", "##L##", "## ##", "#####"},
+		*const lavaW[] = {"#~###", "#~~##", "##~##", "##S##", "## ##", "#####"};
+	CASE(lava, lavaW);
+	// Torches, plants and coins pop off.
+	static const char *const loose[] = {"#~#####", "#~o!\"$#", "#######"}, *const looseW[] = {"#~#####", "#~~~~~#", "#######"};
+	CASE(loose, looseW);
+	// An open door is passed, and the door stays.
+	static const char *const door[] = {"#~#####", "#~Do  #", "#######"}, *const doorW[] = {"#~#####", "#~D~~~#", "#######"};
+	CASE(door, doorW);
 
 	// The 1,500 limit, in a room of 62 x 60.
 	memset(map, '#', sizeof(map)), memset(&flow, 0, sizeof(flow)), filled = 0;

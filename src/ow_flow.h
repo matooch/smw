@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "ow_world.h"  // kOwTorch.
+
 enum { kFlowQueue = 2048, kFlowOpenings = 8, kFlowMost = 1500, kFlowSaveBytes = 2 + 7 * kFlowOpenings + 7 * kFlowQueue };
 
 typedef struct OwFlowCell { int32_t x; int16_t y; uint8_t opening, pad; } OwFlowCell;
@@ -20,8 +22,14 @@ typedef struct OwFlow {
 
 typedef struct OwFlowWorld {
 	int (*tile)(int x, int y);    // Material id (ow_gen2.h).
-	bool (*fill)(int x, int y);   // Puts water there. False: it couldn't.
+	bool (*fill)(int x, int y);   // Puts water there, over what OwFlowEmpty allows. False: it couldn't.
+	void (*harden)(int x, int y);  // Lava the water reached turns to stone (ticket 228).
 } OwFlowWorld;
+
+// What water takes the place of: air, and the loose things that pop off.
+static inline int OwFlowEmpty(int t) {
+	return t == kMatAir || OwFoliage(t) || t == kMatCoin || t == kOwTorch;
+}
 
 // Call after the block at (x, y) has gone.
 void OwFlowOpen(OwFlow *f, const OwFlowWorld *w, int x, int y);
