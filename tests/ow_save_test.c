@@ -16,6 +16,22 @@ static void SetChecksum(uint8_t *data, size_t len) {
 	for (int i = 0; i < 4; i++) data[len - 4 + i] = (uint8_t)(h >> (8 * i));
 }
 
+// Ticket 220: v44 wrote bags of 33. Makes a v44 file of a v45 one; `behind` is what follows the satchels.
+enum { kOldBag = 12 + 2 * kSatchelSlotsOld, kOldSatchelBytes = 2 + kSatchelMax * kOldBag };
+static size_t ToV44(uint8_t *buf, size_t n, size_t behind) {
+	uint8_t *bags = buf + n - behind - kSatchelBytes + 2;
+	for (int i = 0; i < kSatchelMax; i++) {
+		uint8_t *to = bags + i * kOldBag, *from = bags + i * kBagBytes;
+		memmove(to, from, 12 + kSatchelSlotsOld);
+		memmove(to + 12 + kSatchelSlotsOld, from + 12 + kSatchelSlots, kSatchelSlotsOld);
+	}
+	memmove(bags + kSatchelMax * kOldBag, bags + kSatchelMax * kBagBytes, behind);
+	n -= kSatchelMax * (kBagBytes - kOldBag);
+	buf[5] = 44;
+	SetChecksum(buf, n);
+	return n;
+}
+
 int main(void) {
 	static int32_t regs[2][2] = { { -3, 1 }, { 3900, 0 } };
 	a.raids.sites[1] = (OwRaid){-320, 4, 0xffff, 7, 2};
@@ -147,7 +163,7 @@ int main(void) {
 		}
 	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
-	CHECK(buf[5] == 44);
+	CHECK(buf[5] == 45);
 	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
@@ -260,6 +276,10 @@ int main(void) {
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}
+	// v44: bags of 33.
+	n = ToV44(buf, n, tail + kOwTownBytes + kOwLightBytes + pipe_bytes + yoshi_bytes + kMapBytes + 1 + kWellBytes);
+	CHECK(!OwSaveParse(buf, n, 1234, &b) && !memcmp(&a.satchels, &b.satchels, sizeof(a.satchels)));
+	OwSaveFree(&b);
 	// v40 has nobody at work.
 	memmove(buf + n - tail + 5, buf + n - tail + 5 + work_bytes, tail - 5 - work_bytes);
 	n -= work_bytes, tail -= work_bytes;
@@ -279,7 +299,7 @@ int main(void) {
 	CHECK(!memcmp(&towns, &b.towns, sizeof(towns)) && b.forts.save[kFortHouse].finished == a.forts.save[kFortHouse].finished);
 	OwSaveFree(&b);
 	// v37 has no ghost houses: they are still to be placed, and the strongholds are as they were.
-	size_t behind = tail + kOwTownBytes + kOwLightBytes + pipe_bytes + yoshi_bytes + kMapBytes + 1 + kWellBytes + kSatchelBytes + kFarmBytes;
+	size_t behind = tail + kOwTownBytes + kOwLightBytes + pipe_bytes + yoshi_bytes + kMapBytes + 1 + kWellBytes + kOldSatchelBytes + kFarmBytes;
 	enum { kNew = kFortMax - kFortStory };
 	memmove(buf + n - behind - 2 * kNew, buf + n - behind, behind);
 	n -= 2 * kNew, behind += 2 * kFortStory + kOwAccBytes + kFortUses * 32 + 4;
@@ -390,16 +410,16 @@ int main(void) {
 	// A valid checksum cannot make an oversized list or illegal stack safe.
 	for (int bad = 0; bad < 3; bad++) {
 		memcpy(again, buf, n);
-		uint8_t *bags = again + n - tail - kSatchelBytes;
+		uint8_t *bags = again + n - tail - kOldSatchelBytes;
 		if (!bad) bags[1] = kSatchelMax + 1;
 		else if (bad == 1) bags[2 + 12] = kOwItemKey1;
-		else bags[2 + 12 + kSatchelSlots] = 100;
+		else bags[2 + 12 + kSatchelSlotsOld] = 100;
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}
 	// v23 lacks satchels.
-	memmove(buf + n - tail - kSatchelBytes, buf + n - tail, tail);
-	n -= kSatchelBytes;
+	memmove(buf + n - tail - kOldSatchelBytes, buf + n - tail, tail);
+	n -= kOldSatchelBytes;
 	buf[5] = 23;
 	SetChecksum(buf, n);
 	CHECK(!OwSaveParse(buf, n, 1234, &b));

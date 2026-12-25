@@ -64,10 +64,12 @@ static void SpendAndDie(void) {
   CHECK(!v.hand && coins && v.count[8] == 1);
   OwSatchels bags = {0};
   OwInvSelect(&v, 8);
-  OwDeathLoss(&bags, &v, 0, 0, 0, 0, 0, 0);
+  bags.difficulty = kDeathEasy;
+  OwDeathLoss(&bags, &v, 0, 0, 0, 0, 0);
   CHECK(!v.hand && v.count[8] == 1 && !bags.used);
+  bags.difficulty = kDeathNormal;
   OwInvSelect(&v, 8);
-  OwDeathLoss(&bags, &v, 0, 0, 0, 0, 2, 0);
+  OwDeathLoss(&bags, &v, 0, 0, 0, 0, 0);
   CHECK(!v.hand && !v.count[8] && bags.used == 1 && bags.bag[0].item[8] == kMatCopper && bags.bag[0].count[8] == 1);
 }
 

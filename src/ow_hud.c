@@ -1290,6 +1290,10 @@ void OwHudLoss(int player, uint32_t coins, const OwInv *before, const OwInv *aft
       n->item[n->stacks] = before->item[i], n->count[n->stacks++] = before->count[i];
   if (before->hcount && !after->hcount)
     n->item[n->stacks] = before->hitem, n->count[n->stacks++] = before->hcount;
+  const uint8_t was[] = {before->equip, before->helm, before->vest, before->acc[0], before->acc[1]};
+  const uint8_t is[] = {after->equip, after->helm, after->vest, after->acc[0], after->acc[1]};
+  for (int i = 0; i < countof(was); i++)
+    if (was[i] && !is[i]) n->item[n->stacks] = was[i], n->count[n->stacks++] = 1;
 }
 
 // Another world starts: what these pictures remember of the last one would show as news.

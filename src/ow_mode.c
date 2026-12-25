@@ -913,7 +913,7 @@ void OwRespawn(void) {
   ClosePack(p);
   OwInv before = g_ow.inv[p];
   uint32_t loss = OwDeathLoss(&g_ow.satchels, &g_ow.inv[p], player, x, y, g_ow.clock,
-                              __builtin_popcount(g_ow.story.beaten), g_ow.coins[p]);
+                              g_ow.coins[p]);
   g_ow.coins[p] -= loss;
   OwHudLoss(player, loss, &before, &g_ow.inv[p]);
   if (OwHurtLog())
@@ -1084,7 +1084,7 @@ void OwBootStep(void) {
   for (int i = 0; i < jumps; i++)
     if (snes_frame_counter == (int)jump[i][0])
       g_ow.clock += (uint32_t)jump[i][1];
-  if (OwPrimaryZone()) OwExpire(&g_ow.satchels, g_ow.clock);
+  if (OwPrimaryZone()) OwExpire(&g_ow.satchels, g_ow.clock, g_ow.satchels.difficulty == kDeathHard ? 1 : 2);
   if (g_ow.arena) OwArenaStep();
   OwRefillStep();
   OwShiftTestStep();
@@ -1879,7 +1879,7 @@ void OwPlayerInput(int p) {
         all = false;
     if (all) {
       g_ow.clock = OwRest(g_ow.clock, g_ow.hp, OwZoneSlots());
-      if (OwPrimaryZone()) OwExpire(&g_ow.satchels, g_ow.clock);
+      if (OwPrimaryZone()) OwExpire(&g_ow.satchels, g_ow.clock, g_ow.satchels.difficulty == kDeathHard ? 1 : 2);
       for (int q = 0; q < OwZoneSlots(); q++)
         g_ow.sleeping[OwZonePlayer(q)] = 0;
     }

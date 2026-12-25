@@ -1,5 +1,6 @@
 #include "ow_satchel.h"
 #include "ow_clock.h"
+#include "ow_items.h"
 #include <string.h>
 
 static void Remove(OwSatchels *s, int i) {
@@ -8,17 +9,27 @@ static void Remove(OwSatchels *s, int i) {
   s->bag[s->used] = (OwSatchel){0};
 }
 
-void OwExpire(OwSatchels *s, uint32_t now) {
+void OwExpire(OwSatchels *s, uint32_t now, int days) {
   for (int i = s->used - 1; i >= 0; i--)
-    if (now - s->bag[i].born >= kOwDayFrames)
+    if (now - s->bag[i].born >= (uint32_t)kOwDayFrames * (s->bag[i].death ? days : 1))
       Remove(s, i);
+}
+
+// Has its owner a bag newer than this one? The newest of each player is never given up.
+static bool Older(const OwSatchels *s, int i) {
+  for (int j = i + 1; j < s->used; j++)
+    if (s->bag[j].owner == s->bag[i].owner) return true;
+  return false;
 }
 
 static OwSatchel *NewBag(OwSatchels *s, int player, int x, int y, uint32_t now, bool death) {
   if (s->used == kSatchelMax) {
-    int i = 0;
-    while (i < s->used && s->bag[i].death) i++;
-    Remove(s, i == s->used ? 0 : i);
+    int gone = -1;
+    for (int i = 0; i < s->used && gone < 0; i++)  // The oldest thrown one.
+      if (!s->bag[i].death && Older(s, i)) gone = i;
+    for (int i = 0; i < s->used && gone < 0; i++)
+      if (Older(s, i)) gone = i;
+    Remove(s, gone < 0 ? 0 : gone);
   }
   OwSatchel *b = &s->bag[s->used++];
   *b = (OwSatchel){.x = x, .y = y, .born = now, .owner = player, .death = death};
@@ -37,20 +48,23 @@ int OwDrop(OwSatchels *s, OwInv *v, int player, int x, int y, uint32_t now, bool
   return b->count[0];
 }
 
-uint32_t OwDeathLoss(OwSatchels *s, OwInv *v, int player, int x, int y, uint32_t now, int keys, uint32_t coins) {
+uint32_t OwDeathLoss(OwSatchels *s, OwInv *v, int player, int x, int y, uint32_t now, uint32_t coins) {
   v->hand = 0;
-  if (s->difficulty == kDeathEasy || (keys < 2 && s->difficulty != kDeathHard))
+  if (s->difficulty == kDeathEasy)
     return coins / 10;
+  bool hard = s->difficulty == kDeathHard;
+  uint8_t *worn[] = {&v->equip, &v->helm, &v->vest, &v->acc[0], &v->acc[1]};
   OwSatchel *b = NULL;
-  for (int i = keys >= 5 ? 0 : kOwHotbar; i <= kOwSlots; i++) {
-    uint8_t *id = i == kOwSlots ? &v->hitem : &v->item[i];
-    uint8_t *n = i == kOwSlots ? &v->hcount : &v->count[i];
-    if (!*n) continue;
+  for (int i = 0; i < (hard ? kSatchelSlots : kSatchelSlotsOld); i++) {
+    uint8_t one = 1;
+    uint8_t *id = i < kOwSlots ? &v->item[i] : i == kOwSlots ? &v->hitem : worn[i - kSatchelSlotsOld];
+    uint8_t *n = i < kOwSlots ? &v->count[i] : i == kOwSlots ? &v->hcount : &one;
+    if (!*id || !*n || OwItem(*id)->kind == kKindKey) continue;
     if (!b) b = NewBag(s, player, x, y, now, true);
     b->item[i] = *id, b->count[i] = *n;
     *id = *n = 0;
   }
-  return coins / (keys >= 5 ? 2 : 4);
+  return coins / (hard ? 2 : 4);
 }
 
 int OwCollect(OwSatchels *s, OwInv *v, int player, int x, int y, uint32_t now) {
