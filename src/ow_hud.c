@@ -1218,7 +1218,14 @@ static void FortHud(const Canvas *c, int player) {
   for (int n = 1; n < countof(gifts); n++)
     if (s->rewards[player] & ~seen[player].rewards & OwStoryReward(n) && seen[player].fort >= 0) seen[player].gift = 300, seen[player].gift_of = n;
   seen[player].rewards = s->rewards[player];
-  if (seen[player].gift && seen[player].gift--) Banner(c, 30, gifts[seen[player].gift_of], Gold);
+  if (seen[player].gift && seen[player].gift--) {
+    const char *gift = gifts[seen[player].gift_of];
+    if (seen[player].gift_of <= 7 || OwIsHouse(seen[player].gift_of)) {  // Ticket 219: both are named.
+      snprintf(text, sizeof(text), "%.*s and life heart", (int)strcspn(gift, ":"), gift);
+      Banner(c, 30, text, Gold);
+    }
+    Banner(c, 30, gift, Gold);
+  }
   if (g_ow.clock - LightSaved(player) < 240) Banner(c, 30, "Your last light saved you!\nIt burns again tomorrow.", Gold);
   if (s->bowser_beaten && !seen[player].free && seen[player].fort >= 0 && !g_ow.arena) seen[player].news = 480;
   seen[player].free = s->bowser_beaten;
