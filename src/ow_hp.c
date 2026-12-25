@@ -14,3 +14,9 @@ bool OwHpDamage(OwHp *h, int damage) {
 void OwHpFill(OwHp *h) {
   h->hp = kOwMaxHp;
 }
+
+int OwFallDamage(int pixels) {
+  if (pixels < 192)
+    return 0;
+  return 2 + 2 * ((pixels - 192) / 64);
+}

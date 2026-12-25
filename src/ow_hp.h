@@ -20,5 +20,8 @@ typedef struct OwHp {
 bool OwHpDamage(OwHp *h, int damage);
 // Restores hp to kOwMaxHp (armor untouched).
 void OwHpFill(OwHp *h);
+// Ticket 213: how much a fall of `pixels` hurts. Below 192 (12 tiles) nothing; from 192
+// on 2, and 2 more for every further 64.
+int OwFallDamage(int pixels);
 
 #endif

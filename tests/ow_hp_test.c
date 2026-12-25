@@ -24,4 +24,11 @@ TEST_MAIN(
 	// Fill restores 20 and leaves armor alone.
 	OwHpFill(&h);
 	CHECK(h.hp == 20 && h.armor == 9);
+	// Ticket 213: a long fall hurts. Below 192 px (12 tiles) nothing; from 192 on
+	// 2, and 2 more for every further 64.
+	CHECK(OwFallDamage(191) == 0);
+	CHECK(OwFallDamage(192) == 2);
+	CHECK(OwFallDamage(255) == 2);
+	CHECK(OwFallDamage(256) == 4);
+	CHECK(OwFallDamage(320) == 6);
 )
