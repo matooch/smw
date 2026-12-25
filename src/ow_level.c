@@ -10,6 +10,7 @@
 #include "ow_gen2.h"
 #include "ow_items.h"
 #include "ow_mode.h"
+#include "ow_chasm.h"
 #include "ow_rebase.h"
 #include "ow_rebasey.h"
 #include "ow_saveio.h"
@@ -336,6 +337,7 @@ static bool StandsOn(int c, int r) {
 // The window row Mario stands on in column c: the generated surface if the window shows it (and it is not a shaft or a
 // cave mouth), else the first floor from the top of the window; -1 if the column has none.
 static int SpawnRow(int c) {
+  if (OwChasmOpen(g_ow.seed, g_ow.window_x0 + c)) return -1;  // Ticket 241.
   int r = OwSurface2(g_ow.seed, g_ow.window_x0 + c) - g_ow.window_y0;
   if (StandsOn(c, r))
     return r;

@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "ow_chasm.h"
 #include "ow_use.h"
 #include "ow_haunt_game.h"
 #include "ow_hud.h"
@@ -966,6 +967,8 @@ void OwRespawn(void) {
     t = g_ow.spawn_x - g_ow.window_x0;
   else
     t = g_ow.spawn_x < g_ow.window_x0 ? 0 : kOwWindowW - 1;
+  while (OwChasmOpen(g_ow.seed, g_ow.window_x0 + t))  // Ticket 241: the window's edge may be over a chasm.
+    t += t < kOwWindowW / 2 ? 1 : -1;
   // Ticket 103: when the spawn column's surface is not well inside the window (the player died deep), the window moves
   // to the surface at the next frame start (OwRebaseStep); this player then stands on it.
   int surf = OwSurface2(g_ow.seed, g_ow.window_x0 + t);
@@ -985,7 +988,7 @@ void OwRespawn(void) {
   for (int d = 0; d < kOwWindowW && col < 0; d++) {
     for (int s = 0; s < 2 && col < 0; s++) {
       int c = s ? t - d : t + d;
-      if (c < 0 || c >= kOwWindowW)
+      if (c < 0 || c >= kOwWindowW || OwChasmOpen(g_ow.seed, g_ow.window_x0 + c))
         continue;
       for (int y = 0; y < kOwWindowH; y++) {
         if (!OwPassable(OwTileAt(g_ow.window_x0 + c, y))) {
@@ -1727,12 +1730,12 @@ static void OwInputDamage(int p) {
     if (timer_player_hurt)
       timer_player_hurt = 30;
   }
-  if (!player_riding_yoshi_flag && !timer_player_hurt) {  // Ticket 239: spikes at the body or the feet.
+  OwFallStep(p);  // First: the spikes' moment of safety must not take a long fall away.
+  if (!player_riding_yoshi_flag && !timer_player_hurt && !g_ow.acts[p].fall_from) {  // Ticket 239: spikes at the body or the feet.
     int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
     if (OwTileAt(col, ((int16)player_ypos + 20) >> 4) == kMatSpikes || OwTileAt(col, ((int16)player_ypos + 31) >> 4) == kMatSpikes)
       OwPlayerHurt(4);
   }
-  OwFallStep(p);
   if (p == 0)
     OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
 }

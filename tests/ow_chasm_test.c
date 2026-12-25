@@ -62,6 +62,29 @@ static void Print(uint64_t seed, const OwChasm *c) {
 	}
 }
 
+// Ticket 241: a world with rules 0 has the ground it had; with rules 1 only chasm columns (and their border) differ.
+static void Ground(void) {
+	static uint8_t old[kOwChunk][kOwChunk], now[kOwChunk][kOwChunk];
+	unsigned long long hash = 1469598103934665603ull;
+	int changed = 0, outside = 0;
+	for (int cx = -160; cx < 160; cx++)
+		for (int cy = 0; cy < 16; cy++) {
+			OwWorldSetRules(0);
+			OwWorldChunk(1234, cx, cy, old);
+			for (int i = 0; i < kOwChunk * kOwChunk; i++) hash = (hash ^ ((uint8_t *)old)[i]) * 1099511628211ull;
+			if (cy > 7) continue;
+			OwWorldSetRules(1);
+			OwWorldChunk(1234, cx, cy, now);
+			for (int r = 0; r < kOwChunk; r++)
+				for (int c = 0; c < kOwChunk; c++)
+					if (old[r][c] != now[r][c])
+						changed++, outside += !OwChasmAt(1234, cx * kOwChunk + c, NULL);
+		}
+	OwWorldSetRules(0);
+	CHECK(hash == 0x7db706a0d3a5beeull);  // Taken before the chasms went into the ground.
+	CHECK(changed > 1000 && !outside);
+}
+
 static void Run(void) {
 	int total = 0, columns = 0, floors[3] = {0}, styles[8] = {0}, shown = 0;
 	for (int s = 0; s < 50; s++) {
@@ -115,4 +138,4 @@ static void Run(void) {
 	printf("%d chasms, one per %d columns; spikes %d lava %d water %d; styles %d %d %d %d %d %d %d\n", total, columns / (total ? total : 1),
 	       floors[0], floors[1], floors[2], styles[0], styles[1], styles[2], styles[3], styles[4], styles[5], styles[6]);
 }
-TEST_MAIN(Run())
+TEST_MAIN((Run(), Ground()))

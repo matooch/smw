@@ -14,6 +14,7 @@
 #include "ow_folk_game.h"
 #include "ow_zones.h"
 #include "common_cpu_infra.h"
+#include "ow_chasm.h"
 #include "ow_spawn.h"
 #include "ow_clock.h"
 #include "ow_rng.h"
@@ -63,6 +64,7 @@ static int OwAliveEnemies(void) {
 // solid so it cannot become a floor or ceiling during the search.
 static int SpawnRow(int wx, int playerRow, bool cave, bool ceiling, bool water) {
   uint8_t column[kOwWindowH];
+  if (!water && OwChasmOpen(g_ow.seed, wx)) return -1;  // Ticket 241: nothing new appears over or in a chasm.
   OwVillage outpost = {0};
   if (g_ow.window_y0 + kOwWindowH > 200)
     outpost = OwOutpostAt(g_ow.seed, wx);
@@ -165,6 +167,13 @@ static bool Haunted(int wx, int wy) {
 // These sprites can follow the player across habitat boundaries. Retire
 // them without a kill when they leave, including after a window shift.
 static void CheckHabitat(void) {
+  for (int k = 0; k < kNormalSlots; k++) {  // Ticket 241: whatever walked into a chasm is gone, without a kill.
+    OwChasm hole;
+    int wx = g_ow.window_x0 + (((int16)GetSprXPos(k) + 8) >> 4), wy = g_ow.window_y0 + (((int16)GetSprYPos(k) + 8) >> 4);
+    if (spr_current_status[k] == 8 && spr_spriteid[k] != 0x35 && OwChasmOpen(g_ow.seed, wx) && OwChasmAt(g_ow.seed, wx, &hole) &&
+        wy > hole.rim + 8)
+      spr_current_status[k] = 0;
+  }
   for (int k = 0; k < kNormalSlots; k++) {
     if (spr_current_status[k] != 8 || g_ow.ghost[k]) continue;  // A haunted home keeps its own.
     uint8_t id = spr_spriteid[k];

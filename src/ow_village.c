@@ -1,4 +1,5 @@
 #include "ow_village.h"
+#include "ow_chasm.h"
 #include "ow_decor.h"
 #include "ow_plants.h"
 #include "ow_well.h"
@@ -345,6 +346,15 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 	int x, y;
 	if ((cy == 4 || cy == 5) && OwEggChest(seed, &x, &y) && x - cx * kOwChunk >= 0 && x - cx * kOwChunk < kOwChunk && y / kOwChunk == cy)
 		out[y % kOwChunk][x - cx * kOwChunk] = kMatChest;
+	if (OwWorldRules() >= 1 && cy <= 6)  // Ticket 241: the chasms, over hills, trees and caves; the strongholds keep off them.
+		for (int c = 0; c < kOwChunk; c++) {
+			OwChasm hole;
+			if (!OwChasmAt(seed, cx * kOwChunk + c, &hole)) continue;
+			for (int r = 0; r < kOwChunk; r++) {
+				int t = OwChasmTile(&hole, seed, cx * kOwChunk + c, cy * kOwChunk + r);
+				if (t >= 0) out[r][c] = (uint8_t)t;
+			}
+		}
 	OwFortChunk(seed, cx, cy, true, out);  // Over caves, outposts and trees (ticket 082).
 }
 

@@ -450,7 +450,7 @@ void OwConsoleRun(int slot) {
     int frame, n = 0;
     if (sscanf(s, "%d:%n", &frame, &n) != 1 || !n || frame != snes_frame_counter) continue;
     char command[kWide] = "";
-    for (int i = 0; i < kWide - 1 && s[n + i] && s[n + i] != ';'; i++) command[i] = toupper((unsigned char)s[n + i]);
+    for (int i = 0; i < kWide - 1 && s[n + i] && s[n + i] != ';'; i++) command[i] = s[n + i] == '_' ? ' ' : toupper((unsigned char)s[n + i]);  // _ stands for a space.
     Start(slot, command);
   }
   if (!g_queued[0]) return;
