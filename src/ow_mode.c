@@ -1912,7 +1912,15 @@ void OwPlayerInput(int p) {
       }
     } else if (click || back || (a->press & kOwActBreak)) {  // A line of talk goes on with a click anywhere.
       const OwNpc *npc = OwTownFind(&g_ow.town, talk->npc);
-      if (back && talk->line != kOwInviteLine && talk->line != kOwJobLine)
+      if (talk->line == kOwGiveLine) {  // Yes hands it over; anything else is not yet.
+        if (back || !click || !npc || !OwFolkGiveQuest(p, npc, talk)) talk->line = kOwLaterLine;
+      }
+      else if (talk->line >= kOwDoneLine && talk->line < kOwOpenLine && !back && npc) {
+        int trust = OwFolkTrust(player, npc);  // What is open now.
+        talk->line = trust == 1 ? kOwOpenLine + npc->role : kOwMoreLine;
+        talk->voice = 0;
+      }
+      else if (back && talk->line != kOwInviteLine && talk->line != kOwJobLine)
         *talk = (OwTalk){0};
       else if (talk->line == kOwJobLine && click && !back) {
         *talk = (OwTalk){0};
@@ -1922,8 +1930,10 @@ void OwPlayerInput(int p) {
         talk->line = kOwComingLine;
       } else {
         bool told = talk->line == kOwEggLine, asked = talk->line == kOwInviteLine || talk->line == kOwComingLine || talk->line == kOwJobLine;
+        bool wished = talk->line >= kOwWishLine;
         OwTalkAdvance(talk, npc->role, OwStoryNextFort(g_ow.story.beaten));
         bool work = talk->line == kOwTradeLine || talk->line == kOwUpgradeLine || talk->line == kOwLiveLine || talk->line == kOwFortLine || talk->line == kOwGateLine;
+        if (work && !asked && !told && !wished && OwFolkWish(p, npc, talk)) work = false;
         if (work && !asked && !told && OwFolkInviteTo(player, npc) >= 0) *talk = (OwTalk){talk->npc, kOwInviteLine, 0};
         if (work && !asked && OwTownOf(&g_ow.towns, g_ow.town.left) >= 0) *talk = (OwTalk){talk->npc, kOwJobLine, 0};
         if (talk->line == kOwGateLine && g_ow.story.gate_open) talk->line = kOwCastleLine;

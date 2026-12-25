@@ -133,6 +133,19 @@ static const char *const kLines[kOwLineEnd] = {
   "Beat all of them in one\nnight, or they're back.",
   [kOwJobLine] = "Is there work for me?\nI have the whole day.",
   [kOwStopLine] = "I can't get on with it:\n{gift}.",
+  [kOwWishLine] = "I have a wish:\n{wish}.",
+  "Do me a favour?\n{wish}.",
+  [kOwProgressLine] = "How is it going?\n{wish}.",
+  [kOwGiveLine] = "Is that for me?\nGIVE {wish}?",
+  [kOwLaterLine] = "Come back when you\nhave it.",
+  [kOwBusyLine] = "You have plenty to do.\nCome back later.",
+  [kOwDoneLine] = "That is what I needed.\nThank you kindly!",
+  "That is what I needed.\nYou are a true friend!",
+  [kOwOpenLine] = "I will trade with you\nnow.",
+  "I will work metal for\nyou now.",
+  "Ask me anything\nfrom now on.",
+  "There is a bed for you\nhere now.",
+  [kOwMoreLine] = "I have more for you\nfrom now on.",
   [kOwEggLine] = "A cave hides a spotted egg.\n{n} {way}, {deep}.",
 };
 
@@ -146,7 +159,7 @@ void OwTalkFill(char *out, size_t size, const char *text, const OwTalkWords *w) 
   snprintf(number, sizeof(number), "%u", (unsigned)w->n);
   const struct { const char *token, *value; } words[] = {
     {"{town}", w->town}, {"{name}", w->name}, {"{n}", number}, {"{gift}", w->gift}, {"{hate}", w->hate},
-    {"{fort}", w->fort}, {"{way}", w->way}, {"{deep}", w->deep}};
+    {"{fort}", w->fort}, {"{way}", w->way}, {"{deep}", w->deep}, {"{wish}", w->wish}};
   while (*text && n + 1 < size) {
     const char *value = NULL;
     for (size_t i = 0; *text == '{' && i < sizeof(words) / sizeof(*words); i++)
@@ -230,6 +243,7 @@ void OwTalkAdvance(OwTalk *talk, int role, int fort) {
   else if (line == kOwTradeLine) next = kOwBuy;  // Keep the trader id and the conversation freeze.
   else if (line == kOwUpgradeLine) next = kOwUpgrade;
   else if (line == kOwFortLine) next = talk->cursor ? kOwHintLine + talk->cursor - 1 : 0;
+  else if (line >= kOwWishLine) next = !talk->cursor ? 0 : role == kNpcTrader ? kOwTradeLine : role == kNpcSmith ? kOwUpgradeLine : role == kNpcInnkeeper ? kOwLiveLine : fort ? kOwFortLine : kOwGateLine;
   else if (talk->cursor && !OwShopOpen(line) && line != kOwHouseLine) next = kOwGiftLine + talk->cursor - 1;
   else if (line < kOwNightLine || (line >= kOwTraitLine && line < kOwLovedLine) || (line >= kOwLikesLine && line <= kOwLostLine) || line >= kOwCommonLine)
     next = role == kNpcTrader ? kOwTradeLine : role == kNpcSmith ? kOwUpgradeLine : role == kNpcInnkeeper ? kOwLiveLine : fort ? kOwFortLine : kOwGateLine;

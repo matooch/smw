@@ -88,6 +88,55 @@ OwQuestEntry *OwFolkAsk(int player, const OwNpc *a) {
   return e;
 }
 
+// What was asked for is done: they trust this player one step further.
+static bool Fulfil(int player, const OwNpc *a, OwQuestEntry *e, OwTalk *talk, int cursor) {
+  OwFolk *f = OwFolkGet(&g_ow.folks, g_ow.town.left, a->home);
+  if (!f) return false;
+  f->tier[player] = e->tier;
+  OwFolkWarm(f, player, 12);
+  OwQuestDrop(e);
+  io_sound_ch3 = 0x29;  // The "correct" jingle.
+  if (Log()) printf("ow quest f%u p%d done, home %d of %d trusts %d\n", g_ow.clock, player, a->home, g_ow.town.left, f->tier[player]), fflush(stdout);
+  *talk = (OwTalk){a->id, kOwDoneLine + a->who % 2, cursor};
+  return true;
+}
+
+static int Have(int slot, const OwQuestEntry *e) {
+  return OwQuestHave(OwQuestOf(g_ow.seed, e), &g_ow.story, &g_ow.inv[slot], e, OwZonePlayer(slot));
+}
+
+bool OwFolkWish(int slot, const OwNpc *a, OwTalk *talk) {
+  int player = OwZonePlayer(slot);
+  if (!g_ow.rules || a->id == kOwCaveTrader || OwRaidClosed(&g_ow.raids, g_ow.town.left, g_ow.clock)) return false;
+  int trust = OwFolkTrust(player, a), line = kOwProgressLine;
+  bool had = OwQuestFind(&g_ow.quests, player, g_ow.town.left, a->home);
+  OwQuestEntry *e = OwFolkAsk(player, a);
+  if (!e) {
+    if (trust) return false;  // Nothing more to ask, or no room for it: their trade will do.
+    line = kOwBusyLine;
+  } else {
+    OwQuest q = OwQuestOf(g_ow.seed, e);
+    if (Have(slot, e) >= q.n) {
+      if (q.kind != kQuestBring) return Fulfil(player, a, e, talk, 1);
+      line = kOwGiveLine;
+    } else if (!had) {
+      line = kOwWishLine + a->who / 2 % 2;
+    }
+  }
+  *talk = (OwTalk){a->id, line, trust > 0};
+  return true;
+}
+
+bool OwFolkGiveQuest(int slot, const OwNpc *a, OwTalk *talk) {
+  int player = OwZonePlayer(slot);
+  OwQuestEntry *e = OwQuestFind(&g_ow.quests, player, g_ow.town.left, a->home);
+  if (!e) return false;
+  OwQuest q = OwQuestOf(g_ow.seed, e);
+  if (q.kind != kQuestBring || Have(slot, e) < q.n) return false;
+  OwInvRemove(&g_ow.inv[slot], q.what, q.n);
+  return Fulfil(player, a, e, talk, 1);
+}
+
 static bool Damage(const OwNpc *a, int damage, int player) {
   if (!damage || (player >= 0 && g_ow.folks.spare)) return false;
   OwFolk *f = OwFolkGet(&g_ow.folks, g_ow.town.left, a->home);

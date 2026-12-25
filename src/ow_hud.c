@@ -427,7 +427,7 @@ static int KitButton(const Canvas *c, int player, int id, OwHudRect r, const cha
   return r.x + r.w + 2;
 }
 
-static void DialogueBox(const Canvas *c, int player, OwHudRect b, bool bed) {
+static void DialogueBox(const Canvas *c, int slot, int player, OwHudRect b, bool bed) {
   const OwTown *town = &g_ow.town;
   const OwNpc *npc = OwTownFind(town, g_ow.dialogue.player[player].npc);
   if (!bed && !npc) return;
@@ -468,12 +468,20 @@ static void DialogueBox(const Canvas *c, int player, OwHudRect b, bool bed) {
     if (line == kOwHouseLine) snprintf(needs, sizeof(needs), "%s", OwHouseNeeds(talk->cursor));
     if (line == kOwStopLine) OwJobStopText(needs, sizeof(needs), job ? job : &(OwJob){0});
     for (char *c = needs; *c; c++) *c = tolower((unsigned char)*c);
+    char wish[32] = "";
+    const OwQuestEntry *e = OwQuestFind(&g_ow.quests, player, town->left, npc->home);
+    if (e) {
+      OwQuest q = OwQuestOf(g_ow.seed, e);
+      if (line == kOwProgressLine) OwQuestShort(q, OwQuestHave(q, &g_ow.story, &g_ow.inv[slot], e, player), wish, sizeof(wish));
+      else OwQuestText(q, wish, sizeof(wish));
+      if (line == kOwGiveLine) memmove(wish, strchr(wish, ' ') + 1, strlen(strchr(wish, ' ')));  // "BRING 10 WOOD" without the verb.
+    }
     OwTalkFill(text, sizeof(text), OwTalkText(line), &(OwTalkWords){
       place, kNpcNames[town->actors[lost < 0 ? 0 : lost].who % 32], needs[0] ? needs : OwItem(who.likes)->name, OwItem(who.dislikes)->name,
       line == kOwFortLine || egg ? IntMax((abs(way) + 25) / 50 * 50, 50)
                           : OwFine(&g_ow.folks, player, town->left, __builtin_popcount(g_ow.story.keys[player])),
       line == kOwUnbuiltLine ? planned[number] : OwFortName(OwFortDefAt(fort)->number), way < 0 ? "left" : "right",
-      egg ? egg_y < 160 ? "not very deep" : "down deep" : site->y < site->ground ? "in the sky" : site->top < 230 ? "near the top" : site->top < 340 ? "halfway down" : "very deep"});
+      egg ? egg_y < 160 ? "not very deep" : "down deep" : site->y < site->ground ? "in the sky" : site->top < 230 ? "near the top" : site->top < 340 ? "halfway down" : "very deep", wish});
   }
   y += small ? 24 : 18;
   Fill(c, x, y - 5, b.w - 12, 1, Rim);
@@ -923,8 +931,8 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   } else if (OwShopOpen(line)) {
     TradeBox(c, slot, player, b, &action);
   } else {
-    DialogueBox(c, player, b, bed);
-    action = bed ? "SLEEP" : line == kOwLiveLine ? "CLAIM" : line == kOwFineLine ? "PAY" :
+    DialogueBox(c, slot, player, b, bed);
+    action = bed ? "SLEEP" : line == kOwGiveLine ? "GIVE" : line == kOwLiveLine ? "CLAIM" : line == kOwFineLine ? "PAY" :
              line == kOwInviteLine ? "INVITE" : line == kOwJobLine ? "GIVE WORK" : line == kOwTradeLine ? "TRADE" : line == kOwUpgradeLine ? "SMITH" : "NEXT";
   }
   bool pad = OwPromptOnPad(player);
@@ -937,7 +945,7 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   }
   int w = small ? 48 : 80;
   char close[16];
-  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, Prompt(close, player, kGamepadBtn_A, "E", !small && !well && !chest && (line == kOwInviteLine || line == kOwJobLine) ? "NOT NOW" : "CLOSE"), false);
+  KitButton(c, player, kPackClose, (OwHudRect){b.x + b.w - w - 6, y, w, 15}, Prompt(close, player, kGamepadBtn_A, "E", !small && !well && !chest && (line == kOwInviteLine || line == kOwJobLine || line == kOwGiveLine) ? "NOT NOW" : "CLOSE"), false);
 }
 
 // Original stone ring and floating star, drawn in world pixels. Only the pool

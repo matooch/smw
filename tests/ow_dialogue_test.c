@@ -6,7 +6,8 @@
 
 static const char *Fill(int line) {
   static char out[96];
-  OwTalkFill(out, sizeof(out), OwTalkText(line), &(OwTalkWords){"ABCDEFGHIJKL", "ABCDEFGHIJKL", "ABCDEFGHIJKL", "ABCDEFGHIJKL", 9500, "Haunted manor", "right", "near the top"});
+  OwTalkFill(out, sizeof(out), OwTalkText(line), &(OwTalkWords){"ABCDEFGHIJKL", "ABCDEFGHIJKL", "ABCDEFGHIJKL", "ABCDEFGHIJKL", 9500, "Haunted manor", "right", "near the top",
+    line == kOwGiveLine ? "99 ABCDEFGHIJKL" : "ABCDEFGHIJKLMNOPQRSTUVWX"});  // The give line has no verb.
   return out;
 }
 
@@ -43,6 +44,17 @@ static void Run(void) {
     OwTalkAdvance(&t, role, 0);  // Every stronghold is done.
     CHECK(t.line == (role == kNpcGuide ? kOwGateLine : after[role]));
   }
+  // Ticket 233: a quest page closes a stranger's talk, or goes on to the trade of one who is trusted.
+  static const int quest[] = {kOwWishLine, kOwWishLine + 1, kOwProgressLine, kOwLaterLine, kOwBusyLine, kOwOpenLine, kOwMoreLine};
+  for (int i = 0; i < (int)(sizeof(quest) / sizeof(*quest)); i++)
+    for (int role = 0; role < kNpcRoles; role++) {
+      OwTalk q = {5, (uint16_t)quest[i], 0};
+      OwTalkAdvance(&q, role, 1);
+      CHECK(!q.line);
+      q = (OwTalk){5, (uint16_t)quest[i], 1};
+      OwTalkAdvance(&q, role, 1);
+      CHECK(q.line == after[role] && q.npc == 5);
+    }
   OwTalk t = {5, kOwOutLine, 0};
   OwTalkAdvance(&t, kNpcTrader, 1);
   CHECK(t.line == kOwFineLine);

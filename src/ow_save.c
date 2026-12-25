@@ -405,7 +405,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwTalk *t = &talk->player[i];
       t->line = Get(q + 4, 2);
       t->cursor = Get(q + 6, 2);
-      int last = in[5] >= 41 ? kOwLineEnd - 1 : in[5] >= 40 ? kOwJobLine - 1 : in[5] >= 37 ? kOwComingLine : in[5] >= 27 ? kOwCastleLine : in[5] >= 21 ? kOwFortLine : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
+      int last = in[5] >= 62 ? kOwLineEnd - 1 : in[5] >= 41 ? kOwWishLine - 1 : in[5] >= 40 ? kOwJobLine - 1 : in[5] >= 37 ? kOwComingLine : in[5] >= 27 ? kOwCastleLine : in[5] >= 21 ? kOwFortLine : in[5] >= 19 ? kOwPaidLine : in[5] >= 10 ? kOwUpgrade : in[5] >= 9 ? kOwLiveLine : kOwSell;
       int limit = in[5] >= 19 ? kPages : 1;
       if (OwShopOpen(t->line)) limit = kOwSlots;
       if (t->line == kOwFortLine && in[5] >= 27) limit = kOwKeyCount + 1;
