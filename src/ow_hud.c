@@ -1310,14 +1310,27 @@ void OwHudReset(void) {
 
 static void DrawLoss(const Canvas *c, int player, int row) {
   LossNotice *n = &notices[player];
-  if (!n->active || g_ow.clock - n->clock >= 240) return;
-  int y = 28 + row * 30;
-  while (y <= 194 && !Claim((OwHudRect){16, y, 224, 27})) y += 3;
-  if (y > 194) return;
+  if (!n->active) return;
+  // Ticket 222: where the newest death bag lies, from where its owner stands now.
+  char where[44] = "";
+  const OwSatchel *bag = NULL;
+  for (int i = 0; i < g_ow.satchels.used; i++)
+    if (g_ow.satchels.bag[i].death && g_ow.satchels.bag[i].owner == player) bag = &g_ow.satchels.bag[i];
+  int px, py;
+  if (bag && g_ow.satchels.difficulty != kDeathEasy && OwZoneMapPosition(player, &px, &py)) {
+    int dx = bag->x - px, dy = bag->y - py;
+    int len = snprintf(where, sizeof(where), "YOUR BAG IS %d %s", abs(dx), dx < 0 ? "WEST" : "EAST");
+    if (abs(dy) > 10) snprintf(where + len, sizeof(where) - len, ", %d %s", abs(dy), dy < 0 ? "UP" : "DOWN");
+  }
+  if (g_ow.clock - n->clock >= (where[0] ? 600 : 240)) return;
+  int h = where[0] ? 36 : 27, y = 28 + row * (h + 3);
+  while (y <= 221 - h && !Claim((OwHudRect){16, y, 224, h})) y += 3;
+  if (y > 221 - h) return;
   char line[40];
   snprintf(line, sizeof(line), "P%d LOST %u COINS", player + 1, n->coins);
-  Plate(c, 16, y, 224, 27, false);
+  Plate(c, 16, y, 224, h, false);
   Text(c, 20, y + 2, line, 0xffffce66);
+  if (where[0]) Text(c, 20, y + 27, where, 0xffffffff);
   int start = (g_ow.clock - n->clock) / 80 * 13;
   if (start >= n->stacks) start = 0;
   for (int i = start; i < n->stacks && i < start + 13; i++)
@@ -1471,12 +1484,9 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
     MapMarkAt(&v, site->stump, site->ground, (house ? OwStoryBossBeaten(OwFortDefAt(i)->number) : g_ow.story.beaten & bit) ? Won : Fort);
   }
   if (g_ow.beds.valid[p]) MapMarkAt(&v, g_ow.beds.x[p], g_ow.beds.y[p] - 1, Bed);
-  for (int i = 0; i < g_ow.satchels.used; i++) {
-    const OwSatchel *b = &g_ow.satchels.bag[i];
-    if (b->death && b->owner == p) MapMarkAt(&v, b->x, b->y, Bag);
-  }
   int px, py;
-  if (OwZoneMapPosition(p, &px, &py)) {
+  bool here = OwZoneMapPosition(p, &px, &py);
+  if (here) {
     for (int i = 0; i < 4; i++) {
       int x, y;
       if (i == p || !OwZoneMapPosition(i, &x, &y)) continue;
@@ -1484,9 +1494,16 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
         y = py - 8 / v.scale;
       MapMarkAt(&v, x, y, Friend);
     }
-    MapMarkAt(&v, px, py, You);
   }
   if (e->pin_y[p]) MapMarkAt(&v, e->pin_x[p], e->pin_y[p] - 1, Pin);
+  // Ticket 222: a player's own death bags lie over every mark but their own.
+  for (int i = 0; i < g_ow.satchels.used; i++) {
+    const OwSatchel *b = &g_ow.satchels.bag[i];
+    int64_t dx = ((int64_t)b->x - v.x) * v.scale, dy = ((int64_t)b->y - v.y) * v.scale;
+    if (b->death && b->owner == p && llabs(dx) <= v.width / 2 - 8 && llabs(dy) <= v.height / 2 - 8)
+      SatchelIcon(v.c, v.centre + dx - 8, v.mid + dy - 8, true);
+  }
+  if (here) MapMarkAt(&v, px, py, You);
   for (int d = -1; d <= 1; d += 2) {
     Fill(c, v.centre + 5 * d, v.mid - 2, 1, 5, kMapInk[Pin]);
     Fill(c, v.centre - 2, v.mid + 5 * d, 5, 1, kMapInk[Pin]);
