@@ -896,7 +896,7 @@ void OwRespawn(void) {
   g_ow.acts[p].bed_question = 0;
   g_ow.sleeping[player] = 0;  // Ticket 126: death ends the sleep.
   OwActs *a = &g_ow.acts[p];
-  a->drop_frames = 0;
+  a->drop_frames = a->fall_from = 0;  // A death ends the fall.
   int x = g_ow.window_x0 + OwTileOf((int16)player_xpos + 8);
   int y = g_ow.window_y0 + OwTileOf((int16)player_ypos + 24);
   if (a->fort && a->room)
