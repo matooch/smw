@@ -355,6 +355,20 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 				if (t >= 0) out[r][c] = (uint8_t)t;
 			}
 		}
+	if (OwWorldRules() >= 1 && cy >= 5 && cy <= 12)  // Ticket 243: the chambers, rows 190 to 400.
+		for (int c = 0; c < kOwChunk; c++) {
+			int x0 = cx * kOwChunk + c;
+			// A column can hold the tunnel or the wall of the room in the region beside it.
+			for (int k = -1; k <= 1; k++) {
+				OwChamber room;
+				int region = x0 / kOwChamberRegion - (x0 % kOwChamberRegion < 0) + k;
+				if (!OwChamberIn(seed, region, &room) || x0 < room.left - 25 || x0 >= room.left + room.width + 25) continue;
+				for (int r = 0; r < kOwChunk; r++) {
+					int t = OwChamberTile(&room, seed, x0, cy * kOwChunk + r);
+					if (t >= 0) out[r][c] = (uint8_t)t;
+				}
+			}
+		}
 	OwFortChunk(seed, cx, cy, true, out);  // Over caves, outposts and trees (ticket 082).
 }
 

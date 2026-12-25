@@ -1,4 +1,5 @@
 #include "test.h"
+#include "ow_biome.h"
 #include "ow_chasm.h"
 #include "ow_fort.h"
 #include "ow_gen2.h"
@@ -72,17 +73,70 @@ static void Ground(void) {
 			OwWorldSetRules(0);
 			OwWorldChunk(1234, cx, cy, old);
 			for (int i = 0; i < kOwChunk * kOwChunk; i++) hash = (hash ^ ((uint8_t *)old)[i]) * 1099511628211ull;
-			if (cy > 7) continue;
+			if (cy > 7) continue;  // Below, the chambers have their own rows.
 			OwWorldSetRules(1);
 			OwWorldChunk(1234, cx, cy, now);
 			for (int r = 0; r < kOwChunk; r++)
 				for (int c = 0; c < kOwChunk; c++)
 					if (old[r][c] != now[r][c])
-						changed++, outside += !OwChasmAt(1234, cx * kOwChunk + c, NULL);
+						changed++, outside += !OwChasmAt(1234, cx * kOwChunk + c, NULL) && cy * kOwChunk + r < 180;
 		}
 	OwWorldSetRules(0);
 	CHECK(hash == 0x7db706a0d3a5beeull);  // Taken before the chasms went into the ground.
 	CHECK(changed > 1000 && !outside);
+}
+
+// Ticket 243: chambers keep their distances and can be crossed from step to step.
+static void Chambers(void) {
+	int total = 0, columns = 0, tunnels = 0, rewards[3] = {0};
+	for (int s = 0; s < 50; s++) {
+		uint64_t seed = Seed(s);
+		for (int region = -20; region < 20; region++) {
+			OwChamber c;
+			columns += kOwChamberRegion;
+			if (!OwChamberIn(seed, region, &c)) continue;
+			total++, rewards[c.reward]++, tunnels += c.tunnel > 0;
+			CHECK(c.width >= 26 && c.width <= 40 && c.height >= 10 && c.height <= 14);
+			CHECK(c.top >= 190 && c.top + c.height <= 400);
+			CHECK(c.left >= region * kOwChamberRegion && c.left + c.width <= (region + 1) * kOwChamberRegion);
+			for (int f = 0; f < OwFortCount(); f++) {
+				const OwFortSite *at = OwFortSiteAt(seed, f);
+				CHECK(at->x + OwFortDefAt(f)->w + 12 <= c.left || at->x - 12 >= c.left + c.width ||
+				      at->y + OwFortDefAt(f)->h + 12 <= c.top || at->y - 12 >= c.top + c.height);
+			}
+			int depth;
+			CHECK(OwDeepBiomeAt(seed, c.left - 12, c.top - 12, &depth) == kBiomeIdCount);
+			// The same walk as over a chasm, in the chamber's own tiles.
+			static uint8_t at[kW][kH], seen[kW][kH];
+			static int queue[kW * kH];
+			int head = 0, tail = 0, y0 = c.top - 1, w = c.width;
+			memset(seen, 0, sizeof(seen));
+			for (int i = 0; i < w; i++)
+				for (int j = 0; j < kH; j++) {
+					int y = y0 + j, x = c.left + i, t[4];
+					for (int k = 0; k < 4; k++) {
+						t[k] = OwChamberTile(&c, seed, x, y - k);
+						if (t[k] < 0) t[k] = kMatStone;
+					}
+					at[i][j] = y <= c.step && Holds(t[0]) && Room(t[1]) && Room(t[2]) && Room(t[3]);
+				}
+			seen[0][c.step - y0] = 1, queue[tail++] = c.step - y0;
+			CHECK(at[0][c.step - y0] && at[w - 1][c.step - y0]);
+			bool there = false;
+			while (head < tail) {
+				int i = queue[head] / kH, j = queue[head] % kH;
+				head++;
+				there |= i == w - 1;
+				for (int a = i - 6; a <= i + 6; a++)
+					for (int b = j - 4; b < kH; b++)
+						if (a >= 0 && a < w && b >= 0 && at[a][b] && !seen[a][b]) seen[a][b] = 1, queue[tail++] = a * kH + b;
+			}
+			CHECK(there);
+		}
+	}
+	CHECK(total && columns / total >= 250 && columns / total <= 600);
+	printf("%d chambers, one per %d columns, %d with a tunnel; coins %d ore %d chest %d\n", total, columns / (total ? total : 1),
+	       tunnels, rewards[0], rewards[1], rewards[2]);
 }
 
 static void Run(void) {
@@ -138,4 +192,4 @@ static void Run(void) {
 	printf("%d chasms, one per %d columns; spikes %d lava %d water %d; styles %d %d %d %d %d %d %d\n", total, columns / (total ? total : 1),
 	       floors[0], floors[1], floors[2], styles[0], styles[1], styles[2], styles[3], styles[4], styles[5], styles[6]);
 }
-TEST_MAIN((Run(), Ground()))
+TEST_MAIN((Run(), Chambers(), Ground()))
