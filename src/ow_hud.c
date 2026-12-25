@@ -46,6 +46,7 @@
 enum { kCell = 16 };
 static void Banner(const Canvas *c, int y, const char *text, uint32_t color);
 static void QuestNews(const Canvas *c, int player, bool ready);
+static const char *QuestName(const OwQuestEntry *e);
 // Only P1 publishes pointer targets, even if a different zone draws last.
 static OwPane pane_crop, mouse_crop;
 static int g_hud_width = 256;
@@ -1461,6 +1462,62 @@ static void MapTerrain(const MapView *v, int *budget) {
   }
 }
 
+// Ticket 235: quest art, 8 x 8.
+static void QuestArt(const Canvas *c, int x, int y, const uint8_t row[8], uint32_t color) {
+  for (int pass = 0; pass < 2; pass++)
+    for (int j = 0; j < 8; j++)
+      for (int i = 0; i < 8; i++)
+        if (row[j] >> i & 1)
+          Fill(c, x + i - !pass, y + j - !pass, pass ? 1 : 3, pass ? 1 : 3, pass ? color : 0xff10141c);
+}
+static const uint8_t kQuestBang[8] = {0x18, 0x3c, 0x3c, 0x18, 0x18, 0x00, 0x18, 0x18};
+static const uint8_t kQuestAsk[8] = {0x3c, 0x66, 0x60, 0x30, 0x18, 0x00, 0x18, 0x18};
+static const uint8_t kQuestFlag[8] = {0x1e, 0x7e, 0xfe, 0x1a, 0x02, 0x02, 0x02, 0x07};
+static const uint8_t kQuestTick[8] = {0x00, 0x80, 0xc0, 0x61, 0x33, 0x1e, 0x0c, 0x00};
+
+static int SlotOf(int player) {
+  for (int s = 0, n = g_ow_zones ? OwZoneSlots() : 4; s < n; s++)
+    if (OwZonePlayer(s) == player) return s;
+  return -1;
+}
+
+static bool QuestDone(const OwQuestEntry *e, int player, int slot, char *text, size_t size) {
+  OwQuest q = OwQuestOf(g_ow.seed, e);
+  int have = OwQuestHave(q, &g_ow.story, &g_ow.inv[slot], e, player);
+  if (text) OwQuestShort(q, have, text, size);
+  return have >= q.n;
+}
+
+// Flags on the villages that wait for something, and a list of what.
+static void MapQuests(const MapView *v, int p, int top) {
+  int slot = SlotOf(p), lines = 0, wide = 0;
+  if (slot < 0) return;
+  char text[kQuestSlots][48];
+  bool done[kQuestSlots];
+  for (int i = 0; i < kQuestSlots; i++) {
+    const OwQuestEntry *e = &g_ow.quests.e[p][i];
+    if (!e->used) continue;
+    OwVillage town = OwSettlementAt(&g_ow.towns, g_ow.seed, e->left + 1);
+    int64_t dx = (((int64_t)town.left + town.right) / 2 - v->x) * v->scale, dy = ((int64_t)town.floor - 3 - v->y) * v->scale;
+    if (town.count && llabs(dx) <= v->width / 2 - 8 && llabs(dy) <= v->height / 2 - 8)
+      QuestArt(v->c, v->centre + dx - 1, v->mid + dy - 8, kQuestFlag, Gold);
+    char what[32];
+    done[lines] = QuestDone(e, p, slot, what, sizeof(what));
+    snprintf(text[lines], sizeof(text[0]), "%s %s", QuestName(e), what);
+    if (Measure(text[lines]) + 18 > v->width) snprintf(text[lines], sizeof(text[0]), "%s", what);  // A quarter pane.
+    wide = IntMax(wide, Measure(text[lines]));
+    lines++;
+  }
+  if (!lines) return;
+  int x = v->centre - v->width / 2 + 2;
+  Fill(v->c, x, top + 2, wide + 16, lines * 10 + 3, 0xff10141c);
+  for (int i = 0; i < lines; i++) {
+    int y = top + 5 + i * 10;
+    if (done[i]) QuestArt(v->c, x + 3, y - 1, kQuestTick, Mint);
+    Text(v->c, x + 13, y, text[i], done[i] ? Mint : Milk);
+  }
+}
+
 static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
   const OwMap *map = &g_ow.map;
   const OwMapCursor *m = &map->cursor[p];
@@ -1516,6 +1573,7 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
     Fill(c, v.centre + 5 * d, v.mid - 2, 1, 5, kMapInk[Pin]);
     Fill(c, v.centre - 2, v.mid + 5 * d, 5, 1, kMapInk[Pin]);
   }
+  MapQuests(&v, p, top);
   if (!compact) {
     for (int i = 0; i < Marks; i++) {
       int x = b.x + 13 + i % 5 * 45, y = footer + 6 + i / 5 * 10;
@@ -1911,6 +1969,15 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
       int nx = (town->left - g_ow.window_x0) * 16 + a->x;
       int ny = (a->floor - g_ow.window_y0) * 16;
       bool near = a == speaker && !(tagged & (1u << k));
+      // Ticket 235: "!" what they asked for is there, "?" they have a wish this player has not heard.
+      const OwQuestEntry *wish = OwQuestFind(&g_ow.quests, player, town->left, a->home);
+      const uint8_t *mark = wish ? QuestDone(wish, player, i, NULL, 0) ? kQuestBang : NULL :
+                            g_ow.rules && a->id != kOwCaveTrader && !OwFolkTrust(player, a) ? kQuestAsk : NULL;
+      if (mark) {
+        int mx, my;
+        HudPosition(width, nx - (int16)mirror_current_layer1_xpos + 8, ny - 32 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), &mx, &my);
+        QuestArt(&c, near || a->emote || a->hp < a->hp_max ? mx + 9 : mx - 4, my - 11, mark, mark == kQuestBang ? Gold : 0xffb8bcc8);  // Beside whatever else is over their head.
+      }
       if (!near && !a->emote && a->hp == a->hp_max) continue;
       char tag[40];
       snprintf(tag, sizeof(tag), "%s - %s", kNpcNames[a->who % 32], kNpcRoleWords[a->role % kNpcRoles]);
