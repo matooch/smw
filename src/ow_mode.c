@@ -791,9 +791,6 @@ static void OwReturnBed(int player) {
     floor = pipe ? well->target_y : OwSurface2(g_ow.seed, x);
     *well = (OwWellMenu){0};
   }
-  if (getenv("SMW_OW_FALLDBG"))
-    printf("ow beddbg f%u player %d x %d floor %d travel %d pipe %d spot %d fort %d zones %d ypos %d\n", snes_frame_counter,
-           player, x, floor, travel, pipe, spot, fort, g_ow_zones, (int16)player_ypos), fflush(stdout);
   bool reload = x < g_ow.window_x0 || x >= g_ow.window_x0 + kOwWindowW ||
                 floor < g_ow.window_y0 + 3 || floor >= g_ow.window_y0 + kOwWindowH - 4;
   if (reload) {
@@ -808,8 +805,6 @@ static void OwReturnBed(int player) {
   int row = floor - g_ow.window_y0;
   player_xpos = player_current_xpos = (x - g_ow.window_x0) * 16 + (pipe && !spot ? 8 : 0);
   player_ypos = player_current_ypos = row * 16 - (player_riding_yoshi_flag ? 48 : 32);  // A rider's feet are lower: else they'd be stuck in the floor.
-  if (getenv("SMW_OW_FALLDBG"))
-    printf("ow bedset f%u row %d ypos %d y0 %d\n", snes_frame_counter, row, (int16)player_ypos, g_ow.window_y0), fflush(stdout);
   if (reload || g_ow_zones || !g_simultaneous_coop) {
     mirror_current_layer1_xpos = misc_layer1_pos[0].x = player_xpos > 128 ? player_xpos - 128 : 0;
     mirror_current_layer1_ypos = misc_layer1_pos[0].y = player_ypos > 112 ? player_ypos - 112 : 0;
@@ -1660,11 +1655,6 @@ static void OwFallStep(int p) {
   int row = 16 * (int)g_ow.window_y0 + (int16)player_ypos;
   int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
   int feet = ((int16)player_ypos + 24) >> 4, under = ((int16)player_ypos + 32) >> 4;  // Window rows at and under the feet.
-  if (getenv("SMW_OW_FALLDBG") && p == 0 && snes_frame_counter >= 199 && snes_frame_counter <= 620)
-    printf("ow falldbg f%u row %d col %d feet %d under %d air %d ys %d state %d swim %d climb %d yoshi %d arena %d fall_from %d y0 %d x0 %d ypos %d\n",
-           snes_frame_counter, row, col, feet, under, player_in_air_flag, (int8)player_yspeed, player_current_state,
-           player_swimming_flag, player_climbing_flag, player_riding_yoshi_flag, g_ow.arena, a->fall_from, g_ow.window_y0,
-           g_ow.window_x0, (int16)player_ypos), fflush(stdout);
   if (player_current_state || player_swimming_flag || player_climbing_flag || player_riding_yoshi_flag || g_ow.arena ||
       OwLiquid(OwTileAt(col, feet))) {  // A hurt, a swim, a climb, a Yoshi, a boss room, or the water: no fall to judge.
     a->fall_from = 0;
@@ -1716,21 +1706,10 @@ static void OwInputDamage(int p) {
   OwFallStep(p);
   if (p == 0)
     OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
-  if (getenv("SMW_OW_FALLDBG") && p == 0 && snes_frame_counter >= 199 && snes_frame_counter <= 206) {
-    int dr = 16 * (int)g_ow.window_y0 + (int16)player_ypos, dc = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);
-    printf("ow falldbg f%u row %d col %d feet %d under %d air %d ys %d state %d swim %d climb %d yoshi %d arena %d fall_from %d tile %d y0 %d x0 %d ypos %d cam %d tile16 %d tile17 %d tile18 %d\n",
-           snes_frame_counter, dr, dc, ((int16)player_ypos + 24) >> 4, ((int16)player_ypos + 32) >> 4, player_in_air_flag,
-           (int8)player_yspeed, player_current_state, player_swimming_flag, player_climbing_flag, player_riding_yoshi_flag,
-           g_ow.arena, g_ow.acts[p].fall_from, OwTileAt(dc, ((int16)player_ypos + 24) >> 4), g_ow.window_y0, g_ow.window_x0,
-             (int16)player_ypos, (int16)mirror_current_layer1_ypos,
-           OwTileAt(dc, ((int16)player_ypos + 24) >> 4), OwTileAt(dc, ((int16)player_ypos + 32) >> 4), OwTileAt(dc, ((int16)player_ypos + 40) >> 4)), fflush(stdout);
-  }
 }
 
 void OwPlayerInput(int p) {
   OwConsoleRun(p);
-  if (getenv("SMW_OW_FALLDBG") && p == 0 && snes_frame_counter >= 199 && snes_frame_counter <= 206)
-    printf("ow indbg f%u ypos %d air %d ys %d\n", snes_frame_counter, (int16)player_ypos, player_in_air_flag, (int8)player_yspeed), fflush(stdout);
   // Ticket 145: move and jump are SNES buttons, the rest comes in the player's OwPad.
   OwActs *a = &g_ow.acts[p];
   const OwPad *in = RtlOwPad(p);

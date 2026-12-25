@@ -205,13 +205,9 @@ static void Boss(int player, int kind) {
 
 static void Go(int player) {
   player_xspeed = player_yspeed = 0;
-  if (getenv("SMW_OW_FALLDBG"))
-    printf("ow godbg f%u player %d before ypos %d\n", snes_frame_counter, player, (int16)player_ypos), fflush(stdout);
   g_done = true;
   if (g_ow_zones) OwZoneReturnHome(player);
   else OwReturnHome(player);
-  if (getenv("SMW_OW_FALLDBG"))
-    printf("ow godbg f%u after ypos %d air %d\n", snes_frame_counter, (int16)player_ypos, player_in_air_flag), fflush(stdout);
 }
 
 static void GoTo(int player, int x, int floor) {
