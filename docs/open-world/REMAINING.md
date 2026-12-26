@@ -1,5 +1,7 @@
 # What is left to design and build (2026-12-22)
 
+> **Out of date (2026-12-26).** Most of this is built. The current list is in [HANDOFF.md](HANDOFF.md) §6.
+
 Checked against the design docs and the code of the installed build (`ow/int-1222`, ceed9d0), by reading, not by a
 play test.
 - **[D]** needs a design decision or document first.
