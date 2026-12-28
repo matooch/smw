@@ -3192,6 +3192,10 @@ static OwSpriteStyle OwSpriteStyleFor(uint8 id) {
         seen[sprite] = true;
       }
     }
+    // Super Koopa 0x71 comes from generator 09, so stock lists only
+    // identify its shared SP4 flight tiles through the placed variants.
+    if (!seen[0x71])
+      styles[0x71] = styles[0x72];
     indexed = true;
   }
   return styles[id];
