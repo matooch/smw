@@ -17,6 +17,14 @@
 #ifdef _MSC_VER
 #pragma comment(lib, "Ws2_32.lib")
 #endif
+// Names of ours that windows.h takes (types.h defines its own; near is a field in ow_folk.h).
+#undef FORCEINLINE
+#undef LOBYTE
+#undef HIBYTE
+#undef LOWORD
+#undef HIWORD
+#undef near
+#undef far
 #else
 #include <fcntl.h>
 #ifndef __SWITCH__
