@@ -132,7 +132,7 @@ static struct RendererFuncs g_renderer_funcs;
 static GameMenu g_menu;
 static CoopSession *g_coop;
 static bool g_coop_enabled, g_allow_stretched_original;
-static ByteArray g_offline_state;
+static ByteArray g_offline_state, g_start_state;
 
 static GamepadInfo g_gamepad[kMaxLocalPlayers];
 static int g_last_gamepad = -1;
@@ -690,7 +690,7 @@ static void DrawPpuFrameWithPerf(bool redraw) {
     GameMenuDrawLobby(&g_menu, pixel_buffer, pitch, g_snes_width, render_scale, &lobby);
   } else if (!g_start.visible && SmwLevelPauseState()) {
     GameMenuDrawPauseHint(&g_menu, pixel_buffer, pitch, g_snes_width, render_scale, SmwLevelPauseState() == 2);
-  } else if (!g_start.visible && g_found_name && !g_coop && SmwAtTitleScreens()) {
+  } else if (!g_start.enabled && g_found_name && !g_coop && SmwAtTitleScreens()) {
     GameMenuDrawJoinHint(&g_menu, pixel_buffer, pitch, g_snes_width, render_scale, g_found_name);
   }
   const char *news = g_coop && !g_menu.open && g_ow.booted ? CoopNotice(g_coop) : NULL;
@@ -949,7 +949,7 @@ static void BeginWorld(StartAction action) {
   }
   // Use the same layout as the boot checkpoint, before enabling the world or its zones.
   g_simultaneous_coop = true;
-  bool restored = RtlLoadCoopCheckpoint(g_offline_state.data, g_offline_state.size);
+  bool restored = RtlLoadCoopCheckpoint(g_start_state.data, g_start_state.size);
   g_simultaneous_coop = false;
   if (!restored) {
     StartShow("CANNOT RESET SESSION");
@@ -3230,14 +3230,21 @@ error_reading:;
     OpenOneGamepad(i);
   if (g_ow.active && !g_coop) OwInputStart(g_simultaneous_coop ? IntMin(g_simultaneous_players, kMaxLocalPlayers) : 1);
 
-  if (!g_start.enabled && !g_coop && g_config.autosave)
+  // Capture before autosave loads. Hosting or joining from the title reuses g_offline_state.
+  bool biome_title = false;
+#ifndef BIOME
+  biome_title = game_id == kGameID_SMW && !g_lunar_magic && RtlUsesOnlyNativeFrames() &&
+                !g_ow.active && !g_start.enabled && !g_simultaneous_coop && !g_coop;
+#endif
+  if (g_start.enabled || biome_title) {
+    g_simultaneous_coop = true;  // Include pristine player contexts for BeginWorld.
+    RtlSaveCoopCheckpoint(&g_start_state);
+    g_simultaneous_coop = false;
+  }
+  if (!g_start.enabled && !g_ow.active && !g_coop && g_config.autosave)
     HandleCommand(kKeys_Load + 0, true);
 
   if (g_start.enabled) {
-    // Retain the pristine player contexts too. RtlReset alone only resets the emulated machine.
-    g_simultaneous_coop = true;
-    RtlSaveCoopCheckpoint(&g_offline_state);
-    g_simultaneous_coop = false;
     g_menu.from_start = g_menu.at_start = true;
     StartShow(NULL);
   }
@@ -3262,6 +3269,11 @@ error_reading:;
   FrameDumpInit();  // SMW_SHOT / SMW_SHOT_EVERY, read once (ticket 013).
 
   while (running) {
+    if (g_biome_requested) {
+      g_biome_requested = false;
+      g_start.enabled = g_menu.from_start = true;
+      ReturnToStart(NULL);
+    }
     bool menu_dirty = false;
     SDL_Event event;
     // Render only, and only while the open world is active: outside it the setting stays 100 (off).
@@ -3459,6 +3471,7 @@ error_reading:;
 
     if (!running)
       break;
+    g_biome_available = biome_title && !g_coop && !g_start.enabled;
     if (g_start.visible) {
       if (!audiopaused) SDL_PauseAudioDevice(g_audio_device, 1);
       audiopaused = true;
@@ -3692,11 +3705,12 @@ error_reading:;
     }
   }
 
-  if (!g_start.enabled && !g_coop && g_config.autosave)
+  if (!g_start.enabled && !g_ow.active && !g_coop && g_config.autosave)
     HandleCommand(kKeys_Save + 0, true);
   OwSaveWrite();
   CoopClose(g_coop);
   ByteArray_Destroy(&g_offline_state);
+  ByteArray_Destroy(&g_start_state);
 
   // clean sdl
   SDL_PauseAudioDevice(g_audio_device, 1);
@@ -3784,7 +3798,7 @@ static void HandleCommand(uint32 j, bool pressed) {
     return;
   }
   // The title's join bar: X joins the game found on the network, with no player select first.
-  if (pressed && !g_menu.open && x_button && g_found_name && !g_coop && SmwAtTitleScreens()) {
+  if (!g_start.enabled && pressed && !g_menu.open && x_button && g_found_name && !g_coop && SmwAtTitleScreens()) {
     ApplyGameMenuAction(kMenuJoin);
     return;
   }

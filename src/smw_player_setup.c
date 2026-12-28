@@ -238,9 +238,9 @@ static void SetupGlyph(int x, int y, int tile, bool flip, uint16 fill) {
     }
 }
 
-// The stock menu cursor: tile 0x2e in palette 7, as the file and player selects draw it.
-static void SetupCursor(int x, int y) {
-  const uint16 *rows = g_ppu->vram + ((PPU_bgTileAdr(g_ppu, 2) + 0x2e * 8) & 0x7fff);
+// The file and player selects use different cursor tiles in palette 7.
+static void SetupCursor(int x, int y, int tile) {
+  const uint16 *rows = g_ppu->vram + ((PPU_bgTileAdr(g_ppu, 2) + tile * 8) & 0x7fff);
   for (int py = 0; py < 8; ++py)
     for (int px = 0; px < 8; ++px) {
       int ink = (rows[py] >> (7 - px) & 1) | (rows[py] >> (15 - px) & 1) << 1;
@@ -338,6 +338,25 @@ static bool SetupCursorVisible(void) {
 }
 
 void SmwPlayerSetupDraw(void) {
+  if (misc_game_mode == 8 && g_biome_available && SetupLine(0)) {
+    if (!g_ppu->vram[0x52aa])  // Wait for ERASE DATA to be uploaded.
+      return;
+    // Layer 3 has no parentheses. Outline each curved stroke like the font.
+    static const int curve[] = {23, 24, 25, 25, 24, 23};
+    int y = 119 + 4 * 16 - kBiomeMenuShift;
+    SmwDrawMenuText(80, y, "BIOME  ALPHA", kWhite);
+    for (int side = -1; side <= 1; side += 2) {
+      for (int outline = 1; outline >= 0; --outline) {
+        for (int i = 0; i < 6; ++i) {
+          int x = 155 + side * curve[i];
+          SetupRect(x - outline, y + 1 + i - outline, 2 + 2 * outline, 1 + 2 * outline, outline ? 0 : kWhite);
+        }
+      }
+    }
+    if (misc_blinking_cursor_pos == 4 && SetupCursorVisible())
+      SetupCursor(64, y, 0x12e);
+    return;
+  }
   if (misc_game_mode != 0x0a || g_player_setup_online_session || !SetupLine(0))
     return;
   SetupPanel();
@@ -357,7 +376,7 @@ void SmwPlayerSetupDraw(void) {
       if (i == g_setup.count_pos) {
         SetupRect(kPanelX + 6, y - 2, 120, 11, kRowFill);
         if (SetupCursorVisible())
-          SetupCursor(kPanelX + 10, y);
+          SetupCursor(kPanelX + 10, y, 0x2e);
       }
       SmwDrawMenuText(kPanelX + 26, y, kRows[i], kWhite);
     }
@@ -412,7 +431,7 @@ void SmwPlayerSetupDraw(void) {
   int x = kPanelX + (kPanelW - (int)strlen(label) * 8) / 2;
   SmwDrawMenuText(x, y, label, reason ? kDim : kWhite);
   if (g_setup.row == kRowContinue && SetupCursorVisible() && !reason)
-    SetupCursor(x - 12, y);
+    SetupCursor(x - 12, y, 0x2e);
 }
 
 // ---- Alternating play for three or four players ----

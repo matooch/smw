@@ -62,6 +62,8 @@ In online simultaneous play (`--simultaneous` with `--coop-host` from the termin
 
 ### Local open-world co-op
 
+In ordinary offline SMW, choose **BIOME (ALPHA)** below **ERASE DATA** on the file menu to open the same screen as `./smw --open-world`.
+
 Run `./smw --open-world`. Choose **New World**, **Continue**, or a save under **Worlds**. On **Players**, use left/right or the controller's right face button to choose 1–4, check the device assignments, then select **Create and Play** or **Play**. With one fewer controller than players, P1 uses the mouse and keyboard. Plug in any missing controllers before starting. During play, reconnect a controller to resume its waiting seat. To launch directly, use `./smw --open-world 1234 --simultaneous-coop 3` with your seed and player count.
 
 Everyone shares the view while together. When players separate, two players get top and bottom halves. With three, P1 gets the top half and P2 and P3 share the bottom row. Four players get quarters in reading order. Each pane has its own HUD and menus. The mouse works only in P1's pane. New players start beside P1 and returning players resume at their saved positions.

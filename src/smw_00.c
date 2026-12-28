@@ -133,7 +133,7 @@ static const uint8 kSaveFileLocations_Hi[3] = { 0x0, 0x0, 0x1,  };
 static const uint8 kSaveFileLocations_Lo[3] = { 0x0, 0x8f, 0x1e,  };
 static const uint16 kHandleMenuCursor_DATA_009E6A[5] = { 0x2, 0x4, 0x2, 0x2, 0x4,  };
 static const uint16 kHandleMenuCursor_DATA_009E74[5] = { 0x51cb, 0x51e8, 0x5208, 0x51c4, 0x51e5,  };
-static const uint8 kHandleMenuCursor_DATA_009E7E[4] = { 0x1, 0x2, 0x4, 0x8,  };
+static const uint8 kHandleMenuCursor_DATA_009E7E[5] = { 0x1, 0x2, 0x4, 0x8, 0 };
 static const uint16 kInitializeSaveData_InitialLevelFlags[8] = { 0x328, 0x14d, 0x152, 0x153, 0x85b, 0x25c, 0x457, 0x130,  };
 const uint8 kGameModeXX_FadeInOrOut_DATA_009F2F[2] = { 0x1, 0xff,  };
 const uint8 kGameModeXX_FadeInOrOut_DATA_009F31[2] = { 0xf0, 0x10,  };
@@ -1843,6 +1843,8 @@ uint8 GameMode07_TitleScreenDemo_009CBE() {  // 009cbe
   return !v0;
 }
 
+bool g_biome_available, g_biome_requested;
+
 void GameMode08_FileSelect() {  // 009cd1
   uint8 v0;
 
@@ -1851,6 +1853,10 @@ void GameMode08_FileSelect() {  // 009cd1
   if ((v0 = HandleMenuCursor_Main_ReturnsTwice(2)) == 0xff)
     return;
 
+  if (v0 == 4) {
+    g_biome_requested = g_biome_available;
+    return;
+  }
   ++*(uint16 *)&misc_game_mode;
   if (v0 == 3) {
     misc_which_file_to_erase = 0;
@@ -2031,6 +2037,9 @@ void HandleMenuCursor_009E82(uint8 j) {  // 009e82
   int v3 = j >> 1;
   *(uint16 *)&player_collision_var8a = kHandleMenuCursor_DATA_009E6A[v3];
   uint16 r2w = *(uint16 *)&player_collision_var8a;
+  // Keep the four stock cursor stripes. Player setup draws the extra row and its cursor.
+  if (j == 2 && g_biome_available)
+    ++player_collision_var8a;
   uint16 v4 = kHandleMenuCursor_DATA_009E74[v3];
   do {
     WORD(stripe_image_upload_data[v2]) = swap16(v4);

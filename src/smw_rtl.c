@@ -2319,6 +2319,7 @@ void SmwDrawPpuFrameRows(int extra_rows) {
   int coop_count = !g_ppu_skip_draw && SmwLocalCoopRoom() ? SmwPrepareCoopSprites(coop_sprites) : 0;
   SmwPrepareArmor(coop_sprites, coop_count);
   bool draw_actors = coop_count || g_armor_count || (!g_ppu_skip_draw && g_ow.active && (g_ow.town.count || OwBossDrawn() || g_ow.yoshis.last_id));
+  bool biome_files = g_biome_available && misc_game_mode == 8;
   for (int i = 0; i <= 224; i++) {
     if (wide_tide) {
       // The HUD uses Layer 3 with scroll zero. The level IRQ switches to the tide,
@@ -2334,7 +2335,11 @@ void SmwDrawPpuFrameRows(int extra_rows) {
       g_ppu->wideLeft[2] = IntMin(extra, IntMax(scroll, 0));
       g_ppu->wideRight[2] = IntMin(extra, IntMax(-scroll, 0));
     }
+    // Center five file rows between the logo and copyright without changing the saved tilemap.
+    bool files = biome_files && i >= 108 && i < 180;
+    if (files) g_ppu->vScroll[2] += kBiomeMenuShift;
     ppu_runLine(g_ppu, i);
+    if (files) g_ppu->vScroll[2] -= kBiomeMenuShift;
     if (i && draw_actors && g_ppu->renderBuffer)
       SmwDrawCoopActorsLine(g_ppu, i - 1, g_ppu->renderBuffer + (i - 1) * g_ppu->renderPitch,
                             coop_sprites, coop_count);
