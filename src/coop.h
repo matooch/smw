@@ -21,12 +21,14 @@ void CoopClose(CoopSession *session);
 void CoopPoll(CoopSession *session);
 CoopFrameMode CoopNextFrame(CoopSession *session, RtlCoopInput *input, bool local_due);
 void CoopFinishFrame(CoopSession *session, CoopFrameMode mode, const RtlCoopInput *input, bool changed);
+bool CoopFailed(const CoopSession *s);
 bool CoopIsReconnecting(const CoopSession *session);
 // The local game menu is open. On the playing machine this pauses the game for both machines.
 void CoopSetMenuOpen(CoopSession *session, bool open);
 bool CoopPaused(const CoopSession *session);  // Paused by this machine's menu, or by the playing peer.
 unsigned CoopProtocolVersion(void);
 void CoopSavedPosition(const CoopSession *session, unsigned *frame, unsigned *turn);
+uint32 CoopGameplayHash(void);  // g_ram + SRAM + open-world state, as the simultaneous-play hash packets use.
 bool CoopRequestCheckpoint(CoopSession *session);
 const char *CoopStatus(const CoopSession *session);
 // Before the game starts (and while everybody reconnects): who is in the host's lobby.
@@ -34,9 +36,17 @@ typedef struct CoopLobbyInfo {
   int players, local_player;  // local_player is -1 until the host places this machine.
   unsigned joined;            // A bit per player.
   bool host, starting;
-  const char *names[4];
+  bool open;  // Ticket 248: an open world that is under way; there is nobody to wait for.
+  const char *names[kOwPlayers];
+  const char *address, *port;  // Where friends reach this host, else empty.
 } CoopLobbyInfo;
+// Who came or went, for a few seconds; NULL when there is nothing to say.
+const char *CoopNotice(const CoopSession *session);
+// What a host tells friends to type: its address on the local network, or on Tailscale. Empty: not hosting, or none.
+const char *CoopHostAddress(const CoopSession *session, bool tailscale);
+const char *CoopHostPort(const CoopSession *session);
 bool CoopLobby(const CoopSession *session, CoopLobbyInfo *info);
+int CoopLocalPlayer(const CoopSession *session);  // This machine's player 0-7, or -1 until the host places it.
 // Finding games: on the local network (Bonjour, Apple systems only), where a host bound to every address advertises
 // itself, and on a Tailscale network (the machines `tailscale status` lists, and those in CoopRememberPeer's list).
 // CoopFindHost, called every frame, returns the first game found (pointers stay valid until the next call).

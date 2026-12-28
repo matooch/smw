@@ -1,3 +1,6 @@
+#include "ow_family.h"
+#include "ow_mode.h"
+#include "ow_level.h"
 #include "consts.h"
 #include "funcs.h"
 #include "smw_rtl.h"
@@ -198,6 +201,29 @@ uint8 LmFunc18_GetFF200(uint8 a, uint8 k) {
 }
 
 uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a) {
+  // Ticket 046: in the open world the ground pieces look like SMW's ground but collide as the solid cement block,
+  // as in the stock level's tileset where 100 is only a ledge and 03F is not solid (S6 note).
+  if (OwWorldOn()) {
+    uint16 t = blocks_currently_processed_map16_tile_lo | a << 8;
+    int fam;
+    uint16 piece;
+    uint8 tile = OwMap16ToTile(t);
+    if (OwLiquid(tile))  // Ticket 144: the game's own water, and lava that is swum in (ow_mode.c does the harm).
+      return 0;
+    if (OwOneWay(tile)) {  // Solid from above only.
+      blocks_currently_processed_map16_tile_lo = 0;
+      return 1;
+    }
+    if (tile != kOwAir && tile != kOwCoin && OwPassable(tile)) {  // Walk-through village interiors and mushroom trees.
+      blocks_currently_processed_map16_tile_lo = tile == kMatRope ? 6 : 0x25;  // Rope climbs as the stock vine.
+      return 0;
+    }
+    if (OwFamilyIsGround(t) || OwFamilyPiece(t, &fam, &piece) ||
+        (t != 0x25 && tile != kOwAir && tile != kOwCoin && tile != kOwCoinBlock)) {  // Stock, family and registry ground.
+      blocks_currently_processed_map16_tile_lo = 0x30;
+      a = 1;
+    }
+  }
   if (g_lunar_magic)
     a = LmFunc20_ModifyMap16IDForSpecialBlocks(a);
   return ModifyMap16IDForSpecialBlocks(a);
@@ -787,6 +813,8 @@ const uint16 *GetMap16RomAddr(uint8 bank, uint16 addr) {
 
 const uint16 *Lm_GetMap16RomAddr(uint16 addr) {
   assert(addr < 0x8000);
+  if (addr >= 0x200 && addr < 0x200 + 0x100 * (kOwFamilyCount - 1) && OwWorldOn())
+    return OwBiomeMap16Words(addr);  // Ticket 057 prototype: a second ground family (ow_level.c).
 
   if (addr < 0x200)
     return GetMap16RomAddr(misc_level_tileset_setting < 16 ? 13 : 5, pointer_map16_tiles[addr]);

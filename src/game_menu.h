@@ -8,14 +8,17 @@ enum { kGameMenuButtons = 12, kGameMenuMaxWidth = 524 };
 
 typedef enum GameMenuAction {
   kMenuNone, kMenuWindowChanged, kMenuHudChanged, kMenuFullscreen, kMenuSave, kMenuLoad,
-  kMenuHost, kMenuJoin, kMenuDisconnect, kMenuCheckpoint,
+  kMenuHost, kMenuJoin, kMenuDisconnect, kMenuCheckpoint, kMenuReturn, kMenuDifficulty,
 } GameMenuAction;
 
 typedef struct GameMenu {
+  bool from_start, at_start;
   bool open, checkpoint_waiting, hud_edges;
   unsigned checkpoint_after;
   int tab, row, edit;
+  int difficulty;  // What the last kMenuDifficulty asks for.
   int framing, scale, scanlines, speed, slot;
+  int ow_zoom;  // Open-world zoom percent: 100, 75, 66 or 50 (render only; SMW_OW_ZOOM overrides).
   SDL_Keycode bindings[kGameMenuButtons];
   uint8 pad_bindings[kGameMenuButtons];  // A pad button + 1 for each control, or 0 for smw.ini's.
   char address[128], port[6], campaign[256];
@@ -25,13 +28,17 @@ typedef struct GameMenu {
 typedef struct GameMenuInfo {
   bool online, can_connect;
   unsigned protocol, saved_frame, saved_turn;
+  int difficulty;  // Of the open world being played here, or -1: no such row.
   const char *online_status;
+  const char *host_address, *host_tailscale, *host_port;  // Of the game hosted here, else empty.
   const char *found_host;  // A co-op game found on the local network, or NULL.
 } GameMenuInfo;
 
 void GameMenuInit(GameMenu *menu, int default_scale);
 void GameMenuClose(GameMenu *menu);
 void GameMenuOpenOnline(GameMenu *menu);
+// The desktop key (G): cycle the open-world zoom setting and save it.
+void GameMenuCycleZoom(GameMenu *menu);
 int GameMenuWidth(const GameMenu *menu);
 int GameMenuKeyCommand(const GameMenu *menu, SDL_Keycode key, SDL_Keymod mod);
 int GameMenuPadCommand(const GameMenu *menu, int player, int button, int cmd);
@@ -40,7 +47,8 @@ bool GameMenuEvent(GameMenu *menu, const GameMenuInfo *info, const SDL_Event *ev
 void GameMenuDraw(const GameMenu *menu, const GameMenuInfo *info, uint8 *pixels,
                   int pitch, int width, int pixel_scale);
 // The bar shown at the bottom while a level is paused: what Start, Select and X do.
-void GameMenuDrawPauseHint(uint8 *pixels, int pitch, int width, int pixel_scale, bool can_leave);
+void GameMenuDrawPauseHint(const GameMenu *menu, uint8 *pixels, int pitch, int width, int pixel_scale, bool can_leave);
 // The bar shown on the title and file screens while a co-op game is found on the network.
-void GameMenuDrawLobby(uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby);
-void GameMenuDrawJoinHint(uint8 *pixels, int pitch, int width, int pixel_scale, const char *host);
+void GameMenuDrawLobby(const GameMenu *menu, uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby);
+void GameMenuDrawNotice(uint8 *pixels, int pitch, int width, int pixel_scale, const char *text);
+void GameMenuDrawJoinHint(const GameMenu *menu, uint8 *pixels, int pitch, int width, int pixel_scale, const char *host);

@@ -1,5 +1,16 @@
 #include "consts.h"
 #include "funcs.h"
+#include "snes/ppu.h"
+#include "ow_cam.h"
+#include "ow_clock.h"
+#include "ow_mode.h"
+#include "ow_arena.h"
+#include "ow_zones.h"
+#include "ow_edit.h"
+#include "ow_level.h"
+#include "ow_zones.h"
+#include "ow_family_gfx.h"
+#include "ow_fort_game.h"
 #include "smw_rtl.h"
 #include "variables.h"
 #include "assets/smw_assets.h"
@@ -122,7 +133,7 @@ static const uint8 kSaveFileLocations_Hi[3] = { 0x0, 0x0, 0x1,  };
 static const uint8 kSaveFileLocations_Lo[3] = { 0x0, 0x8f, 0x1e,  };
 static const uint16 kHandleMenuCursor_DATA_009E6A[5] = { 0x2, 0x4, 0x2, 0x2, 0x4,  };
 static const uint16 kHandleMenuCursor_DATA_009E74[5] = { 0x51cb, 0x51e8, 0x5208, 0x51c4, 0x51e5,  };
-static const uint8 kHandleMenuCursor_DATA_009E7E[4] = { 0x1, 0x2, 0x4, 0x8,  };
+static const uint8 kHandleMenuCursor_DATA_009E7E[5] = { 0x1, 0x2, 0x4, 0x8, 0 };
 static const uint16 kInitializeSaveData_InitialLevelFlags[8] = { 0x328, 0x14d, 0x152, 0x153, 0x85b, 0x25c, 0x457, 0x130,  };
 const uint8 kGameModeXX_FadeInOrOut_DATA_009F2F[2] = { 0x1, 0xff,  };
 const uint8 kGameModeXX_FadeInOrOut_DATA_009F31[2] = { 0xf0, 0x10,  };
@@ -378,7 +389,7 @@ void HandleSPCUploads_UploadCreditsMusicBank() {  // 008159
 void SmwVectorNMI() {
   int trigger_line = -1;
   uint8 v0 = io_music_ch1;
-  if (io_music_ch1  || g_ram[kSmwRam_APUI02] == io_copy_of_music_ch1) {
+  if (io_music_ch1 || g_ow.active || g_ram[kSmwRam_APUI02] == io_copy_of_music_ch1) {  // The open world picks its own (ow_music.c).
     RtlApuWrite(APUI02, v0);
     io_copy_of_music_ch1 = v0;
     io_music_ch1 = 0;
@@ -590,10 +601,12 @@ void PollJoypadInputs() {  // 008650
     v0 = player_current_character;
   if (SmwAlternatingReadController())
     return;
-  io_controller_hold1 = *(&io_controller_hold1_copyp1 + v0) | *(&io_controller_hold2_copyp1 + v0) & 0xC0;
+  io_controller_hold1 = *(&io_controller_hold1_copyp1 + v0) | *(&io_controller_hold2_copyp1 + v0) & OwMergeMask(0xC0);
   io_controller_hold2 = *(&io_controller_hold2_copyp1 + v0);
-  io_controller_press1 = *(&io_controller_press1_copyp1 + v0) | *(&io_controller_press2_copyp1 + v0) & 0x40;
+  io_controller_press1 = *(&io_controller_press1_copyp1 + v0) | *(&io_controller_press2_copyp1 + v0) & OwMergeMask(0x40);
   io_controller_press2 = *(&io_controller_press2_copyp1 + v0);
+  if (g_ow.active)
+    OwPlayerInput(0);
 }
 
 void GameMode14_InLevel_0086C7() {  // 0086c7
@@ -704,14 +717,23 @@ static const uint8 kStatusBarTilemap_TopRow[8] = { 0x3A,0x38,0x3B,0x38,0x3B,0x38
 static const uint8 kStatusBarTilemap_SomeRow[8] = { 0x3A,0xB8,0x3B,0xB8,0x3B,0xB8,0x3A,0xF8 };
 
 void InitializeStatusBarTilemap() {  // 008cff
-  SmwCopyToVram(0x502e, kStatusBarTilemap_TopRow, 8);
-  SmwCopyToVram(0x5042, kStatusBarTilemap_SecondRow, 0x38);
-  SmwCopyToVram(0x5063, kStatusBarTilemap_SecondRow + 0x38, 0x36);
-  SmwCopyToVram(0x508e, kStatusBarTilemap_SomeRow, 8);
+  uint8 second[0x6e];
+  memcpy(second, kStatusBarTilemap_SecondRow, sizeof(second));
+  if (g_ow.active) {  // Open world: no reserve item box (the same on every machine). Side tiles 0x4a become blank.
+    for (int i = 0; i < 0x6e; i += 2)
+      if (second[i] == 0x4a)
+        second[i] = 0xfc;
+  }
+  if (!g_ow.active) {
+    SmwCopyToVram(0x502e, kStatusBarTilemap_TopRow, 8);
+    SmwCopyToVram(0x508e, kStatusBarTilemap_SomeRow, 8);
+  }
+  SmwCopyToVram(0x5042, second, 0x38);
+  SmwCopyToVram(0x5063, second + 0x38, 0x36);
   int8 v4 = 54;
   uint8 v5 = 108;
   do {
-    misc_status_bar_tilemap[(uint8)v4] = kStatusBarTilemap_SecondRow[v5];
+    misc_status_bar_tilemap[(uint8)v4] = second[v5];
     v5 -= 2;
     --v4;
   } while (v4 >= 0);
@@ -724,7 +746,7 @@ void UploadStatusBarTilemap() {  // 008dac
 }
 
 void UpdateStatusBarCounters() {  // 008e1a
-  if (!(flag_sprites_locked | timer_end_level) && misc_nmito_use_flag != 0xC1 && (--misc_status_bar_tilemap[55] & 0x80) != 0) {
+  if (!g_ow.active && !(flag_sprites_locked | timer_end_level) && misc_nmito_use_flag != 0xC1 && (--misc_status_bar_tilemap[55] & 0x80) != 0) {
     misc_status_bar_tilemap[55] = 40;
     if (counter_timer_ones | (uint8)(counter_timer_tens | counter_timer_hundreds)) {
       for (uint8 i = 2; (i & 0x80) == 0; --i) {
@@ -873,6 +895,8 @@ void UpdateStatusBarCounters_009051(uint8 k, uint8 j, uint16 r2w) {  // 009051
 }
 
 void UpdateStatusBarCounters_DrawItemBoxItem() {  // 009079
+  if (g_ow.active)
+    return;  // Open world: the reserve item sprite is not shown (the item itself is unchanged).
   uint8 v0 = -32;
   if ((misc_nmito_use_flag & 0x40) != 0) {
     v0 = 0;
@@ -952,6 +976,7 @@ uint16 DrawLoadingLetters_Draw(uint8 k, uint8 j, uint16 r0w) {  // 0091e9
 void UpdateEntirePalette() {  // 00922f
   palettes_palette_mirror[0] = 0;
   RtlUpdatePalette(palettes_palette_mirror, 0, 0x100);
+  OwFamilyGfxApplyCgram();  // Ticket 060: the family rows are CGRAM-only.
 }
 
 void SetupHDMAWindowingEffects() {  // 009250
@@ -1018,6 +1043,12 @@ void SetEnemyRollcallParallaxHDMA() {  // 0092ed
 }
 
 void InitAndMainLoop_ProcessGameMode() {  // 009322
+  // Open-world mode (ticket 004): --open-world SEED boots straight into one level.
+  // The first frame runs the boot sequence (src/ow_mode.c); the stock level load
+  // (mode 11 -> 12 -> fade -> 20) then runs unchanged. This is the only game-file
+  // edit; everything else lives in src/ow_mode.c.
+  if (g_ow.active)
+    OwBootStep();
   kInitAndMainLoop_GameModePtrs[misc_game_mode]();
 }
 
@@ -1812,6 +1843,8 @@ uint8 GameMode07_TitleScreenDemo_009CBE() {  // 009cbe
   return !v0;
 }
 
+bool g_biome_available, g_biome_requested;
+
 void GameMode08_FileSelect() {  // 009cd1
   uint8 v0;
 
@@ -1820,6 +1853,10 @@ void GameMode08_FileSelect() {  // 009cd1
   if ((v0 = HandleMenuCursor_Main_ReturnsTwice(2)) == 0xff)
     return;
 
+  if (v0 == 4) {
+    g_biome_requested = g_biome_available;
+    return;
+  }
   ++*(uint16 *)&misc_game_mode;
   if (v0 == 3) {
     misc_which_file_to_erase = 0;
@@ -2000,6 +2037,9 @@ void HandleMenuCursor_009E82(uint8 j) {  // 009e82
   int v3 = j >> 1;
   *(uint16 *)&player_collision_var8a = kHandleMenuCursor_DATA_009E6A[v3];
   uint16 r2w = *(uint16 *)&player_collision_var8a;
+  // Keep the four stock cursor stripes. Player setup draws the extra row and its cursor.
+  if (j == 2 && g_biome_available)
+    ++player_collision_var8a;
   uint16 v4 = kHandleMenuCursor_DATA_009E74[v3];
   do {
     WORD(stripe_image_upload_data[v2]) = swap16(v4);
@@ -2294,6 +2334,8 @@ void GameMode14_InLevel() {  // 00a1da
           HackHandleWalljump();
         LmHook_LevelTileAnimations();
       } else {
+        if (g_ow.arena && g_simultaneous_coop)
+          SmwStepLocalCoop();
         GameMode14_InLevel_InMode7Level();
       }
       uint16 v2 = mirror_current_layer1_ypos;
@@ -2401,6 +2443,7 @@ void UpdatePaletteFromIndexedTable() {  // 00a488
     RtlUpdatePalette((uint16 *)(p + 2), p[1], n >> 1);
     p += 2 + n;
   }
+  OwFamilyGfxApplyCgram();  // Ticket 060.
   UpdatePaletteFromIndexedTable_00AE47();
   if (!palettes_palette_upload_table_index) {
     palettes_dynamic_palette_upload_index = 0;
@@ -2608,6 +2651,11 @@ void GameMode11_LoadSublevel_00A796() {  // 00a796
         v1 = mirror_current_layer1_ypos >> 3;
       v0 = mirror_current_layer2_ypos - v1;
     }
+    // A world loaded away from the surface (a save made deep underground) has already scrolled its backdrop.
+    if (OwWorldOn()) {
+      int px = 16 * (g_ow.window_y0 - OwStartY0(g_ow.seed, g_ow.window_x0 + kOwWindowW / 2));
+      v0 += flag_layer2_vert_scroll_level_setting == 1 ? px : px / 2;
+    }
     camera_layer2_ypos_relative_to_layer1 = v0;
   }
   player_relative_position_needed_to_scroll_screen = 128;
@@ -2711,6 +2759,7 @@ void UploadGraphicsFiles() {  // 00a9da
     memcpy(&misc_currently_loaded_sprite_graphics_files[4], arr, 4);
     if (lunar_magic_upload_hack)
       LmHook_UploadGraphicsFiles();
+    OwBiomeGfxUpload();  // Ticket 060 (SMW_OW_BIOMEGFX): the ground families' tiles into FG4 0x1C0-0x1FF.
   }
 }
 
@@ -2817,6 +2866,10 @@ void BufferPalettesRoutines_Levels() {  // 00abed
   BufferPalettesRoutines_LoadColors((kBufferPalettesRoutines_DATA_00ABD3[misc_bgpalette_setting & 0xF] >> 1) + kGlobalPalettes_Background, 4, 5, 1);
   BufferPalettesRoutines_LoadColors(kGlobalPalettes_YoshiBerry, 82, 6, 2);
   BufferPalettesRoutines_LoadColors(kGlobalPalettes_YoshiBerry, 306, 6, 2);
+}
+
+const uint16 *OwFgPalette(int setting) {  // Ticket 059: a foreground palette, for the family rows (ow_family_gfx.c).
+  return (kBufferPalettesRoutines_DATA_00ABD3[setting & 0xF] >> 1) + kGlobalPalettes_Foreground;
 }
 
 void BufferPalettesRoutines_LoadColorInVerticalStrip(uint16 k, uint16 r4) {  // 00aced
@@ -3121,6 +3174,83 @@ int DecompressTo(const uint8 *src, uint8 *pdst) {  // 00b8de
   return v0;
 }
 
+// Build a render-only index from the same stock headers and three-byte
+// sprite lists as LoadLevel. Prefer the standard set for shared sprites.
+// IDs only created by other sprites default to that set as well.
+typedef struct {
+  uint8 set, palette;
+} OwSpriteStyle;
+
+static OwSpriteStyle OwSpriteStyleFor(uint8 id) {
+  static OwSpriteStyle styles[256];
+  static bool indexed;
+  if (!indexed) {
+    bool seen[256] = {0};
+    for (int level = 0; level < 512; level++) {
+      const uint8 *hdr = kLevelData_Layer1(level).ptr;
+      uint32 addr = kLoadLevel_SpriteDataPtrs[level] | kLmSpritePtrBankByte[level] << 16;
+      const uint8 *list = kLvlSprBlob(addr);
+      if (!hdr || !list)
+        continue;
+      OwSpriteStyle style = {hdr[2] & 15, (hdr[3] >> 3) & 7};
+      const uint8 *p = list + 1;  // skip sprite memory/buoyancy byte
+      for (int n = 0; n < 128 && p[0] != 0xff; n++, p += 3) {
+        uint8 sprite = p[2];
+        if (!seen[sprite] || style.set < styles[sprite].set)
+          styles[sprite] = style;
+        seen[sprite] = true;
+      }
+    }
+    // Super Koopa 0x71 comes from generator 09, so stock lists only
+    // identify its shared SP4 flight tiles through the placed variants.
+    if (!seen[0x71])
+      styles[0x71] = styles[0x72];
+    indexed = true;
+  }
+  return styles[id];
+}
+
+// Resolve each piece separately. Even SP1 can be missing fixed tiles
+// (Lakitu's cloud and the Hammer Bro platform). Keep dynamic character
+// uploads and the common SP2 bank with its special 4bpp conversion in VRAM.
+void OwSetSpriteBank(uint8 id, int slot) {
+  const OamEnt *o = &oam_buf[slot];
+  g_ppu->spriteBank[slot].tiles = NULL;
+  if (g_ow.arena)
+    return;  // A boss room has its own sprite graphics loaded.
+  int page = 2 * (o->flags & 1) + (o->charnum >> 7);
+  if (g_lunar_magic || page == 1 || (page == 0 && (o->charnum < 0x20 || o->charnum == 0x7f)))
+    return;
+  OwSpriteStyle style = OwSpriteStyleFor(id);
+  uint8 file = kUploadGraphicsFiles_SpriteGFXList[4 * style.set + page];
+  // Decode each referenced 3bpp file once, without GraphicsDecompress's RAM scratch.
+  static uint16 banks[0x25][128 * 16];
+  static bool ready[countof(banks)];
+  if (file >= countof(banks))
+    return;
+  if (!ready[file]) {
+    uint8 raw[4096];
+    int size = DecompressTo(kGraphicsPtrs(file).ptr, raw);
+    if (size != 128 * 24)
+      return;
+    for (int i = 0; i < 128; i++) {
+      const uint8 *p = raw + i * 24;
+      for (int y = 0; y < 8; y++) {
+        banks[file][16 * i + y] = p[2 * y] | p[2 * y + 1] << 8;
+        banks[file][16 * i + y + 8] = p[16 + y];
+      }
+    }
+    ready[file] = true;
+  }
+  g_ppu->spriteBank[slot].tiles = banks[file];
+  g_ppu->spriteBank[slot].attributes = o->charnum | o->flags << 8;
+  // Only E2-E7 and F2-F7 vary between level sprite palettes. Select
+  // the source level's six colors without changing shared CGRAM.
+  int row = (o->flags >> 1) & 7;
+  g_ppu->spriteBank[slot].palette = row >= 6 ?
+      kGlobalPalettes_Sprites + 12 * style.palette + 6 * (row - 6) : NULL;
+}
+
 uint8 *GraphicsDecompress(uint8 j) {  // 00ba28
   MemBlk blk = kGraphicsPtrs(j);
   DecompressTo(blk.ptr, g_ram + 0xad00);
@@ -3233,6 +3363,9 @@ void sub_C077(GenTileArgs *gta) {  // 00c077
   uint16 v0 = blocks_ypos & 0x1F0 | ((uint8)blocks_xpos >> 4);
   uint16 v1 = blocks_map16_to_generate;
   uint8 *v2 = gta->ptr_lo_map16_data + v0;
+  // A coin taken in the open world (ticket 164): the other zones and the save hear of it, as of a spent block below.
+  if (OwWorldOn() && !(uint8)misc_current_layer_being_processed && (v2[0] | v2[0x10000] << 8) == 0x2b)
+    OwZonesNoteEdit(g_ow.window_x0 + (blocks_xpos >> 4), g_ow.window_y0 + (blocks_ypos >> 4), kOwAir);
   if (g_lunar_magic)
     v2[0x10000] = 0;
   else
@@ -3251,11 +3384,25 @@ void GenericPage01Tile(GenTileArgs *gta) {  // 00c0c4
   uint16 v0 = blocks_ypos & 0x1F0 | ((uint8)blocks_xpos >> 4);
   uint16 v1 = (uint8)(blocks_map16_to_generate - 9);
   uint8 *v2 = gta->ptr_lo_map16_data + v0;
+  uint8 v3 = kGenericPage01Tile_Map16Page01TileLo[v1];
+  // The stock bounce bypasses OwSetTile. Journal the spent block as soon as
+  // the invisible solid replaces it, so other zones and mid-bounce saves agree.
+  if (OwWorldOn() && !(uint8)misc_current_layer_being_processed &&
+      (v3 == 0x52 || v3 == 0x32) && (v2[0] | v2[0x10000] << 8) == 0x124) {
+    int wx = g_ow.window_x0 + (blocks_xpos >> 4), wy = g_ow.window_y0 + (blocks_ypos >> 4);
+    OwZonesNoteEdit(wx, wy, kOwUsedBlock);
+    // Ticket 127: only a generated coin block refills once per day. The debug SMW_OW_COINBLOCK
+    // block is table-only, placed over air, so generation is not a coin block there.
+    if (OwGenTile(g_ow.seed, wx, wy) == kOwCoinBlock) {
+      OwRefillAdd(&g_ow.refill, wx, wy, g_ow.clock / kOwDayFrames);
+      if (getenv("SMW_OW_LOG"))
+        printf("ow refill: coin block hit at %d,%d day %u frame %d\n", wx, wy, (unsigned)(g_ow.clock / kOwDayFrames), snes_frame_counter), fflush(stdout);
+    }
+  }
   if (g_lunar_magic)
     v2[0x10000] = 1;
   else
     v2[0x10000] |= 1;
-  uint8 v3 = kGenericPage01Tile_Map16Page01TileLo[v1];
   v2[0] = v3;
   GenericPage01Tile_00C0FB(gta, 2 * (v3 | 0x100));
 }
@@ -3498,6 +3645,8 @@ LABEL_11:
       SmwPlayerCtxSelfTest();
       if ((io_controller_press1 & 0x20) != 0)
         DropReservedItem();
+      if (g_ow.active)
+        OwPlayerEdit(0);
     }
     if (g_simultaneous_coop)
       SmwRunExtraPlayers();
@@ -3510,6 +3659,8 @@ void GameMode14_InLevel_Return00C592() {  // 00c592
 }
 
 void GameMode14_InLevel_HandlePlayerState() {  // 00c593
+  if (g_ow.active && !player_current_state && g_ow.dialogue.player[OwZonePlayer(SmwPlayerCtxLoaded())].line)
+    return;
   kGameMode14_InLevel_PlayerStatePtrs[player_current_state]();
 }
 
@@ -4057,7 +4208,7 @@ void PlayerState00_HandleLRScrolling() {  // 00cddd
     } else {
       if (io_controller_hold1 | io_controller_hold2 & 0xCF)
         goto LABEL_16;
-      uint8 v2 = io_controller_hold2 & 0x30;
+      uint8 v2 = g_ow.active ? 0 : io_controller_hold2 & 0x30;  // Open world: L/R are the inventory.
       if ((io_controller_hold2 & 0x30) == 0 || v2 == 48)
         goto LABEL_16;
       uint8 v3 = v2 >> 3;
@@ -4614,6 +4765,11 @@ LABEL_54:
   HandlePlayerPhysics_00D742(v4, r1 | player_slope_player_is_on1 | (2 * v5));
 }
 
+// Open world, ticket 088a: with swift shoes a run is at full speed in half the time.
+static bool Swift(void) {
+  return g_ow.active && (io_controller_hold1 & 0x40) && (io_controller_hold1 & 3) && OwWears(&g_ow.inv[SmwPlayerCtxLoaded()], kOwItemSwiftShoes);
+}
+
 void HandlePlayerPhysics_00D742(uint8 k, uint8 j) {  // 00d742
   if (player_xspeed == kHandlePlayerPhysics_DATA_00D535[j] ||
       ((kHandlePlayerPhysics_DATA_00D535[j] ^ (player_xspeed - kHandlePlayerPhysics_DATA_00D535[j])) & 0x80) == 0) {
@@ -4625,6 +4781,8 @@ void HandlePlayerPhysics_00D742(uint8 k, uint8 j) {  // 00d742
       if (!player_in_air_flag)
         v3 = kHandlePlayerPhysics_DATA_00D43D[v2];
     }
+    if (Swift())
+      v3 *= 2;
     *(uint16 *)&player_sub_xspeed = *(uint16 *)&player_sub_xspeed + v3;
   }
 }
@@ -4797,9 +4955,14 @@ void HandlePlayerPhysics_UpdatePMeter() {  // 00d968
 }
 
 uint8 HandlePlayerPhysics_UpdatePMeterEx(uint8 j) {  // 00d96a
-  int8 v1 = kHandlePlayerPhysics_DATA_00D5EB[j] + player_pmeter;
+  int8 v1 = kHandlePlayerPhysics_DATA_00D5EB[j] * (j == 2 && Swift() ? 2 : 1) + player_pmeter;
   if (v1 < 0)
     v1 = 0;
+  if (g_ow.active && (g_ow.arena || OwFortNoSprint())) {  // Open world, ticket 082: no sprint and no take-off in a stronghold.
+    timer_wait_before_cape_flight_begins = 0;
+    if ((uint8)v1 >= 0x70)
+      v1 = 0x6f;
+  }
   if ((uint8)v1 >= 0x70) {
     j += 1;
     v1 = 112;
@@ -4846,8 +5009,8 @@ LABEL_7:;
     if ((io_controller_hold1 & 3) != 0)
       goto LABEL_34;
     v4 = player_facing_direction;
-LABEL_33:
-    v3 = 120;
+LABEL_33:  // Twice as fast with the tide charm, like a swimmer whom the game's own shells pull along.
+    v3 = g_ow.active && OwWears(&g_ow.inv[SmwPlayerCtxLoaded()], kOwItemTideCharm) ? 0x80 : 120;
 LABEL_34:
     player_facing_direction = v4 & 1;
     uint8 v7 = 4 * (v4 & 1);
@@ -5165,10 +5328,10 @@ uint8 PlayerGFXRt_00E45D(uint8 j, uint8 r4, uint8 r5, uint8 r6) {  // 00e45d
       oam[64].charnum = v2;
       int v4 = r5 >> 1;
       uint16 v5 = kPlayerGFXRt_YDisp[v4] + player_on_screen_pos_y;
-      if ((uint16)(v5 + 0x10) < 0x100) {
-        oam[64].ypos = v5;
+      if (SmwSpriteYVisible(v5, (uint16)(v5 + 0x10) < 0x100)) {
+        SmwSetOamY(&oam[64], v5);
         uint16 v6 = kPlayerGFXRt_XDisp[v4] + player_on_screen_pos_x;
-        if ((uint16)(v5 + 0x80) < 0x200) {
+        if (g_ow.active || (uint16)(v5 + 0x80) < 0x200) {
           oam[64].xpos = v6;
           xflag = (v6 >> 8) & 1;
         }
@@ -6217,6 +6380,12 @@ void PlayerState00_CheckPlayerPitFall() {  // 00f595
   uint16 top = lowest < 0 ? mirror_current_layer1_ypos : 0;
   if (!sign16(top - 128 - player_ypos))
     player_ypos = top - 128;
+  if (OwWorldOn()) {  // Open world (ticket 103): the bottom of the world is bedrock, so the only pit is below the table.
+    if ((int16)player_ypos < kOwWindowH * 16 + 64)
+      return;
+    DamagePlayer_PitFall();
+    return;
+  }
   if (lowest < 0 ? (int8)(HIBYTE(player_on_screen_pos_y) - 1) >= 0
                  : (int16)(player_on_screen_pos_y + mirror_current_layer1_ypos - lowest) >= 256) {
     if (in_yoshi_wings_bonus_area) {
@@ -6229,6 +6398,10 @@ void PlayerState00_CheckPlayerPitFall() {  // 00f595
 }
 
 void DamagePlayer_Hurt() {  // 00f5b7
+  if (g_ow.active) {
+    OwPlayerHurt(g_ow.arena ? OwArenaTouch() : kOwHitDamage);
+    return;
+  }
   if (!player_current_state && !(timer_end_level | (uint8)(timer_star_power | timer_player_hurt))) {
     counter_pink_berry_cloud_coins = 0;
     if (player_wall_walk_status)
@@ -6258,6 +6431,10 @@ void DamagePlayer_Kill() {  // 00f606
 }
 
 void DamagePlayer_PitFall() {  // 00f60a
+  if (g_ow.active) {  // Open world (ticket 027): no death - the player respawns at the spawn point.
+    OwRespawn();
+    return;
+  }
   if (SmwTryBubbleCurrentPlayer())
     return;
   io_music_ch1 = 9;
@@ -6337,7 +6514,7 @@ void HandleStandardLevelCameraScroll() {  // 00f6db
       }
     }
   } else {
-    HandleStandardLevelCameraScroll_00F7F4(g_lunar_magic ? LmHook_HandleStandardLevelCameraScrollD() : 0xc0);
+    HandleStandardLevelCameraScroll_00F7F4(g_lunar_magic ? LmHook_HandleStandardLevelCameraScrollD() : OwWorldOn() ? kOwWindowH * 16 - 224 : 0xc0);  // Open world (ticket 103): the whole table; the window follows the players.
     if (flag_layer1_horiz_scroll_level_setting) {
       uint16 r0w = SmwLocalCoopCameraFocus(player_xpos, false) - mirror_current_layer1_xpos;
       uint8 v1 = ((int16)(r0w - player_relative_position_needed_to_scroll_screen) < 0) ? 0 : 2;
@@ -6391,18 +6568,23 @@ void HandleStandardLevelCameraScroll() {  // 00f6db
 
 void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
   uint16 v7;
+  // Open world: always vertical scroll (setting 1); the boot level only scrolls up while flying or climbing.
+  uint8 vscroll = OwWorldOn() ? 1 : flag_layer1_vert_scroll_level_setting;
 
-  if (flag_layer1_vert_scroll_level_setting) {
+  if (vscroll) {
     uint16 r4w = a;
     uint8 v1 = 0;
     uint16 focus_y = SmwLocalCoopCameraFocus(player_ypos, true);
     uint16 r0w = focus_y - mirror_current_layer1_ypos;
-    if (!sign16(focus_y - mirror_current_layer1_ypos - 112))
+    // Open world: the thresholds and speeds come from g_ow_cam (debug-tunable; defaults are SMW's 100/124, 3/5).
+    uint16 kUp = OwWorldOn() ? g_ow_cam.up : kHandleStandardLevelCameraScroll_DATA_00F69F[0];
+    uint16 kDown = OwWorldOn() ? g_ow_cam.down : kHandleStandardLevelCameraScroll_DATA_00F69F[1];
+    if (!sign16(focus_y - mirror_current_layer1_ypos - (kUp + kDown) / 2))
       v1 = 2;
     camera_layer1_scrolling_direction = v1;
     camera_layer2_scrolling_direction = v1;
     int v2 = v1 >> 1;
-    uint16 r2w = focus_y - mirror_current_layer1_ypos - kHandleStandardLevelCameraScroll_DATA_00F69F[v2];
+    uint16 r2w = focus_y - mirror_current_layer1_ypos - (v2 ? kDown : kUp);
     if (((kHandleStandardLevelCameraScroll_DATA_00F6A3[v2] ^ r2w) & 0x8000) == 0) {
       v1 = 2;
       r2w = 0;
@@ -6415,7 +6597,7 @@ void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
       uint8 v4 = v3;
       if (v3 || player_riding_yoshi_flag && (v4 = yoshi_yoshi_has_wings, yoshi_yoshi_has_wings >= 2) ||
           player_swimming_flag && (v4 = player_in_air_flag) != 0 ||
-          flag_layer1_vert_scroll_level_setting != 1 && (v4 = flag_enable_vert_scroll) == 0) {
+          vscroll != 1 && (v4 = flag_enable_vert_scroll) == 0) {
         flag_enable_vert_scroll = v4;
         if (!v4) {
           if (g_lunar_magic) {
@@ -6425,7 +6607,7 @@ void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
           v1 = 4;
         }
       } else if (!flag_scroll_up_to_player) {
-        if (player_in_air_flag)
+        if (player_in_air_flag && !(OwWorldOn() && g_ow_cam.follow_air))
           return;
         ++*(uint16 *)&flag_scroll_up_to_player;
       }
@@ -6434,9 +6616,12 @@ void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
     }
     int v5 = v1 >> 1;
     uint16 v6 = r2w;
-    uint16 t = (v6 - kHandleStandardLevelCameraScroll_DATA_00F6A7[v5]) ^ kHandleStandardLevelCameraScroll_DATA_00F6A7[v5];
+    uint16 lim = kHandleStandardLevelCameraScroll_DATA_00F6A7[v5];
+    if (OwWorldOn() && v5 < 2)
+      lim = v5 ? g_ow_cam.speed_down : (uint16)-g_ow_cam.speed_up;
+    uint16 t = (v6 - lim) ^ lim;
     if (!sign16(t))
-      v6 = kHandleStandardLevelCameraScroll_DATA_00F6A7[v5];
+      v6 = lim;
     v7 = mirror_current_layer1_ypos + v6;
     if ((int16)(v7 - kHandleStandardLevelCameraScroll_DATA_00F6AD[v5]) < 0)
       v7 = kHandleStandardLevelCameraScroll_DATA_00F6AD[v5];

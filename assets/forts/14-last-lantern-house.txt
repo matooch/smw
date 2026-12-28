@@ -1,0 +1,133 @@
+# Ghost house 5 (ticket 245): everything together. The rooms of houses 3 and 4 again, harder, and two that change each other: the key
+# won in the cellar opens the loft, and the switch in the loft opens the cellar's way on.
+fort 14 last_lantern_house 58x20
+
+room 1 at 0,11 18x9 "Endless hall"
+  U order 1 6,3
+  T order 2 6,3
+  H order 3 8,7
+  Q order 4 13,7
+  s start
+map
+##################
+#...........#....#
+#..T....U...#....#
+#..T....U...#.....
+#.########..#.....
+..........#.#..###
+...Q..H.....#..###
+.s.Q..H.....#..###
+##################
+end
+
+room 2 at 18,11 18x9 "Still hall"
+  p plate 0                # one at each end of the trench: whichever way the block goes, it stays there
+  O push 2,7
+  A door 0
+map
+##################
+#..........#.....#
+#..........#.....#
+...........#......
+...........#......
+#..........A.#####
+#..........A.#####
+##p..O..p#########
+##################
+end
+
+room 3 at 36,11 22x9 "Clock bridge"
+  p plate 0 5              # five seconds to get across
+  W door 0
+  B block 0 bridge
+  D false 1,4              # out of the pit again
+  r ring 3 4 504           # a Boo circles over the bridge
+map
+#################..###
+########..r..........#
+########..........####
+.....W...............#
+....pW...............#
+######BBBBBBBBBB######
+######....D.....######
+######....D.....######
+######################
+end
+
+room 4 at 44,0 14x11 "Two clocks"
+  p lamp 0 3               # opens the near door for three seconds
+  q lamp 1 7               # the far door's, at the other end
+  A door 0
+  B door 1
+  r ring 3 4 504
+  P lantern
+map
+##############
+#..##........#
+#..##....r...#
+#..##........#
+#..##........#
+#..##........#
+#..##........#
+#..##........#
+...BA........#
+.P.BAp......q#
+#########..###
+end
+
+room 5 at 26,0 18x11 "Loft and cellar"
+  K chest key falls        # light lets it fall into the cellar
+  S shy bridge
+  a lamp 0 8
+  L lock                   # up in the loft
+  t switch 1               # behind the lock: it opens the way on, down below
+  D door 1
+  P lantern
+map
+##################
+#############K####
+#############S####
+#.....L..........#
+#.t...L..........#
+###########......#
+#####......a.....#
+#####......##....#
+....D.............
+.P..D.............
+##################
+end
+
+room 6 at 8,0 18x11 "Ballroom"
+  V bigboo 0               # awake while anyone is here; his channel goes on once he is beaten
+  A door 0
+map
+##################
+#................#
+#................#
+#................#
+#........V.......#
+#................#
+#................#
+#................#
+A.................
+A.................
+##################
+end
+
+room 7 at 0,0 8x11 "Vault"
+  S chest reward
+  C chest supply
+  H pipe
+map
+########
+########
+########
+########
+#......#
+#......#
+#......#
+#......#
+#.......
+#S.C.H..
+########
+end

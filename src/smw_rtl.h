@@ -1,10 +1,11 @@
 #ifndef SMW_SMW_RTL_H_
 #define SMW_SMW_RTL_H_
+#include "ow_players.h"
 #include "common_rtl.h"
 #include "snes/snes_regs.h"
 
 extern bool g_lunar_magic;
-enum { kSmwMaxPlayers = 4 };
+enum { kSmwMaxPlayers = kOwPlayers, kLocalCoopZoomRows = 16, kLocalCoopBaseRows = 224, kLocalCoopExtraRowsMax = 128 };
 void SmwStepLocalCoop(void);
 // 0: no level is paused; 1: a level is paused; 2: it is paused and Select leaves it (the level was beaten).
 int SmwLevelPauseState(void);
@@ -21,11 +22,14 @@ uint8 SmwWalkFrameDuration(uint8 speed, uint8 speed_index);
 int SmwWalkBob(uint8 power, uint8 pose, uint8 frame);
 bool SmwMarioCanMountYoshi(uint8 slot);
 bool SmwLocalCoopBlockAlreadyHit(void);
+// False for a bubbled or absent co-op player (player 0 is always present).
+bool SmwCoopPlayerAlive(int p);
 // A pipe, door or bonus exit used by an extra player takes the whole group along.
 bool SmwCoopExtraEntered(void);
 bool SmwCoopExtraLeavesBonus(void);
 // Each player has two fireballs: -1 outside co-op (use the native slots), -2 when this player has none left.
 int SmwCoopFireballSlot(void);
+int SmwCoopFireballOwner(int k);  // Player slot.
 // The Yoshi "thanks" message appears once per game, however many Yoshis hatch.
 bool SmwCoopYoshiThanks(void);
 // The team shares one lives pool and one four-slot reserve. A 1-up from anyone refills the pool.
@@ -33,6 +37,7 @@ void SmwCoopGiveOneUp(void);
 // Loads Toad and Toadette for players 3 and 4 when coop_characters.dat is present. After the assets.
 void SmwLoadCoopCharacters(void);
 // Character 0-3 (Mario, Luigi, Toad, Toadette): whether it can be played, its player graphics and palette colors 6-15.
+enum { kCharacterRecolored = 5, kCharacters = 8 };  // From here on they are not picked: the seats 6-8 of a full game have them.
 bool SmwHasCharacter(int character);
 const uint8 *SmwCharacterGfx(int character);
 const uint16 *SmwCharacterPalette(int character, bool fire);
@@ -43,14 +48,16 @@ enum { kPlayerSetupWaiting = 0xff, kPlayerSetupBack = 0xfe, kPlayerSetupNative =
 int SmwPlayerSetupStep(void);
 void SmwPlayerSetupDraw(void);
 void SmwPlayerSetupDefaults(int players, bool simultaneous);
+enum { kBiomeMenuShift = 6 };  // Pixels up to fit five rows above the copyright.
+extern bool g_biome_available, g_biome_requested;
 extern bool g_player_setup_online_session, g_player_setup_host;
 void SmwDrawMenuText(int x, int y, const char *s, uint16 fill);
 // Alternating play for three or four local players, on top of the stock two-player game.
 bool SmwPlayerSetupJoining(void);  // JOIN GAME was picked: the frontend looks for a game.
 void SmwPlayerSetupStopJoining(void);
 // Online sessions: the host's party and who is playing.
-void SmwOnlineParty(int *players, uint8 chars[4], bool *simultaneous);
-void SmwOnlineSetParty(int players, const uint8 chars[4], bool simultaneous);
+void SmwOnlineParty(int *players, uint8 chars[kOwPlayers], bool *simultaneous);
+void SmwOnlineSetParty(int players, const uint8 chars[kOwPlayers], bool simultaneous);
 const char *SmwOnlinePlayerName(int member);
 int SmwOnlinePlayingMember(void);
 void SmwAlternatingReset(void);
@@ -74,9 +81,15 @@ bool SmwCoopStoreReserve(uint8 item);
 // The co-op HUD's groups, for spreading them to the edges of a wide screen: left of the first, right from the second.
 enum { kCoopHudLeftEnd = 78, kCoopHudRightStart = 156 };
 uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical);
+void SmwShiftCoopState(int screens);
+void SmwShiftCoopStateY(int rows);
 bool SmwCoopLevelEdges(uint16 *left, uint16 *right);
 int SmwCoopLowestCameraY(void);
 int SmwLocalCoopZoomRows(void);
+int SmwOwZoomPct(void);  // Eased open-world zoom percent: 100 (off), 75, 66 or 50, capped to fit the framing.
+void SmwOwSetZoomPct(int pct);  // The game menu's zoom setting, percent; main.c updates it every frame.
+int SmwOwZoomMinPct(int width);  // The smallest zoom percent that fits the PPU buffer at this output width (096).
+void SmwOwSetZoomWidth(int width);  // The output width in px, from the framing setting; main.c updates it every frame.
 int SmwLocalCoopZoomQ8(void);
 const uint8 *SmwLocalCoopExtraRow(int y);
 
@@ -84,6 +97,7 @@ struct CollInfo;
 // Normal sprites and the players beyond the first (smw_rtl.c). All are no-ops outside the co-op room.
 void SmwCoopBeginNormalSprites(void);
 bool SmwCoopBeginSprite(uint8 k);
+void SmwCoopGiveSprite(uint8 k, int p);  // Player p carries it.
 void SmwCoopEndSprite(void);
 void SmwCoopEndNormalSprites(void);
 void SmwCoopYoshiMounted(uint8 k);
@@ -113,6 +127,13 @@ int SmwPlayerCtxLoaded(void);
 struct SaveLoadInfo;
 void SmwPlayerCtxSaveLoad(struct SaveLoadInfo *sli);
 void SmwPlayerCtxSelfTest(void);
+void SmwPlayerCtxSwap(int a, int b);
+void SmwPlayerCtxGet(int p, uint8 *dst);  // dst: 0x2000 bytes.
+void SmwPlayerCtxPut(int p, const uint8 *src);
+bool SmwCoopSlotActive(int p);
+void SmwCoopSwapSlots(int a, int b);
+void SmwCoopDeactivateSlot(int p);
+void SmwCoopActivateSlot(int p);
 static inline bool SmwExtraPlayerRunning(void) { return SmwPlayerCtxLoaded() != 0; }
 extern int g_dbg_ctr_mine;
 
@@ -145,8 +166,13 @@ enum {
 bool SmwUsesWideSpriteRange(void);
 bool SmwLevelSpriteInWideRange(uint8 sprite_id, int spawn_x);
 bool SmwSpriteInWideRange(uint8 sprite_slot);
+bool SmwSpriteYVisible(int16 y, bool native_visible);
+void SmwSetOamY(OamEnt *tile, int16 y);
+void SmwHideOamTile(OamEnt *tile);
+void SmwOffsetOamY(OamEnt *tile, int8 dy);
 void SmwReleaseLevelSprite(uint8 slot);
 void SmwDrawPpuFrame(void);
+void SmwDrawPpuFrameRows(int above, int below);  // Pass -1 for both to use normal zoom.
 void SmwRunOneFrameOfGame(void);
 
 extern bool g_did_finish_level_hook;

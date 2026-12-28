@@ -4,6 +4,8 @@
 #include "variables.h"
 #include "assets/smw_assets.h"
 #include "snes/snes.h"
+#include "ow_mode.h"
+#include "ow_level.h"
 void (*kBufferScrollingTiles_Layer1_Main_PtrsLong058823[32])(void) = {
     &BufferScrollingTiles_Layer1,
     &BufferScrollingTiles_Layer1,
@@ -338,6 +340,8 @@ void LoadSublevel() {  // 05801e
   }
   blocks_screen_to_place_current_object = 0;
   BeginLoadingLevelData();
+  if (OwWorldOn())
+    OwFillLevelTable();  // After the level's own objects, before sprites.
   if (sign8(misc_game_mode - 34))
     LoadSublevel_02A751();
 }
@@ -1180,6 +1184,8 @@ void GiveCoins_MultipleCoins(uint8 a) {  // 05b329
 void GiveCoins_MultipleCoins_NoCoinSound(uint8 a) {  // 05b330
   uint8 r0 = a;
   counter_coin_handler += a;
+  if (g_ow.active)
+    g_ow.coins[SmwPlayerCtxLoaded()] += a;
   if (counter_green_star_block) {
     uint8 v1 = counter_green_star_block - r0;
     counter_green_star_block = (int8)v1 < 0 ? 0 : v1;
@@ -1188,6 +1194,8 @@ void GiveCoins_MultipleCoins_NoCoinSound(uint8 a) {  // 05b330
 
 void GiveCoins_OneCoin() {  // 05b34a
   ++counter_coin_handler;
+  if (g_ow.active)
+    g_ow.coins[SmwPlayerCtxLoaded()] += 1;
   io_sound_ch3 = 1;
   if (counter_green_star_block)
     --counter_green_star_block;
@@ -2504,7 +2512,8 @@ bool LoadLevel() {  // 05d796
 LABEL_47:
   if (counter_sublevels_entered && !flag_active_bonus_game && ow_level_number_lo == 36)
     LoadLevel_HandleChocolateIsland2Gimmick();
-
+  if (OwWorldOn())
+    OwSpawnPlayer();
   return false;
 }
 

@@ -1,5 +1,8 @@
 #include "game_menu.h"
 #include "config.h"
+#include "ow_input.h"
+#include "ow_mode.h"
+#include "smw_rtl.h"  // SmwOwZoomMinPct: the zoom cap label (ticket 096).
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,7 +13,8 @@
 #endif
 
 enum { kDisplay, kControls, kPlay, kOnline, kAbout, kTabCount };
-enum { kRowStart = 44, kRowHeight = 13 };
+enum { kRowStart = 44 };
+static int RowPitch(const GameMenu *m) { return m->tab == kControls ? 13 : 18; }
 static const char *const kTabs[] = {"Display", "Input", "Play", "Co-op", "About"};
 static const char *const kButtons[] = {
   "Up", "Down", "Left", "Right", "Select", "Start", "A", "B", "X", "Y", "L", "R",
@@ -27,12 +31,12 @@ static void SaveSettings(const GameMenu *m) {
   fprintf(file, " %d", m->hud_edges);
   for (int i = 0; i < kGameMenuButtons; i++)
     fprintf(file, " %d", m->pad_bindings[i]);
-  fprintf(file, "\n");
+  fprintf(file, " %d\n", m->ow_zoom);
   fclose(file);
 }
 
 void GameMenuInit(GameMenu *m, int default_scale) {
-  *m = (GameMenu){.edit = -1, .scale = default_scale, .speed = 1};
+  *m = (GameMenu){.edit = -1, .scale = default_scale, .speed = 1, .ow_zoom = 100};
   m->address[0] = 0;  // Auto: a host listens on every network, and Join takes the game found on it.
   strcpy(m->port, "47861");
   strcpy(m->campaign, "campaigns/co-op.campaign");
@@ -54,6 +58,10 @@ void GameMenuInit(GameMenu *m, int default_scale) {
       m->hud_edges = hud_edges == 1;
     for (int i = 0, button; i < kGameMenuButtons && fscanf(file, "%d", &button) == 1; i++)
       m->pad_bindings[i] = (unsigned)button <= kGamepadBtn_Count ? button : 0;
+    int ow_zoom;  // Older configs have no zoom: keep the 100% default.
+    if (fscanf(file, "%d", &ow_zoom) == 1 &&
+        (ow_zoom == 100 || ow_zoom == 75 || ow_zoom == 66 || ow_zoom == 50))
+      m->ow_zoom = ow_zoom;
   }
   fclose(file);
 }
@@ -110,20 +118,23 @@ static int PadBinding(const GameMenu *m, int row) {
   return m->pad_bindings[row] ? m->pad_bindings[row] - 1 : GetGamepadBinding(kKeys_Controls + row);
 }
 
-static const char *PadName(int button) {
-  static const char *const kNames[kGamepadBtn_Count] = {
-    "A", "B", "X", "Y", "Back", "Guide", "Start", "L3", "R3", "LB", "RB",
-    "D-Up", "D-Down", "D-Left", "D-Right", "LT", "RT",
-  };
-  return button >= 0 && button < kGamepadBtn_Count ? kNames[button] : "None";
+// What to call a control in a hint: the button of the controller used last, or `key` after the keyboard.
+static const char *Hint(const GameMenu *m, int row, const char *key) {
+  return GamepadLast() < 0 ? key : GamepadButtonName(GamepadFamily(GamepadLast()), PadBinding(m, row));
+}
+
+// Ticket 223: the difficulty row is the Play page's last; -1 when there is none.
+static int DifficultyRow(const GameMenu *m, const GameMenuInfo *info) {
+  if (info->online || info->difficulty < 0 || m->at_start) return -1;
+  return m->from_start ? 2 : 4;
 }
 
 static int RowCount(const GameMenu *m, const GameMenuInfo *info) {
   switch (m->tab) {
-  case kDisplay: return 5;
+  case kDisplay: return 6;
   case kControls: return kGameMenuButtons;
-  case kPlay: return info->online ? 2 : 4;
-  case kOnline: return info->online ? 2 : 5;
+  case kPlay: return DifficultyRow(m, info) >= 0 ? DifficultyRow(m, info) + 1 : m->from_start ? (m->at_start ? 1 : 2) : info->online ? 2 : 4;
+  case kOnline: return m->from_start && !info->online ? 0 : info->online ? 2 : 5;
   default: return 0;
   }
 }
@@ -138,12 +149,27 @@ static int Cycle(int value, int step, int count) {
   return (value + count + step) % count;
 }
 
+// The open-world zoom choices, in menu order (ticket 092).
+static const int kZoomPcts[] = {100, 75, 66, 50};
+
+static int NextZoomPct(int pct, int step) {
+  int i = 0;
+  while (i < countof(kZoomPcts) && kZoomPcts[i] != pct)
+    i++;
+  return kZoomPcts[Cycle(i, step, countof(kZoomPcts))];
+}
+
+void GameMenuCycleZoom(GameMenu *m) {  // The desktop key cycles the open-world zoom and saves it.
+  m->ow_zoom = NextZoomPct(m->ow_zoom, 1);
+  SaveSettings(m);
+}
+
 static GameMenuAction Select(GameMenu *m, const GameMenuInfo *info, int step, bool accept) {
   m->notice[0] = 0;
   if (m->tab == kDisplay) {
-    if (m->row == 4)
+    if (m->row == 5)
       return accept ? kMenuFullscreen : kMenuNone;
-    if (m->row == 3) {
+    if (m->row == 4) {
       m->hud_edges = !m->hud_edges;
       SaveSettings(m);
       return kMenuHudChanged;
@@ -152,14 +178,21 @@ static GameMenuAction Select(GameMenu *m, const GameMenuInfo *info, int step, bo
       m->scanlines = Cycle(m->scanlines, step, 3);
     else if (m->row == 1)
       m->scale = Cycle(m->scale - 1, step, 10) + 1;
-    else
+    else if (m->row == 2)
       m->framing = Cycle(m->framing, step, 3);
+    else
+      m->ow_zoom = NextZoomPct(m->ow_zoom, step);
     SaveSettings(m);
     return m->row ? kMenuWindowChanged : kMenuNone;
   }
   if (m->tab == kControls && accept) {
     m->edit = m->row;
   } else if (m->tab == kPlay) {
+    if (m->row == DifficultyRow(m, info)) {
+      m->difficulty = Cycle(info->difficulty, step, 3);
+      return kMenuDifficulty;
+    }
+    if (m->from_start && m->row == 1) return accept ? kMenuReturn : kMenuNone;
     if (info->online)
       return accept && m->row == 1 ? kMenuCheckpoint : kMenuNone;
     if (m->row == 0) {
@@ -287,8 +320,9 @@ bool GameMenuEvent(GameMenu *m, const GameMenuInfo *info, const SDL_Event *event
       case SDL_CONTROLLER_BUTTON_DPAD_DOWN: key = SDLK_DOWN; break;
       case SDL_CONTROLLER_BUTTON_DPAD_LEFT: key = SDLK_LEFT; break;
       case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: key = SDLK_RIGHT; break;
-      case SDL_CONTROLLER_BUTTON_A: key = SDLK_RETURN; break;
-      case SDL_CONTROLLER_BUTTON_B: key = SDLK_ESCAPE; break;
+      case SDL_CONTROLLER_BUTTON_B: key = SDLK_RETURN; break;  // By position, as on a Nintendo pad: right is yes, bottom is back.
+      case SDL_CONTROLLER_BUTTON_START:
+      case SDL_CONTROLLER_BUTTON_A: key = SDLK_ESCAPE; break;
       case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: SetTab(m, m->tab - 1); break;
       case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: SetTab(m, m->tab + 1); break;
       }
@@ -305,10 +339,13 @@ bool GameMenuEvent(GameMenu *m, const GameMenuInfo *info, const SDL_Event *event
       *action = Select(m, info, key == SDLK_LEFT ? -1 : 1, key == SDLK_RETURN || key == SDLK_KP_ENTER);
     } else if (event->type == SDL_MOUSEBUTTONDOWN && event->button.button == SDL_BUTTON_LEFT &&
                mouse_x >= 10 && mouse_x < 246) {
-      if (mouse_y >= 26 && mouse_y < 40) {
+      if (mouse_y >= 10 && mouse_y < 24 && mouse_x >= 162) {
+        GameMenuClose(m);
+      } else if (mouse_y >= 26 && mouse_y < 40 && (mouse_x - 10) % 48 < 46) {
         SetTab(m, (mouse_x - 10) / 48);
-      } else if (mouse_y >= kRowStart && mouse_y < kRowStart + rows * kRowHeight) {
-        m->row = (mouse_y - kRowStart) / kRowHeight;
+      } else if (mouse_y >= kRowStart && mouse_y < kRowStart + rows * RowPitch(m) &&
+                 (mouse_y - kRowStart) % RowPitch(m) < RowPitch(m) - 1) {
+        m->row = (mouse_y - kRowStart) / RowPitch(m);
         *action = Select(m, info, 1, true);
       }
     }
@@ -319,22 +356,7 @@ bool GameMenuEvent(GameMenu *m, const GameMenuInfo *info, const SDL_Event *event
          event->type == SDL_CONTROLLERBUTTONUP || event->type == SDL_CONTROLLERAXISMOTION;
 }
 
-typedef struct MenuCanvas {
-  uint8 *pixels;
-  int pitch, scale, offset;
-} MenuCanvas;
-
-static void Fill(MenuCanvas *c, int x, int y, int w, int h, uint32 color) {
-  x = (x + c->offset) * c->scale;
-  y *= c->scale;
-  w *= c->scale;
-  h *= c->scale;
-  for (int row = 0; row < h; row++) {
-    uint32 *out = (uint32 *)(c->pixels + (y + row) * c->pitch) + x;
-    for (int col = 0; col < w; col++)
-      out[col] = color;
-  }
-}
+#include "ui_canvas.h"
 
 static const uint8 *Glyph(unsigned char ch) {
   static const uint8 upper[][5] = {
@@ -379,15 +401,7 @@ static const uint8 *Glyph(unsigned char ch) {
   return symbols[p ? p - symbol_names : 7];
 }
 
-static void Text(MenuCanvas *c, int x, int y, const char *text, int count, int scale, uint32 color) {
-  for (; *text && count > 0; --count, ++text, x += 6 * scale) {
-    const uint8 *glyph = Glyph((unsigned char)*text);
-    for (int col = 0; col < 5; col++)
-      for (int row = 0; row < 7; row++)
-        if (glyph[col] & (1 << row))
-          Fill(c, x + col * scale, y + row * scale, scale, scale, color);
-  }
-}
+const uint8 *GameMenuGlyph(unsigned char ch) { return Glyph(ch); }  // For the open-world HUD.
 
 static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row, char *buf, size_t size) {
   switch (m->tab) {
@@ -398,15 +412,28 @@ static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row
       snprintf(buf, size, "%d x %d", GameMenuWidth(m) * m->scale, 224 * m->scale);
       return buf;
     case 2: return (const char *const[]){"Original", "16:9 native", "21:9 native"}[m->framing];
-    case 3: return m->hud_edges ? "Screen edges" : "Classic position";
+    case 3: {
+      // Ticket 096: the applied zoom is capped to the smallest that fits this framing; say so next to
+      // the chosen value ("50% (67% at 16:9)"). The Original framing never caps (its minimum is 43).
+      int min_pct = SmwOwZoomMinPct(GameMenuWidth(m));
+      if (m->ow_zoom < min_pct) {
+        static const char *const framing_names[] = {"", "16:9", "21:9"};
+        snprintf(buf, size, "%d%% (%d%% at %s)", m->ow_zoom, min_pct, framing_names[m->framing]);
+      } else {
+        snprintf(buf, size, "%d%%", m->ow_zoom);
+      }
+      return buf;
+    }
+    case 4: return m->hud_edges ? "Screen edges" : "Classic position";
     }
     break;
   case kControls:
     return m->edit == row ? "Press a key or button" : SDL_GetKeyName(Binding(m, row));
   case kPlay:
+    if (row == DifficultyRow(m, info)) return (const char *const[]){"Normal", "Easy", "Hard"}[info->difficulty];
     if (row == 0)
       return info->online ? "1x" : (const char *const[]){"50%", "100%", "200%"}[m->speed];
-    if (!info->online && row == 1) {
+    if (!m->from_start && !info->online && row == 1) {
       snprintf(buf, size, "%d", m->slot + 1);
       return buf;
     }
@@ -428,13 +455,14 @@ static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row
 }
 
 static const char *RowLabel(const GameMenu *m, const GameMenuInfo *info, int row) {
-  static const char *const display[] = {"Scan lines", "Resolution", "Viewport", "HUD placement", "Toggle fullscreen"};
+  static const char *const display[] = {"Scan lines", "Resolution", "Viewport", "Zoom", "HUD placement",
+                                        "Toggle fullscreen"};
   static const char *const play[] = {"Game speed", "Save slot", "Save snapshot", "Load snapshot"};
   static const char *const online[] = {"Address", "Port", "Save path", "Host game", "Join game"};
   switch (m->tab) {
   case kDisplay: return display[row];
   case kControls: return kButtons[row];
-  case kPlay: return info->online && row == 1 ? "Make checkpoint" : play[row];
+  case kPlay: return row == DifficultyRow(m, info) ? "Difficulty" : m->from_start && row == 1 ? "Save and quit" : info->online && row == 1 ? "Make checkpoint" : play[row];
   case kOnline: return info->online ? (row == 0 ? "Status" : "Disconnect") : online[row];
   default: return "";
   }
@@ -442,62 +470,88 @@ static const char *RowLabel(const GameMenu *m, const GameMenuInfo *info, int row
 
 void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
                   int pitch, int width, int pixel_scale) {
-  MenuCanvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
-  const uint32 panel = 0xff111c2b, tab = 0xff1f2e42, focus = 0xff334761;
-  const uint32 primary = 0xfff3ebd9, muted = 0xffa7b6ca, highlight = 0xffffcc73;
-  Fill(&c, 8, 7, 240, 210, panel);
-  Fill(&c, 8, 7, 240, 2, highlight);
-  Text(&c, 15, 13, "Game menu", 16, 1, primary);
-  Text(&c, 175, 13, "Esc back", 12, 1, muted);
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  Plate(&c, 4, 5, 248, 214, false);
+  UiText(&c, 12, 14, info->online ? "MENU / ONLINE" : "MENU", 22, 1, Gold);
+  Fill(&c, 162, 10, 84, 14, Ink);
+  int pad = GamepadLast(), family = pad < 0 ? 0 : GamepadFamily(pad);
+  char resume[16], select[48];
+  snprintf(resume, sizeof(resume), "%s %s", pad < 0 ? "ESC /" : GamepadButtonName(family, kGamepadBtn_A), m->at_start ? "BACK" : "RESUME");
+  snprintf(select, sizeof(select), "%s %s pages   %s select", GamepadButtonName(family, kGamepadBtn_L1),
+           GamepadButtonName(family, kGamepadBtn_R1), GamepadButtonName(family, kGamepadBtn_B));
+  UiText(&c, 168, 14, resume, 12, 1, Mint);
   for (int i = 0; i < kTabCount; i++) {
     int x = 10 + i * 48;
-    Fill(&c, x, 26, 46, 14, m->tab == i ? focus : tab);
-    Text(&c, x + 2, 30, kTabs[i], 7, 1, m->tab == i ? highlight : primary);
+    Fill(&c, x, 26, 46, 14, Ink);
+    if (m->tab == i) Fill(&c, x, 38, 46, 2, Gold);
+    UiText(&c, x + 2, 30, kTabs[i], 7, 1, m->tab == i ? Gold : Milk);
   }
   for (int row = 0; row < RowCount(m, info); row++) {
-    int y = kRowStart + row * kRowHeight;
+    int y = kRowStart + row * RowPitch(m);
     bool chosen = row == m->row;
-    if (chosen)
-      Fill(&c, 12, y, 232, kRowHeight - 1, focus);
-    Text(&c, 17, y + 3, RowLabel(m, info, row), 19, 1, chosen ? highlight : primary);
+    Fill(&c, 10, y, 236, RowPitch(m) - 1, chosen ? Gold : Ink);
+    y += (RowPitch(m) - 13) / 2;
+    if (chosen) UiText(&c, 12, y + 3, ">", 1, 1, Ink);
+    UiText(&c, 21, y + 3, RowLabel(m, info, row), 19, 1, chosen ? Ink : Milk);
     char value_buf[32];
     const char *value = RowValue(m, info, row, value_buf, sizeof(value_buf));
-    int x = m->tab == kOnline && !info->online ? 75 : m->tab == kControls ? 65 : 122;
+    int x = m->tab == kOnline && !info->online ? 84 : m->tab == kControls ? 65 : 122;
     int max_chars = (m->tab == kControls && m->edit != row ? 175 : 241) - x;
     max_chars /= 6;
     if (m->tab == kControls && m->edit != row)
-      Text(&c, 181, y + 3, PadName(PadBinding(m, row)), 10, 1, chosen ? primary : muted);
+      UiText(&c, 181, y + 3, GamepadButtonName(GamepadFamily(IntMax(GamepadLast(), 0)), PadBinding(m, row)), 10, 1, chosen ? Ink : Fog);
     size_t len = strlen(value);
     if (m->tab == kOnline && !info->online && m->edit == row && len > (size_t)max_chars)
       value += len - max_chars;
-    Text(&c, x, y + 3, value, max_chars, 1, chosen ? primary : muted);
+    UiText(&c, x, y + 3, value, max_chars, 1, chosen ? Ink : Fog);
   }
-  if (m->tab == kAbout) {
+  if (m->from_start && m->tab == kOnline && !info->online) {
+    UiText(&c, 17, 49, "Host or join from the start screen", 37, 1, Milk);
+  } else if (m->tab == kOnline && info->online && info->host_address[0]) {
     char value[40];
-    Text(&c, 17, 49, "Build " SMW_BUILD_VERSION, 37, 1, primary);
+    UiText(&c, 17, 90, "Friends join with this address:", 37, 1, Milk);
+    UiText(&c, 17, 103, info->host_address, 15, 2, Gold);
+    snprintf(value, sizeof(value), "Port %s", info->host_port);
+    UiText(&c, 17, 123, value, 37, 1, Gold);
+    if (info->host_tailscale[0]) {
+      snprintf(value, sizeof(value), "On Tailscale: %s", info->host_tailscale);
+      UiText(&c, 17, 138, value, 37, 1, Mint);
+    }
+    UiText(&c, 17, 153, "This works in the same network. Over", 37, 1, Fog);
+    UiText(&c, 17, 163, "the internet they need your router's", 37, 1, Fog);
+    UiText(&c, 17, 173, "public IP, with this port opened.", 37, 1, Fog);
+  } else if (m->tab == kAbout) {
+    char value[40];
+    UiText(&c, 17, 49, "Build " SMW_BUILD_VERSION, 37, 1, Milk);
     snprintf(value, sizeof(value), "Co-op protocol %u", info->protocol);
-    Text(&c, 17, 66, value, 37, 1, muted);
+    UiText(&c, 17, 66, value, 37, 1, Fog);
   } else if (m->tab == kPlay && info->online && info->saved_frame) {
     char value[40];
     snprintf(value, sizeof(value), "Saved frame %u / turn %u", info->saved_frame, info->saved_turn);
-    Text(&c, 17, 77, value, 37, 1, muted);
+    UiText(&c, 17, 88, value, 37, 1, Fog);
   }
+  char actions[48];
+  if (g_ow.active && m->tab == kControls)
+    snprintf(actions, sizeof(actions), "%s run/use   %s talk   %s place", OwPadName(0, kGamepadBtn_X),
+             OwPadName(0, kGamepadBtn_B), OwPadName(0, kGamepadBtn_L2));
   bool completed = m->tab == kPlay && m->checkpoint_waiting && info->saved_frame > m->checkpoint_after;
   const char *hint = completed ? "Checkpoint saved to both players" : m->notice[0] ? m->notice : m->edit >= 0 ?
       (m->tab == kOnline ? "Enter done / Ctrl-Backspace clear" : "Esc cancel") :
       m->tab == kDisplay ? "Native view with level background" :
+      g_ow.active && m->tab == kControls ? (OwInputOnPad() ? actions : "Right click use/place   R talk") :
+      pad >= 0 ? select :
       m->tab == kControls ? "Keyboard and pad / Enter to change" :
       "Tab pages / Arrows / Enter select";
-  Text(&c, 15, 207, hint, 38, 1, m->notice[0] ? highlight : muted);
+  UiText(&c, 14, 206, hint, 38, 1, m->notice[0] ? Gold : Fog);
 }
 
-void GameMenuDrawPauseHint(uint8 *pixels, int pitch, int width, int pixel_scale, bool can_leave) {
-  MenuCanvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
-  static const char *const kHints[3][2] = {{"Start", " to play"}, {"Select", " to leave level"}, {"X", " to open menu"}};
+void GameMenuDrawPauseHint(const GameMenu *m, uint8 *pixels, int pitch, int width, int pixel_scale, bool can_leave) {
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  const char *const kHints[3][2] = {{Hint(m, 5, "Start"), " to play"}, {Hint(m, 4, "Select"), " to leave level"}, {Hint(m, 8, "X"), " to open menu"}};
   // One line when Select can't leave the level; otherwise Start and Select, then X below.
   int lines = can_leave ? 2 : 1, top = 224 - 4 - lines * 10;
-  Fill(&c, 0, top, 256, 224 - top, 0xff111c2b);
-  Fill(&c, 0, top, 256, 1, 0xffffcc73);
+  Fill(&c, 0, top, 256, 224 - top, Plum);
+  Fill(&c, 0, top, 256, 1, Gold);
   for (int line = 0; line < lines; line++) {
     int first = line == 0 ? 0 : 2, last = can_leave ? (line == 0 ? 1 : 2) : 2, chars = 0;
     for (int i = first; i <= last; i++)
@@ -509,53 +563,77 @@ void GameMenuDrawPauseHint(uint8 *pixels, int pitch, int width, int pixel_scale,
         continue;
       if (x != (256 - chars * 6) / 2)
         x += 3 * 6;
-      Text(&c, x, y, kHints[i][0], 16, 1, 0xffffcc73);
+      UiText(&c, x, y, kHints[i][0], 16, 1, Gold);
       x += 6 * (int)strlen(kHints[i][0]);
-      Text(&c, x, y, kHints[i][1], 32, 1, 0xfff3ebd9);
+      UiText(&c, x, y, kHints[i][1], 32, 1, Milk);
       x += 6 * (int)strlen(kHints[i][1]);
     }
   }
 }
 
 // The online lobby: each player's place, filled as they join. The game starts by itself when all are in.
-void GameMenuDrawLobby(uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby) {
-  MenuCanvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+void GameMenuDrawLobby(const GameMenu *m, uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby) {
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   int joined = 0;
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     joined += lobby->joined >> p & 1;
-  int h = 52 + 12 * lobby->players, top = (224 - h) / 2;
-  Fill(&c, 24, top, 208, h, 0xf0111c2b);
-  Fill(&c, 24, top, 208, 1, 0xffffcc73);
-  Fill(&c, 24, top + h - 1, 208, 1, 0xffffcc73);
+  if (m->from_start)
+    Fill(&c, -c.offset, 0, width, 224, Ink);
+  int places = lobby->open ? 0 : lobby->players;
+  bool tell = lobby->host && lobby->address[0];
+  int h = 52 + 12 * places + 14 * tell, top = (224 - h) / 2;
+  if (m->from_start) {
+    Plate(&c, 24, top, 208, h, false);
+  } else {
+    Fill(&c, 24, top, 208, h, 0xf0111c2b);
+    Fill(&c, 24, top, 208, 1, 0xffffcc73);
+    Fill(&c, 24, top + h - 1, 208, 1, 0xffffcc73);
+  }
   const char *title = lobby->host ? "HOSTING ONLINE GAME" : "ONLINE GAME";
-  Text(&c, 128 - 3 * (int)strlen(title), top + 8, title, 32, 1, 0xffffcc73);
+  UiText(&c, 128 - 3 * (int)strlen(title), top + 8, title, 32, 1, 0xffffcc73);
   char line[40];
-  if (lobby->starting)
+  if (lobby->open)
+    snprintf(line, sizeof(line), "JOINING...");
+  else if (lobby->starting)
     snprintf(line, sizeof(line), "STARTING...");
   else
     snprintf(line, sizeof(line), "WAITING FOR PLAYERS %d/%d", joined, lobby->players);
-  Text(&c, 128 - 3 * (int)strlen(line), top + 20, line, 40, 1, 0xfff3ebd9);
-  for (int p = 0; p < lobby->players; p++) {
+  UiText(&c, 128 - 3 * (int)strlen(line), top + 20, line, 40, 1, 0xfff3ebd9);
+  for (int p = 0; p < places; p++) {
     int y = top + 36 + 12 * p;
     bool in = lobby->joined >> p & 1;
     snprintf(line, sizeof(line), "P%d %s", p + 1, lobby->names[p]);
-    Text(&c, 40, y, line, 20, 1, in ? 0xfff3ebd9 : 0xff7d8590);
+    UiText(&c, 40, y, line, 20, 1, in ? 0xfff3ebd9 : 0xff7d8590);
     const char *state = !in ? "WAITING" : p == lobby->local_player ? "YOU" : "READY";
-    Text(&c, 216 - 6 * (int)strlen(state), y, state, 10, 1, p == lobby->local_player ? 0xffffcc73 : in ? 0xff8fd18a : 0xff7d8590);
+    UiText(&c, 216 - 6 * (int)strlen(state), y, state, 10, 1, p == lobby->local_player ? 0xffffcc73 : in ? 0xff8fd18a : 0xff7d8590);
+  }
+  if (tell) {
+    snprintf(line, sizeof(line), "YOUR IP %s  PORT %s", lobby->address, lobby->port);
+    UiText(&c, 128 - 3 * (int)strlen(line), top + h - 28, line, 40, 1, 0xffffcc73);
   }
   static const char kLeave[] = " TO LEAVE";
-  int x = 128 - 3 * (int)(1 + strlen(kLeave));
-  Text(&c, x, top + h - 12, "B", 1, 1, 0xffffcc73);
-  Text(&c, x + 6, top + h - 12, kLeave, 20, 1, 0xff7d8590);
+  const char *leave = !m->from_start ? Hint(m, 7, "B") : GamepadLast() < 0 ? "ESC" :
+      GamepadButtonName(GamepadFamily(GamepadLast()), kGamepadBtn_A);
+  int x = 128 - 3 * (int)(strlen(leave) + strlen(kLeave));
+  UiText(&c, x, top + h - 12, leave, 10, 1, 0xffffcc73);
+  UiText(&c, x + 6 * (int)strlen(leave), top + h - 12, kLeave, 20, 1, 0xff7d8590);
 }
 
-void GameMenuDrawJoinHint(uint8 *pixels, int pitch, int width, int pixel_scale, const char *host) {
-  MenuCanvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+void GameMenuDrawNotice(uint8 *pixels, int pitch, int width, int pixel_scale, const char *text) {
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  int w = 6 * (int)strlen(text);
+  Fill(&c, 128 - w / 2 - 6, 44, w + 12, 13, 0xe0111c2b);
+  UiText(&c, 128 - w / 2, 47, text, 40, 1, 0xffffcc73);
+}
+
+void GameMenuDrawJoinHint(const GameMenu *m, uint8 *pixels, int pitch, int width, int pixel_scale, const char *host) {
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   char text[48];
   snprintf(text, sizeof(text), " to join %.32s", host);
-  int top = 224 - 14, x = (256 - 6 * (1 + (int)strlen(text))) / 2;
+  const char *join = Hint(m, 8, "X");
+  int top = 224 - 14, x = (256 - 6 * (int)(strlen(join) + strlen(text))) / 2;
   Fill(&c, 0, top, 256, 14, 0xff111c2b);
   Fill(&c, 0, top, 256, 1, 0xffffcc73);
-  Text(&c, x, top + 4, "X", 1, 1, 0xffffcc73);
-  Text(&c, x + 6, top + 4, text, 42, 1, 0xfff3ebd9);
+  UiText(&c, x, top + 4, join, 10, 1, 0xffffcc73);
+  UiText(&c, x + 6 * (int)strlen(join), top + 4, text, 42, 1, 0xfff3ebd9);
 }

@@ -8,6 +8,7 @@
 *.o
 *.d
 /smw
+/biome
 /build/
 /smw.sfc
 SDL2.dll
@@ -19,3 +20,4 @@ smw_assets.dat
 __pycache__
 /enhanced/
 *.sfc
+/tests/bin/

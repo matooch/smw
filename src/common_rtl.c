@@ -1,3 +1,4 @@
+#include "ow_music.h"
 #include "common_rtl.h"
 #include "common_cpu_infra.h"
 #include "smw_spc_player.h"
@@ -6,6 +7,8 @@
 #include "snes/snes.h"
 #include "snes/cpu.h"
 #include "variables.h"
+#include "ow_mode.h"
+#include "ow_zones.h"
 
 struct StateRecorder;
 
@@ -400,7 +403,8 @@ void RtlStopReplay(void) {
   StateRecorder_StopReplay(&state_recorder);
 }
 
-static uint32 g_extra_inputs, g_frame_inputs;
+static uint32 g_frame_inputs;
+static uint16 g_extra_inputs[kOwPlayers - 2];
 
 static uint32 RtlCleanDpad(uint32 v) {
   if ((v & 0x30) == 0x30) v ^= 0x30;
@@ -408,15 +412,29 @@ static uint32 RtlCleanDpad(uint32 v) {
   return v;
 }
 
-void RtlSetExtraInputs(uint32 p3_p4) {
-  g_extra_inputs = RtlCleanDpad(p3_p4 & 0xfff) | RtlCleanDpad((p3_p4 >> 12) & 0xfff) << 12;
+void RtlSetExtraInputs(const uint16 pads[kOwPlayers - 2]) {
+  for (int i = 0; i < kOwPlayers - 2; i++)
+    g_extra_inputs[i] = RtlCleanDpad(pads[i] & 0xfff);
 }
 
 uint16 RtlLocalPlayerInput(int player) {
-  assert(player >= 0 && player < 4);
-  uint32 v = player < 2 ? g_frame_inputs >> (12 * player) : g_extra_inputs >> (12 * (player - 2));
+  assert(player >= 0 && player < kOwPlayers);
+  uint32 v = player < 2 ? g_frame_inputs >> (12 * player) : g_extra_inputs[player - 2];
   return v & 0xfff;
 }
+
+static OwPad g_ow_pads[kOwPlayers];
+
+void RtlSetOwPads(const OwPad pads[kOwPlayers]) {
+  memcpy(g_ow_pads, pads, sizeof(g_ow_pads));
+}
+
+const OwPad *RtlOwPad(int player) {
+  assert(player >= 0 && player < kOwPlayers);
+  return &g_ow_pads[player];
+}
+
+static struct ApuWriteEnt { uint8 ports[4]; } g_apu_write;  // What the next frame sends to the sound chip.
 
 static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) {
 
@@ -476,10 +494,13 @@ static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) 
     }
   }
   g_frame_inputs = inputs;
-  if (coop)
+  if (coop) {
     RtlSetExtraInputs(coop->extra);
-  else if (is_replay)
-    g_extra_inputs = 0;
+    RtlSetOwPads(coop->ow);
+  } else if (is_replay) {
+    memset(g_extra_inputs, 0, sizeof(g_extra_inputs));
+    memset(g_ow_pads, 0, sizeof(g_ow_pads));  // The key log holds only the SNES buttons of players 1 and 2.
+  }
   g_snes->input1_currentState = inputs & 0xfff;
   g_snes->input2_currentState = (inputs >> 12) & 0xfff;
 
@@ -487,8 +508,10 @@ static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) 
 
   snes_frame_counter++;
 
-  if (!coop || !coop->rollback)
+  if (!coop || !coop->rollback) {
+    if (g_ow.active && g_ow.booted) OwMusicStep(&g_apu_write.ports[2]);
     RtlPushApuState();
+  }
   return is_replay;
 }
 
@@ -524,6 +547,8 @@ static void TransferCoopState(SaveLoadInfo *sli) {
   SmwAlternatingSaveLoad(sli);
   if (g_simultaneous_coop)
     SmwSimultaneousSaveLoad(sli);
+  if (g_ow.active)
+    OwSaveLoad(sli);
 }
 
 static void TransferRollbackState(SaveLoadInfo *sli) {
@@ -540,9 +565,12 @@ static void TransferRollbackState(SaveLoadInfo *sli) {
   ppu_saveload(g_my_ppu, sli);
   SmwAlternatingSaveLoad(sli);
   SmwSimultaneousSaveLoad(sli);
+  if (g_ow.active)
+    OwSaveLoad(sli);
 }
 
 void RtlSaveRollbackState(ByteArray *state) {
+  if (g_ow_zones && !g_ow_zone_blob) { OwZonesSave(state); return; }
   SaveFuncState save = { { &saveFunc }, *state };
   save.array.size = 0;
   TransferRollbackState(&save.base);
@@ -550,6 +578,7 @@ void RtlSaveRollbackState(ByteArray *state) {
 }
 
 void RtlLoadRollbackState(const ByteArray *state) {
+  if (g_ow_zones && !g_ow_zone_blob) { OwZonesLoad(state); return; }
   LoadFuncState load = { { &loadFunc }, state->data, state->data + state->size };
   TransferRollbackState(&load.base);
 }
@@ -808,15 +837,13 @@ void AddHiLo(uint8 *hi, uint8 *lo, uint16 v) {
 
 // Maintain a queue cause the snes and audio callback are not in sync.
 // If an entry is 255, it means unset.
-typedef struct ApuWriteEnt {
-  uint8 ports[4];
-} ApuWriteEnt;
+typedef struct ApuWriteEnt ApuWriteEnt;
 
 enum {
   kApuMaxQueueSize = 16,
 };
 
-static struct ApuWriteEnt g_apu_write_ents[kApuMaxQueueSize], g_apu_write;
+static struct ApuWriteEnt g_apu_write_ents[kApuMaxQueueSize];
 static uint8 g_apu_write_ent_pos, g_apu_queue_size, g_apu_time_since_empty;
 
 void RtlSetUploadingApu(bool uploading) {
@@ -989,7 +1016,7 @@ void RtlReadSram(void) {
 }
 
 void RtlWriteSram(void) {
-  if (g_running_coop_frame)
+  if (g_running_coop_frame || g_ow.active)
     return;
   char filename[64], filename_bak[64];
   snprintf(filename, sizeof(filename), "saves/%s%s.srm", g_rtl_game_info->title,

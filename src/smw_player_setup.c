@@ -2,6 +2,8 @@
 // connection and the play style (layout A). It is drawn over the stock player-select screen with the title's own
 // Layer 3 font and the players' sprites. Also the alternating game for three or four local players.
 #include "smw_rtl.h"
+#include "ow_zones.h"
+#include "ow_mode.h"
 #include "variables.h"
 #include "funcs.h"
 #include "common_rtl.h"
@@ -41,11 +43,11 @@ static int SetupPlayers(void) {
 // they look. The default party is red, green, blue and yellow, as the Yoshis.
 enum { kCharacterCount = 5 };
 static const uint8 kCharacterOrder[kCharacterCount] = {0, 1, 2, 4, 3};  // The order B goes through them.
-static const char *const kCharacterNames[kCharacterCount] = {"MARIO", "LUIGI", "BLUE TOAD", "TOADETTE", "YELLOW TOAD"};
-static int g_char[4] = {0, 1, 2, 4};
+static const char *const kCharacterNames[kCharacters] = {"MARIO", "LUIGI", "BLUE TOAD", "TOADETTE", "YELLOW TOAD", "TEAL LUIGI", "PURPLE LUIGI", "WHITE LUIGI"};
+static int g_char[kOwPlayers] = {0, 1, 2, 4, 3, 5, 6, 7};
 
 int SmwCharacterOfPlayer(int p) {
-  return g_char[p & 3];
+  return g_char[p & (kOwPlayers - 1)];
 }
 
 static bool CharacterTaken(int c, int except) {
@@ -104,7 +106,7 @@ int SmwPlayerSetupStep(void) {
   int horizontal = (press & 0x02 ? -1 : 0) + (press & 0x01 ? 1 : 0);
   ++counter_blinking_cursor_frame;
   if (g_setup.screen == kSetupJoin) {
-    if (back) {
+    if (back || (press & 0x80)) {  // B too, as the screen says.
       g_setup.screen = kSetupCount;
       io_sound_ch3 = 6;
     }
@@ -236,9 +238,9 @@ static void SetupGlyph(int x, int y, int tile, bool flip, uint16 fill) {
     }
 }
 
-// The stock menu cursor: tile 0x2e in palette 7, as the file and player selects draw it.
-static void SetupCursor(int x, int y) {
-  const uint16 *rows = g_ppu->vram + ((PPU_bgTileAdr(g_ppu, 2) + 0x2e * 8) & 0x7fff);
+// The file and player selects use different cursor tiles in palette 7.
+static void SetupCursor(int x, int y, int tile) {
+  const uint16 *rows = g_ppu->vram + ((PPU_bgTileAdr(g_ppu, 2) + tile * 8) & 0x7fff);
   for (int py = 0; py < 8; ++py)
     for (int px = 0; px < 8; ++px) {
       int ink = (rows[py] >> (7 - px) & 1) | (rows[py] >> (15 - px) & 1) << 1;
@@ -336,6 +338,25 @@ static bool SetupCursorVisible(void) {
 }
 
 void SmwPlayerSetupDraw(void) {
+  if (misc_game_mode == 8 && g_biome_available && SetupLine(0)) {
+    if (!g_ppu->vram[0x52aa])  // Wait for ERASE DATA to be uploaded.
+      return;
+    // Layer 3 has no parentheses. Outline each curved stroke like the font.
+    static const int curve[] = {23, 24, 25, 25, 24, 23};
+    int y = 119 + 4 * 16 - kBiomeMenuShift;
+    SmwDrawMenuText(80, y, "BIOME  ALPHA", kWhite);
+    for (int side = -1; side <= 1; side += 2) {
+      for (int outline = 1; outline >= 0; --outline) {
+        for (int i = 0; i < 6; ++i) {
+          int x = 155 + side * curve[i];
+          SetupRect(x - outline, y + 1 + i - outline, 2 + 2 * outline, 1 + 2 * outline, outline ? 0 : kWhite);
+        }
+      }
+    }
+    if (misc_blinking_cursor_pos == 4 && SetupCursorVisible())
+      SetupCursor(64, y, 0x12e);
+    return;
+  }
   if (misc_game_mode != 0x0a || g_player_setup_online_session || !SetupLine(0))
     return;
   SetupPanel();
@@ -344,7 +365,8 @@ void SmwPlayerSetupDraw(void) {
     int dots = counter_blinking_cursor_frame / 16 % 4, x = kPanelX + (kPanelW - 21 * 8) / 2;
     SmwDrawMenuText(x, kPanelY + 18, kText, kWhite);
     SmwDrawMenuText(x + 18 * 8, kPanelY + 18, &"..."[3 - dots], kWhite);
-    SmwDrawMenuText(kPanelX + (kPanelW - 6 * 8) / 2, kPanelY + 38, "B BACK", kDim);
+    static const char *const kBack[kPadFamilies] = {"A BACK", "B BACK", "X BACK", "X BACK"};  // The bottom button; X is the cross.
+    SmwDrawMenuText(kPanelX + (kPanelW - 6 * 8) / 2, kPanelY + 38, kBack[GamepadLast() < 0 ? kPadSwitch : GamepadFamily(GamepadLast())], kDim);
     return;
   }
   if (g_setup.screen == kSetupCount) {
@@ -354,7 +376,7 @@ void SmwPlayerSetupDraw(void) {
       if (i == g_setup.count_pos) {
         SetupRect(kPanelX + 6, y - 2, 120, 11, kRowFill);
         if (SetupCursorVisible())
-          SetupCursor(kPanelX + 10, y);
+          SetupCursor(kPanelX + 10, y, 0x2e);
       }
       SmwDrawMenuText(kPanelX + 26, y, kRows[i], kWhite);
     }
@@ -409,7 +431,7 @@ void SmwPlayerSetupDraw(void) {
   int x = kPanelX + (kPanelW - (int)strlen(label) * 8) / 2;
   SmwDrawMenuText(x, y, label, reason ? kDim : kWhite);
   if (g_setup.row == kRowContinue && SetupCursorVisible() && !reason)
-    SetupCursor(x - 12, y);
+    SetupCursor(x - 12, y, 0x2e);
 }
 
 // ---- Alternating play for three or four players ----
@@ -448,27 +470,27 @@ void SmwPlayerSetupStopJoining(void) {
   g_setup.screen = kSetupCount;
 }
 
-void SmwOnlineParty(int *players, uint8 chars[4], bool *simultaneous) {
+void SmwOnlineParty(int *players, uint8 chars[kOwPlayers], bool *simultaneous) {
   *players = SetupPlayers() < 2 ? 2 : SetupPlayers();
-  for (int p = 0; p < 4; ++p)
+  for (int p = 0; p < kOwPlayers; ++p)
     chars[p] = (uint8)g_char[p];
   *simultaneous = g_setup.simultaneous;
 }
 
 // The host's party, on every machine of an online session. The game state of a resumed game comes with its checkpoint,
 // whose layout depends on the kind of play: simultaneous play is set before it loads.
-void SmwOnlineSetParty(int players, const uint8 chars[4], bool simultaneous) {
+void SmwOnlineSetParty(int players, const uint8 chars[kOwPlayers], bool simultaneous) {
   g_setup.count_row = g_setup.count_pos = players - 1;
   g_setup.screen = kSetupCount;
   g_setup.simultaneous = simultaneous;
   g_simultaneous_coop = simultaneous;
   g_simultaneous_players = players;
-  for (int p = 0; p < 4; ++p)
-    g_char[p] = chars[p] < kCharacterCount ? chars[p] : 0;
+  for (int p = 0; p < kOwPlayers; ++p)
+    g_char[p] = chars[p] < kCharacters ? chars[p] : 0;
 }
 
 const char *SmwOnlinePlayerName(int member) {
-  return kCharacterNames[g_char[member & 3]];
+  return kCharacterNames[g_char[member & (kOwPlayers - 1)]];
 }
 
 bool SmwAlternatingActive(void) {
@@ -505,7 +527,7 @@ void SmwAlternatingReset(void) {
 
 // The character that player is: 0 Mario, 1 Luigi, 2 blue Toad, 3 Toadette, 4 yellow Toad.
 int SmwPlayerCharacter(void) {
-  return g_alt_players || g_simultaneous_coop ? g_char[SmwPlayerMember()] : player_current_character & 1;
+  return g_alt_players || g_simultaneous_coop ? g_char[OwZonePlayer(SmwPlayerMember())] : player_current_character & 1;
 }
 
 static void AltStore(int slot, AltPlayer *a) {
@@ -661,9 +683,9 @@ bool SmwAlternatingReadController(void) {
     g_alt_prev_hold1[c] = own1;
     g_alt_prev_hold2[c] = own2;
   }
-  io_controller_hold1 = hold1 | (hold2 & 0xc0);
+  io_controller_hold1 = hold1 | (hold2 & OwMergeMask(0xc0));
   io_controller_hold2 = hold2;
-  io_controller_press1 = press1 | (press2 & 0x40);
+  io_controller_press1 = press1 | (press2 & OwMergeMask(0x40));
   io_controller_press2 = press2;
   return true;
 }

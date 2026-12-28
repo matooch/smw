@@ -49,6 +49,7 @@ enum {
 };
 
 enum {
+  kOutputMethod_Auto,
   kOutputMethod_SDL,
   kOutputMethod_SDLSoftware,
   kOutputMethod_OpenGL,
@@ -69,6 +70,7 @@ typedef struct Config {
   uint8 audio_channels;
   uint16 audio_samples;
   bool autosave;
+  bool spare_villagers;
   uint8 extended_aspect_ratio;
   bool extend_y;
   bool no_sprite_limits;
@@ -126,4 +128,9 @@ SDL_Keycode GetKeyboardBinding(int command);
 int FindCmdForGamepadButton(int button, uint32 modifiers);
 int GetGamepadBinding(int command);
 int RemapSdlButton(int button);
+// The buttons' names on that kind of controller; the face ones are badges for UiText (ui_canvas.h), two characters wide.
+enum { kPadXbox, kPadSwitch, kPadPs5, kPadPs4, kPadFamilies };
+const char *GamepadButtonName(int family, int button);
+int GamepadFamily(int player);  // Of the controller assigned to that local player.
+int GamepadLast(void);  // The local player whose controller was used last, or -1 after a key.
 bool GamepadConnected(int player);  // Whether a gamepad is assigned to that local player (0-3).

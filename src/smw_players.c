@@ -1,5 +1,6 @@
 #include "smw_rtl.h"
 #include "variables.h"
+#include "ow_mode.h"
 #include "snes/saveload.h"
 #include <stdlib.h>
 #include <string.h>
@@ -71,7 +72,9 @@ int SmwPlayerCtxLoaded(void) {
 }
 
 void SmwPlayerCtxSaveLoad(SaveLoadInfo *sli) {
-  sli->func(sli, g_ctx_ram, sizeof(g_ctx_ram));
+  // The campaign has four players at most: its saved games keep their layout.
+  if (!g_ow.active) memset(g_ctx_ram[4], 0, sizeof(g_ctx_ram) - 4 * kCtxRamSize);
+  sli->func(sli, g_ctx_ram, g_ow.active ? sizeof(g_ctx_ram) : 4 * kCtxRamSize);
   sli->func(sli, &g_loaded_player, sizeof(g_loaded_player));
 }
 
@@ -90,3 +93,15 @@ void SmwPlayerCtxSelfTest(void) {
     memset(g_ram + kCtxRanges[i].addr, 0xA5, kCtxRanges[i].size);
   SmwPlayerCtxLoad(0);
 }
+
+// Zones: exchange two players' images, and copy one in or out. Callers store the loaded
+// player first and load it again after.
+void SmwPlayerCtxSwap(int a, int b) {
+  uint8 t[kCtxRamSize];
+  memcpy(t, g_ctx_ram[a], kCtxRamSize);
+  memcpy(g_ctx_ram[a], g_ctx_ram[b], kCtxRamSize);
+  memcpy(g_ctx_ram[b], t, kCtxRamSize);
+}
+
+void SmwPlayerCtxGet(int p, uint8 *dst) { memcpy(dst, g_ctx_ram[p], kCtxRamSize); }
+void SmwPlayerCtxPut(int p, const uint8 *src) { memcpy(g_ctx_ram[p], src, kCtxRamSize); }

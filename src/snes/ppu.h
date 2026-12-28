@@ -137,11 +137,25 @@ struct Ppu {
   bool (*wideForegroundTile)(int screen_x, int scroll, int y, uint16 *tile);
   bool statusBarAtEdges, drawStatusBar, overworldBackdrop, wideCandleFlames, extendedWorldRow;
   bool fullWorldForeground;
+  // Terrain path B. Fills colors[0..n) for n pixels of layer 1 starting at screen_x: 0 = transparent, else 0x8000 |
+  // BGR555. Returns true if the chunk is extended terrain (the native tile is then not drawn). NULL = off.
+  bool (*extTerrainRun)(int screen_x, int scroll, int y, int n, uint16_t *colors, bool *in_front);
+  // Night sky. Fills rgb for columns [left, right) of a layer 1 row; it covers the background layer and the backdrop
+  // by skyWeight / 256, which stays in the pixels' top byte. NULL = off.
+  void (*extSky)(int left, int right, int y, uint32_t *rgb);
+  uint8_t skyWeight;
+  uint16_t extColor[2][kPpuBufferWidth];  // Direct colour of z-buffer pixels marked with low 12 bits 0x0ff.
   // When set, the status bar and the hudSpriteIndex OAM entry are drawn here
   // ([kPpuHudLines][kPpuXPixels], 0 = transparent) instead of into the frame.
   uint32_t *hudCapture;
   int hudSpriteIndex;
-  int16_t wideSpriteX[128];
+  // Optional 128-tile OBJ bank per OAM entry, outside saved PPU memory.
+  struct {
+    const uint16_t *tiles, *palette;
+    uint16_t attributes;
+  } spriteBank[128];
+  uint16_t spriteColor[kPpuBufferWidth];
+  int16_t wideSpriteX[128], wideSpriteY[128];
   uint8_t lastMosaicModulo;
   uint8_t lastBrightnessMult;
   bool lineHasSprites;
@@ -232,6 +246,7 @@ void ppu_copy(Ppu *ppu, Ppu *ppu_src);
 void ppu_reset(Ppu* ppu);
 bool ppu_checkOverscan(Ppu* ppu);
 void ppu_handleVblank(Ppu* ppu);
+extern bool g_ppu_skip_draw;
 void ppu_runLine(Ppu* ppu, int line);
 void ppu_drawWorldRow(Ppu *ppu, int row, uint8 *dest);
 uint8_t ppu_read(Ppu* ppu, uint8_t adr);
