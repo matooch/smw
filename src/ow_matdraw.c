@@ -4,7 +4,7 @@
 static const char *const k_packs[] = {
 	"grass", "dirt", "stone", "sand", "gravel", "clay", "mud", "snow", "ice",
 	"copper-ore", "iron-ore", "silver-ore", "gold-ore", "gem", "bedrock",
-	"crafting-bench", "furnace", "brick", "glass",
+	"crafting-bench", "furnace", "brick", "glass", "coal", "wood", "nova-ore",
 };
 #define NPACK ((int)(sizeof k_packs / sizeof *k_packs))
 
@@ -28,7 +28,7 @@ static const OwMatDraw k_mat[16] = {
 	{ 11, 3, B, N, 0 },   // silver
 	{ 12, 3, B, N, 0 },   // gold
 	{ 13, 3, B, N, 0 },   // gem
-	{ 14, 15, B, OW_BLEND_HARD, 0 }, // bedrock
+	{ 14, 15, B, N, 0 },  // bedrock
 };
 #define C OW_BLEND_CONSTRUCTED
 static const OwMatDraw k_item[4] = { // ids 24..27
@@ -38,11 +38,13 @@ static const OwMatDraw k_item[4] = { // ids 24..27
 	{ 18, 27, B, C, 0 },
 };
 
+static const OwMatDraw k_coal = { 19, 3, B, N, 0 }, k_wood = { 20, 23, B, C, 0 }, k_nova = { 21, 3, B, N, 0 };
+
 const OwMatDraw *OwMatDrawOf(int id)
 {
 	if (id >= 0 && id < 16) return &k_mat[id];
 	if (id >= 24 && id <= 27) return &k_item[id - 24];
-	return &k_air;
+	return id == 19 ? &k_coal : id == 23 ? &k_wood : id == 31 ? &k_nova : &k_air;
 }
 
 const char *OwMatPackName(int pack)

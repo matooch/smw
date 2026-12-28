@@ -32,16 +32,15 @@ static void Frame(uint16_t *out /* 256 * 224 */) {
 static int material;
 static int Sample(int x, int y) {
 	if (x == 700 && y == 344) return material;
-	return x >= 700 && y >= 344 ? kMatBedrock : kMatAir;
+	return x >= 700 && y >= 344 ? kMatWood : kMatAir;  // Wood never blends.
 }
 
 static void CheckMaterials(void) {
 	int frame = OwBlobFrame(OwBlobMask(0, 1, 1, 0, 0, 1, 0, 0), 700, 344);
-	for (material = kMatGrass; material <= kMatWood; material++) {
-		if (!OwNaturalMaterial(material) || material == kMatCoal) continue;
-		int source = material == kMatWood ? kMatClay : material;
-		const OwTerrainPackData *pack = OwTerrainPack(OwMatPackName(OwMatDrawOf(source)->pack));
-		CHECK(pack && pack->registry_id == source);
+	for (material = kMatGrass; material <= kMatNova; material++) {
+		if (!OwNaturalMaterial(material)) continue;
+		const OwTerrainPackData *pack = OwTerrainPack(OwMatPackName(OwMatDrawOf(material)->pack));
+		CHECK(pack && pack->registry_id == material);
 		if (!pack) continue;
 		int visible = 0;
 		for (int y = 0; y < 16; y++) {
@@ -65,7 +64,7 @@ static void CheckMaterials(void) {
 static void CheckBlockArt(void) {
 	uint16_t row[16], later[16];
 	int count = 0;
-	for (material = kMatCoal; material <= kOwItemIdMax; ++material) {
+	for (material = kMatCoal + 1; material <= kOwItemIdMax; ++material) {
 		if (material == kOwItemPipe) continue;  // Its cells are kMatPipe, which the scenery draws.
 		if (OwItem(material)->kind != kKindBlock &&
 		    material != kMatCastleStone && material != kMatVillageBench) continue;
@@ -81,7 +80,7 @@ static void CheckBlockArt(void) {
 		CHECK(changed == (material == kOwTorch || material == kMatFurnace || material == kMatPot));
 		++count;
 	}
-	CHECK(count == 25);
+	CHECK(count == 24);
 	// Drawings without world ids yet must also survive the map build.
 	const int extra[] = {kBlockLadder, kBlockTable, kBlockChair, kBlockBanner};
 	for (int i = 0; i < 4; ++i) {
@@ -142,6 +141,33 @@ static void CheckSeamEdit(void) {
 	CHECK(memcmp(original, restored, sizeof(original)) == 0);
 }
 
+// Ticket 253: any two grounds change each other's pixels where they meet, and nothing else does.
+static int left, right;
+static int Pair(int x, int y) { (void)y; return x < 0 ? left : right; }
+
+static void CheckPairs(void) {
+	static const int ground[] = {kMatGrass, kMatDirt, kMatStone, kMatSand, kMatGravel, kMatClay, kMatMud, kMatSnow, kMatIce,
+		kMatCopper, kMatCoal, kMatNova, kMatBedrock, kMatEnd, kMatEnd + 6, kMatWood};
+	enum { COUNTG = sizeof(ground) / sizeof(*ground) };
+	for (int a = 0; a < COUNTG; a++)
+		for (int b = 0; b < COUNTG; b++) {
+			uint16_t own[16], seam[16];
+			int changed = 0;
+			for (int y = 0; y < 16; y++) {
+				for (int side = 0; side < 2; side++) {  // The heavier ground may take all of the seam.
+					left = right = side ? ground[b] : ground[a];
+					OwTerrainRenderRun(Pair, side * 16 - 16, y, 16, 0, own);
+					left = ground[a], right = ground[b];
+					OwTerrainRenderRun(Pair, side * 16 - 16, y, 16, 0, seam);
+					changed += memcmp(own, seam, sizeof(own)) != 0;
+				}
+			}
+			int body[2] = {ground[a], ground[b]};
+			for (int i = 0; i < 2; i++) body[i] = body[i] >= kMatEnd ? body[i] : OwMatDrawOf(body[i])->body;
+			CHECK((changed > 8) == (body[0] != body[1] && body[0] != kMatWood && body[1] != kMatWood));
+		}
+}
+
 int main(void) {
 	static uint16_t a[256 * 224], b[256 * 224];
 	uint16_t air[16];
@@ -152,6 +178,7 @@ int main(void) {
 	CheckBlockArt();
 	CheckFurniture();
 	CheckSeamEdit();
+	CheckPairs();
 	CHECK(OwTerrainRenderRun(Cell, 0, 0, 8, 0, air) == 0);  // Sky.
 	g_mode = 1;
 	Frame(a); Frame(b);

@@ -22,9 +22,9 @@ static uint32_t Noise(int x, int y) {
 
 static int BiomeRock(int id) { return id >= kMatEnd && id < kLookRockEnd; }
 
-// Only the dirt, stone and underground-biome bodies participate in this seam pass. Keep each material's own frame for its detail.
-static int Blends(int body) { return body == kMatDirt || body == kMatStone || BiomeRock(body); }
-static int Family(int id) { return BiomeRock(id) ? id : OwMatDrawOf(id == kMatCoal ? kMatIron : id)->body; }
+// Every natural ground meets every other in a ragged seam (ticket 253). Built things keep their straight edges.
+static int Blends(int body) { return BiomeRock(body) || OwMatDrawOf(body)->blend == OW_BLEND_NATURAL; }
+static int Family(int id) { return BiomeRock(id) ? id : OwMatDrawOf(id)->body; }
 
 static void DecodeTile(const uint8_t *t, int flip_h, int flip_v, uint8_t *dst /* 16-wide, 8x8 block */) {
   for (int r = 0; r < 8; ++r) {
@@ -46,20 +46,17 @@ int OwTerrainRenderReady(void) {
                                       "mushroom-grotto", "forest-root-hollow"};  // In OwBiomeId order.
   // Render-only stand-ins until these materials have dedicated packs.
   static const int aliases[kMatCap + 1] = {
-    [kMatWood] = kMatClay, [kMatNova] = kMatGem, [kMatStalk] = kMatSand, [kMatCap] = OW_TERRAIN_THEME,
+    [kMatStalk] = kMatSand, [kMatCap] = OW_TERRAIN_THEME,
   };
   for (int k = kMatGrass; k < kLookRockEnd; ++k) {
     int alias = k <= kMatCap ? aliases[k] : 0;
-    if (!alias && (!OwNaturalMaterial(k) || k == kMatCoal) && !BiomeRock(k)) continue;
+    if (!alias && !OwNaturalMaterial(k) && !BiomeRock(k)) continue;
     int pack = BiomeRock(k) ? OW_TERRAIN_THEME : alias ? alias : k;
     const OwTerrainPackData *p = OwTerrainPack(BiomeRock(k) ? rocks[k - kMatEnd] : k == kMatCap ? "mushroom-forest" : OwMatPackName(OwMatDrawOf(pack)->pack));
     if (!p || p->registry_id != pack)
       return 0;
     for (int i = 0; i < 7; ++i)
       s_col[k][i + 1] = 0x8000 | p->palette[i];
-    if (k == kMatNova)
-      for (int i = 1; i <= 7; i++)
-        s_col[k][i] = 0x8000 | (s_col[k][i] & 0x7c00) | ((s_col[k][i] & 0x3e0) >> 6);
     for (int f = 0; f < OW_TERRAIN_FRAMES; ++f)
       for (int q = 0; q < 4; ++q) {  // TL, BL, TR, BR
         uint16_t w = p->frames[f * 4 + q];
@@ -168,9 +165,10 @@ static void ComposeRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
       out[i] = s_col[t][s_px[t][interior][oy * 16 + (x & 15)]];
     // Broken one-pixel contact rim in palette colours.
     int en = Blends(up) && up != t, el = Blends(l) && l != t, es = Blends(dn) && dn != t, er = Blends(r) && r != t;
-    if ((en || el) && (t == kMatStone))
+    int dark = t == kMatStone || t == kMatMud || t == kMatIce;  // The rim of these is their shaded side.
+    if ((en || el) && dark)
       out[i] = s_col[t][2];
-    else if ((es || er) && t != kMatStone)
+    else if ((es || er) && !dark)
       out[i] = s_col[t][2];
     else if ((en || el) && Noise(x >> 1, y >> 1) % 3 != 0)
       out[i] = s_col[t][4];
@@ -231,7 +229,7 @@ static void FoliageRun(int id, int x, int y, int n, uint16_t *out) {
 // through furniture depend on neighbours, and idle frames on the clock.
 static int BlockRun(OwTerrainCellFn cell, int id, int wx, int wy, int n, uint32_t clock, uint16_t *out) {
   static const uint8_t art[] = {
-    [kMatCoal] = kBlockCoal, [kOwTorch] = kBlockTorch, [kMatCastleStone] = kBlockCastleStone,
+    [kOwTorch] = kBlockTorch, [kMatCastleStone] = kBlockCastleStone,
     [kMatBench] = kBlockBench, [kMatFurnace] = kBlockFurnace, [kMatBrick] = kBlockBrick, [kMatGlass] = kBlockGlass,
     [kMatPlank] = kBlockPlank, [kMatRoof] = kBlockRoof, [kMatBackWall] = kBlockBackWall, [kMatDoor] = kBlockDoor, [kMatDoorShut] = kBlockDoor,
     [kMatBed] = kBlockBed, [kMatChest] = kBlockChest, [kMatVillageBench] = kBlockBench,
