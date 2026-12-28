@@ -1202,9 +1202,11 @@ static void HomeHud(const Canvas *c, int player) {
   }
   t -= n * kEndPage, n = 0;
   int len = snprintf(page[n], 80, "The fire was freed by\n");
-  int party = g_simultaneous_coop ? g_simultaneous_players : 1;
-  if (party > 4) snprintf(page[n] + len, 80 - len, "PLAYERS 1 TO %d", party);
-  else for (int p = 0; p < party; p++) len += snprintf(page[n] + len, 80 - len, p ? ", PLAYER %d" : "PLAYER %d", p + 1);
+  int party = 0, x, y;
+  for (int p = 0; p < kOwPlayers; p++) party += OwZoneMapPosition(p, &x, &y);
+  if (party > 4) snprintf(page[n] + len, 80 - len, "%d PLAYERS", party);
+  else for (int p = 0, on = 0; p < kOwPlayers; p++)
+    if (OwZoneMapPosition(p, &x, &y)) len += snprintf(page[n] + len, 80 - len, on++ ? ", PLAYER %d" : "PLAYER %d", p + 1);
   char place[kOwVillageNameSize];
   OwVillageName(g_ow.seed, v.left, place);
   for (int i = 0, on = 0; i < count; i++) {

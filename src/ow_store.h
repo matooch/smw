@@ -9,6 +9,7 @@
 // any position inside the journal by undoing or redoing entries. A running hash makes OwStoreHash O(1).
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include "ow_world.h"
 
 enum {
@@ -68,5 +69,9 @@ void OwStoreClearDirty(OwWorldEdits *s, int rx, int ry);
 // The edits of a region as the store holds them with pend applied on top, sorted by (x, y); out holds up to 65536.
 uint32_t OwStoreRegionEdits(const OwWorldEdits *s, const OwPend *pend, uint32_t npend, int rx, int ry, OwEdit *out);
 void OwStoreFree(OwWorldEdits *s);
+// Ticket 248: the whole store at its current position, and the cells the journal changed since `from`, for a machine that
+// joins. OwStorePack returns the size, and writes when out is not NULL. OwStoreUnpack replaces the store; false: bad bytes.
+size_t OwStorePack(const OwWorldEdits *s, uint32_t from, uint8_t *out);
+bool OwStoreUnpack(OwWorldEdits *s, const uint8_t *p, size_t n);
 
 #endif

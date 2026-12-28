@@ -9,6 +9,7 @@
 struct Ppu;
 void OwYoshiBoot(void);   // SMW_OW_RAISE=1, after the saved world is in.
 void OwYoshiStep(void);   // Every in-level frame of every zone.
+void OwYoshiLeave(int slot);  // The loaded zone's player goes out of the world: his Yoshi stands where he was.
 void OwYoshiAfter(void);  // Once the zone's sprites have run.
 void OwYoshiScorch(int player);  // Global player: lava, and he rides.
 bool OwYoshiUse(int p, const OwUse *target);   // NULL keeps proximity or mouse selection.

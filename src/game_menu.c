@@ -566,7 +566,8 @@ void GameMenuDrawLobby(const GameMenu *m, uint8 *pixels, int pitch, int width, i
     joined += lobby->joined >> p & 1;
   if (m->from_start)
     Fill(&c, -c.offset, 0, width, 224, Ink);
-  int h = 52 + 12 * lobby->players, top = (224 - h) / 2;
+  int places = lobby->open ? 0 : lobby->players;
+  int h = 52 + 12 * places, top = (224 - h) / 2;
   if (m->from_start) {
     Plate(&c, 24, top, 208, h, false);
   } else {
@@ -577,12 +578,14 @@ void GameMenuDrawLobby(const GameMenu *m, uint8 *pixels, int pitch, int width, i
   const char *title = lobby->host ? "HOSTING ONLINE GAME" : "ONLINE GAME";
   UiText(&c, 128 - 3 * (int)strlen(title), top + 8, title, 32, 1, 0xffffcc73);
   char line[40];
-  if (lobby->starting)
+  if (lobby->open)
+    snprintf(line, sizeof(line), "JOINING...");
+  else if (lobby->starting)
     snprintf(line, sizeof(line), "STARTING...");
   else
     snprintf(line, sizeof(line), "WAITING FOR PLAYERS %d/%d", joined, lobby->players);
   UiText(&c, 128 - 3 * (int)strlen(line), top + 20, line, 40, 1, 0xfff3ebd9);
-  for (int p = 0; p < lobby->players; p++) {
+  for (int p = 0; p < places; p++) {
     int y = top + 36 + 12 * p;
     bool in = lobby->joined >> p & 1;
     snprintf(line, sizeof(line), "P%d %s", p + 1, lobby->names[p]);
@@ -596,6 +599,13 @@ void GameMenuDrawLobby(const GameMenu *m, uint8 *pixels, int pitch, int width, i
   int x = 128 - 3 * (int)(strlen(leave) + strlen(kLeave));
   UiText(&c, x, top + h - 12, leave, 10, 1, 0xffffcc73);
   UiText(&c, x + 6 * (int)strlen(leave), top + h - 12, kLeave, 20, 1, 0xff7d8590);
+}
+
+void GameMenuDrawNotice(uint8 *pixels, int pitch, int width, int pixel_scale, const char *text) {
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  int w = 6 * (int)strlen(text);
+  Fill(&c, 128 - w / 2 - 6, 44, w + 12, 13, 0xe0111c2b);
+  UiText(&c, 128 - w / 2, 47, text, 40, 1, 0xffffcc73);
 }
 
 void GameMenuDrawJoinHint(const GameMenu *m, uint8 *pixels, int pitch, int width, int pixel_scale, const char *host) {

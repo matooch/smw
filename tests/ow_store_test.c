@@ -235,6 +235,25 @@ static void Run(void) {
     CHECK(OwStoreSeek(&s, head) && OwStoreHash(&s) == h && s.count == 20000);
     OwStoreFree(&s);
   }
+  // Ticket 248: a machine that joins gets the same store, and the cells that one zone has yet to look at.
+  {
+    static OwWorldEdits s, t;
+    OwStoreSet(&s, -33, 70, kMatStone);
+    OwStoreSet(&s, 5000000, 3, kMatGold);
+    uint32_t from = OwStoreHead(&s);
+    OwStoreSet(&s, -33, 70, kOwNoEdit);
+    OwWallSet(&s, 12, 9, 7);
+    size_t n = OwStorePack(&s, from, NULL);
+    uint8_t *b = malloc(n);
+    CHECK(OwStorePack(&s, from, b) == n);
+    OwStoreSet(&t, 1, 1, kMatDirt);  // What was there goes.
+    CHECK(OwStoreUnpack(&t, b, n) && OwStoreHash(&t) == OwStoreHash(&s) && OwStoreHead(&t) == OwStoreHead(&s));
+    CHECK(OwWallAt(&t, 12, 9) == 7 && t.journal[from].x == -33 && t.journal[from].y == 70);
+    for (size_t cut = 0; cut < n; cut++)
+      CHECK(!OwStoreUnpack(&t, b, cut));
+    free(b);
+    OwStoreFree(&s), OwStoreFree(&t);
+  }
 }
 
 TEST_MAIN(Run();)

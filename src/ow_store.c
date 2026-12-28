@@ -217,3 +217,63 @@ void OwStoreFree(OwWorldEdits *s) {
   free(s->journal);
   memset(s, 0, sizeof(*s));
 }
+
+// head, from, chunks; each chunk: cx, cy, count, then count x (cell, tile); then x, y of each journal entry from `from` on.
+size_t OwStorePack(const OwWorldEdits *s, uint32_t from, uint8_t *out) {
+  size_t n = 12;
+  uint32_t chunks = 0;
+#define PUT(v) do { if (out) memcpy(out + n, &(v), sizeof(v)); n += sizeof(v); } while (0)
+  for (uint32_t i = 0; i < s->cap; i++) {
+    const OwChunkEdits *c = s->slot[i];
+    if (!c || !c->count)
+      continue;
+    chunks++;
+    PUT(c->cx); PUT(c->cy); PUT(c->count);
+    for (uint16_t k = 0; k < kOwStoreChunk * kOwStoreChunk; k++)
+      if (c->t[k] != kOwNoEdit) {
+        PUT(k); PUT(c->t[k]);
+      }
+  }
+  for (uint32_t at = from; at != s->head; at++) {
+    const OwJournalEntry *e = &s->journal[at & (kOwJournalN - 1)];
+    PUT(e->x); PUT(e->y);
+  }
+#undef PUT
+  if (out)
+    memcpy(out, &s->head, 4), memcpy(out + 4, &from, 4), memcpy(out + 8, &chunks, 4);
+  return n;
+}
+
+bool OwStoreUnpack(OwWorldEdits *s, const uint8_t *p, size_t n) {
+  uint32_t head, from, chunks;
+  size_t at = 12;
+  if (n < at)
+    return false;
+  memcpy(&head, p, 4), memcpy(&from, p + 4, 4), memcpy(&chunks, p + 8, 4);
+  OwStoreFree(s);
+  while (chunks--) {
+    int32_t c[3];
+    if (n - at < sizeof(c))
+      return false;
+    memcpy(c, p + at, sizeof(c)), at += sizeof(c);
+    if (c[2] < 1 || c[2] > kOwStoreChunk * kOwStoreChunk || (n - at) / 3 < (size_t)c[2])
+      return false;
+    for (int i = 0; i < c[2]; i++, at += 3) {
+      uint16_t k;
+      memcpy(&k, p + at, 2);
+      if (k >= kOwStoreChunk * kOwStoreChunk)
+        return false;
+      OwStoreLoadEdit(s, c[0] * kOwStoreChunk + k % kOwStoreChunk, c[1] * kOwStoreChunk + k / kOwStoreChunk, p[at + 2]);
+    }
+  }
+  if (head - from > kOwJournalN || n - at != (size_t)(head - from) * 8)
+    return false;
+  if (!(s->journal = calloc(kOwJournalN, sizeof(OwJournalEntry))))
+    Die();
+  for (uint32_t i = from; i != head; i++, at += 8) {  // Only for the zones that have yet to look at these cells: nothing here can be undone.
+    OwJournalEntry *e = &s->journal[i & (kOwJournalN - 1)];
+    memcpy(&e->x, p + at, 4), memcpy(&e->y, p + at + 4, 4);
+  }
+  s->head = s->top = head;
+  return true;
+}

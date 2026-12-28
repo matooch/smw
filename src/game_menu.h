@@ -49,4 +49,5 @@ void GameMenuDraw(const GameMenu *menu, const GameMenuInfo *info, uint8 *pixels,
 void GameMenuDrawPauseHint(const GameMenu *menu, uint8 *pixels, int pitch, int width, int pixel_scale, bool can_leave);
 // The bar shown on the title and file screens while a co-op game is found on the network.
 void GameMenuDrawLobby(const GameMenu *menu, uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby);
+void GameMenuDrawNotice(uint8 *pixels, int pitch, int width, int pixel_scale, const char *text);
 void GameMenuDrawJoinHint(const GameMenu *menu, uint8 *pixels, int pitch, int width, int pixel_scale, const char *host);

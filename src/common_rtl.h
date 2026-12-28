@@ -140,6 +140,7 @@ typedef struct RtlCoopInput {
   uint16 extra[kOwPlayers - 2];  // Simultaneous play: players 3 and up, as RtlSetExtraInputs takes them.
   bool rollback;  // The frame runs again after a late input: its sounds were played the first time.
   OwPad ow[kOwPlayers];    // Open world only; zero in the campaign.
+  uint8 here;              // Open world online: a bit for each player who is in the game this frame.
 } RtlCoopInput;
 
 typedef struct ByteArray ByteArray;

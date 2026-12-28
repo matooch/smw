@@ -36,8 +36,11 @@ typedef struct CoopLobbyInfo {
   int players, local_player;  // local_player is -1 until the host places this machine.
   unsigned joined;            // A bit per player.
   bool host, starting;
+  bool open;  // Ticket 248: an open world that is under way; there is nobody to wait for.
   const char *names[kOwPlayers];
 } CoopLobbyInfo;
+// Who came or went, for a few seconds; NULL when there is nothing to say.
+const char *CoopNotice(const CoopSession *session);
 bool CoopLobby(const CoopSession *session, CoopLobbyInfo *info);
 int CoopLocalPlayer(const CoopSession *session);  // This machine's player 0-7, or -1 until the host places it.
 // Finding games: on the local network (Bonjour, Apple systems only), where a host bound to every address advertises

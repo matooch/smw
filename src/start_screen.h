@@ -9,7 +9,7 @@ typedef struct StartScreen {
   bool enabled, visible, joining, fresh;  // fresh: a new world that has no file yet.
   uint64_t seed;
   unsigned difficulty;
-  int players, online;  // At this machine; and when it hosts, everybody.
+  int players;  // At this machine.
 } StartScreen;
 
 extern StartScreen g_start;

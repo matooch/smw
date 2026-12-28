@@ -14,6 +14,7 @@
 #include "ow_edit.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_yoshi_game.h"
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
 #include "consts.h"
@@ -35,7 +36,7 @@ enum {
   kSelfCheckPeriod = 300, kSelfCheckFrames = 60,
 };
 
-typedef struct Round { uint32_t inputs; uint16_t extra[kOwPlayers - 2]; uint8_t apu; uint8_t pad[3]; OwPad ow[kOwPlayers]; } Round;
+typedef struct Round { uint32_t inputs; uint16_t extra[kOwPlayers - 2]; uint8_t apu, here, pad[2]; OwPad ow[kOwPlayers]; } Round;
 
 static Meta M;
 static ByteArray g_blob[kMaxZones];
@@ -281,45 +282,77 @@ static void Split(int z, int s, int nz) {  // Zone z is live; its slot s goes to
   SaveLive(nz);
 }
 
+// A player between two zones, or out of the world (ticket 248): what a zone holds of them, in world coordinates.
+typedef struct Carried {
+  uint8_t img[0x2000];
+  int32_t wx, wy, x0, y0;
+  OwInv inv;
+  OwHp hp;
+  OwActs acts;
+  OwSwing swing;
+  OwThrows throws;
+  OwBombRack bombs;
+  uint32_t coins;
+  int32_t cooldown, mx, my, left, total;
+} Carried;
+static Carried g_parked[kOwPlayers];  // Those who are not here; part of a snapshot.
+
+static void TakeOut(int z, int i, Carried *c) {  // A copy: the slot stays.
+  const ZoneMeta *src = &M.zone[z];
+  Enter(z);
+  SmwPlayerCtxStore(0);
+  memset(c, 0, sizeof(*c));
+  SmwPlayerCtxGet(i, c->img);
+  c->wx = src->wx[i], c->wy = src->wy[i], c->x0 = src->x0, c->y0 = src->y0;
+  memcpy(&c->inv, &g_ow.inv[i], sizeof(c->inv));
+  memcpy(&c->hp, &g_ow.hp[i], sizeof(c->hp));
+  memcpy(&c->acts, &g_ow.acts[i], sizeof(c->acts));
+  memcpy(&c->swing, &g_ow.swing[i], sizeof(c->swing));
+  memcpy(&c->throws, &g_ow.throws[i], sizeof(c->throws));
+  memcpy(&c->bombs, &g_ow.bombs[i], sizeof(c->bombs));
+  c->throws.boomerang.hits &= kOwThrowMeant;  // Sprite slots belong to the zone.
+  c->coins = g_ow.coins[i];
+  c->cooldown = g_ow.dig_cooldown[i], c->mx = g_ow.mine_x[i], c->my = g_ow.mine_y[i] + src->y0;
+  c->left = g_ow.mine_left[i], c->total = g_ow.mine_total[i];
+}
+
+static void PutAt(int s, int x, int y) {  // Pixels in the loaded zone's window.
+  *(uint16 *)SmwPlayerCtxByte(s, &player_xpos) = *(uint16 *)SmwPlayerCtxByte(s, &player_current_xpos) = x;
+  *(uint16 *)SmwPlayerCtxByte(s, &player_ypos) = *(uint16 *)SmwPlayerCtxByte(s, &player_current_ypos) = y;
+}
+
+static int PutIn(int a, int player, const Carried *c) {  // The new slot. Zone a stays loaded.
+  ZoneMeta *dst = &M.zone[a];
+  Enter(a);
+  int s = dst->nslots++;
+  dst->slot_player[s] = player;
+  SmwCoopActivateSlot(s);
+  SmwPlayerCtxPut(s, c->img);
+  PutAt(s, c->wx - dst->x0 * 16, c->wy - dst->y0 * 16);
+  *SmwPlayerCtxByte(s, &sprites_yoshi_slot_index) = *SmwPlayerCtxByte(s, &yoshi_stray_yoshi_flag) = 0;  // His Yoshi's sprite stayed behind.
+  int my = c->my - dst->y0;
+  g_ow.coins[s] = c->coins;
+  g_ow.inv[s] = c->inv, g_ow.hp[s] = c->hp;
+  g_ow.dig_cooldown[s] = c->cooldown, g_ow.acts[s] = c->acts;
+  g_ow.mine_x[s] = c->mx, g_ow.mine_y[s] = my;
+  g_ow.mine_left[s] = (unsigned)my < kOwWindowH ? c->left : 0;
+  g_ow.swing[s] = c->swing;
+  g_ow.throws[s] = c->throws;
+  g_ow.bombs[s] = c->bombs;
+  g_ow.mine_total[s] = c->total;
+  return s;
+}
+
 static void Merge(int a, int b) {
   // Keep the target camera and sprites. Move all player images through world coordinates.
-  uint8_t img[0x2000];
-  ZoneMeta *dst = &M.zone[a], *src = &M.zone[b];
+  ZoneMeta *src = &M.zone[b];
   if (getenv("SMW_OW_LOG") || g_stats)
     printf("ow zones: frame %u MERGE zone %d (%d players) into zone %d\n", M.frame, b, src->nslots, a), fflush(stdout);
   g_merges++;
   for (int i = 0; i < src->nslots; i++) {
-    Enter(b);
-    SmwPlayerCtxStore(0);
-    SmwPlayerCtxGet(i, img);
-    OwInv inv = g_ow.inv[i];
-    uint32_t coins = g_ow.coins[i];
-    OwHp hp = g_ow.hp[i];
-    OwActs acts = g_ow.acts[i];
-    int cooldown = g_ow.dig_cooldown[i], mx = g_ow.mine_x[i];
-    int my = g_ow.mine_y[i] + src->y0 - dst->y0;
-    OwSwing swing = g_ow.swing[i];
-    OwBombRack bombs = g_ow.bombs[i];
-    OwThrows throws = g_ow.throws[i];
-    throws.boomerang.hits &= kOwThrowMeant;  // Sprite slots belong to the destination zone.
-    int left = g_ow.mine_left[i], total = g_ow.mine_total[i];
-    Enter(a);
-    int s = dst->nslots++;
-    dst->slot_player[s] = src->slot_player[i];
-    SmwCoopActivateSlot(s);
-    SmwPlayerCtxPut(s, img);
-    *(uint16 *)SmwPlayerCtxByte(s, &player_xpos) = *(uint16 *)SmwPlayerCtxByte(s, &player_current_xpos) = src->wx[i] - dst->x0 * 16;
-    *(uint16 *)SmwPlayerCtxByte(s, &player_ypos) = *(uint16 *)SmwPlayerCtxByte(s, &player_current_ypos) = src->wy[i] - dst->y0 * 16;
-    *SmwPlayerCtxByte(s, &sprites_yoshi_slot_index) = *SmwPlayerCtxByte(s, &yoshi_stray_yoshi_flag) = 0;  // His Yoshi's sprite stayed behind.
-    g_ow.coins[s] = coins;
-    g_ow.inv[s] = inv, g_ow.hp[s] = hp;
-    g_ow.dig_cooldown[s] = cooldown, g_ow.acts[s] = acts;
-    g_ow.mine_x[s] = mx, g_ow.mine_y[s] = my;
-    g_ow.mine_left[s] = (unsigned)my < kOwWindowH ? left : 0;
-    g_ow.swing[s] = swing;
-    g_ow.throws[s] = throws;
-    g_ow.bombs[s] = bombs;
-    g_ow.mine_total[s] = total;
+    static Carried c;
+    TakeOut(b, i, &c);
+    PutIn(a, src->slot_player[i], &c);
     SaveLive(a);
   }
   memset(src, 0, sizeof(*src));
@@ -392,6 +425,7 @@ void OwZonesReset(void) {
   g_ow_zones = false;
   for (int i = 0; i < kMaxZones; i++)
     g_blob[i].size = 0;
+  memset(g_parked, 0, sizeof(g_parked));
 }
 
 bool OwZonesReady(void) { return M.restored; }
@@ -431,9 +465,26 @@ void OwZonesExport(OwSaveData *d) {
       d->hp_max[p] = OwHpMax(&g_ow.hp[s]);
     }
   }
+  for (int p = 0; p < kOwPlayers; p++) {  // Ticket 248: whoever left keeps their things and their place.
+    if (!M.restored || M.here >> p & 1 || p >= g_simultaneous_players) continue;
+    const Carried *c = &g_parked[p];
+    d->player[p] = (OwPlayerRecord){ M.seen >> p & 1 ? p + 1 : 0, M.lives[p], g_ow.story.keys[p], c->x0, c->y0, c->wx - c->x0 * 16, c->wy - c->y0 * 16, c->coins };
+    d->inv[p] = c->inv;
+    d->hp[p] = c->hp.hp;
+    d->hp_max[p] = OwHpMax(&c->hp);
+  }
   Enter(live);
   d->window_x0 = d->player[0].x0, d->window_y0 = d->player[0].y0;
   d->xpos = d->player[0].x, d->ypos = d->player[0].y;
+}
+
+// The loaded zone's window and camera, for a player at (x, y) in it.
+static void MoveWindow(int32_t x0, int y0, int x, int y) {
+  g_ow.window_y0 = y0;
+  OwLoadWindow(x0);
+  mirror_current_layer1_xpos = misc_layer1_pos[0].x = x > 128 ? x - 128 : 0;
+  mirror_current_layer1_ypos = misc_layer1_pos[0].y = y > 112 ? y - 112 : 0;
+  InitializeLevelLayer1And2Tilemaps();
 }
 
 // Wait for the engine to create the extra contexts. Rebuild saved groups from
@@ -442,6 +493,8 @@ static void RestorePlayers(void) {
   if (M.restored || !M.zone[0].coop_ok) return;
   M.restored = 1;
   const OwSaveData *d = OwSavedPlayers();
+  for (int p = 0; d && p < kOwPlayers; p++)
+    M.seen |= (d->player[p].zone != 0) << p;
   if (!d || !d->player[0].zone) return;
   int count = M.zone[0].nslots;
   for (int p = count - 1; p > 0; p--) {
@@ -456,20 +509,13 @@ static void RestorePlayers(void) {
     if (!m->used) continue;
     Enter(z);
     const OwPlayerRecord *first = &d->player[m->slot_player[0]];
-    if (z) {
-      g_ow.window_y0 = first->y0;
-      OwLoadWindow(first->x0);
-      mirror_current_layer1_xpos = misc_layer1_pos[0].x = first->x > 128 ? first->x - 128 : 0;
-      mirror_current_layer1_ypos = misc_layer1_pos[0].y = first->y > 112 ? first->y - 112 : 0;
-      InitializeLevelLayer1And2Tilemaps();
-    }
+    if (z) MoveWindow(first->x0, first->y0, first->x, first->y);
     for (int i = 0; i < m->nslots; i++) {
       int p = m->slot_player[i];
       const OwPlayerRecord *r = &d->player[p];
       if (!r->zone) continue;
       M.lives[p] = r->lives;
-      *(uint16 *)SmwPlayerCtxByte(i, &player_xpos) = *(uint16 *)SmwPlayerCtxByte(i, &player_current_xpos) = r->x + (r->x0 - g_ow.window_x0) * 16;
-      *(uint16 *)SmwPlayerCtxByte(i, &player_ypos) = *(uint16 *)SmwPlayerCtxByte(i, &player_current_ypos) = r->y + (r->y0 - g_ow.window_y0) * 16;
+      PutAt(i, r->x + (r->x0 - g_ow.window_x0) * 16, r->y + (r->y0 - g_ow.window_y0) * 16);
     }
     NotePositions(z);
     SaveLive(z);
@@ -502,6 +548,7 @@ static void Initialize(void) {
     M.zone[0].slot_player[p] = p < M.zone[0].nslots ? p : -1;
     M.lives[p] = 5;
   }
+  M.here = (1u << M.zone[0].nslots) - 1;
   g_live = 0;
   SaveLive(0);
 }
@@ -582,6 +629,91 @@ static void Arenas(void) {
   }
 }
 
+// ---- Coming and going (ticket 248). A world open to others boots with everybody in it, and whoever isn't there is then taken
+// out: what a zone holds of them waits in g_parked, part of the shared state.
+
+// False: not yet, this zone is between two rooms.
+static bool Park(int p) {
+  int z = ZoneOf(p), s = 0;
+  if (z < 0) return true;
+  for (int i = 0; i < kOwBossSlots; i++)
+    g_ow.bosses[i].players &= ~(1u << p);  // Out of the fight: Arenas() then takes them to the lantern.
+  if (M.zone[z].arena) return false;
+  Enter(z);
+  if (!CoopRunning(z)) return false;
+  while (M.zone[z].slot_player[s] != p) s++;
+  OwYoshiLeave(s);
+  NotePositions(z);
+  g_ow.sleeping[p] = 0;
+  g_ow.forts.man[p].alive = 0;
+  memset(&g_ow.chests.menu[p], 0, sizeof(g_ow.chests.menu[p]));
+  TakeOut(z, s, &g_parked[p]);
+  int last = M.zone[z].nslots - 1;
+  if (last) {
+    SwapSlots(z, s, last);
+    SmwCoopDeactivateSlot(last);
+    M.zone[z].nslots--;
+    if (!s) SmwAlternatingApplyGfx();
+    NotePositions(z);
+    SaveLive(z);
+    return true;
+  }
+  memset(&M.zone[z], 0, sizeof(M.zone[z]));
+  g_live = -1;
+  if (z) return true;
+  int b = 0;  // The primary zone always stays: another one becomes it.
+  for (int k = kMaxZones - 1; k > 0; k--)
+    if (M.zone[k].used && (!b || !M.zone[k].arena || M.zone[b].arena)) b = k;
+  ByteArray t = g_blob[0];
+  g_blob[0] = g_blob[b], g_blob[b] = t;
+  M.zone[0] = M.zone[b];
+  memset(&M.zone[b], 0, sizeof(M.zone[b]));
+  return true;
+}
+
+// Back to where they left, or, the first time, beside the first player who is here. False: nobody can take them in yet.
+static bool Unpark(int p) {
+  int a = -1;
+  for (int q = 0; q < kOwPlayers; q++) {
+    int z = ZoneOf(q);
+    if (z < 0 || (a >= 0 && (M.zone[z].arena || !M.zone[a].arena))) continue;
+    Enter(z);
+    if (CoopRunning(z)) a = z;
+  }
+  if (a < 0) return false;
+  Carried *c = &g_parked[p];
+  int s = PutIn(a, p, c);
+  if (M.seen >> p & 1 && !M.zone[a].arena) {  // Everybody in a boss room: Arenas() puts them outside it, at the lantern.
+    int nz = 0;  // As many zones as players: one is free.
+    while (M.zone[nz].used) nz++;
+    NotePositions(a);
+    Split(a, s, nz);
+    for (int k = 0; k < 12; k++) spr_current_status[k] = g_ow.spr_hp[k] = 0;  // The other zone's.
+    MoveWindow(c->x0, c->y0, c->wx - c->x0 * 16, c->wy - c->y0 * 16);
+    PutAt(0, c->wx - c->x0 * 16, c->wy - c->y0 * 16);
+    a = nz, s = 0;
+  } else {
+    PutAt(s, M.zone[a].wx[0] - M.zone[a].x0 * 16, M.zone[a].wy[0] - M.zone[a].y0 * 16);
+  }
+  *SmwPlayerCtxByte(s, &timer_player_hurt) = 127;
+  memset(c, 0, sizeof(*c));
+  NotePositions(a);
+  SaveLive(a);
+  return true;
+}
+
+static void Seats(unsigned here) {
+  if (!M.restored) return;
+  for (int p = 0; p < kOwPlayers; p++) {
+    bool on = here >> p & 1;
+    if (on == (M.here >> p & 1) || !(on ? Unpark(p) : Park(p))) continue;
+    M.here ^= 1u << p;
+    if (getenv("SMW_OW_LOG"))
+      printf("ow zones: frame %u player %d %s\n", M.frame, p, on ? "is here" : "left"), fflush(stdout);
+  }
+  if (M.here == (here & 0xff)) M.seen |= M.here;
+}
+
 static void RunRound(const Round *r, bool replay, bool local) {
   home_mask = 0;
   double t0 = g_stats ? Now() : 0;
@@ -636,6 +768,7 @@ static void RunRound(const Round *r, bool replay, bool local) {
   M.head = OwStoreHead(&g_ow.edits);
   double t5 = g_stats ? Now() : 0;
   RestorePlayers();
+  Seats(r->here);
   ForceZones();
   for (int p = 0; p < kOwPlayers; p++)
     if (home_mask & (1u << p)) ReturnHome(p);
@@ -683,29 +816,38 @@ static void ForceZones(void) {
   Enter(ShownZone());
 }
 
+// SMW_OW_SEATS=1: with the self-check, on one machine, players come and go: every 200 frames the next of these is who is here.
+static uint8_t TestSeats(uint8_t all) {
+  static const uint8_t kSeats[] = {0xff, 0x01, 0x0b, 0x02, 0x0e, 0x0f, 0x08, 0x05};
+  static int on = -1;
+  if (on < 0) on = getenv("SMW_OW_SEATS") != NULL;
+  return on && kSeats[M.frame / 200 % 8] & all ? kSeats[M.frame / 200 % 8] & all : all;
+}
+
 void OwZonesFrame(uint32_t inputs, const OwZonesHooks *hooks) {
   g_hooks = hooks;
-  Round r = { .inputs = inputs, .apu = RtlApuPort2() };
+  Round r = { .inputs = inputs, .apu = RtlApuPort2(), .here = (1u << (g_simultaneous_coop ? g_simultaneous_players : 1)) - 1 };
   for (int p = 2; p < kOwPlayers; p++) r.extra[p - 2] = RtlLocalPlayerInput(p);
   for (int p = 0; p < kOwPlayers; p++)
     r.ow[p] = *RtlOwPad(p);
+  r.here = TestSeats(r.here);
   g_last = r;
   RunRound(&r, false, true);
 }
 
 // ---- Save, load and hash of the whole multi-zone state (the snapshot of one frame, for rollback and the self-check).
 
-void OwZonesOnline(uint32_t pads, const uint16_t extra[kOwPlayers - 2], uint8_t apu, const OwPad ow[kOwPlayers], bool replay, int local, const OwZonesHooks *hooks) {
+void OwZonesOnline(uint32_t pads, const uint16_t extra[kOwPlayers - 2], uint8_t apu, const OwPad ow[kOwPlayers], uint8_t here, bool replay, int local, const OwZonesHooks *hooks) {
   g_local = local;
   g_hooks = hooks;
-  Round r = { .inputs = pads, .apu = apu };
+  Round r = { .inputs = pads, .apu = apu, .here = here };
   memcpy(r.extra, extra, sizeof(r.extra));
   memcpy(r.ow, ow, sizeof(r.ow));
   RunRound(&r, replay, false);
 }
 
 static size_t SharedBytes(void) {
-  return sizeof(g_ow.chests) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) +
+  return sizeof(g_parked) + sizeof(g_ow.chests) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) +
          sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.jars) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.satchels) + sizeof(g_ow.wells) + sizeof(g_ow.well_menu) + sizeof(g_ow.map) + sizeof(g_ow.farm) + sizeof(g_ow.folks) + sizeof(g_ow.yoshis) + sizeof(g_ow.towns) + sizeof(g_ow.jobs) + sizeof(g_ow.plans) + sizeof(g_ow.flow) + sizeof(g_ow.rules) + sizeof(g_ow.quests) + sizeof(g_ow.settle);
 }
 
@@ -742,7 +884,8 @@ void OwZonesSave(ByteArray *out) {
   memcpy(p, &g_ow.flow, sizeof(g_ow.flow)); p += sizeof(g_ow.flow);
   memcpy(p, &g_ow.rules, sizeof(g_ow.rules)); p += sizeof(g_ow.rules);
   memcpy(p, &g_ow.quests, sizeof(g_ow.quests)); p += sizeof(g_ow.quests);
-  memcpy(p, &g_ow.settle, sizeof(g_ow.settle));
+  memcpy(p, &g_ow.settle, sizeof(g_ow.settle)); p += sizeof(g_ow.settle);
+  memcpy(p, g_parked, sizeof(g_parked));
 }
 
 void OwZonesLoad(const ByteArray *in) {
@@ -785,10 +928,45 @@ void OwZonesLoad(const ByteArray *in) {
   memcpy(&g_ow.flow, p, sizeof(g_ow.flow)); p += sizeof(g_ow.flow);
   memcpy(&g_ow.rules, p, sizeof(g_ow.rules)); p += sizeof(g_ow.rules);
   memcpy(&g_ow.quests, p, sizeof(g_ow.quests)); p += sizeof(g_ow.quests);
-  memcpy(&g_ow.settle, p, sizeof(g_ow.settle));
+  memcpy(&g_ow.settle, p, sizeof(g_ow.settle)); p += sizeof(g_ow.settle);
+  memcpy(g_parked, p, sizeof(g_parked));
   OwWorldSetRules(g_ow.rules);
   g_live = -1;
   Enter(ShownZone());
+}
+
+// ---- For a machine that joins (ticket 248): a snapshot of this machine's, and the edits the world had then.
+
+bool OwZonesReadySnapshot(const ByteArray *in) {
+  return g_ow_zones && in->size >= sizeof(Meta) && ((const Meta *)in->data)->restored;
+}
+
+// snapshot size, snapshot, store. With out NULL: only its size.
+size_t OwZonesPackWorld(const ByteArray *in, uint8_t *out) {
+  Meta m;
+  memcpy(&m, in->data, sizeof(m));
+  uint32_t from = m.head, now = OwStoreHead(&g_ow.edits), size = (uint32_t)in->size;
+  for (int z = 0; z < kMaxZones; z++)
+    if (m.zone[z].used && m.zone[z].cursor < from) from = m.zone[z].cursor;
+  if (!OwStoreSeek(&g_ow.edits, m.head)) return 0;
+  size_t n = 4 + size + OwStorePack(&g_ow.edits, from, out ? out + 4 + size : NULL);
+  OwStoreSeek(&g_ow.edits, now);
+  if (out) memcpy(out, &size, 4), memcpy(out + 4, in->data, size);
+  return n;
+}
+
+// This machine has booted the same world. False: not a world this build can load.
+bool OwZonesUnpackWorld(const uint8_t *p, size_t n) {
+  uint32_t size;
+  Meta m;
+  if (n < 4 + sizeof(m)) return false;
+  memcpy(&size, p, 4), memcpy(&m, p + 4, sizeof(m));
+  if (size > n - 4 || size != OwZoneBytes(&m, g_blob[0].size) + SharedBytes() ||
+      !OwStoreUnpack(&g_ow.edits, p + 4 + size, n - 4 - size) || OwStoreHead(&g_ow.edits) != m.head) return false;
+  ByteArray in = { .data = (uint8_t *)p + 4, .size = size };
+  OwZonesLoad(&in);
+  snes_frame_counter = M.frame;
+  return true;
 }
 
 static uint32_t Fnv(uint32_t h, const void *d, size_t n) {
@@ -846,6 +1024,7 @@ uint32_t OwZonesHash(void) {
   h = Fnv(h, &g_ow.rules, sizeof(g_ow.rules));
   h = Fnv(h, &g_ow.quests, sizeof(g_ow.quests));
   h = Fnv(h, &g_ow.settle, sizeof(g_ow.settle));
+  h = Fnv(h, g_parked, sizeof(g_parked));
   uint64_t store = OwStoreHash(&g_ow.edits);
   h = Fnv(h, &store, sizeof(store));
   Enter(ShownZone());

@@ -690,6 +690,9 @@ static void DrawPpuFrameWithPerf(bool redraw) {
   } else if (!g_start.visible && g_found_name && !g_coop && SmwAtTitleScreens()) {
     GameMenuDrawJoinHint(&g_menu, pixel_buffer, pitch, g_snes_width, render_scale, g_found_name);
   }
+  const char *news = g_coop && !g_menu.open && g_ow.booted ? CoopNotice(g_coop) : NULL;
+  if (news)
+    GameMenuDrawNotice(pixel_buffer, pitch, g_snes_width, render_scale, news);
   OwConsoleDraw(pixel_buffer, pitch, g_snes_width, render_scale);
   if (g_zone_start) {  // Simulation through composition, excluding frame dumps and vsync.
     static double total;
@@ -967,7 +970,7 @@ static void BeginWorld(StartAction action) {
   ClearInputState();
   RtlReset(0);
   if (online) {
-    SmwPlayerSetupDefaults(joining ? 2 : g_start.online, true);
+    SmwPlayerSetupDefaults(joining ? 2 : kOwPlayers, true);
     bool auto_join = joining && !*g_menu.address;
     g_coop = CoopOpen(!joining, auto_join ? g_found_address : joining ? g_menu.address : "",
                       auto_join ? g_found_port : g_menu.port, NULL);
@@ -3001,7 +3004,7 @@ int main(int argc, char** argv) {
     fprintf(stderr, "Co-op is available on desktop builds.\n");
     return 1;
 #endif
-    int players = 2;
+    int players = 0;
     bool usage = argc < 3 || g_debug_flag, simultaneous = false;
     for (int i = 3; !usage && i < argc; i += 2) {
       if (i + 1 < argc && strcmp(argv[i], "--campaign") == 0)
@@ -3015,6 +3018,8 @@ int main(int argc, char** argv) {
       else
         usage = true;
     }
+    if (!players)
+      players = g_ow.active && simultaneous ? kOwPlayers : 2;  // An open world has room for everybody.
     if (usage || players < 2 || players > (g_ow.active && simultaneous ? kOwPlayers : 4)) {
       fprintf(stderr, "Usage: smw --coop-host BIND_IP PORT [--campaign FILE] [--players 2-4, or 2-8 in an open world] [--simultaneous] [--open-world SEED] |"
                       " smw --coop-join HOST PORT [--campaign FILE]\n");
@@ -3523,7 +3528,7 @@ error_reading:;
 
         bool changed = false;
         if (zones) {
-          OwZonesOnline(input.controllers, input.extra, input.apu_port2, input.ow, input.rollback, CoopLocalPlayer(g_coop), &kOwZonesHooks);
+          OwZonesOnline(input.controllers, input.extra, input.apu_port2, input.ow, input.here, input.rollback, CoopLocalPlayer(g_coop), &kOwZonesHooks);
         } else {
           changed = RtlRunCoopFrame(&input, mode != kCoopFrameLocal && mode != kCoopFrameTakeover);
           g_rtl_game_info->draw_ppu_frame();

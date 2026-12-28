@@ -17,6 +17,7 @@ typedef struct Meta {
   uint32_t frame, clock, started, head, restored;
   ZoneMeta zone[kMaxZones];
   uint8_t lives[kOwPlayers];
+  uint8_t here, seen, pad[2];  // Ticket 248, a bit per player: who is in the world, and who has a place of their own in it.
 } Meta;
 
 // Internal ring format. Each occupied slot has exactly one fixed-size engine image.

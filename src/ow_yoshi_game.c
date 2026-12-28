@@ -218,6 +218,11 @@ static void PutDown(OwYoshi *a, int p, int k) {
   if (Log()) printf("ow yoshi f%u id %u put down at %d,%d %s\n", g_ow.clock, a->id, a->x, a->y, home ? "home" : "out"), fflush(stdout);
 }
 
+void OwYoshiLeave(int p) {
+  OwYoshi *a = RiddenBy(OwZonePlayer(p));
+  if (a) PutDown(a, p, SpriteOf(p));
+}
+
 static bool InFort(int player) {
   const OwFortMan *m = &g_ow.forts.man[player];
   return m->fort && m->room;
