@@ -48,6 +48,8 @@ enum { kPlayerSetupWaiting = 0xff, kPlayerSetupBack = 0xfe, kPlayerSetupNative =
 int SmwPlayerSetupStep(void);
 void SmwPlayerSetupDraw(void);
 void SmwPlayerSetupDefaults(int players, bool simultaneous);
+enum { kBiomeMenuShift = 6 };  // Pixels up to fit five rows above the copyright.
+extern bool g_biome_available, g_biome_requested;
 extern bool g_player_setup_online_session, g_player_setup_host;
 void SmwDrawMenuText(int x, int y, const char *s, uint16 fill);
 // Alternating play for three or four local players, on top of the stock two-player game.

@@ -1016,7 +1016,7 @@ void RtlReadSram(void) {
 }
 
 void RtlWriteSram(void) {
-  if (g_running_coop_frame)
+  if (g_running_coop_frame || g_ow.active)
     return;
   char filename[64], filename_bak[64];
   snprintf(filename, sizeof(filename), "saves/%s%s.srm", g_rtl_game_info->title,
