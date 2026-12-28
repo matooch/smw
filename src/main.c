@@ -3022,7 +3022,7 @@ int main(int argc, char** argv) {
         usage = true;
     }
     if (!players)
-      players = g_ow.active && simultaneous ? kOwPlayers : 2;  // An open world has room for everybody.
+      players = g_ow.active && simultaneous && !campaign ? kOwPlayers : 2;  // An open world has room for everybody.
     if (usage || players < 2 || players > (g_ow.active && simultaneous ? kOwPlayers : 4)) {
       fprintf(stderr, "Usage: smw --coop-host BIND_IP PORT [--campaign FILE] [--players 2-4, or 2-8 in an open world] [--simultaneous] [--open-world SEED] |"
                       " smw --coop-join HOST PORT [--campaign FILE]\n");
@@ -3542,7 +3542,10 @@ error_reading:;
       if (stepped)
         CoopPoll(g_coop);
       if (g_start.enabled && CoopFailed(g_coop)) {
-        ReturnToStart(g_ow.booted ? "CONNECTION LOST" : "CONNECTION FAILED OR REFUSED");
+        // StartShow keeps this pointer after ReturnToStart closes the session.
+        static char failure[64];
+        snprintf(failure, sizeof(failure), "%s", g_ow.booted ? "CONNECTION LOST" : CoopStatus(g_coop));
+        ReturnToStart(failure);
         continue;
       }
       const char *status = CoopStatus(g_coop);

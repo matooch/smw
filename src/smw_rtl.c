@@ -2499,6 +2499,11 @@ void SmwShiftCoopStateY(int rows) {
 // player; the others are active or not. Callers have player 0 loaded.
 bool SmwCoopSlotActive(int p) { return p == 0 || g_coop[p].active; }
 
+// These references are one-based, with zero meaning nobody.
+static uint8 SwapSlotRef(uint8 ref, int a, int b) {
+  return ref == a + 1 ? b + 1 : ref == b + 1 ? a + 1 : ref;
+}
+
 void SmwCoopSwapSlots(int a, int b) {
   int loaded = SmwPlayerCtxLoaded();
   SmwPlayerCtxStore(loaded);
@@ -2507,6 +2512,12 @@ void SmwCoopSwapSlots(int a, int b) {
   CoopPlayer t = g_coop[a];
   g_coop[a] = g_coop[b];
   g_coop[b] = t;
+  for (int i = 0; i < countof(g_fire_owner); i++)
+    g_fire_owner[i] = SwapSlotRef(g_fire_owner[i], a, b);
+  for (int i = 0; i < kSmwMaxPlayers; i++) {
+    g_coop[i].carrying = SwapSlotRef(g_coop[i].carrying, a, b);
+    g_coop[i].carried_by = SwapSlotRef(g_coop[i].carried_by, a, b);
+  }
   uint16 pad;
   pad = g_carry_prev_pad[a], g_carry_prev_pad[a] = g_carry_prev_pad[b], g_carry_prev_pad[b] = pad;
   pad = g_bubble_prev_pad[a], g_bubble_prev_pad[a] = g_bubble_prev_pad[b], g_bubble_prev_pad[b] = pad;
@@ -2514,16 +2525,21 @@ void SmwCoopSwapSlots(int a, int b) {
   g_reserve[a] = g_reserve[b], g_reserve[b] = r;
 }
 
-// Takes slot p (not 0) out of the zone, and forgets who owned which sprite, fireball and block.
+// Takes slot p (not 0) out of the zone, and forgets who owned which sprite and block.
 void SmwCoopDeactivateSlot(int p) {
+  if (g_coop[p].carried_by)
+    CoopReleaseCarried(p, kReleaseDrop);
+  if (g_coop[p].carrying)
+    CoopReleaseCarried(g_coop[p].carrying - 1, kReleaseDrop);
   memset(&g_coop[p], 0, sizeof(g_coop[p]));
   SmwPlayerCtxClear(p);
   g_reserve[p] = 0;
   g_coop[0].bubbled = false;
   g_coop[0].zoned = true;
-  g_coop[0].carried_by = g_coop[0].carrying = g_coop[0].thrown = 0;
   memset(g_spr_owner, 0, sizeof(g_spr_owner));
-  memset(g_fire_owner, 0, sizeof(g_fire_owner));
+  for (int i = 0; i < countof(g_fire_owner); i++)
+    if (g_fire_owner[i] == p + 1)
+      g_fire_owner[i] = 0;
   memset(g_bounce_owner, 0, sizeof(g_bounce_owner));
 }
 

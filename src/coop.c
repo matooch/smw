@@ -58,7 +58,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 116,
+  kProtocolVersion = 117,
   kMaxLinks = kOwPlayers - 1,  // The host's connections.
   kNoPlayer = 0xff,
   kBufferSize = 8 * 1024 * 1024,  // The most a joiner is sent at once: eight zones and every edit of the world.
@@ -130,9 +130,11 @@ typedef struct CoopLink {
   CoopSocket socket;
   LinkState state;      // On the host: how far the joiner got. A joiner's one link only uses the socket.
   uint8 player;         // The joiner's player, 0-7.
+  uint64 id;            // Provisional until the host admits this link.
   bool start_ready;
   ByteArray campaign;   // The joiner's campaign message, kept until the game starts.
-  uint32 last_received, last_sent;
+  uint32 last_received, last_sent, last_input;
+  uint32 next_input;  // Includes validated inputs still queued for the simulation.
   SocketBuffer incoming, outgoing;
 } CoopLink;
 
@@ -198,6 +200,7 @@ struct CoopSession {
   bool caught_up;   // A joiner has said so.
   ByteArray world;  // A joiner: what kWorldPacket brought, until this machine has booted.
   uint64 self, seat[kOwPlayers];  // A joiner's own number, and on the host whose place each one is.
+  bool seats_loaded, seats_dirty;
   char notice[40];
   uint32 notice_since, notice_ms;
   char at[2][16], port[6];  // The host's addresses (the local network's, Tailscale's) and port, to show.
@@ -680,14 +683,18 @@ static unsigned JoinedPlayers(const CoopSession *s) {
 
 // Whose place each one is, beside the world: a friend who comes back finds their own things.
 static void SeatFile(CoopSession *s, bool write) {
+  if (write && (!s->seats_loaded || !s->seats_dirty))
+    return;
   char *path = StrFmt("saves/ow_%llu/seats.dat", (unsigned long long)g_ow.seed);
   FILE *f = path ? fopen(path, write ? "wb" : "rb") : NULL;
-  if (f) {
-    if (write)
-      fwrite(s->seat, 1, sizeof(s->seat), f);
-    else if (fread(s->seat, 1, sizeof(s->seat), f) != sizeof(s->seat))
+  if (!write) {
+    s->seats_loaded = f ? fread(s->seat, 1, sizeof(s->seat), f) == sizeof(s->seat) : path && errno == ENOENT;
+    if (!s->seats_loaded)
       memset(s->seat, 0, sizeof(s->seat));
-    fclose(f);
+    if (f) fclose(f);
+  } else if (f) {
+    bool ok = fwrite(s->seat, 1, sizeof(s->seat), f) == sizeof(s->seat);
+    s->seats_dirty = fclose(f) != 0 || !ok;
   }
   free(path);
 }
@@ -715,20 +722,23 @@ static uint64 OwnNumber(void) {
 static int AssignSeat(CoopSession *s, uint64 id) {
   unsigned taken = JoinedPlayers(s);
   int seat = -1;
-  bool known = false;
   for (int p = 1; p < s->players; p++) {
-    known |= s->seat[p] == id;
     if (s->seat[p] == id && !(taken >> p & 1))
       return p;
   }
   for (int p = 1; p < s->players; p++)  // A place nobody has had, or else the first that is empty.
     if (!(taken >> p & 1) && (seat < 0 || (s->seat[seat] && !s->seat[p])))
       seat = p;
-  if (seat > 0 && !known) {  // Two games on one computer have one number: the second is a guest.
-    s->seat[seat] = id;
-    SeatFile(s, true);
-  }
   return seat;
+}
+
+static void RememberSeat(CoopSession *s, const CoopLink *l) {
+  for (int p = 1; p < s->players; p++)
+    if (s->seat[p] == l->id)
+      return;  // A second game on the same computer is a guest.
+  s->seat[l->player] = l->id;
+  s->seats_dirty = true;
+  SeatFile(s, true);
 }
 
 // A returning player gets their own place back when it is free.
@@ -1187,7 +1197,8 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
         RejectLink(l, "Use --campaign on every computer to share a save");
         return false;
       }
-      int player = Open(s) ? AssignSeat(s, Read32(data + 16) | (uint64)Read32(data + 20) << 32) :
+      l->id = Read32(data + 16) | (uint64)Read32(data + 20) << 32;
+      int player = Open(s) ? AssignSeat(s, l->id) :
                    s->phase == kLobby ? AssignPlayer(s, data[15]) : -1;
       if (player < 0) {
         RejectLink(l, s->phase == kLobby || Open(s) ? "The game is full" : "The game has already started");
@@ -1213,11 +1224,11 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
         QueueLobby(s);
       return s->phase != kFailed;
     }
-    if (kind == kCaughtUpPacket && l->state == kLinkServed) {
+    if (kind == kCaughtUpPacket && !size && l->state == kLinkServed) {
       l->state = kLinkCaughtUp;
       return true;
     }
-    if (kind == kCampaignPacket && l->state == kLinkJoined) {
+    if (kind == kCampaignPacket && l->state == kLinkJoined && (!Open(s) || !size)) {
       ByteArray_Resize(&l->campaign, size);
       if (size)
         memcpy(l->campaign.data, data, size);
@@ -1323,6 +1334,8 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
   return false;
 }
 
+static uint32 SimReached(const CoopSession *s);
+
 // Moves the link's complete messages on: link messages are handled, game messages go to the session's stream and,
 // on the host, to the other players.
 static void ParseLink(CoopSession *s, CoopLink *l) {
@@ -1338,7 +1351,7 @@ static void ParseLink(CoopSession *s, CoopLink *l) {
     if (in->end - in->begin < kHeaderSize + size)
       return;
     const uint8 *data = header + kHeaderSize;
-    if (kind == kHeartbeatPacket) {
+    if (kind == kHeartbeatPacket && !size) {
       // Only liveness.
     } else if (IsGamePacket(kind)) {
       if (!InGame(s, l) || s->phase == kLobby || s->phase == kHello) {
@@ -1347,6 +1360,18 @@ static void ParseLink(CoopSession *s, CoopLink *l) {
       }
       if (!Reserve(&s->incoming, kHeaderSize + size))
         return;  // Process buffered frames before reading more.
+      if (s->host && Open(s)) {
+        // Only the host originates membership changes and hashes. Validate
+        // before losing the sender's identity or forwarding to another link.
+        if (l->state != kLinkIn || kind != kInputPacket || size != SimInputSize() ||
+            data[4] != l->player || Read32(data) != l->next_input ||
+            l->next_input >= SimReached(s) + kRing - kMaxAhead) {
+          LinkLost(s, l, "Invalid player input");
+          return;
+        }
+        l->next_input++;
+        l->last_input = SDL_GetTicks();
+      }
       for (int i = 0; s->host && i < kMaxLinks; i++)
         if (&s->links[i] != l && InGame(s, &s->links[i]) &&
             !AppendLink(s, &s->links[i], header, kHeaderSize + size))
@@ -1396,6 +1421,10 @@ static void PollLink(CoopSession *s, CoopLink *l) {
     }
   }
   ParseLink(s, l);
+  // Heartbeats alone must not hold the world at the prediction limit.
+  if (l->state == kLinkIn && s->frame >= l->next_input + kMaxAhead &&
+      SDL_GetTicks() - l->last_input >= kOpenTimeoutMs)
+    LinkLost(s, l, "Input timeout");
 }
 
 void CoopPoll(CoopSession *s) {
@@ -1608,8 +1637,12 @@ static uint32 SimReached(const CoopSession *s) {
 }
 
 static bool SimInput(CoopSession *s, const uint8 *data, size_t size) {
+  if (size != SimInputSize()) {
+    Fail(s, "Invalid input size");
+    return false;
+  }
   uint32 frame = Read32(data);
-  int p = size == SimInputSize() ? data[4] : kNoPlayer;
+  int p = data[4];
   if (p >= s->players || p == s->local_player || frame != s->received[p] ||
       frame >= SimReached(s) + kRing - kMaxAhead) {
     Fail(s, "Invalid frame data");
@@ -1814,6 +1847,9 @@ static void ServeJoiners(CoopSession *s) {
       settled = false;
       uint32 frame = s->frame + kArriveLead;
       l->state = kLinkIn;
+      l->next_input = frame;
+      l->last_input = SDL_GetTicks();
+      RememberSeat(s, l);
       Arrive(s, l->player, frame);
       QueueSeat(s, kArrivePacket, l->player, frame);
     }
@@ -1904,13 +1940,15 @@ static CoopFrameMode SimNextFrame(CoopSession *s, RtlCoopInput *input, bool loca
   while (s->phase == kSimultaneous && in->end - in->begin >= kHeaderSize) {
     const uint8 *header = in->bytes + in->begin;
     size_t size = Read32(header + 1);
+    if (in->end - in->begin < kHeaderSize + size)
+      break;
     // A joiner still catching up plays the frames it has inputs for before it reads on.
-    if (Open(s) && header[0] == kInputPacket && in->end - in->begin >= kHeaderSize + 4 &&
+    if (Open(s) && header[0] == kInputPacket && size == SimInputSize() &&
         (int)(Read32(header + kHeaderSize) - SimReached(s)) >= kRing - kMaxAhead) {
       drained = false;
       break;
     }
-    if (in->end - in->begin < kHeaderSize + size || !SimMessage(s, header[0], header + kHeaderSize, size))
+    if (!SimMessage(s, header[0], header + kHeaderSize, size))
       break;
     Consume(in, kHeaderSize + size);
   }
@@ -1932,7 +1970,10 @@ static CoopFrameMode SimNextFrame(CoopSession *s, RtlCoopInput *input, bool loca
     ServeJoiners(s);
   CoopFrameMode mode = kCoopFrameRollback;
   uint32 confirmed = SimConfirmed(s);
-  bool behind = !Here(s, s->local_player, s->frame) && s->frame < confirmed;
+  // A transferred stay can include our own old pads. Only an open-ended stay
+  // (StartPlay for the host, Arrive for a guest) accepts new local input.
+  bool playing = s->received[s->local_player] != kNoRollback && Here(s, s->local_player, s->frame);
+  bool behind = !playing && s->frame < confirmed;
   if (s->frame >= s->target && !behind) {
     if (!s->host && !s->caught_up && Open(s) && drained) {
       if (!LinkQueue(s, &s->links[0], kCaughtUpPacket, 0))
@@ -1947,7 +1988,7 @@ static CoopFrameMode SimNextFrame(CoopSession *s, RtlCoopInput *input, bool loca
       Fail(s, "Game frame out of step");
       return kCoopFrameWait;
     }
-    if (Here(s, s->local_player, s->frame)) {
+    if (playing) {
       for (uint32 f = s->received[s->local_player]; f < s->frame; f++)  // Word of this player's arrival came late.
         SendLocalInput(s, f, 0, &(OwPad){0});
       SendLocalInput(s, s->frame, input->controllers & 0xfff, &input->ow[0]);
@@ -2040,6 +2081,7 @@ static void SimFinishFrame(CoopSession *s) {
 CoopFrameMode CoopNextFrame(CoopSession *s, RtlCoopInput *input, bool local_due) {
   if (s->phase == kSimultaneous)
     return SimNextFrame(s, input, local_due);
+  input->here = 1;  // Alternating play always has the native slot.
   if (s->phase == kWatching && WaitForCatchup(s))
     return kCoopFrameWait;
   SocketBuffer *in = &s->incoming;
