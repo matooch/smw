@@ -8,6 +8,7 @@
 #include "ow_tint.h"
 #include "ow_hud.h"
 #include "ow_edit.h"
+#include "ow_enemy.h"
 #include "ow_cam.h"
 #include "ow_aim.h"
 #include "ow_people.h"
@@ -1718,6 +1719,37 @@ static void DrawYoshiMoods(const Canvas *c) {
   }
 }
 
+static int HeadRows(int k) {  // Of its picture above its own position.
+  switch (spr_spriteid[k]) {
+  case 0x04: case 0x05: case 0x06: case 0x07: case 0x09: return spr_current_status[k] == 9 ? 0 : 12;  // Koopas; 9: in the shell.
+  case 0x91: case 0x9A: return 12;                        // Chuck, Sumo Bro.
+  case 0x1E: case 0x30: case 0x86: case 0xAB: case 0xBF: return 16;  // Lakitu, Dry Bones, Wiggler, Rex, Mega Mole.
+  case 0xC3: return 8;                                    // Porcu-Puffer.
+  case 0x70: return 16 * (__builtin_popcount(spr_table00c2[k] & 31) - 5);  // Pokey: what it has lost was on top.
+  }
+  return 0;
+}
+
+// Ticket 250: what an enemy has left, for two seconds after each hit. The hits are seen here, from one picture to the
+// next, for each player's view: this is for the eye only and no part of the simulation.
+static void DrawEnemyHealth(const Canvas *c, int viewer) {
+  static struct { uint8_t id, hp; uint32_t hit; } seen[kOwPlayers][12];
+  if (misc_game_mode != 20) return;
+  for (int k = 0; k < 12; k++) {
+    int hp = g_ow.spr_hp[k], max = OwEnemyMaxHp(k);
+    bool same = seen[viewer][k].id == spr_spriteid[k];
+    if (same && hp < seen[viewer][k].hp) seen[viewer][k].hit = g_ow.clock;
+    else if (!same || hp > seen[viewer][k].hp) seen[viewer][k].hit = g_ow.clock - 120;
+    seen[viewer][k].id = spr_spriteid[k], seen[viewer][k].hp = hp;
+    if ((spr_current_status[k] != 8 && spr_current_status[k] != 9) || !hp || hp >= max || g_ow.clock - seen[viewer][k].hit >= 120) continue;
+    int x = (int16)GetSprXPos(k) - (int16)mirror_current_layer1_xpos + (spr_spriteid[k] == 0x28 ? 24 : spr_spriteid[k] == 0xBF ? 8 : 0);  // Big Boo and Mega Mole are wide.
+    int y = (int16)GetSprYPos(k) - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y) - HeadRows(k);
+    if (x < -200 || x > 456 || y < -32 || y > 256) continue;
+    Fill(c, x, y - 6, 16, 4, Ink);
+    Fill(c, x + 1, y - 5, IntMax(1, 14 * hp / max), 2, Rose);
+  }
+}
+
 // What a friend has thrown onto Bowser's roof.
 static void DrawFood(const Canvas *c) {
   for (int i = 0; OwArenaRoof() && i < 4; i++) {
@@ -1916,6 +1948,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   DrawBombs(&world);
   DrawSumoFire(&world);
   DrawYoshiMoods(&world);
+  DrawEnemyHealth(&world, OwZonePlayer(first));
   DrawLastLight(&world, first, count);
   DrawFood(&world);
   if (count > kOwPlayers)

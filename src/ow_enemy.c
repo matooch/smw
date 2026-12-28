@@ -9,6 +9,7 @@
 #include "ow_items.h"
 #include "ow_edit.h"
 #include "ow_spawn.h"
+#include "ow_raid.h"
 #include "ow_rng.h"
 #include "common_rtl.h"
 #include "consts.h"
@@ -46,6 +47,12 @@ static uint8_t OwEnemyHpFor(uint8_t id) {
     return (uint8_t)ov;
   const OwEnemyDef *def = OwEnemyBySprite(id);
   return def ? def->hp : 0;
+}
+
+int OwEnemyMaxHp(uint8_t k) {
+  if (g_ow.raider[k].member == 1)  // shortcut: a stronghold won during a raid moves this by a few HP; keep the raid's own keys if that ever shows.
+    return OwRaidCaptainHp(__builtin_popcount(g_ow.story.beaten));
+  return OwEnemyHpFor(spr_spriteid[k]);
 }
 
 void OwEnemyHpStep(void) {
