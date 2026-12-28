@@ -382,6 +382,10 @@ static const char *GetBody(const uint8_t *in, size_t n, uint64_t seed, OwSaveDat
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
     return "checksum mismatch";
   memset(out, 0, sizeof(*out));
+  // Claims, beds and travel destinations must be checked against this
+  // save's terrain even when inspecting another world from the menu.
+  out->rules = in[5] >= 60 ? in[rules] : 0;
+  OwWorldSetRules(out->rules);
   out->seed = Get(in + 6, 8);
   out->window_x0 = (int32_t)(uint32_t)Get(in + 14, 4);
   out->window_y0 = (uint16_t)Get(in + 18, 2);
@@ -659,7 +663,6 @@ static const char *GetBody(const uint8_t *in, size_t n, uint64_t seed, OwSaveDat
     int max = out->hp_max[i] ? out->hp_max[i] : kOwStartHp;  // 0: never played.
     if (max > kOwMaxHp || out->hp[i] > max) return "bad hearts";
   }
-  out->rules = in[5] >= 60 ? in[rules] : 0;
   for (int i = 0; in[5] >= 61 && i < 4 * kQuestSlots; i++) {
     const uint8_t *q = in + quests + 8 * i;
     OwQuestEntry e = {.left = (int32_t)(uint32_t)Get(q, 4), .home = q[4], .tier = q[5], .count = q[6], .used = q[7]};
@@ -814,7 +817,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   return n + m + 4;
 }
 
-const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out) {
+static const char *ParseWorld(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out) {
   if (n < 6 || memcmp(in, kMagic, 5) || in[5] < 65) {
     const char *why = GetBody(in, n, seed, out);
     for (int p = kOwSavedSeats; !why && p < kOwPlayers; p++)  // Players 5-8 are new here.
@@ -840,6 +843,13 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
   }
   OwSaveFree(rest);
   free(rest);
+  return why;
+}
+
+const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out) {
+  int previous = OwWorldRules();
+  const char *why = ParseWorld(in, n, seed, out);
+  OwWorldSetRules(previous);
   return why;
 }
 

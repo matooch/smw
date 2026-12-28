@@ -33,6 +33,7 @@
 
 #include "ow_biome.h"
 #include "ow_fort.h"
+#include "ow_world.h"
 #include "ow_gen2.h"  // kOwWorld2H (the lava layer is measured from the floor).
 #include "ow_noise.h"
 #include "ow_rng.h"
@@ -117,11 +118,24 @@ int OwSurfaceRegion(uint64_t seed, int x)
 	return b;
 }
 
+// Keep a village near spawn and a sky region far enough from it for
+// the tower. Mirror the layout by seed and vary which side gets the forest.
+static OwSurfaceFamily RegionFamily(uint64_t seed, int k)
+{
+	if (OwWorldRules() >= kOwBounded && k >= -3 && k <= 3) {
+		uint32_t h = OwHash3(seed + kBiomeSeedLayout, 0, 1);
+		if (h & 1) k = -k;
+		if (k == 0 || k == -2) return kSurfaceKingdom;
+		if (k == 2) return kSurfaceSky;
+		if (k == -1 || k == 1) return (k == 1) == !!(h & 2) ? kSurfaceForest : kSurfaceNight;
+		return kSurfacePlains;
+	}
+	return (OwSurfaceFamily)(OwHash3(seed + kBiomeSeedLayout, k, 1) % kSurfaceFamilyCount);
+}
+
 OwSurfaceFamily OwSurfaceBiome(uint64_t seed, int x)
 {
-	int k = OwSurfaceRegion(seed, x);
-	int fam = (int)(OwHash3(seed + kBiomeSeedLayout, k, 1) % (uint32_t)kSurfaceFamilyCount);
-	return (OwSurfaceFamily)fam;
+	return RegionFamily(seed, OwSurfaceRegion(seed, x));
 }
 
 // Blend of column x: the transition it sits in (if any) and the weight
@@ -158,10 +172,8 @@ int OwSurfaceBlend(uint64_t seed, int x, int *other)
 	// *other is the family of the region right of boundary b (the region x
 	// leans toward at weight 256; weight 0 is the left region, which is the
 	// column's own region).
-	int fam = (int)(OwHash3(seed + kBiomeSeedLayout, b, 1)
-		% (uint32_t)kSurfaceFamilyCount);
 	if (other)
-		*other = fam;
+		*other = RegionFamily(seed, b);
 	return w;
 }
 
@@ -327,12 +339,12 @@ int OwVillageSite(uint64_t seed, int x, int *leftOut)
 		return 0;
 	int center = x - offset + 300;
 	uint32_t h = OwHash3(seed + 110, center, 0);
-	if (h % 5 == 0 || OwSurfaceBiome(seed, center) != kSurfaceKingdom)
+	if ((OwWorldRules() < kOwBounded && h % 5 == 0) || OwSurfaceBiome(seed, center) != kSurfaceKingdom)
 		return 0;
 	int n = 3 + (h >> 8) % 4;
 	int width = OwVillageWidth(n);
 	int left = center - width / 2;
-	if (x < left || x >= left + width)
+	if (x < left || x >= left + width || !OwInWorld(left) || !OwInWorld(left + width - 1))
 		return 0;
 	*leftOut = left;
 	return n;

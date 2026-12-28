@@ -2,6 +2,23 @@
 #include "ow_panes.h"
 
 int main(void) {
+  // Moving the shared simulation camera must leave the local avatar
+  // under the same screen pixel, including after a zone change.
+  for (int dx = -96; dx <= 96; dx++) {
+    OwPane view = OwFollowCrop(256, 100, 600, 128, 300 + dx, 112 - dx);
+    CHECK(view.x + 128 == 300 + dx && view.y + 112 == 112 - dx);
+    view.x -= 172;
+    int x, y;
+    OwPaneToScreen(view, 256, 128, 112, &x, &y);
+    CHECK(x == 128 + dx && y == 112 - dx);
+  }
+  for (int pct = 50; pct <= 100; pct++) {
+    OwPane a = OwFollowCrop(256, pct, 600, 128, -100, -100);
+    OwPane b = OwFollowCrop(256, pct, 600, 128, 700, 500);
+    CHECK(a.x == 0 && a.y == -128);
+    CHECK(b.x + b.w == 600 && b.y + b.h == 352);
+    CHECK(a.w == b.w && a.h == b.h);
+  }
   const int widths[] = {256, 398, 524};
   for (int i = 0; i < 3; i++) {
     int w = widths[i];

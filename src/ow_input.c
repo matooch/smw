@@ -44,7 +44,7 @@ static int drag_x, drag_y, drop_cell, hover;
 int OwInputHover(void) { return g_mouse && !OwInputOnPad() ? hover : 0; }
 
 void OwInputExtent(OwPad *pad) {
-  int half = 112 * 256 + SmwLocalCoopZoomQ8();
+  int half = g_ow_online_crop.w ? g_ow_online_crop.h * 128 : 112 * 256 + SmwLocalCoopZoomQ8();
   int w = (OwHudWidth() * half + 224 * 256 - 1) / (224 * 256);
   pad->half_lo = w;
   pad->half_hi = w >> 8;

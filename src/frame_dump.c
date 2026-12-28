@@ -152,6 +152,11 @@ void FrameDumpInit(void) {
   }
 }
 
+bool FrameDumpPending(void) {
+  return (g_shot.enabled && g_drawn + 1 == g_shot.frame) ||
+         (g_every.enabled && (g_drawn + 1) % g_every.every == 0);
+}
+
 bool FrameDumpOnDraw(const uint8_t *pixel_buffer, size_t pitch, int width, int height, int render_scale) {
   g_drawn++;
   if (getenv("SMW_SHOT_FULL")) {  // The whole buffer, not every render_scale-th pixel (spike 091).

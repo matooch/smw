@@ -29,7 +29,8 @@ static int32_t g_prev_pend[kOwMaxPendRegions][2];  // Regions the last save wrot
 static uint32_t g_nprev;
 
 void OwSaveSetJoiner(bool joiner) { g_joiner = joiner; }
-static int g_choice = -1;
+static int g_choice = -1, g_new_rules = kOwRulesNow;
+void OwSaveChooseSize(int rules) { g_new_rules = rules; }
 void OwSaveChooseDifficulty(int difficulty) { g_choice = difficulty; }
 int OwSaveChosenDifficulty(void) { return g_choice; }
 
@@ -147,7 +148,7 @@ int OwSaveRules(void) {
   const char *rules = getenv("SMW_OW_RULES"), *start = getenv("SMW_OW_START");
   if (rules)
     return atoi(rules) & 15;
-  return getenv("SMW_OW_SCRIPT") && !(start && atoi(start)) ? 0 : kOwRulesNow;
+  return getenv("SMW_OW_SCRIPT") && !(start && atoi(start)) ? 0 : g_new_rules;
 }
 
 void OwSaveBoot(void) {

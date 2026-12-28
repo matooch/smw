@@ -16,10 +16,11 @@ static int Zoomed(const Canvas *c, int from_middle, int size) {
 static void Fill(const Canvas *c, int x, int y, int w, int h, uint32_t color) {
   if (c->crop.w) {
     OwPane src = c->crop;
-    int right = IntMin(c->width, OwPaneEdge(x + w, src.x, src.w, c->width));
-    int bottom = IntMin(224, OwPaneEdge(y + h, src.y, src.h, 224));
-    x = IntMax(0, OwPaneEdge(x, src.x, src.w, c->width));
-    y = IntMax(0, OwPaneEdge(y, src.y, src.h, 224));
+    int width = c->width * c->scale, height = 224 * c->scale;
+    int right = IntMin(width, OwPaneEdge(x + w, src.x, src.w, width));
+    int bottom = IntMin(height, OwPaneEdge(y + h, src.y, src.h, height));
+    x = IntMax(0, OwPaneEdge(x, src.x, src.w, width));
+    y = IntMax(0, OwPaneEdge(y, src.y, src.h, height));
     w = right - x, h = bottom - y;
     if (w <= 0 || h <= 0) return;
   } else if (c->width) {

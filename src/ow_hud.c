@@ -49,25 +49,29 @@ static void Banner(const Canvas *c, int y, const char *text, uint32_t color);
 static void QuestNews(const Canvas *c, int player, bool ready);
 static const char *QuestName(const OwQuestEntry *e);
 // Only P1 publishes pointer targets, even if a different zone draws last.
+OwPane g_ow_online_crop;
 static OwPane pane_crop, mouse_crop;
 static int g_hud_width = 256;
 
 static void HudPosition(int width, int sx, int sy, int *x, int *y) {
-  if (!pane_crop.w) {
+  OwPane crop = g_ow_online_crop.w ? g_ow_online_crop : pane_crop;
+  if (!crop.w) {
     OwScreenToCanvas(width, SmwLocalCoopZoomQ8(), sx, sy, x, y);
     return;
   }
-  *x = OwPaneEdge(sx, pane_crop.x, pane_crop.w, width) - (width - 256) / 2;
-  *y = OwPaneEdge(sy, pane_crop.y, pane_crop.h, 224);
+  *x = OwPaneEdge(sx, crop.x, crop.w, width) - (width - 256) / 2;
+  *y = OwPaneEdge(sy, crop.y, crop.h, 224);
 }
 
 void OwHudToScreen(int x, int y, int *sx, int *sy) {
-  if (mouse_crop.w) OwPaneToScreen(mouse_crop, g_hud_width, x, y, sx, sy);
+  if (g_ow_online_crop.w) OwPaneToScreen(g_ow_online_crop, g_hud_width, x, y, sx, sy);
+  else if (mouse_crop.w) OwPaneToScreen(mouse_crop, g_hud_width, x, y, sx, sy);
   else OwCanvasToScreen(g_hud_width, SmwLocalCoopZoomQ8(), x, y, sx, sy);
 }
 
 static Canvas WorldCanvas(uint8_t *pixels, int pitch, int width, int scale) {
-  return (Canvas){pixels, pitch, scale, (width - 256) / 2, width, pane_crop.w ? 0 : SmwLocalCoopZoomQ8(), pane_crop};
+  OwPane crop = g_ow_online_crop.w ? g_ow_online_crop : pane_crop;
+  return (Canvas){pixels, pitch, scale, (width - 256) / 2, width, crop.w ? 0 : SmwLocalCoopZoomQ8(), crop};
 }
 
 static void Text(const Canvas *c, int x, int y, const char *text, uint32_t color) {
@@ -1369,7 +1373,7 @@ void OwHudLoss(int player, uint32_t coins, const OwInv *before, const OwInv *aft
 
 // Another world starts: what these pictures remember of the last one would show as news.
 void OwHudReset(void) {
-  mouse_crop = (OwPane){0};
+  g_ow_online_crop = mouse_crop = (OwPane){0};
   g_hud_width = 256;
   menu_badge = (OwHudRect){0};
   memset(light_seen, 0, sizeof(light_seen));
@@ -1514,6 +1518,7 @@ static void MapTerrain(const MapView *v, int *budget) {
       }
       for (int y = IntMax(y0, cy * 32); y < IntMin(v->y + rows, cy * 32 + 32); y++)
         for (int x = IntMax(x0, cx * 32); x < IntMin(v->x + half, cx * 32 + 32); x++) {
+          if (!OwInWorld(x)) continue;
           int t = g_ow.arena ? OwWorldTile(&g_ow.edits, g_ow.seed, x, y) : OwTileAt(x, y - g_ow.window_y0);
           Fill(v->c, v->centre + (x - v->x) * z, v->mid + (y - v->y) * z, z, z, MapColour(t));
         }

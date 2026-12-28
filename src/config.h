@@ -49,6 +49,7 @@ enum {
 };
 
 enum {
+  kOutputMethod_Auto,
   kOutputMethod_SDL,
   kOutputMethod_SDLSoftware,
   kOutputMethod_OpenGL,

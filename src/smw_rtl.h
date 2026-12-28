@@ -5,7 +5,7 @@
 #include "snes/snes_regs.h"
 
 extern bool g_lunar_magic;
-enum { kSmwMaxPlayers = kOwPlayers, kLocalCoopZoomRows = 16, kLocalCoopBaseRows = 224 };
+enum { kSmwMaxPlayers = kOwPlayers, kLocalCoopZoomRows = 16, kLocalCoopBaseRows = 224, kLocalCoopExtraRowsMax = 128 };
 void SmwStepLocalCoop(void);
 // 0: no level is paused; 1: a level is paused; 2: it is paused and Select leaves it (the level was beaten).
 int SmwLevelPauseState(void);
@@ -172,7 +172,7 @@ void SmwHideOamTile(OamEnt *tile);
 void SmwOffsetOamY(OamEnt *tile, int8 dy);
 void SmwReleaseLevelSprite(uint8 slot);
 void SmwDrawPpuFrame(void);
-void SmwDrawPpuFrameRows(int extra_rows);  // Rows above and below for split views, -1 for normal zoom.
+void SmwDrawPpuFrameRows(int above, int below);  // Pass -1 for both to use normal zoom.
 void SmwRunOneFrameOfGame(void);
 
 extern bool g_did_finish_level_hook;

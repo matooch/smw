@@ -13,11 +13,11 @@ enum { kKeepStart = 120, kKeepClear = 24, kTries = 8, kStart = 16, kLean = 2 };
 
 // Nothing here may ask for a generated chunk that holds chasms: villages, forts and wells are all made without them.
 static bool Taken(uint64_t seed, int l, int r) {
-	static uint64_t first_seed;
-	static int first;
-	static bool known;
-	if (!known || first_seed != seed)
-		first = OwNearestVillageStart(seed, kStart), first_seed = seed, known = true;
+	static OW_THREAD_LOCAL uint64_t first_seed;
+	static OW_THREAD_LOCAL int first, width;
+	static OW_THREAD_LOCAL bool known;
+	if (!known || first_seed != seed || width != OwWorldWidth(OwWorldRules()))
+		first = OwNearestVillageStart(seed, kStart), first_seed = seed, width = OwWorldWidth(OwWorldRules()), known = true;
 	int a = l - kKeepClear, b = r + kKeepClear, left;
 	if ((l - kKeepStart <= 0 && r + kKeepStart >= 0) || (l - kKeepStart <= first && r + kKeepStart >= first))
 		return true;
@@ -105,8 +105,8 @@ static bool Make(uint64_t seed, int region, OwChasm *c) {
 	return false;
 }
 
-static struct { uint64_t seed; int region; uint8_t valid, found; OwChasm c; } g_cache[16];
-static struct { uint64_t seed; int region; uint8_t valid, found; OwChamber c; } g_chambers[16];
+static OW_THREAD_LOCAL struct { uint64_t seed; int region; uint8_t valid, found; OwChasm c; } g_cache[16];
+static OW_THREAD_LOCAL struct { uint64_t seed; int region; uint8_t valid, found; OwChamber c; } g_chambers[16];
 
 static void ForgetChambers(void) {
 	for (int i = 0; i < 16; i++)

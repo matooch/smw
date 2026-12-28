@@ -23,8 +23,9 @@ static bool Find(uint64_t seed, int *x, int *y) {
 }
 
 bool OwEggChest(uint64_t seed, int *x, int *y) {
-  static struct { uint64_t seed; int x, y; bool valid, found; } memo;  // Pure, as ow_village.c keeps its outposts.
-  if (!memo.valid || memo.seed != seed) {
+  static OW_THREAD_LOCAL struct { uint64_t seed; int x, y, width; bool valid, found; } memo;  // Pure, as ow_village.c keeps its outposts.
+  if (!memo.valid || memo.seed != seed || memo.width != OwWorldWidth(OwWorldRules())) {
+    memo.width = OwWorldWidth(OwWorldRules());
     memo.found = Find(seed, &memo.x, &memo.y);
     memo.seed = seed, memo.valid = true;
   }

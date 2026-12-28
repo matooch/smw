@@ -8,6 +8,7 @@ typedef struct OwWorldInfo {
   int64_t seconds;
   long nanos;
   unsigned day, keys, difficulty;
+  int width;
   char name[27];
   const char *problem;
   bool legacy;

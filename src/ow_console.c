@@ -212,6 +212,7 @@ static void Go(int player) {
 }
 
 static void GoTo(int player, int x, int floor) {
+  if (!OwInWorld(x)) { Say("OUTSIDE THE WORLD"); return; }
   g_ow.well_menu[player] = (OwWellMenu){.pending = 1, .pipe = 2, .target = x, .target_y = floor};
   Say("COLUMN %d ROW %d", x, floor);
   Go(player);
@@ -236,7 +237,7 @@ static void Teleport(int player, char *to) {
   };
   int x, y, n = sscanf(to, "%d %d", &x, &y), here = Column();
   if (n >= 1) {
-    x = IntMax(-990000, IntMin(x, 990000));
+    x = g_ow.rules >= kOwBounded ? IntMax(OwWorldLeft(), IntMin(x, OwWorldRight())) : IntMax(-990000, IntMin(x, 990000));
     if (n == 1) y = OwSurface2(g_ow.seed, x);  // Under a ghost house the ground is another.
     for (int d = 0; d < 80; d++) {  // The nearest place to stand, up or down.
       int floor = y + (d & 1 ? -(d + 1) / 2 : d / 2);

@@ -4,43 +4,83 @@
 #include "ow_well.h"
 #include "ow_village.h"
 
-// The cache only speeds up OwWorldChunk (a pure function), so what it holds never changes an answer; slots are
-// replaced round-robin, a fixed order. 128 chunks hold a window (16 x 3) and the places around it.
-enum { kCacheN = 128, kSurfaceRow = 16 };
-static struct { uint64_t seed; int cx, cy; uint8_t used; uint8_t t[kOwChunk][kOwChunk]; } g_cache[kCacheN];
-static int g_next, g_last = -1;
+#include <string.h>
+
+// Enough for eight disjoint windows, their next shifts and nearby map
+// pages. Chains use one-based indices so zero-initialization means empty.
+// Only the game thread reads or writes this cache.
+enum { kCacheN = 1024, kSurfaceRow = 16 };
+typedef struct ChunkEntry {
+	uint64_t seed;
+	int cx, cy;
+	unsigned next;
+	uint8_t tiles[kOwChunk][kOwChunk];
+} ChunkEntry;
+static ChunkEntry g_cache[kCacheN], *g_last;
+static unsigned g_bucket[kCacheN], g_next, g_generated;
+unsigned OwGeneratedChunks(void) { return g_generated; }
+
+static unsigned Bucket(int cx, int cy) {
+	return ((unsigned)cx * 31 + (unsigned)cy * 127) % kCacheN;
+}
+
+static ChunkEntry *Lookup(uint64_t seed, int cx, int cy) {
+	for (unsigned i = g_bucket[Bucket(cx, cy)]; i; i = g_cache[i - 1].next) {
+		ChunkEntry *c = &g_cache[i - 1];
+		if (c->cx == cx && c->cy == cy && c->seed == seed) return c;
+	}
+	return NULL;
+}
+
+static ChunkEntry *Reserve(uint64_t seed, int cx, int cy) {
+	unsigned index = g_next++ % kCacheN;
+	ChunkEntry *c = &g_cache[index];
+	unsigned *link = &g_bucket[Bucket(c->cx, c->cy)];
+	while (*link && *link != index + 1) link = &g_cache[*link - 1].next;
+	if (*link) *link = c->next;
+	unsigned b = Bucket(cx, cy);
+	c->seed = seed, c->cx = cx, c->cy = cy, c->next = g_bucket[b];
+	g_bucket[b] = index + 1;
+	return c;
+}
+
+void OwCacheChunk(uint64_t seed, int cx, int cy, const uint8_t tiles[kOwChunk][kOwChunk]) {
+	if (!Lookup(seed, cx, cy))
+		memcpy(Reserve(seed, cx, cy)->tiles, tiles, kOwChunk * kOwChunk);
+}
 
 static const uint8_t *Chunk(uint64_t seed, int cx, int cy) {
-	if (g_last >= 0 && g_cache[g_last].seed == seed && g_cache[g_last].cx == cx && g_cache[g_last].cy == cy)
-		return &g_cache[g_last].t[0][0];
-	for (int i = 0; i < kCacheN; i++)
-		if (g_cache[i].used && g_cache[i].seed == seed && g_cache[i].cx == cx && g_cache[i].cy == cy)
-			return &g_cache[g_last = i].t[0][0];
-	int i = g_last = g_next;
-	g_next = (g_next + 1) % kCacheN;
-	g_cache[i].seed = seed, g_cache[i].cx = cx, g_cache[i].cy = cy, g_cache[i].used = 1;
-	OwWorldChunk(seed, cx, cy, g_cache[i].t);
-	return &g_cache[i].t[0][0];
+	if (!g_last || g_last->seed != seed || g_last->cx != cx || g_last->cy != cy) {
+		g_last = Lookup(seed, cx, cy);
+		if (!g_last) {
+			g_last = Reserve(seed, cx, cy);
+			g_generated++;
+			OwWorldChunk(seed, cx, cy, g_last->tiles);
+		}
+	}
+	return &g_last->tiles[0][0];
 }
 
 int OwChunkCached(uint64_t seed, int cx, int cy) {
-	for (int i = 0; i < kCacheN; i++)
-		if (g_cache[i].used && g_cache[i].seed == seed && g_cache[i].cx == cx && g_cache[i].cy == cy)
-			return 1;
-	return 0;
+	return Lookup(seed, cx, cy) != NULL;
 }
 
-void OwWorldForget(void) {
-	for (int i = 0; i < kCacheN; i++)
-		g_cache[i].used = 0;
-	g_last = -1;
+static OW_THREAD_LOCAL int g_rules;
+int OwWorldRules(void) { return g_rules; }
+void OwGeneratorSetRules(int rules) {
+	g_rules = rules;
 	OwOutpostForget();
 	OwWellForget();
 	OwChasmForget();
 }
 
-static int g_rules;
-int OwWorldRules(void) { return g_rules; }
+void OwWorldForget(void) {
+	memset(g_bucket, 0, sizeof(g_bucket));
+	g_last = NULL;
+	g_next = 0;
+	OwGeneratorSetRules(g_rules);
+}
+
 void OwWorldSetRules(int rules) {
 	if (rules != g_rules)
 		g_rules = rules, OwWorldForget();
@@ -55,9 +95,22 @@ uint8_t OwGenTile(uint64_t seed, int x, int y) {
 }
 
 void OwGenWindowAt(uint64_t seed, int x0, int y0, uint8_t out[kOwWindowH][kOwWindowW]) {
-	for (int x = 0; x < kOwWindowW; x++)
-		for (int y = 0; y < kOwWindowH; y++)
-			out[y][x] = OwGenTile(seed, x0 + x, y0 + y);
+	// Copy each intersecting chunk once, including partial edges.
+	for (int y = 0; y < kOwWindowH;) {
+		int wy = y0 + y, ty = wy & 31, h = kOwChunk - ty;
+		if (h > kOwWindowH - y) h = kOwWindowH - y;
+		for (int x = 0; x < kOwWindowW;) {
+			int wx = x0 + x, tx = wx & 31, w = kOwChunk - tx;
+			if (w > kOwWindowW - x) w = kOwWindowW - x;
+			const uint8_t *src = (unsigned)wy < kOwWorldRows ? Chunk(seed, wx >> 5, wy >> 5) : NULL;
+			for (int r = 0; r < h; r++) {
+				if (src) memcpy(&out[y + r][x], src + (ty + r) * kOwChunk + tx, w);
+				else memset(&out[y + r][x], wy < 0 ? kMatAir : kMatBedrock, w);
+			}
+			x += w;
+		}
+		y += h;
+	}
 }
 
 int OwStartY0(uint64_t seed, int col) {

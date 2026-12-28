@@ -12,6 +12,7 @@
 
 // Reads SMW_SHOT and SMW_SHOT_EVERY once. Call before the main loop.
 void FrameDumpInit(void);
+bool FrameDumpPending(void);
 
 // Counts one drawn frame. pixel_buffer holds the ARGB8888 (0x00RRGGBB) buffer the
 // port overlays were drawn into; the native-size area is width x height sampled

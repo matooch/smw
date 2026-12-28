@@ -49,11 +49,12 @@ void  OwGenColumns(uint64_t seed, int x0, int w, uint8_t out[kOwWindowH][kOwWind
 int   OwSurfaceRow(uint64_t seed, int x); // row of the grass tile in column x
 
 // Ticket 102: the game's world is generator v2 (src/ow_gen2.c): 512 rows deep, material ids = tile ids (OwMat 0-15).
-// Ticket 107: no side walls and no width limit: any int32 column (generator v2 is valid to +-1,000,000 and beyond; see
-// tests/ow_gen2_test.c). OwGenTile is exactly OwWorldChunk's output. Rows are world rows 0..511.
-enum { kOwWorldRows = 512 };
+enum { kOwWorldRows = 512, kOwWorldCenter = 300 };
 // One generated tile (a chunk cache keyed by chunk, evicted first-in first-out, sits behind it: pure, same answer
 // whatever the cache holds). Rows above the world are air, below it bedrock.
+unsigned OwGeneratedChunks(void);  // Synchronous misses only, for frame timing.
+void OwGeneratorSetRules(int rules);  // Worker-local setup. Never touches the live chunk cache.
+void OwCacheChunk(uint64_t seed, int cx, int cy, const uint8_t tiles[kOwChunk][kOwChunk]);
 int OwChunkCached(uint64_t seed, int cx, int cy);
 uint8_t OwGenTile(uint64_t seed, int x, int y);
 // After a cut, visit only surviving natural crown tiles. Both callbacks use world coordinates.
@@ -62,9 +63,20 @@ void OwFellCrown(uint64_t seed, int x, int y, int trunk, uint8_t (*read_tile)(in
 
 // Ticket 229: the rules a world was made with, 0-15 (0: before there were any). New ground and growing villages only
 // where the number allows; the generator gets it through the setter, as it gets the strongholds' places.
-enum { kOwRulesNow = 1 };
+// These IDs are stored in the save and sent by the host before generation.
+// Rules 0 and 1 retain the unbounded layout and the original fort placements.
+enum { kOwSmall = 2, kOwMedium = 3, kOwLarge = 4, kOwBounded = kOwSmall, kOwRulesNow = kOwSmall };
+static inline int OwWorldWidth(int rules) {
+	return rules == kOwLarge ? 8400 : rules == kOwMedium ? 6400 : rules >= kOwBounded ? 4200 : 0;
+}
 void    OwWorldSetRules(int rules);
 int     OwWorldRules(void);
+static inline int OwWorldLeft(void) { return kOwWorldCenter - OwWorldWidth(OwWorldRules()) / 2; }
+static inline int OwWorldRight(void) { return kOwWorldCenter + OwWorldWidth(OwWorldRules()) / 2 - 1; }
+static inline int OwInWorld(int x) {
+	int half = OwWorldWidth(OwWorldRules()) / 2;
+	return !half || (x >= kOwWorldCenter - half && x < kOwWorldCenter + half);
+}
 void    OwWorldForget(void);  // The strongholds have moved (OwFortSetPlaces): what was generated before is stale.
 // The window at world column x0, world row y0 (table row 0): out[row][col].
 void    OwGenWindowAt(uint64_t seed, int x0, int y0, uint8_t out[kOwWindowH][kOwWindowW]);

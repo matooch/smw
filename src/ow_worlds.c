@@ -1,5 +1,6 @@
 #include "ow_worlds.h"
 #include "ow_disk.h"
+#include "ow_world.h"
 #include <dirent.h>
 #include <errno.h>
 #include <inttypes.h>
@@ -98,6 +99,7 @@ bool OwInspectWorld(uint64_t seed, OwWorldInfo *out) {
   out->problem = NULL;
   out->day = data.clock / kOwDayFrames + 1;
   out->difficulty = data.satchels.difficulty;
+  out->width = OwWorldWidth(data.rules);
   for (unsigned bits = data.beaten & 127; bits; bits >>= 1) out->keys += bits & 1;
   OwSaveFree(&data);
   return true;

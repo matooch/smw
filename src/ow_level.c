@@ -256,6 +256,7 @@ bool OwRetileAround(int x, int y) {
 }
 
 void OwLoadWindow(int x0) {
+  if (g_ow_stats.enabled) g_ow_stats.windows++;
   static uint8_t win[kOwWindowH][kOwWindowW];
   g_ow.window_x0 = x0;
   OwStoreLoad(&g_ow.edits, g_ow.seed, x0, g_ow.window_y0, win);

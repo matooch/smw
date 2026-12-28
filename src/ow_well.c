@@ -32,7 +32,7 @@ bool OwWellAwake(const OwWells *w, int x) {
 }
 
 bool OwWellWake(OwWells *w, int x) {
-  if (w->count >= kWellMax || x < kOwGen2MinCx * kOwChunk ||
+  if (w->count >= kWellMax || !OwInWorld(x) || x < kOwGen2MinCx * kOwChunk ||
       x >= (kOwGen2MaxCx + 1) * kOwChunk || OwWellAwake(w, x)) return false;
   w->x[w->count++] = x;
   return true;
@@ -45,7 +45,8 @@ int OwPipeAt(const OwWells *w, int x, int y) {
 }
 
 bool OwPipeAdd(OwWells *w, int x, int y) {
-  if (w->pipes >= kPipeMax || x < kOwGen2MinCx * kOwChunk || x >= (kOwGen2MaxCx + 1) * kOwChunk - 1 || y < 1 || y >= kOwWorld2H - 2)
+  if (w->pipes >= kPipeMax || x < kOwGen2MinCx * kOwChunk || x >= (kOwGen2MaxCx + 1) * kOwChunk - 1 ||
+      !OwInWorld(x) || !OwInWorld(x + 1) || y < 1 || y >= kOwWorld2H - 2)
     return false;
   for (int i = 0; i < 4; i++)
     if (OwPipeAt(w, x + (i & 1), y + (i >> 1)) >= 0) return false;
@@ -80,7 +81,7 @@ static int Generate(uint64_t seed, int region) {
   if (width <= 0) return kWellNone;
   for (int i = 0; i < width; i++) {
     int x = lo + ((h >> 2) + i) % width;
-    if (OwVillageWell(seed, x) != kWellNone || OwShaftNear(seed, x, 2)) continue;
+    if (!OwInWorld(x) || OwVillageWell(seed, x) != kWellNone || OwShaftNear(seed, x, 2)) continue;
     int f = 0;
     for (; f < kFortStory; f++)
       if (OwFortDefAt(f)->number != kOwCastle && abs(OwFortSiteAt(seed, f)->stump - x) <= 10) break;  // The castle came later, and is far below.
@@ -98,7 +99,7 @@ static int Generate(uint64_t seed, int region) {
 }
 
 // As with generated chunks, a change to the world's stronghold sites invalidates this cache.
-static struct { uint64_t seed; int region, x, valid; } sites[16];
+static OW_THREAD_LOCAL struct { uint64_t seed; int region, x, valid; } sites[16];
 
 void OwWellForget(void) { memset(sites, 0, sizeof(sites)); }
 

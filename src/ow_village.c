@@ -41,6 +41,7 @@ static OwVillage OutpostSite(uint64_t seed, int band)
 		uint32_t r = OwHash3(seed + 116, band, i);
 		int64_t start = (int64_t)band * kBand + 300 + r % 2300;
 		if (start < INT32_MIN || start > INT32_MAX - width) continue;
+		if (!OwInWorld((int)start) || !OwInWorld((int)start + width - 1)) continue;
 		int left = (int)start;
 		int floor = 210 + (r >> 16) % 280;
 		int x;
@@ -65,7 +66,7 @@ static OwVillage OutpostSite(uint64_t seed, int band)
 }
 
 // Memoize only pure generation results, as in ow_world.c.
-static struct { uint64_t seed; int band, valid; OwVillage site; } cache[4];
+static OW_THREAD_LOCAL struct { uint64_t seed; int band, valid; OwVillage site; } cache[4];
 void OwOutpostForget(void) { memset(cache, 0, sizeof(cache)); }
 static OwVillage BandSite(uint64_t seed, int band)
 {
@@ -93,7 +94,7 @@ OwVillage OwOutpostAt(uint64_t seed, int x)
 OwVillage OwNearestOutpost(uint64_t seed, int x)
 {
 	OwVillage best = {0};
-	int distance = 1000000;
+	int distance = OwWorldRules() >= kOwBounded ? OwWorldWidth(OwWorldRules()) : 1000000;
 	for (int i = 0; i * kBand < distance + kBand; i++) {
 		for (int side = 0; side <= (i != 0); side++) {
 			OwVillage v = BandSite(seed, Band(x) + (side ? i : -i));
@@ -141,7 +142,13 @@ bool OwCanBuild(const OwClaims *claims, int player, const OwVillage *v, int x, i
 
 int OwNearestVillageStart(uint64_t seed, int x)
 {
-	for (int d = 0; d < 1000000; d++) {
+	int limit = 1000000;
+	if (OwWorldRules() >= kOwBounded) {
+		if (x < OwWorldLeft()) x = OwWorldLeft();
+		if (x > OwWorldRight()) x = OwWorldRight();
+		limit = OwWorldWidth(OwWorldRules());
+	}
+	for (int d = 0; d < limit; d++) {
 		OwVillage v = OwVillageAt(seed, x + d);
 		if (!v.count) v = OwVillageAt(seed, x - d);
 		if (v.count) return v.houses[0].left + 2;
@@ -342,6 +349,11 @@ static void Settle(bool plants, uint64_t seed, int cx, int cy, uint8_t out[kOwCh
 
 void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 {
+	int first = cx * kOwChunk;
+	if (!OwInWorld(first) && !OwInWorld(first + kOwChunk - 1)) {
+		memset(out, kMatBedrock, kOwChunk * kOwChunk);
+		return;
+	}
 	Settle(true, seed, cx, cy, out);
 	int x, y;
 	if ((cy == 4 || cy == 5) && OwEggChest(seed, &x, &y) && x - cx * kOwChunk >= 0 && x - cx * kOwChunk < kOwChunk && y / kOwChunk == cy)
@@ -370,6 +382,11 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 			}
 		}
 	OwFortChunk(seed, cx, cy, true, out);  // Over caves, outposts and trees (ticket 082).
+	// Clip after all structures, including in the partial edge chunk.
+	if (!OwInWorld(first) || !OwInWorld(first + kOwChunk - 1))
+		for (int c = 0; c < kOwChunk; c++)
+			if (!OwInWorld(first + c))
+				for (int r = 0; r < kOwChunk; r++) out[r][c] = kMatBedrock;
 }
 
 // Wells must keep their pre-150 sites, even in an older save. Query the original

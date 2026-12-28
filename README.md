@@ -52,6 +52,10 @@ The host's machine plays the title and file screens as player 1; the player sele
 
 The spectator can replay several buffered frames between display updates and can request a fresh checkpoint if it falls behind. Set `SMW_COOP_STATS=1` in the terminal before launching either copy to print simulation and display rates every five seconds.
 
+For Biome online play, run `SMW_COOP_STATS=1 ./biome 2>coop.log` on each computer. The log summarizes five-second intervals and details the first eight gaps of at least 25 ms per interval. Compare frame numbers across players. A hold means the game waited to stay in sync. Replayed frames repeat simulation after late inputs. High rebase time with synchronous chunks points to terrain loading. Actors includes spawn and raid work. Present includes final rendering and display waits. Replay and rebase overlap simulation timing, so avoid adding the columns together.
+
+Online worlds prepare nearby terrain on a background CPU thread. Set `SMW_OW_PREFETCH=0` to compare with synchronous loading. For debugging, `SMW_OW_PREFETCH=2` regenerates each prepared chunk on the main thread to check for differences and will slow down play.
+
 To keep a shared campaign, add `--campaign co-op.campaign` on both computers. Each machine writes its own file at that path. The names can differ. Keep the files on separate local paths if testing on one machine.
 
 Any player can open the next session with `--coop-host`. Everyone uses their existing campaign path, and the game restores the latest saved checkpoint available on any machine. Each player keeps their place when the host changes. Every machine saves at turn handoffs and about every ten seconds during active level play. Gameplay since the latest save may need to be replayed.

@@ -184,9 +184,12 @@ static bool CanStand(int x, int y) {  // For SMW_OW_FINDBIOME.
 }
 
 bool OwFindBiome(int biome, int from, int want, int *spawn_x, int *row) {
+  int width = OwWorldWidth(g_ow.rules);
+  if (width && !OwInWorld(from)) from = OwWorldLeft();
   if ((unsigned)biome < kBiomeIdLavaLayer || biome == kOwBiomeDesert || biome == kOwBiomeSnow) {
-    for (int i = 0; i < 20000; i++) {
+    for (int i = 0; i < (width ? width : 20000); i++) {
       int x = from + i;
+      if (width && x > OwWorldRight()) x -= width;
       int y = biome == kBiomeIdUpperCaverns ? 210 : biome == kBiomeIdDeepCaverns ? 340 : OwSurface2(g_ow.seed, x);
       if (OwSpawnBiome(g_ow.seed, x, y - 1) != biome || !CanStand(x, y)) continue;
       *spawn_x = x, *row = y;
@@ -194,13 +197,14 @@ bool OwFindBiome(int biome, int from, int want, int *spawn_x, int *row) {
     }
     return false;
   }
-  for (int i = 0; (unsigned)biome < kBiomeIdCount && i < 20000; i++)
+  for (int i = 0; (unsigned)biome < kBiomeIdCount && i < (width ? width / 8 : 20000); i++)
     for (int cy = 0; cy <= kOwWorldRows / kOwBiomePocketH; cy++) {
       int x = from + i * 8, y = cy * kOwBiomePocketH + 30, cx, k, depth;
+      if (width && x > OwWorldRight()) x -= width;
       OwPocketCell(x, y, &cx, &k);
       x = cx * kOwBiomePocketW + kOwBiomePocketW / 2;
       if (biome == kBiomeIdLavaLayer) y = 480;
-      if (y >= kOwWorldRows || OwDeepBiomeAt(g_ow.seed, x, y, &depth) != biome) continue;
+      if (!OwInWorld(x) || y >= kOwWorldRows || OwDeepBiomeAt(g_ow.seed, x, y, &depth) != biome) continue;
       *spawn_x = x, *row = y - 30 + want;
       for (int d = 0; d < 60; d++) {  // The nearest column with somewhere to stand.
         int c = x + (d & 1 ? -d / 2 - 1 : d / 2), r = y - 30 + want;
@@ -412,9 +416,9 @@ void OwBoot(void) {
     }
     if (settle) {
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
-      for (int x = v.left + 600; v.count < 4; x += 600)
+      for (int x = v.left + 600; v.count < 4 && OwInWorld(x + 24); x += 600)
         v = OwVillageAt(g_ow.seed, x + 24);
-      g_ow.spawn_x = v.houses[3].left + 2;
+      if (v.count >= 4) g_ow.spawn_x = v.houses[3].left + 2;
     }
     g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     printf("ow village: spawn column %d\n", g_ow.spawn_x);
@@ -1128,7 +1132,9 @@ void OwBootStep(void) {
   }
   if (misc_game_mode == 20) {
     OwAimLatch();
+    double shift = OwProfileTime();
     if (!g_ow.arena) OwRebaseStep();
+    if (g_ow_stats.enabled) g_ow_stats.rebase += OwProfileTime() - shift;
     if (g_ow.clock == 120 && getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 21) {
       int x, y;
       OwAimTarget(player_xpos, player_ypos, player_facing_direction & 1, 0, 0, false, &x, &y);
@@ -1157,6 +1163,7 @@ void OwBootStep(void) {
           g_ow.dialogue.player[0] = (OwTalk){g_ow.town.actors[0].who, script == 245 ? kOwNightLine : kOwBuy};
       }
     }
+    double actors = OwProfileTime();
     OwRaidStep();
     OwBossGameStep();
     OwHauntStep();
@@ -1166,6 +1173,7 @@ void OwBootStep(void) {
     OwYoshiStep();
     if (!g_ow.arena) OwSpawnGameStep();  // Open-world enemy spawning (ticket 050); after the window rebase, once every 8 frames.
     OwEnemyHpStep();    // Enemy HP per slot (ticket 053): set when a slot becomes alive, cleared when it goes to 0.
+    if (g_ow_stats.enabled) g_ow_stats.spawn += OwProfileTime() - actors;
   }
 }
 
@@ -1213,7 +1221,8 @@ int OwWellList(int origin, int start, int *out, int capacity) {
   int band = origin / 600;
   // Village centres are 600 columns apart, at offset 300.
   enum { bands = ((kOwGen2MaxCx + 1) * kOwChunk + 300) / 600 };
-  for (int d = 0; d <= bands + abs(band); d++) {
+  int limit = g_ow.rules >= kOwBounded ? OwWorldWidth(OwWorldRules()) / 600 : bands + abs(band);
+  for (int d = 0; d <= limit; d++) {
     for (int sign = 1; sign >= -1; sign -= 2) {
       if (!d && sign < 0) continue;
       int b = band + sign * d;
@@ -1558,6 +1567,10 @@ static void MapExplore(int x, int y, const OwPad *in) {
   int my = (int16)mirror_current_layer1_ypos + 112;
   int left = (g_ow.window_x0 + OwTileOf(mx - w)) >> 5;
   int right = (g_ow.window_x0 + OwTileOf(mx + w - 1)) >> 5;
+  if (g_ow.rules >= kOwBounded) {
+    left = IntMax(left, OwWorldLeft() >> 5);
+    right = IntMin(right, OwWorldRight() >> 5);
+  }
   int top = (g_ow.window_y0 + OwTileOf(my - h)) >> 5;
   int bottom = (g_ow.window_y0 + OwTileOf(my + h - 1)) >> 5;
   for (int cx = left; cx <= right; cx++)
@@ -1594,7 +1607,8 @@ static bool MapInput(int player, const OwPad *in, bool toggle, bool back, bool a
       dx += sx / scale, dy += sy / scale;
       m->drag_x = sx % scale, m->drag_y = sy % scale;
     }
-    m->x = IntMax(-134217728, IntMin(134217727, m->x + dx));
+    m->x = g_ow.rules >= kOwBounded ? IntMax(OwWorldLeft(), IntMin(OwWorldRight(), m->x + dx)) :
+                                     IntMax(-134217728, IntMin(134217727, m->x + dx));
     m->y = IntMax(0, IntMin(511, m->y + dy));
     if (accept) {
       OwExplored *e = &map->explored;

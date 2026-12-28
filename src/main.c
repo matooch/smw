@@ -25,9 +25,11 @@
 #include "config.h"
 #include "coop.h"
 #include "frame_dump.h"
+#include "gl_world.h"
 #include "game_menu.h"
 #include "start_screen.h"
 #include "ow_worlds.h"
+#include "ow_fort.h"
 #include "ow_fort_draw.h"
 #include "ow_fort_game.h"
 #include "ow_cam.h"
@@ -322,6 +324,18 @@ static const uint32 *CoopSourceRow(const uint8 *ppu_pixels, int y, int rows) {
 
 static void ScaleCoopPixels(const uint8 *ppu_pixels, uint8 *pixel_buffer, size_t pitch, int out_w, int out_h,
                             double left, double top_y, double dx, double dy, int col_lo, int col_hi, int rows, bool scanlines) {
+  // Integer 2x scaling needs no filtering. Copy the second line directly.
+  if (dx == 0.5 && dy == 0.5 && !scanlines && !(out_w & 1) && !(out_h & 1) &&
+      left == (int)left && top_y == (int)top_y && left >= col_lo && left + out_w / 2 <= col_hi) {
+    for (int y = 0; y < out_h; y += 2) {
+      const uint32 *src = CoopSourceRow(ppu_pixels, (int)top_y + y / 2, rows) + (int)left;
+      uint32 *out = (uint32 *)(pixel_buffer + y * pitch);
+      for (int x = 0; x < out_w / 2; x++)
+        out[2 * x] = out[2 * x + 1] = src[x];
+      memcpy(pixel_buffer + (y + 1) * pitch, out, out_w * sizeof(*out));
+    }
+    return;
+  }
   static int col_index[kPpuBufferWidth * 2], col_weight[kPpuBufferWidth * 2];
   for (int x = 0; x < out_w; x++)
     SharpBilinearTap(left + (x + 0.5) * dx, 1 / dx, col_lo, col_hi, &col_index[x], &col_weight[x]);
@@ -345,6 +359,15 @@ static void ScaleCoopPixels(const uint8 *ppu_pixels, uint8 *pixel_buffer, size_t
 }
 
 static void CopyCoopPixels(const uint8 *ppu_pixels, uint8 *pixel_buffer, size_t pitch) {
+  OwPane view = g_ow_online_crop;
+  if (view.w) {
+    int ky = g_menu.scanlines ? 1 : 2;
+    int rows = IntMax(-view.y, view.y + view.h - g_snes_height);
+    ScaleCoopPixels(ppu_pixels, pixel_buffer, pitch * (2 / ky), g_snes_width * 2, g_snes_height * ky,
+                    view.x + kPpuExtraLeftRight, view.y, (double)view.w / (2 * g_snes_width),
+                    (double)view.h / (ky * g_snes_height), 0, kPpuBufferWidth, rows, ky == 1);
+    return;
+  }
   double zoom = SmwLocalCoopZoomQ8() / 256.0, s = (g_snes_height + 2 * zoom) / g_snes_height;
   int rows = SmwLocalCoopZoomRows(), out_w = g_snes_width * 2, ky = g_menu.scanlines ? 1 : 2;
   double left = kPpuExtraLeftRight - (g_snes_width * s - kPpuXPixels) / 2;
@@ -428,7 +451,7 @@ void RtlDrawPpuFrame(uint8 *pixel_buffer, size_t pitch, uint32 render_flags) {
 // far below the surface the camera is. Render only: reads g_ow.clock and the camera, writes pixels;
 // nothing enters the snapshot or the hash. The camera's world row/column come from the layer 1
 // scroll, exactly as the selector does (ow_hud.c): screen centre is tile 8, 7 rows down of 14.
-static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height, int scale, const OwPane *crop) {
+static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height, int scale, const OwPane *crop, GlWorld *gpu) {
   int cam_col = g_ow.window_x0 + 8 + (int16)mirror_current_layer1_xpos / 16;
   int cam_row = g_ow.window_y0 + 7 + (int16)mirror_current_layer1_ypos / 16;
   if (crop) {
@@ -449,25 +472,36 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
   if (crop) {
     left = ((int16)mirror_current_layer1_xpos + crop->x - kPpuExtraLeftRight) * 256;
     top += crop->y * 256;
-    step = crop->w * 256 / width;
-    step_y = crop->h * 256 / height;
+    step = crop->w * 256 / (width * scale);
+    step_y = crop->h * 256 / (height * scale);
   }
   left -= 8 * 256;
   top -= 8 * 256;
   int x0 = left >> 12, y0 = top >> 12;
   int cols = ((left + width * scale * step) >> 12) - x0 + 2;
   int rows = ((top + height * scale * step_y) >> 12) - y0 + 2;
-  enum { W = kGameMenuMaxWidth * 2 / 16 + 3, H = 34, R = kOwLampRadius };
+  enum { W = kWorldLightWidth, H = kWorldLightHeight, R = kOwLampRadius };
   assert(cols <= W && rows <= H);
-  OwTint palette[257];
-  for (int i = 0; i <= 256; i++) palette[i] = OwLitTint(t, i);
-  uint16 light[H][W] = {0}, cold[H][W] = {0};  // Cold: the blue lights of haunted homes (ticket 088c).
+  static uint16 light[H][W], cold[H][W];
+  memset(light, 0, sizeof(light));
+  memset(cold, 0, sizeof(cold));  // Cold: the blue lights of haunted homes (ticket 088c).
   const OwHaunt *haunts[kHauntSeen];
   int nhaunts = OwIsNight(g_ow.clock) ? OwHauntsSeen(cam_col, haunts) : 0;
+  // Both fort lamps and lit windows are inside the building's columns.
+  // Reject distant buildings once per view instead of searching every tile.
+  int first_col = g_ow.window_x0 + x0 - R, last_col = g_ow.window_x0 + x0 + cols + R;
+  bool near_fort = false;
+  for (int f = 0; f < OwFortCount(); f++) {
+    int x = OwFortSiteAt(g_ow.seed, f)->x;
+    if (x < last_col && x + OwFortDefAt(f)->w > first_col) {
+      near_fort = true;
+      break;
+    }
+  }
   for (int y = -R; y < rows + R; y++)
     for (int x = -R; x < cols + R; x++) {
       int source = OwLightAt(g_ow.window_x0 + x0 + x, y0 + y);
-      if (!source && (OwFortLampAt(g_ow.window_x0 + x0 + x, g_ow.window_y0 + y0 + y) || OwFortLitWindow(g_ow.window_x0 + x0 + x, g_ow.window_y0 + y0 + y))) source = kMatLamp;
+      if (!source && near_fort && (OwFortLampAt(g_ow.window_x0 + x0 + x, g_ow.window_y0 + y0 + y) || OwFortLitWindow(g_ow.window_x0 + x0 + x, g_ow.window_y0 + y0 + y))) source = kMatLamp;
       bool blue = false;
       for (int k = 0, wx = g_ow.window_x0 + x0 + x, wy = g_ow.window_y0 + y0 + y; k < nhaunts; k++) {
         const OwHaunt *h = haunts[k];
@@ -489,6 +523,23 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
   for (int y = 0; y < rows; y++)
     for (int x = 0; x < cols; x++)
       light[y][x] = IntMax(light[y][x], OwGhostLight((x0 + x) * 16 + 8, (y0 + y) * 16 + 8));
+  if (gpu) {
+    gpu->ambient = t;
+    gpu->light_x = left & 4095;
+    gpu->light_y = top & 4095;
+    gpu->step_x = step;
+    gpu->step_y = step_y;
+    gpu->cols = cols;
+    gpu->lines = rows;
+    gpu->stride = W;
+    gpu->warm = light[0];
+    gpu->cold = cold[0];
+    return;
+  }
+  OwTint palette[257];
+  for (int i = 0; i <= 256; i++) palette[i] = OwLitTint(t, i);
+  // Most pixels have only ambient light. The high byte is the sky
+  // contribution, so the existing palette already holds their exact tint.
   for (int y = 0; y < height * scale; y++) {
     uint32 *out = (uint32 *)(pixel_buffer + (size_t)y * pitch);
     int row = ((top + y * step_y) >> 12) - y0;
@@ -505,6 +556,15 @@ static void OwTintFrame(uint8 *pixel_buffer, size_t pitch, int width, int height
       int value = line[col] * 4096 + delta * (pos & 4095);
       int end = IntMin(width * scale, x + (4095 - (pos & 4095)) / step + 1);
       int blue = nhaunts ? chill[col] * 4096 + (chill[col + 1] - chill[col]) * (pos & 4095) : 0, colder = nhaunts ? (chill[col + 1] - chill[col]) * step : 0;
+      if (!(value | delta | blue | colder)) {
+        for (; x < end; x++) {
+          uint32 c = out[x];
+          OwTint local = palette[c >> 24];
+          out[x] = ((c >> 16 & 255) * local.r >> 8) << 16 |
+                   ((c >> 8 & 255) * local.g >> 8) << 8 | ((c & 255) * local.b >> 8);
+        }
+        continue;
+      }
       for (; x < end; x++, value += delta * step, blue += colder) {
         OwTint local = palette[value >> 12];
         if (blue >> 12) local.g += (170 - local.g) * (blue >> 12) >> 9, local.b += (256 - local.b) * (blue >> 12) >> 8;  // Low, and the red stays dark.
@@ -539,7 +599,7 @@ static void DrawPane(int slot, OwPane dst, OwPane src, int rows) {
         line[x] = DimPixel(line[x], g_menu.scanlines == 1 ? 222 : 174);
     }
   if (OwWorldOn() && g_ow.booted)
-    OwTintFrame(pixels, pitch, dst.w, dst.h, 1, &src);
+    OwTintFrame(pixels, pitch, dst.w, dst.h, 1, &src, NULL);
   if (g_ow.booted) {
     src.x -= kPpuExtraLeftRight;
     OwPaneDraw(pixels, pitch, slot, dst.w, src);
@@ -554,6 +614,26 @@ static void ZonesDraw(int panes) {
       // A detached controller needs its own waiting notice even before the party separates.
       if (OwZoneSlots() == g_simultaneous_players && OwInputWaiting(OwZonePlayer(s)))
         panes = g_simultaneous_players;
+    }
+  }
+  if (!g_ow_hidden_draw) {
+    g_ow_online_crop = (OwPane){0};
+    if (g_coop && g_ow.booted && OwWorldOn() && misc_game_mode == 0x14) {
+      // Slots change on splits and merges. Resolve the local seat in the
+      // zone being rendered, before topology changes for the next frame.
+      for (int s = 0; s < OwZoneSlots(); s++) {
+        if (OwZonePlayer(s) != OwZoneLocalPlayer()) continue;
+        int x = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
+        int y = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos) + 16 - (int16)mirror_current_layer1_ypos;
+        OwPane view = OwFollowCrop(g_snes_width, SmwOwZoomPct(), kPpuBufferWidth, kLocalCoopExtraRowsMax,
+                                   x + kPpuExtraLeftRight, y);
+        int extra = kPpuExtraLeftRight - IntMin(view.x, kPpuBufferWidth - view.x - view.w);
+        PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, IntMax(1, extra), g_menu.hud_edges);
+        view.x -= kPpuExtraLeftRight;
+        g_ow_online_crop = view;
+        SmwDrawPpuFrameRows(IntMax(0, -view.y), IntMax(0, view.y + view.h - g_snes_height));
+        return;
+      }
     }
   }
   if (!panes || g_ow_hidden_draw) {
@@ -587,7 +667,7 @@ static void ZonesDraw(int panes) {
     rows = IntMax(rows, IntMax(-src[s].y, src[s].y + src[s].h - g_snes_height));
   }
   PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
-  SmwDrawPpuFrameRows(rows);
+  SmwDrawPpuFrameRows(rows, rows);
   for (int s = 0; s < slots; s++)
     DrawPane(s, dst[s], src[s], rows);
   g_pane_width = g_snes_width;
@@ -632,7 +712,36 @@ static void DrawPpuFrameWithPerf(bool redraw) {
                              &pixel_buffer, &pitch);
   if (!pixel_buffer)
     return;
-  if (panes) {
+  // The menu blends against existing CPU pixels. Split views arrive precomposed.
+  bool gpu = !panes && !redraw && g_other_image && g_ow.booted && OwWorldOn() &&
+             !g_menu.open && !g_start.visible && GlWorldReady();
+  GlWorld world = {0};
+  if (gpu) {
+    OwPane view = g_ow_online_crop;
+    bool zoomed = g_simultaneous_coop || SmwOwZoomPct() < 100;
+    double zoom = zoomed && !view.w ? SmwLocalCoopZoomQ8() / 256.0 : 0;
+    double factor = (g_snes_height + 2 * zoom) / g_snes_height;
+    world.margin = kLocalCoopExtraRowsMax;
+    if (view.w) {
+      world.above = IntMax(0, -view.y);
+      world.below = IntMax(0, view.y + view.h - g_snes_height);
+    } else if (zoomed) {
+      world.above = world.below = SmwLocalCoopZoomRows();
+    }
+    world.width = kPpuBufferWidth;
+    world.height = g_snes_height;
+    world.pixels = g_my_pixels;
+    if (world.above) world.top = SmwLocalCoopExtraRow(-world.above);
+    if (world.below) world.bottom = SmwLocalCoopExtraRow(g_snes_height);
+    world.left = view.w ? view.x + kPpuExtraLeftRight : (kPpuBufferWidth - g_snes_width * factor) / 2;
+    world.y = view.w ? view.y : -zoom;
+    world.dx = (view.w ? (double)view.w / g_snes_width : factor) / render_scale;
+    world.dy = (view.w ? (double)view.h / g_snes_height : factor) / (g_menu.scanlines ? 1 : render_scale);
+    world.scanline = !g_menu.scanlines ? 0 : g_menu.scanlines == 1 ? 222 : 174;
+    world.ambient = (OwTint){256, 256, 256};
+    // Reserve 0x01010101 for untouched pixels so black HUD art remains visible.
+    memset(pixel_buffer, 1, pitch * g_snes_height * render_scale);
+  } else if (panes) {
     CopyPanes(pixel_buffer, pitch);
   } else if (!redraw) {
     CopyPpuPixels(pixel_buffer, pitch);
@@ -668,7 +777,11 @@ static void DrawPpuFrameWithPerf(bool redraw) {
     RenderNumber(pixel_buffer + pitch * render_scale, pitch, g_got_mismatch_count, render_scale == 4);
 
   if (!panes && OwWorldOn() && g_ow.booted)  // Ticket 108: the day/night tint, before the HUD overlays below.
-    OwTintFrame(pixel_buffer, pitch, g_snes_width, g_snes_height, render_scale, NULL);
+  {
+    OwPane view = g_ow_online_crop;
+    view.x += kPpuExtraLeftRight;
+    OwTintFrame(pixel_buffer, pitch, g_snes_width, g_snes_height, render_scale, view.w ? &view : NULL, gpu ? &world : NULL);
+  }
   if (!panes && g_ow.active && g_ow.booted) {  // Draw the live zone in slot order.
     int local = g_coop ? CoopLocalPlayer(g_coop) : -1;
     int first = local < 0 ? 0 : local, count = g_coop ? 1 : g_simultaneous_coop ? g_simultaneous_players : 1;
@@ -698,6 +811,7 @@ static void DrawPpuFrameWithPerf(bool redraw) {
   if (news)
     GameMenuDrawNotice(pixel_buffer, pitch, g_snes_width, render_scale, news);
   OwConsoleDraw(pixel_buffer, pitch, g_snes_width, render_scale);
+  if (gpu) GlWorldCompose(&world, FrameDumpPending());
   if (g_zone_start) {  // Simulation through composition, excluding frame dumps and vsync.
     static double total;
     static int count;
@@ -765,6 +879,10 @@ static bool SdlRenderer_Init(SDL_Window *window) {
   SDL_Renderer *renderer = SDL_CreateRenderer(g_window, -1,
                                               g_config.output_method == kOutputMethod_SDLSoftware ? SDL_RENDERER_SOFTWARE :
                                               SDL_RENDERER_ACCELERATED | (g_coop_enabled ? 0 : SDL_RENDERER_PRESENTVSYNC));
+  if (!renderer && g_config.output_method == kOutputMethod_SDL) {
+    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+    if (renderer) g_config.output_method = kOutputMethod_SDLSoftware;
+  }
   if (renderer == NULL) {
     printf("Failed to create renderer: %s\n", SDL_GetError());
     return false;
@@ -967,6 +1085,7 @@ static void BeginWorld(StartAction action) {
   g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;
   g_ow.folks.spare = g_config.spare_villagers;
   OwSaveSetJoiner(joining);
+  OwSaveChooseSize(g_start.fresh ? g_start.world_size : kOwRulesNow);
   OwSaveChooseDifficulty(joining ? -1 : (int)g_start.difficulty);
   OwInputStart(online ? 1 : g_start.players);
   if (!online) {
@@ -3121,6 +3240,8 @@ int main(int argc, char** argv) {
   int window_width = custom_size ? g_config.window_width : g_current_window_scale * g_snes_width;
   int window_height = custom_size ? g_config.window_height : g_current_window_scale * g_snes_height;
 
+  bool auto_gl = g_config.output_method == kOutputMethod_Auto;
+  if (auto_gl) g_config.output_method = kOutputMethod_OpenGL;
   if (g_config.output_method == kOutputMethod_OpenGL) {
     g_win_flags |= SDL_WINDOW_OPENGL;
     OpenGLRenderer_Create(&g_renderer_funcs);
@@ -3157,6 +3278,15 @@ error_reading:;
   snprintf(coop_title, sizeof(coop_title), "%s | Simultaneous Co-op Prototype (%dP)", kWindowTitle, g_simultaneous_players);
   const char *window_title = g_simultaneous_coop ? coop_title : kWindowTitle;
   SDL_Window *window = SDL_CreateWindow(window_title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, window_width, window_height, g_win_flags);
+  if (auto_gl && (!window || !g_renderer_funcs.Initialize(window))) {
+    fprintf(stderr, "OpenGL unavailable, using SDL: %s\n", SDL_GetError());
+    if (window) SDL_DestroyWindow(window);
+    g_win_flags &= ~SDL_WINDOW_OPENGL;
+    g_renderer_funcs = kSdlRendererFuncs;
+    g_config.output_method = kOutputMethod_SDL;
+    auto_gl = false;
+    window = SDL_CreateWindow(window_title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, window_width, window_height, g_win_flags);
+  }
   if(window == NULL) {
     printf("Failed to create window: %s\n", SDL_GetError());
     return 1;
@@ -3177,7 +3307,7 @@ error_reading:;
   SDL_SetWindowHitTest(window, HitTestCallback, NULL);
   SDL_StopTextInput();
 
-  if (!g_renderer_funcs.Initialize(window))
+  if (!auto_gl && !g_renderer_funcs.Initialize(window))
     return 1;
 
   if (g_coop_enabled && g_config.output_method == kOutputMethod_OpenGL)
@@ -3266,6 +3396,9 @@ error_reading:;
   uint64 coop_step = coop_frequency / 60;
   uint64 coop_stats_start = SDL_GetPerformanceCounter();
   unsigned coop_steps = 0, coop_presented = 0;
+  unsigned generated = 0, slow_frames = 0, misses = 0, prepared = 0;
+  double peak_rebase = 0;
+  double last_present = 0, worst_gap = 0;
   const char *coop_stats = SDL_getenv("SMW_COOP_STATS");
   bool report_coop_stats = coop_stats && strcmp(coop_stats, "1") == 0;
   GamepadInfo *gi;
@@ -3485,14 +3618,25 @@ error_reading:;
     }
     if (OwInputZoom())
       GameMenuCycleZoom(&g_menu);
-    if (g_ow.active)
+    bool profile = report_coop_stats && g_coop && g_ow.active;
+    if (profile && !g_ow_stats.enabled) {
+      g_ow_stats = (OwFrameStats){.enabled = true};
+      generated = OwGeneratedChunks();
+      last_present = 0;
+    }
+    g_ow_stats.enabled = profile;
+    double save_begin = OwProfileTime();
+    if (g_ow.active) {
       if (g_start.fresh && OwSaveReady()) {  // At once, or a crash leaves an empty folder, listed as damaged.
         g_start.fresh = false;
         OwSaveWrite();
       }
       OwSaveTick();  // Every 5 minutes; the quit save is after the loop.
+    }
+    if (profile) g_ow_stats.save += OwProfileTime() - save_begin;
 
     if (g_coop) {
+      double net_begin = OwProfileTime();
       CoopPoll(g_coop);
       CoopSetMenuOpen(g_coop, g_menu.open);
       int stepped = 0;
@@ -3542,10 +3686,13 @@ error_reading:;
           if (coop_due == 0 || now - coop_due > 8 * coop_step)
             coop_due = now;
           coop_due += coop_step;
-          if (mode == kCoopFrameIdle)
+          if (mode == kCoopFrameIdle) {
+            if (profile) g_ow_stats.holds++;
             break;
+          }
         }
 
+        if (profile) g_ow_stats.net += OwProfileTime() - net_begin;
         bool changed = false;
         if (zones) {
           OwZonesOnline(input.controllers, input.extra, input.apu_port2, input.ow, input.here, input.rollback, CoopLocalPlayer(g_coop), &kOwZonesHooks);
@@ -3553,11 +3700,13 @@ error_reading:;
           changed = RtlRunCoopFrame(&input, mode != kCoopFrameLocal && mode != kCoopFrameTakeover);
           g_rtl_game_info->draw_ppu_frame();
         }
+        net_begin = OwProfileTime();
         CoopFinishFrame(g_coop, mode, &input, changed);
         stepped += mode != kCoopFrameRollback;
       }
       if (stepped)
         CoopPoll(g_coop);
+      if (profile) g_ow_stats.net += OwProfileTime() - net_begin;
       if (g_start.enabled && CoopFailed(g_coop)) {
         // StartShow keeps this pointer after ReturnToStart closes the session.
         static char failure[64];
@@ -3582,7 +3731,28 @@ error_reading:;
           SDL_PauseAudioDevice(g_audio_device, 0);
           audiopaused = false;
         }
+        double display_begin = OwProfileTime();
         DrawPpuFrameWithPerf(false);
+        if (profile) {
+          double end = OwProfileTime();
+          g_ow_stats.present = end - display_begin;
+          double gap = last_present ? end - last_present : 0;
+          misses += OwGeneratedChunks() - generated;
+          prepared += g_ow_stats.prefetched;
+          if (g_ow_stats.rebase > peak_rebase) peak_rebase = g_ow_stats.rebase;
+          if (gap > worst_gap) worst_gap = gap;
+          if (gap >= 25) {
+            slow_frames++;
+            if (slow_frames <= 8)
+              fprintf(stderr, "Co-op spike f%d: %.1f ms gap, %u zones, %d steps, %u holds, %u replayed (%.1f ms), %u chunks, %u windows | ms: input/net/snapshot %.1f sim %.1f (rebase %.1f actors %.1f) draw %.1f transfers %.1f present %.1f save %.1f\n",
+                      snes_frame_counter, gap, g_ow_stats.zones, stepped, g_ow_stats.holds, g_ow_stats.rollbacks, g_ow_stats.replay,
+                      OwGeneratedChunks() - generated, g_ow_stats.windows, g_ow_stats.net, g_ow_stats.run,
+                      g_ow_stats.rebase, g_ow_stats.spawn, g_ow_stats.draw, g_ow_stats.topology, g_ow_stats.present, g_ow_stats.save);
+          }
+          generated = OwGeneratedChunks();
+          last_present = end;
+          g_ow_stats = (OwFrameStats){.enabled = true};
+        }
         coop_steps += stepped;
         coop_presented++;
       } else {
@@ -3600,6 +3770,12 @@ error_reading:;
           double elapsed = (double)(now - coop_stats_start) / coop_frequency;
           fprintf(stderr, "Co-op: %s | %.1f simulation fps | %.1f display fps\n",
                   status, coop_steps / elapsed, coop_presented / elapsed);
+          if (profile)
+            fprintf(stderr, "Co-op pacing: %u gaps >=25ms, worst %.1f ms, peak rebase %.2f ms, %u synchronous chunks, %u prefetched\n", slow_frames, worst_gap, peak_rebase, misses, prepared);
+          peak_rebase = 0;
+          misses = prepared = 0;
+          slow_frames = 0;
+          worst_gap = 0;
           coop_stats_start = now;
           coop_steps = coop_presented = 0;
         }
@@ -3722,6 +3898,7 @@ error_reading:;
   SDL_DestroyMutex(g_audio_mutex);
   free(g_audiobuffer);
 
+  OwZonesStopTerrain();
   g_renderer_funcs.Destroy();
 
 #ifdef __SWITCH__
@@ -3877,7 +4054,7 @@ static void HandleCommand(uint32 j, bool pressed) {
       // SDL_RenderPresent may not be called more than once per frame.
       // Seems to work on Windows still. Temporary measure until it's fixed.
 #ifdef _WIN32
-      if (g_paused) {
+      if (g_paused && g_renderer) {
         SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 159);
         SDL_RenderFillRect(g_renderer, NULL);

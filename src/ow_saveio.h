@@ -8,6 +8,7 @@
 #include <stddef.h>
 
 void OwSaveSetJoiner(bool joiner);                 // main.c: this machine joined a host's game.
+void OwSaveChooseSize(int rules);
 void OwSaveChooseDifficulty(int difficulty);        // Over the save's own (ticket 223); -1 keeps the saved one.
 int OwSaveChosenDifficulty(void);
 const uint8_t *OwSaveStartBlob(size_t *size);      // Host: the valid save file's bytes (read once), or NULL.

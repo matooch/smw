@@ -1,5 +1,6 @@
 // Surface groups (ticket 164). See ow_scene.h.
 #include "ow_scene.h"
+#include "ow_world.h"
 #include "ow_rng.h"
 #include <string.h>
 
@@ -10,7 +11,7 @@ enum { kMaxShapes = 64, kNoStalk = INT32_MIN };
 
 typedef struct Scene {
 	uint64_t seed;
-	int cell, x0, used, n, rolls, highest;  // highest: the first row anything is painted on.
+	int cell, x0, used, n, rolls, highest, rules;  // highest: the first row anything is painted on.
 	int surf[kOwSceneW];
 	Shape shape[kMaxShapes];
 } Scene;
@@ -306,7 +307,7 @@ static void Groves(Scene *s)
 
 static void Build(Scene *s, uint64_t seed, int cell)
 {
-	s->seed = seed, s->cell = cell, s->x0 = cell * kOwSceneW;
+	s->rules = OwWorldRules(), s->seed = seed, s->cell = cell, s->x0 = cell * kOwSceneW;
 	s->n = s->rolls = 0;
 	for (int i = 0; i < kOwSceneW; i++)
 		s->surf[i] = OwSurface2(seed, s->x0 + i);
@@ -344,9 +345,9 @@ static void Build(Scene *s, uint64_t seed, int cell)
 // Memoize only pure generation results, as in ow_village.c.
 static Scene *SceneAt(uint64_t seed, int cell)
 {
-	static Scene cache[16];
+	static OW_THREAD_LOCAL Scene cache[16];
 	Scene *s = &cache[cell & 15];
-	if (!s->used || s->seed != seed || s->cell != cell) Build(s, seed, cell);
+	if (!s->used || s->seed != seed || s->cell != cell || s->rules != OwWorldRules()) Build(s, seed, cell);
 	return s;
 }
 

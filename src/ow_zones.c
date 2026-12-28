@@ -12,6 +12,10 @@
 #include "ow_arena.h"
 #include "coop.h"
 #include "ow_edit.h"
+#include "ow_world.h"
+#include "ow_village.h"
+#include "ow_rebase.h"
+#include "ow_rebasey.h"
 #include "ow_level.h"
 #include "ow_mode.h"
 #include "ow_yoshi_game.h"
@@ -55,9 +59,13 @@ static double g_t_save, g_t_load, g_t_run, g_t_draw, g_t_flush, g_t_topo, g_t_ro
 static unsigned g_n_save, g_n_load, g_rounds, g_splits, g_merges, g_journal_applied, g_journal_skipped;
 static size_t g_blob_size;
 
+OwFrameStats g_ow_stats;
+
 static double Now(void) {
   return 1000.0 * SDL_GetPerformanceCounter() / SDL_GetPerformanceFrequency();
 }
+
+double OwProfileTime(void) { return g_ow_stats.enabled ? Now() : 0; }
 
 bool OwZonesOn(void) {
   if (!g_ow.active) return false;
@@ -428,7 +436,124 @@ static void Topology(void) {
     }
 }
 
+// One batch at a time. Only the worker touches jobs between request and ready.
+// The game never waits for a miss: normal synchronous generation still works.
+typedef struct TerrainJob {
+  int cx, cy;
+  uint8_t tiles[kOwChunk][kOwChunk];
+} TerrainJob;
+
+static struct {
+  SDL_Thread *thread;
+  SDL_sem *request, *ready;
+  SDL_atomic_t stop;
+  bool busy, disabled, verify;
+  uint64_t seed;
+  int rules, count;
+  uint16_t place[kFortMax];
+  TerrainJob jobs[8];
+} terrain;
+
+static int SDLCALL GenerateTerrain(void *unused) {
+  (void)unused;
+  OwGeneratorSetRules(terrain.rules);
+  OwFortSetPlaces(terrain.place);
+  while (SDL_SemWait(terrain.request) == 0 && !SDL_AtomicGet(&terrain.stop)) {
+    for (int i = 0; i < terrain.count; i++) {
+      if (SDL_AtomicGet(&terrain.stop)) return 0;
+      TerrainJob *j = &terrain.jobs[i];
+      OwWorldChunk(terrain.seed, j->cx, j->cy, j->tiles);
+    }
+    SDL_SemPost(terrain.ready);
+  }
+  return 0;
+}
+
+void OwZonesStopTerrain(void) {
+  if (terrain.thread) {
+    SDL_AtomicSet(&terrain.stop, 1);
+    SDL_SemPost(terrain.request);
+    SDL_WaitThread(terrain.thread, NULL);
+  }
+  if (terrain.request) SDL_DestroySemaphore(terrain.request);
+  if (terrain.ready) SDL_DestroySemaphore(terrain.ready);
+  memset(&terrain, 0, sizeof(terrain));
+}
+
+static void PrefetchTerrain(void) {
+  if (terrain.disabled || !g_ow.booted || !M.restored) return;
+  if (terrain.thread && (terrain.seed != g_ow.seed || terrain.rules != g_ow.rules ||
+                         memcmp(terrain.place, g_ow.forts.place, sizeof(terrain.place))))
+    OwZonesStopTerrain();
+  if (!terrain.thread) {
+    const char *opt = getenv("SMW_OW_PREFETCH");
+    if (opt && !atoi(opt)) {
+      terrain.disabled = true;
+      return;
+    }
+    terrain.verify = opt && atoi(opt) == 2;
+    terrain.seed = g_ow.seed;
+    terrain.rules = g_ow.rules;
+    memcpy(terrain.place, g_ow.forts.place, sizeof(terrain.place));
+    terrain.request = SDL_CreateSemaphore(0);
+    terrain.ready = SDL_CreateSemaphore(0);
+    if (terrain.request && terrain.ready)
+      terrain.thread = SDL_CreateThread(GenerateTerrain, "terrain", NULL);
+    if (!terrain.thread) {
+      fprintf(stderr, "Terrain prefetch unavailable: %s\n", SDL_GetError());
+      OwZonesStopTerrain();
+      terrain.disabled = true;
+      return;
+    }
+  }
+  if (terrain.busy) {
+    if (SDL_SemTryWait(terrain.ready) != 0) return;
+    terrain.busy = false;
+    for (int i = 0; i < terrain.count; i++) {
+      TerrainJob *j = &terrain.jobs[i];
+      if (terrain.verify) {
+        uint8_t ref[kOwChunk][kOwChunk];
+        OwWorldChunk(terrain.seed, j->cx, j->cy, ref);
+        if (memcmp(ref, j->tiles, sizeof(ref))) {
+          fprintf(stderr, "Terrain mismatch at %d,%d\n", j->cx, j->cy);
+          OwZonesStopTerrain();
+          terrain.disabled = true;
+          return;
+        }
+      }
+      OwCacheChunk(terrain.seed, j->cx, j->cy, j->tiles);
+      if (g_ow_stats.enabled) g_ow_stats.prefetched++;
+    }
+  }
+  terrain.count = 0;
+  for (int z = 0; z < kMaxZones; z++) {
+    const ZoneMeta *m = &M.zone[z];
+    if (!m->used || !m->nslots || !m->coop_ok || m->arena) continue;
+    int right = m->x0 + kOwWindowW - 1 + kOwRebaseCols;
+    int bottom = m->y0 + kOwWindowH + kOwRebaseRows;
+    for (int cy = (m->y0 - kOwRebaseRows - 1) >> 5; cy <= bottom >> 5; cy++) {
+      if ((unsigned)cy >= kOwWorldRows / kOwChunk) continue;
+      for (int cx = (m->x0 - kOwRebaseCols) >> 5; cx <= right >> 5; cx++) {
+        if (OwChunkCached(terrain.seed, cx, cy)) continue;
+        int i = 0;
+        while (i < terrain.count && (terrain.jobs[i].cx != cx || terrain.jobs[i].cy != cy)) i++;
+        if (i < terrain.count) continue;
+        terrain.jobs[i].cx = cx;
+        terrain.jobs[i].cy = cy;
+        if (++terrain.count == (int)(sizeof(terrain.jobs) / sizeof(terrain.jobs[0]))) goto submit;
+      }
+    }
+  }
+submit:
+  if (terrain.count) {
+    terrain.busy = true;
+    SDL_SemPost(terrain.request);
+  }
+}
+
 void OwZonesReset(void) {
+  OwZonesStopTerrain();
+  memset(&g_ow_stats, 0, sizeof(g_ow_stats));
   memset(&M, 0, sizeof(M));
   g_live = g_running = -1;
   g_ow_zones = false;
@@ -731,6 +856,8 @@ static void Seats(unsigned here) {
 
 static void RunRound(const Round *r, bool replay, bool local) {
   home_mask = 0;
+  bool timing = g_stats || g_ow_stats.enabled;
+  double replay_start = replay ? OwProfileTime() : 0;
   double t0 = g_stats ? Now() : 0;
   Initialize();
   int shown = ShownZone();
@@ -757,9 +884,9 @@ static void RunRound(const Round *r, bool replay, bool local) {
     for (int s = 2; s < kOwPlayers; s++) in.extra[s - 2] = pads[s];
     for (int s = 0; s < M.zone[z].nslots; s++)
       in.ow[s] = r->ow[M.zone[z].slot_player[s]];
-    double t1 = g_stats ? Now() : 0;
+    double t1 = timing ? Now() : 0;
     RtlRunCoopFrame(&in, true);
-    double t2 = g_stats ? Now() : 0;
+    double t2 = timing ? Now() : 0;
     // Only the shown zone feeds the APU, even when every zone is visible.
     g_ow_hidden_draw = !show && !(panes && M.zone[z].nslots);
     g_ppu_skip_draw = g_ow_hidden_draw && g_skipdraw;
@@ -768,7 +895,11 @@ static void RunRound(const Round *r, bool replay, bool local) {
     g_ow_hidden_draw = false;
     if (show && !panes)
       g_hooks->capture();
-    double t3 = g_stats ? Now() : 0;
+    double t3 = timing ? Now() : 0;
+    if (g_ow_stats.enabled) {
+      g_ow_stats.run += t2 - t1;
+      g_ow_stats.draw += t3 - t2;
+    }
     M.zone[z].cursor = OwStoreHead(&g_ow.edits);
     if (!z) next_clock = g_ow.clock;  // Boot can restore a saved time of day.
     double t4 = g_stats ? Now() : 0;
@@ -781,7 +912,7 @@ static void RunRound(const Round *r, bool replay, bool local) {
   M.frame++;
   g_ow.clock = M.clock = next_clock;  // Shared across transfers, even when zone zero leaves.
   M.head = OwStoreHead(&g_ow.edits);
-  double t5 = g_stats ? Now() : 0;
+  double t5 = timing ? Now() : 0;
   RestorePlayers();
   Seats(r->here);
   ForceZones();
@@ -789,6 +920,11 @@ static void RunRound(const Round *r, bool replay, bool local) {
     if (home_mask & (1u << p)) ReturnHome(p);
   Arenas();
   Topology();
+  if (g_ow_stats.enabled) {
+    g_ow_stats.topology += Now() - t5;
+    g_ow_stats.zones = ZoneCount();
+    if (replay) g_ow_stats.rollbacks++, g_ow_stats.replay += Now() - replay_start;
+  }
   if (g_stats)
     g_t_topo += Now() - t5;
   Enter(ShownZone());
@@ -859,6 +995,7 @@ void OwZonesOnline(uint32_t pads, const uint16_t extra[kOwPlayers - 2], uint8_t 
   memcpy(r.extra, extra, sizeof(r.extra));
   memcpy(r.ow, ow, sizeof(r.ow));
   RunRound(&r, replay, false);
+  if (!replay) PrefetchTerrain();
 }
 
 static size_t SharedBytes(void) {

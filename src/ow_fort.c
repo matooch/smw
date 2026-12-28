@@ -7,6 +7,7 @@
 #include "ow_story.h"
 #include "ow_village.h"
 #include "ow_well.h"
+#include "ow_world.h"
 #include "ow_fort_data.h"
 
 enum { kSheet = 10, kSheetTop = 15, kStart = 16 };  // The sheet's place in its rectangle; the world's start column.
@@ -118,7 +119,7 @@ const char *OwFortNews(int number) { return Known(number) ? kPlace[number].news 
 
 // Memoize only pure results, as in ow_village.c. known: how many of the sites are. busy: a house is being placed, which asks for wells
 // and the like, and those must not ask for houses in turn.
-static struct { OwFortSite site[kFortCount]; uint16_t place[kFortMax]; uint64_t seed; int known; bool busy; } g_sites;
+static OW_THREAD_LOCAL struct { OwFortSite site[kFortCount]; uint16_t place[kFortMax]; uint64_t seed; int known, width; bool busy; } g_sites;
 
 static int Count(void) { return g_sites.busy ? kFortStory : kFortCount; }  // For loops over what stands in the world.
 
@@ -127,8 +128,17 @@ static int Count(void) { return g_sites.busy ? kFortStory : kFortCount; }  // Fo
 // On the ground halfway between the highest and the lowest of its lot. The steps of 5 meet every column of the range once.
 static OwFortSite HouseCandidate(uint64_t seed, int f, int i, int start) {
   const OwFortDef *d = &kOwForts[f];
-  int n = d->number, range = kPlace[n].max - kPlace[n].min + 1, side = (OwHash3(seed + 88, 0, 0) & 1 ? 1 : -1) * kPlace[n].side;
-  int far = kPlace[n].min + (int)((OwHash3(seed + 88, n, 0) % (uint32_t)range + 5 * i) % range), high = kOwWorld2H, low = 0;
+  static const int ranges[kOwHouses][2] = {{300, 650}, {400, 900}, {800, 1270}, {1100, 1820}, {1390, 1910}};
+  int n = d->number;
+  int min = OwWorldRules() >= kOwBounded ? ranges[n - kOwHouse][0] : kPlace[n].min;
+  int max = OwWorldRules() >= kOwBounded ? ranges[n - kOwHouse][1] : kPlace[n].max;
+  if (OwWorldRules() >= kOwBounded) {
+    int width = OwWorldWidth(OwWorldRules());
+    min = min * width / 4200;
+    max = max * width / 4200;
+  }
+  int range = max - min + 1, side = (OwHash3(seed + 88, 0, 0) & 1 ? 1 : -1) * kPlace[n].side;
+  int far = min + (int)((OwHash3(seed + 88, n, 0) % (uint32_t)range + 5 * i) % range), high = kOwWorld2H, low = 0;
   OwFortSite s = {.x = start + side * far - d->w / 2, .biome = kBiomeIdCount};
   for (int x = s.x - kLotYard; x < s.x + d->w + kLotYard; x++) {
     int y = OwSurface2(seed, x);
@@ -212,7 +222,10 @@ static int HouseTile(uint64_t seed, const OwFortSite *s, const OwFortDef *d, int
 }
 
 // What candidate i's distances are counted from.
-static int Start(uint64_t seed, int i) { return i < kFortPlaces ? kStart : OwNearestVillageStart(seed, kStart); }
+static int Start(uint64_t seed, int i) {
+  if (OwWorldRules() >= kOwBounded) return kOwWorldCenter;
+  return i < kFortPlaces ? kStart : OwNearestVillageStart(seed, kStart);
+}
 
 // Candidate i: this side, the other side, then this side in a kingdom region: at most 80 of 600 columns are a village there.
 static OwFortSite Candidate(uint64_t seed, int f, int i) {
@@ -225,7 +238,12 @@ static OwFortSite Candidate(uint64_t seed, int f, int i) {
   int side = (OwHash3(seed + 82, 0, 0) & 1 ? 1 : -1) * kPlace[n].side;
   if (kPlace[n].tower)
     return TowerCandidate(seed, f, side, i, start);
+  // Keep the first dungeons close, with more room between later ones on wider maps.
   int d = kPlace[n].min + (int)(OwHash3(seed + 82, n, i) % (uint32_t)(kPlace[n].max - kPlace[n].min + 1));
+  if (OwWorldRules() >= kOwBounded) {
+    int width = OwWorldWidth(OwWorldRules());
+    d = n <= 2 ? d * 3 / 4 : d * width / 5600;
+  }
   OwFortSite s = {.left = start + (i / 200 == 1 ? -side : side) * d - kOwBiomePocketW / 2, .top = kPlace[n].top, .biome = kPlace[n].biome};
   s.x = s.left + kSheet, s.y = s.top + kSheetTop;
   s.stump = s.x - 5;
@@ -250,8 +268,8 @@ static bool Fits(uint64_t seed, int f, int i, const OwFortSite *s) {
 }
 
 const OwFortSite *OwFortSiteAt(uint64_t seed, int f) {
-  if (g_sites.seed != seed)
-    g_sites.seed = seed, g_sites.known = 0;
+  if (g_sites.seed != seed || g_sites.width != OwWorldWidth(OwWorldRules()))
+    g_sites.seed = seed, g_sites.width = OwWorldWidth(OwWorldRules()), g_sites.known = 0;
   while (g_sites.known <= f) {
     int k = g_sites.known, i = g_sites.place[k] - 1;
     OwFortSite *s = &g_sites.site[k];

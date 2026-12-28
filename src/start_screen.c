@@ -2,6 +2,7 @@
 #include "start_screen.h"
 #include "config.h"
 #include "ow_worlds.h"
+#include "ow_world.h"
 #include "ow_input.h"
 #include "ui_canvas.h"
 #include <inttypes.h>
@@ -42,7 +43,7 @@ static int Rows(void) {
   switch (page) {
   case Home: return count ? 6 : 5;
   case Worlds: return count;
-  case New: return 6;
+  case New: return 7;
   case Actions: return 6;
   case Rename: case Delete: return 2;
   case Join: return 3;
@@ -50,8 +51,11 @@ static int Rows(void) {
   return 0;
 }
 
-// Ticket 223: the six rows of a world lie closer, so the lines under them fit.
-static int Pitch(void) { return page == Actions || page == New ? 16 : 18; }
+static int Pitch(void) { return page == New ? 14 : page == Actions ? 16 : 18; }
+static int VisibleRows(void) { return page == New ? 7 : 6; }
+static void CycleSize(int direction) {
+  g_start.world_size = kOwSmall + (g_start.world_size - kOwSmall + 3 + direction) % 3;
+}
 
 static bool PlayerRow(int i) {
   return (page == New && i == 3) || (page == Actions && i == 1);
@@ -83,13 +87,17 @@ static void Label(char *buf, int i, const GameMenu *menu) {
     else if (page == Rename) strcpy(buf, "SAVE NAME");
     else if (i == 1) snprintf(buf, 64, "SEED  %.26s", *seed ? seed : "RANDOM");
     else if (i == 2) snprintf(buf, 64, "DIFFICULTY   %s", modes[g_start.difficulty]);
-    else strcpy(buf, i == 4 ? "CREATE AND PLAY" : "CREATE AND HOST ONLINE");
+    else if (i == 4) {
+      static const char *const sizes[] = {"SMALL", "MEDIUM", "LARGE"};
+      snprintf(buf, 64, "WORLD SIZE  < %s >  %dX%d", sizes[g_start.world_size - kOwSmall],
+               OwWorldWidth(g_start.world_size), kOwWorldRows);
+    } else strcpy(buf, i == 5 ? "CREATE AND PLAY" : "CREATE AND HOST ONLINE");
     break;
   }
 }
 
 static void Button(Canvas *c, int x, int y, int w, const char *s, bool active, bool danger) {
-  Fill(c, x, y, w, 16, active ? Gold : Ink);
+  Fill(c, x, y, w, w > 100 && page == New ? Pitch() : 16, active ? Gold : Ink);
   if (active && w > 100) UiText(c, x + 3, y + 4, ">", 1, 1, Ink);
   int left = w > 100 ? 14 : (w - 6 * (int)strlen(s)) / 2;
   UiText(c, x + left, y + 4, s, (w - left) / 6, 1, active ? Ink : danger ? Rose : Milk);
@@ -115,12 +123,12 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
     for (int i = 0; i < 3; i++)
       Button(&c, 19 + 74 * i, 153, 70, commands[i], key == i + 40, false);
   } else {
-    int first = row / 6 * 6;
+    int first = row / VisibleRows() * VisibleRows();
     if (page == Worlds) {
       snprintf(buf, sizeof(buf), "%d / %d", row + 1, count);
       UiText(&c, 233 - 6 * (int)strlen(buf), 26, buf, 18, 1, Mint);
     }
-    for (int i = first; i < Rows() && i < first + 6; i++) {
+    for (int i = first; i < Rows() && i < first + VisibleRows(); i++) {
       Label(buf, i, menu);
       bool danger = (page == Delete && i) || (page == Actions && i == 5);
       if ((page == Worlds || (page == Home && count && !i)) && worlds[i].problem) {
@@ -140,10 +148,10 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
         if (pad_id >= 0)
           snprintf(buf, sizeof(buf), "P%d PAD %d %s", p + 1, pad_id + 1, family[GamepadFamily(pad_id)]);
         else snprintf(buf, sizeof(buf), "P%d %s", p + 1, pad_id == kOwKeyboard ? "MOUSE / KEYS" : "NO PAD");
-        UiText(&c, 20 + 110 * (p % 2), 156 + 10 * (p / 2), buf, 18, 1, pad_id == kOwMissingPad ? Rose : Milk);
+        UiText(&c, 20 + 110 * (p % 2), 158 + 9 * (p / 2), buf, 18, 1, pad_id == kOwMissingPad ? Rose : Milk);
       }
       static const char *const costs[] = {"YOU LEAVE YOUR PACK WHERE YOU FALL", "DEATH COSTS A FEW COINS", "YOU LEAVE EVERYTHING, FOR ONE DAY"};
-      UiText(&c, 20, 146, costs[g_start.difficulty], 36, 1, Milk);
+      UiText(&c, 20, 149, costs[g_start.difficulty], 36, 1, Milk);
       if (!ready && !reason) reason = "CONNECT MORE CONTROLLERS TO PLAY";
       if (page == Actions) strcpy(buf, worlds[selected].name);
       else strcpy(buf, "LEAVE SEED EMPTY FOR RANDOM");
@@ -152,6 +160,8 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
       if (page == Home) UiText(&c, 20, 158, w->name, 26, 1, Milk);
       if (w->problem) {
         if (!reason) reason = w->problem;
+      } else if (w->width) {
+        snprintf(buf, sizeof(buf), "DAY %u  %s  %d WIDE  KEYS %u/7", w->day, modes[w->difficulty], w->width, w->keys);
       } else snprintf(buf, sizeof(buf), "DAY %u   %s   KEYS %u/7", w->day, modes[w->difficulty], w->keys);
     } else if (page == Delete) {
       UiText(&c, 20, 158, worlds[selected].name, 26, 1, Milk);
@@ -159,7 +169,7 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
     } else if (page == Join) {
       snprintf(buf, sizeof(buf), "%.35s", found ? found : "TYPE ADDRESS OR USE AUTO");
     }
-    UiText(&c, 20, page == New || page == Actions ? 176 : 172, reason ? reason : buf, 36, 1, reason ? Rose : Mint);
+    UiText(&c, 20, page == New || page == Actions ? 178 : 172, reason ? reason : buf, 36, 1, reason ? Rose : Mint);
   }
   int family = GamepadFamily(IntMax(pad, 0));
   snprintf(buf, sizeof(buf), "%s %s", pad < 0 ? "ENTER" : GamepadButtonName(family, kGamepadBtn_B), field && pad < 0 ? "DONE" : "SELECT");
@@ -198,7 +208,7 @@ static StartAction Launch(StartAction action) {
 static StartAction Choose(GameMenu *m) {
   int pads[4];
   // The device line already explains what is missing. Check before creating a save.
-  if (((page == New && row == 4) || (page == Actions && !row)) && !OwInputDevices(g_start.players, pads))
+  if (((page == New && row == 5) || (page == Actions && !row)) && !OwInputDevices(g_start.players, pads))
     return StartNone;
   switch (page) {
   case Home:
@@ -215,6 +225,7 @@ static StartAction Choose(GameMenu *m) {
     case 2:
       *name = *seed = 0;
       g_start.difficulty = 0;
+      g_start.world_size = kOwSmall;
       Page(New);
       break;
     case 3: Page(Join); break;
@@ -262,7 +273,7 @@ static StartAction Choose(GameMenu *m) {
         if (!ok) g_start.seed = ((uint64_t)time(NULL) << 32 ^ SDL_GetPerformanceCounter()) * UINT64_C(0x9e3779b97f4a7c15);
       }
       notice = OwCreateWorld(g_start.seed, name);
-      if (!notice) return row == 5 ? StartCreateHost : StartCreate;
+      if (!notice) return row == 6 ? StartCreateHost : StartCreate;
     }
     break;
   case Join:
@@ -316,8 +327,8 @@ StartAction StartEvent(const SDL_Event *e, int x, int y, GameMenu *m) {
         else if (y >= 153 && y < 169) key = 40 + (x - 19) / 74;
         else return StartNone;
       } else {
-        int i = row / 6 * 6 + (y - 48) / Pitch();
-        if (y < 48 || y >= 48 + 6 * Pitch() || i >= Rows()) return StartNone;
+        int i = row / VisibleRows() * VisibleRows() + (y - 48) / Pitch();
+        if (y < 48 || y >= 48 + VisibleRows() * Pitch() || i >= Rows()) return StartNone;
         if (row != i && (click || page != Home)) notice = NULL;
         row = i;
       }
@@ -362,6 +373,9 @@ StartAction StartEvent(const SDL_Event *e, int x, int y, GameMenu *m) {
     notice = NULL;
   } else if (dy || k == SDLK_w || k == SDLK_s) {
     row = (row + Rows() + (dy ? dy : k == SDLK_s ? 1 : -1)) % Rows();
+    notice = NULL;
+  } else if (page == New && row == 4 && (dx || ok || k == SDLK_SPACE)) {
+    CycleSize(dx ? dx : 1);
     notice = NULL;
   } else if (PlayerRow(row) && (dx || ok || k == SDLK_SPACE)) {
     g_start.players = (g_start.players + 3 + (dx ? dx : 1)) % 4 + 1;

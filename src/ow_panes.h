@@ -13,6 +13,19 @@ static inline OwPane OwPaneFor(int players, int player, int width, int height) {
   return (OwPane){(corner & 1) * width, (corner >> 1) * height, width, height};
 }
 
+// Full-screen online view, in PPU buffer coordinates. Keep the simulation
+// camera identical across peers even while they share a zone.
+static inline OwPane OwFollowCrop(int width, int pct, int buffer, int rows, int cx, int cy) {
+  int w = (width * 100 + pct / 2) / pct, h = (22400 + pct / 2) / pct;
+  if (w > buffer) w = buffer;
+  int x = cx - w / 2, y = cy - h / 2;
+  if (x < 0) x = 0;
+  if (x > buffer - w) x = buffer - w;
+  if (y < -rows) y = -rows;
+  if (y > 224 + rows - h) y = 224 + rows - h;
+  return (OwPane){x, y, w, h};
+}
+
 // Crop in PPU pixels. A half uses the widest picture that fits, with at
 // least ten tiles vertically. A quarter keeps native resolution.
 static inline OwPane OwPaneCrop(OwPane dst, int buffer, int rows, int cx, int cy) {

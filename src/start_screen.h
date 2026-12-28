@@ -9,6 +9,7 @@ typedef struct StartScreen {
   bool enabled, visible, joining, fresh;  // fresh: a new world that has no file yet.
   uint64_t seed;
   unsigned difficulty;
+  int world_size;  // Generation rules selected for a new world.
   int players;  // At this machine.
 } StartScreen;
 

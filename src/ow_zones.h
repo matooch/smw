@@ -14,7 +14,16 @@ void OwZonesExport(struct OwSaveData *save);
 void OwZoneReturnHome(int player);
 int OwZoneLives(int slot);
 void OwZoneChangeLives(int slot, int delta);
+// Wall-clock counters are presentation diagnostics only, never snapshot state.
+typedef struct OwFrameStats {
+  bool enabled;
+  double run, draw, topology, rebase, spawn, replay, save, net, present;
+  unsigned zones, rollbacks, windows, prefetched, holds;
+} OwFrameStats;
+extern OwFrameStats g_ow_stats;
+double OwProfileTime(void);
 bool OwZonesOn(void);
+void OwZonesStopTerrain(void);
 void OwZonesReset(void);
 bool OwZonesReady(void);  // Every player has been placed after the boot, so the world can be saved in any game mode.
 extern bool g_ow_hidden_draw;  // Render only, including replay.

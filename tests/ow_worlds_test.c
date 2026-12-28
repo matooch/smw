@@ -1,6 +1,8 @@
 #include "test.h"
 #include "ow_worlds.h"
 #include "ow_disk.h"
+#include "ow_world.h"
+#include "ow_village.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -16,7 +18,11 @@ static void TestWorlds(void) {
   CHECK(OwCreateWorld(9, "Other"));
   OwDisk disk = {.dir = "saves/ow_9"};
   OwWorldEdits store = {0};
-  OwSaveData data = {.seed = 9, .clock = 36000};
+  OwSaveData data = {.seed = 9, .clock = 36000, .rules = kOwMedium};
+  OwWorldSetRules(data.rules);
+  data.claims.house[0] = 1;
+  data.claims.left[0] = OwVillageAt(data.seed, kOwWorldCenter).left;
+  OwWorldSetRules(1);
   CHECK(OwDiskSave(&disk, &data, &store, NULL, 0, NULL, 0));
   for (int i = 1; i <= 2; i++) {
     CHECK(!OwCreateWorld(i, ""));
@@ -33,9 +39,9 @@ static void TestWorlds(void) {
   for (int i = 0; i < 8; i++) CHECK(!stat(paths[i], &before[i]));
   OwWorldInfo *list;
   int n = OwListWorlds(&list);
-  CHECK(n == 3);
+  CHECK(n == 3 && OwWorldRules() == 1);
   if (n == 3) {
-    CHECK(list[0].seed == 9 && !strcmp(list[0].name, "Lake") && list[0].day == 2 && !list[0].problem);
+    CHECK(list[0].seed == 9 && !strcmp(list[0].name, "Lake") && list[0].day == 2 && list[0].width == 6400 && !list[0].problem);
     CHECK(list[1].seed == 2 && !strcmp(list[1].problem, "NEWER VERSION"));
     CHECK(list[2].seed == 1 && !strcmp(list[2].problem, "DAMAGED"));
   }

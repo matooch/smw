@@ -151,7 +151,6 @@ enum {
   kCoopLeaderLead = 96,
   // In a vertical level the lowest player floats up to the others when this far below the highest.
   kCoopVerticalGap = 176,
-  kLocalCoopExtraRowsMax = 128,  // Rows kept above and below the screen: SMW_OW_ZOOM=50 needs 113.
 };
 
 // One tile of an extra player's PlayerDraw, which includes its Yoshi. order is its OAM entry (lower is in front).
@@ -2283,10 +2282,10 @@ static void SmwDrawCoopHud(void) {
 }
 
 void SmwDrawPpuFrame(void) {
-  SmwDrawPpuFrameRows(-1);
+  SmwDrawPpuFrameRows(-1, -1);
 }
 
-void SmwDrawPpuFrameRows(int extra_rows) {
+void SmwDrawPpuFrameRows(int above, int below) {
   if (!OwWorldOn())
     memset(g_ppu->spriteBank, 0, sizeof(g_ppu->spriteBank));
   SmwConfigureWideLayers(g_ppu);
@@ -2361,21 +2360,16 @@ void SmwDrawPpuFrameRows(int extra_rows) {
   SmwPlayerSetupDraw();
   SmwAlternatingOverworldDraw();
   SmwAlternatingDraw();
-  if (extra_rows < 0) extra_rows = SmwLocalCoopZoomRows();
-  assert(extra_rows <= kLocalCoopExtraRowsMax);
-  if (extra_rows && g_ppu->wideForegroundTile) {
-    // The extra scanlines sample the level tile map outside the native view.
-    for (int row = 0; row < extra_rows; ++row) {
-      int top_y = row - extra_rows;
-      int bottom_y = row + kLocalCoopBaseRows;
-      uint8 *top = (uint8 *)g_local_coop_extra_rows[top_y + kLocalCoopExtraRowsMax];
-      uint8 *bottom = (uint8 *)g_local_coop_extra_rows[row + kLocalCoopExtraRowsMax];
-      ppu_drawWorldRow(g_ppu, top_y, top);
+  if (above < 0) above = below = SmwLocalCoopZoomRows();
+  assert((unsigned)above <= kLocalCoopExtraRowsMax && (unsigned)below <= kLocalCoopExtraRowsMax);
+  if (g_ppu->wideForegroundTile) {
+    // A view following one player may extend past just one edge.
+    for (int i = -above; i < below; i++) {
+      int y = i < 0 ? i : i + kLocalCoopBaseRows;
+      uint8 *line = (uint8 *)g_local_coop_extra_rows[i + kLocalCoopExtraRowsMax];
+      ppu_drawWorldRow(g_ppu, y, line);
       if (draw_actors)
-        SmwDrawCoopActorsLine(g_ppu, top_y, top, coop_sprites, coop_count);
-      ppu_drawWorldRow(g_ppu, bottom_y, bottom);
-      if (draw_actors)
-        SmwDrawCoopActorsLine(g_ppu, bottom_y, bottom, coop_sprites, coop_count);
+        SmwDrawCoopActorsLine(g_ppu, y, line, coop_sprites, coop_count);
     }
   }
 }

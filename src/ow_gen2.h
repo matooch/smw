@@ -13,6 +13,16 @@
 // stays kOwWorld2H rows. No side walls; the bedrock floor remains.
 #include <stdint.h>
 
+// OwWorldChunk also runs on the terrain worker. Its memoized generator
+// inputs and scratch data belong to the calling thread.
+#if defined(_MSC_VER)
+#define OW_THREAD_LOCAL __declspec(thread)
+#elif defined(__GNUC__)
+#define OW_THREAD_LOCAL __thread
+#else
+#define OW_THREAD_LOCAL _Thread_local
+#endif
+
 #include "ow_biome.h"  // OwSurfaceBiome, OwSurfaceBlend (ticket 055).
 
 enum {
