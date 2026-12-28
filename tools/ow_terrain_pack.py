@@ -3,7 +3,7 @@
 
   ow_terrain_pack.py <.../out/graphics-atlas/terrain> [out.dat]    (default out: assets/ow_terrain.dat)
 
-Inputs are the 16 biome packs (<terrain>/<biome>/) and 19 material packs (<terrain>/resources/<folder>/ named by
+Inputs are the 16 biome packs (<terrain>/<biome>/) and 22 material packs (<terrain>/resources/<folder>/ named by
 resources/registry.json). They are original art drawn by code (QUESTIONS G12). The path must be inside
 out/graphics-atlas/terrain/: the rest of the atlas is ROM-derived and is never read. Python standard library only.
 

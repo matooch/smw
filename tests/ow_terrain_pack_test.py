@@ -10,16 +10,16 @@ sys.path.insert(0, os.path.join(here, '..', 'tools'))
 import gfx_encode as g  # noqa: E402
 
 d = open(os.path.join(here, '..', 'assets', 'ow_terrain.dat'), 'rb').read()
-assert d[:8] == b'OWTERRPK' and struct.unpack('<II', d[8:16]) == (1, 35)
+assert d[:8] == b'OWTERRPK' and struct.unpack('<II', d[8:16]) == (1, 38)
 pos, packs = 272, {}
-for _ in range(35):
+for _ in range(38):
     name, rid, n = struct.unpack('<24sHH', d[pos:pos + 28])
     tiles = d[pos + 28:pos + 28 + 24 * n]
     pal = struct.unpack('<7H', d[pos + 28 + 24 * n:pos + 42 + 24 * n])
     frames = struct.unpack('<564H', d[pos + 42 + 24 * n:pos + 42 + 24 * n + 1128])
     pos += 42 + 24 * n + 1128
     packs[name.rstrip(b'\0').decode()] = (tiles, pal, frames)
-assert pos == len(d) and len(packs) == 35
+assert pos == len(d) and len(packs) == 38
 
 root = os.path.expanduser('~/Github/smw-work/out/graphics-atlas/terrain')
 checked = 0

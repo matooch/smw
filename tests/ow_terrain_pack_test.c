@@ -3,7 +3,7 @@
 
 // Runs from the repo root against the committed assets/ow_terrain.dat (no ROM, no smw-work).
 int main(void) {
-	CHECK(OwTerrainPackCount() == 35);
+	CHECK(OwTerrainPackCount() == 38);
 	{
 		const uint8_t *m = OwTerrainMaskToFrame();
 		int i, maxf = 0;

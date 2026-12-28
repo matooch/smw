@@ -1,0 +1,70 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Terra • Terrain workbench</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#11141b;color:#f5f4ed;font:15px system-ui}main{max-width:1220px;margin:4vh auto;padding:0 3vw}header,nav,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:15px 0}
+h1{font-size:25px;letter-spacing:-.7px;margin:0 auto 0 0}small,footer{color:#aab1be;font-size:13px}button,select{font:inherit;font-weight:550;color:inherit;background:#262c39;border:1px solid #394154;border-radius:7px;padding:9px 14px;cursor:pointer}
+button:hover,select:hover{border-color:#b9dfa2}button.on{color:#182114;background:#beec8b;border-color:#beec8b}
+canvas{image-rendering:pixelated;width:100%;display:block;cursor:crosshair;touch-action:none;border-radius:6px}#read{margin-left:auto;font:13px monospace}select{margin-right:auto}#swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:7px}#swatches button{font-size:12px;padding:6px}img{width:100%;image-rendering:pixelated;display:block;margin-bottom:5px}
+</style>
+<main><header><h1>Terrain workbench</h1><a style="color:#beec8b" href="resources/index.html">Resources</a><small>16 BIOMES &nbsp; / &nbsp; 16 × 16 PX</small></header>
+<nav><select id="theme" aria-label="Biome"></select><button id="paint" class="on">Place</button><button id="dig">Dig</button><button id="grid">Grid</button><button id="undo">Undo</button><button id="reset">Reset</button><button id="save">Save PNG</button></nav>
+<canvas id="world" width="544" height="240"></canvas>
+<footer>Drag to edit · Right-click to dig · Change biome to reskin the map<span id="read"></span></footer>
+<div id="swatches"></div></main>
+<script>
+const [packs,lookup,dirs]=/*DATA*/;
+const $=id=>document.getElementById(id), ctx=$('world').getContext('2d'), W=34,H=15;
+const images=packs.map(p=>{const img=new Image();img.src=p.src;return img});
+let biome=0,mode=1,lines=false,stroke=null,land=[],undoStack=[];
+function initial(){
+ land=Array.from({length:H},(_,y)=>Array.from({length:W},(_,x)=>Number(
+ (y>=([8,8,6,6,9,10,8,7,7,9,9,7,6,6,5,5,5][x>>1])&&
+ !(y>=11&&y<=13&&x>=4&&x<=12&&!(x===8&&y===13))&&
+ !(y>=10&&x>=21&&x<28&&y<14)&&!(x===24&&y>=6&&y<=10))||
+ (y===3&&x>=10&&x<=14)||(x===12&&y===4)||(x===19&&y===5)||
+ (x>=22&&x<28&&y>=2&&y<=3)||(x===27&&y===4))));
+}
+function render(c=ctx,w=W,h=H,get=(x,y)=>land[y]?.[x],id=biome){
+ c.fillStyle=packs[id].sky;c.fillRect(0,0,w*16,h*16);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+ if(!get(x,y))continue;
+ const mask=dirs.reduce((m,[u,v],i)=>m|(get(x+u,y+v)?1<<i:0),0);
+ let hash=Math.imul(x,0x9e3779b1)^Math.imul(y,0x85ebca77);
+ hash=Math.imul(hash^(hash>>>16),0x7feb352d);
+ const frame=lookup[mask]+47*(((hash^(hash>>>15))>>>0)%3);
+ c.drawImage(images[id],frame%16*16,(frame>>4)*16,16,16,x*16,y*16,16,16);
+ }}
+function draw(){
+ render();
+ if(lines){ctx.fillStyle='#ffffff40';for(let i=0;i<W;i++)ctx.fillRect(i*16,0,1,H*16);
+ for(let i=0;i<H;i++)ctx.fillRect(0,i*16,W*16,1)}
+ $('read').textContent=land.flat().reduce((a,b)=>a+b,0)+' blocks';
+}
+function select(i){biome=i;$('theme').value=i;[...$('swatches').children].forEach((el,j)=>el.classList.toggle('on',i===j));draw()}
+function remember(){undoStack.push(land.map(row=>row.slice()));if(undoStack.length>80)undoStack.shift()}
+function edit(e){
+ const b=$('world').getBoundingClientRect(),x=Math.floor((e.clientX-b.left)*W/b.width),y=Math.floor((e.clientY-b.top)*H/b.height);
+ const dx=x-(stroke.x??x),dy=y-(stroke.y??y),n=Math.max(1,Math.abs(dx),Math.abs(dy));
+ for(let k=0;k<=n;k++){let a=Math.round(x-dx*k/n),b=Math.round(y-dy*k/n);if(a>=0&&a<W&&b>=0&&b<H)land[b][a]=stroke.value}
+ stroke.x=x;stroke.y=y;draw()
+}
+$('world').oncontextmenu=e=>e.preventDefault();
+$('world').onpointerdown=e=>{remember();stroke={value:e.button===2?0:mode};e.target.setPointerCapture(e.pointerId);edit(e)};
+$('world').onpointermove=e=>{if(stroke)edit(e)};
+$('world').onlostpointercapture=()=>stroke=null;
+$('grid').onclick=e=>{lines=!lines;e.target.classList.toggle('on',lines);draw()};
+$('undo').onclick=()=>{if(undoStack.length){land=undoStack.pop();draw()}};
+$('reset').onclick=()=>{remember();initial();draw()};
+for(const tool of ['paint','dig'])$(tool).onclick=()=>{mode=Number(tool==='paint');$('paint').classList.toggle('on',!!mode);$('dig').classList.toggle('on',!mode)};
+$('theme').onchange=e=>select(+e.target.value);
+$('save').onclick=()=>{render();const a=document.createElement('a');a.download=packs[biome].name+'.png';a.href=$('world').toDataURL();a.click();draw()};
+initial();
+Promise.all(images.map(i=>i.decode())).then(()=>{
+ packs.forEach((p,i)=>{
+ $('theme').add(new Option(p.name,i));
+ const b=document.createElement('button'),c=document.createElement('canvas'),img=new Image();
+ c.width=96;c.height=48;render(c.getContext('2d'),6,3,(x,y)=>x>=0&&x<6&&y<3&&y>=(x>=2&&x<=4?0:1),i);
+ img.src=c.toDataURL();b.append(img,p.name);b.onclick=()=>select(i);$('swatches').append(b)
+ });select(0)
+});
+</script>
