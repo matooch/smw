@@ -885,7 +885,7 @@ CoopSession *CoopOpen(bool host, const char *address, const char *port, const ch
     return s;
   }
   if (!OpenConnection(s))
-    Fail(s, host ? "Could not listen on this address and port" : "Could not connect to the host");
+    Fail(s, host ? "Cannot listen on this address/port" : "Could not connect to the host");
   else if (any_address)
     s->advert = CoopAdvertise(port);
   if (host && s->phase != kFailed)
@@ -1204,7 +1204,7 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     }
     if (kind == kHelloPacket && l->state == kLinkHello && size == kHelloSize) {
       if (memcmp(data, "SMWC", 4) || Read32(data + 8) != s->asset_hash || data[14] != SmwHasCharacter(2)) {
-        RejectLink(l, "The host has other game files (smw_assets.dat)");
+        RejectLink(l, "The host has another smw_assets.dat");
         return false;
       }
       if (data[13] != (s->campaign != NULL)) {

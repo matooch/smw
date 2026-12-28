@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 StartScreen g_start;
 enum Page { Home, Worlds, New, Actions, Rename, Delete, Join };
@@ -41,7 +42,7 @@ static int Rows(void) {
   switch (page) {
   case Home: return count ? 6 : 5;
   case Worlds: return count;
-  case New: return 5;
+  case New: return 6;
   case Actions: return 6;
   case Rename: case Delete: return 2;
   case Join: return 3;
@@ -49,8 +50,8 @@ static int Rows(void) {
   return 0;
 }
 
-// Ticket 223: the six rows of a saved world lie closer, so the lines under them fit.
-static int Pitch(void) { return page == Actions ? 16 : 18; }
+// Ticket 223: the six rows of a world lie closer, so the lines under them fit.
+static int Pitch(void) { return page == Actions || page == New ? 16 : 18; }
 
 static bool PlayerRow(int i) {
   return (page == New && i == 3) || (page == Actions && i == 1);
@@ -82,7 +83,7 @@ static void Label(char *buf, int i, const GameMenu *menu) {
     else if (page == Rename) strcpy(buf, "SAVE NAME");
     else if (i == 1) snprintf(buf, 64, "SEED  %.26s", *seed ? seed : "RANDOM");
     else if (i == 2) snprintf(buf, 64, "DIFFICULTY   %s", modes[g_start.difficulty]);
-    else strcpy(buf, "CREATE AND PLAY");
+    else strcpy(buf, i == 4 ? "CREATE AND PLAY" : "CREATE AND HOST ONLINE");
     break;
   }
 }
@@ -257,10 +258,11 @@ static StartAction Choose(GameMenu *m) {
         FILE *f = fopen("/dev/urandom", "rb");
         bool ok = f && fread(&g_start.seed, sizeof(g_start.seed), 1, f) == 1;
         if (f) fclose(f);
-        if (!ok) { notice = "ENTER A SEED"; break; }
+        // Windows has no such file. A world's seed is no secret: the clocks will do.
+        if (!ok) g_start.seed = ((uint64_t)time(NULL) << 32 ^ SDL_GetPerformanceCounter()) * UINT64_C(0x9e3779b97f4a7c15);
       }
       notice = OwCreateWorld(g_start.seed, name);
-      if (!notice) return StartCreate;
+      if (!notice) return row == 5 ? StartCreateHost : StartCreate;
     }
     break;
   case Join:

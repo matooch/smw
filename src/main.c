@@ -27,6 +27,7 @@
 #include "frame_dump.h"
 #include "game_menu.h"
 #include "start_screen.h"
+#include "ow_worlds.h"
 #include "ow_fort_draw.h"
 #include "ow_fort_game.h"
 #include "ow_cam.h"
@@ -917,6 +918,9 @@ static void ReturnToStart(const char *message) {
     }
     message = "CONNECTION LOST - SAVE FAILED";
   }
+  if (g_start.fresh && !g_ow.booted)
+    OwTrashWorld(g_start.seed);  // Hosting it failed. It would be listed as damaged.
+  g_start.fresh = false;
   CoopClose(g_coop);
   g_coop = NULL;
   if (g_coop_enabled) SetCoopPacing(false);
@@ -937,7 +941,7 @@ static void ReturnToStart(const char *message) {
 }
 
 static void BeginWorld(StartAction action) {
-  bool online = action == StartHost || action == StartJoin;
+  bool online = action == StartHost || action == StartCreateHost || action == StartJoin;
   bool joining = action == StartJoin;
   if (online && !GetGameMenuInfo().can_connect) {
     StartShow("CO-OP UNAVAILABLE");
@@ -957,7 +961,7 @@ static void BeginWorld(StartAction action) {
   }
   g_start.visible = g_menu.at_start = false;
   g_start.joining = joining;
-  g_start.fresh = action == StartCreate;
+  g_start.fresh = action == StartCreate || action == StartCreateHost;
   g_ow.active = !joining;
   g_ow.seed = joining ? 0 : g_start.seed;
   g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;

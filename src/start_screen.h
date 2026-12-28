@@ -2,7 +2,7 @@
 #include "game_menu.h"
 
 typedef enum StartAction {
-  StartNone, StartPlay, StartCreate, StartHost, StartJoin, StartSettings, StartQuit
+  StartNone, StartPlay, StartCreate, StartCreateHost, StartHost, StartJoin, StartSettings, StartQuit
 } StartAction;
 
 typedef struct StartScreen {
