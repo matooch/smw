@@ -6,7 +6,7 @@
 #include "ow_village.h"
 
 // Coins are a wallet credit, never an inventory item. Empty records prevent rerolls.
-enum { kChestCoins = 255, kChestSlots = 8, kChestMax = 512 };
+enum { kChestCoins = 255, kChestCols = 8, kChestSlots = 32, kChestMax = 512 };
 typedef struct {
   int32_t x, y;
   uint8_t item[kChestSlots], count[kChestSlots];
@@ -28,5 +28,8 @@ bool OwChestAccess(const OwClaims *claims, int player, uint64_t seed, int x, int
 bool OwChestPlace(OwChestTable *table, int x, int y);
 OwChest *OwChestOpen(OwChestTable *table, uint64_t seed, int x, int y);
 void OwChestMove(OwChest *chest, OwInv *inv, uint32_t *coins, int side, int row);
+// Grid index 0..7 is the chest, followed by four rows of pack slots.
+void OwChestNavigate(OwChestMenu *menu, int dx, int dy);
+int OwChestStackSimilar(OwChest *chest, OwInv *inv);
 void OwChestMine(OwChests *state, OwInv *inv, uint32_t *coins, uint64_t seed, int x, int y);
 #endif

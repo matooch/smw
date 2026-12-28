@@ -247,6 +247,14 @@ int OwPackList(const OwInv *v, uint8_t *list, int *row) {
   return n;
 }
 
+// Pointer rows are global recipe IDs and may arrive after a menu change.
+bool OwPackSelectRecipe(OwInv *v, int recipe) {
+  if ((unsigned)recipe >= kOwRecipeCount || kOwRecipes[recipe].station != kOwRecipes[v->rcursor].station)
+    return false;
+  v->rcursor = recipe;
+  return true;
+}
+
 void OwPackStation(OwInv *v, OwPack *p, int station) {
   p->recipe[kOwRecipes[v->rcursor].station] = v->rcursor + 1;
   if (p->recipe[station]) {

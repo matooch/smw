@@ -60,6 +60,10 @@ static void Storage(void) {
   v = Held(121);
   CHECK(!OwFarmUse(&a.farm, &v, 1, 17, 121, kMatDirt, 2) && v.count[0]);
   OwHp hp[2] = {{.hp = 5, .max = 20}, {.hp = 1, .max = 20}};
+  CHECK(OwRest(0, hp, 2) == 21600);
+  CHECK(OwRest(kOwDayFrames + 21599, hp, 2) == kOwDayFrames + 21600);
+  CHECK(OwRest(21600, hp, 2) == kOwDayFrames);
+  hp[0].hp = hp[1].hp = 1;
   a.clock = OwRest(24000, hp, 2);
   CHECK(hp[0].hp == 20 && hp[1].hp == 20 && a.clock == kOwDayFrames);
   a.seed = 1;

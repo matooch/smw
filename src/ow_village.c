@@ -128,16 +128,16 @@ bool OwClaim(OwClaims *claims, int player, const OwVillage *v, int x, unsigned h
 
 bool OwCanBuild(const OwClaims *claims, int player, const OwVillage *v, int x, int y)
 {
-	// Protect the settlement from the highest roof through the foundations.
-	if (!v->count || x < v->left || x > v->right || y > v->floor + 2) return true;
-	int top = v->floor;
-	for (int i = 0; i < v->count; i++)
-		if (v->houses[i].top < top) top = v->houses[i].top;
-	if (y < top) return true;
-	int i = claims->house[player] - 1;
-	if (i < 0 || i >= v->count || claims->left[player] != v->left) return false;
-	OwHouse h = v->houses[i];
-	return x >= h.left && x <= h.right && y >= h.top && y <= v->floor;
+	// Generated buildings and public space are editable. A player's claim
+	// protects just their house, including its floor and roof.
+	if (!v->count || y > v->floor) return true;
+	for (int p = 0; p < kOwPlayers; p++) {
+		int i = claims->house[p] - 1;
+		if (p == player || i < 0 || i >= v->count || claims->left[p] != v->left) continue;
+		OwHouse h = v->houses[i];
+		if (x >= h.left && x <= h.right && y >= h.top) return false;
+	}
+	return true;
 }
 
 int OwNearestVillageStart(uint64_t seed, int x)
@@ -323,7 +323,6 @@ static void Settle(bool plants, uint64_t seed, int cx, int cy, uint8_t out[kOwCh
 		int floor = v.floor - y0;
 		for (int r = 0; r <= floor + 2; r++)
 			out[r][c] = r < floor ? kMatAir : r == floor ? kMatGrass : kMatDirt;
-		// Village grain between houses is covered by OwCanBuild, even after a house is claimed.
 		if (plants && x == v.houses[0].left - 1) out[floor - 1][c] = kMatPlant;
 		if (x > v.houses[0].right && x < v.houses[1].left)
 			out[floor - 1][c] = kMatTuft;

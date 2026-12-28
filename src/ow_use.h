@@ -28,6 +28,7 @@ static inline void OwConsider(OwSearch *s, OwUse u) {
     s->best = u, s->rank = rank, s->distance = distance;
 }
 
+int OwActiveStationMask(int slot);
 OwUse OwUseTarget(int slot);
 void OwFortTargets(int slot, OwSearch *s);
 #endif

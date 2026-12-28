@@ -51,6 +51,7 @@ typedef struct OwActs {
   uint8_t used;         // Buttons a screen, a talk or a tool has taken: ignored until released.
   uint8_t aimed;        // kOwAim*.
   uint8_t bed_question; // Pending sleep confirmation, rechecked at the bed.
+  int32_t use_x, use_y;  // World tile bound to the open station or sleep prompt.
   int32_t entry_x;
   int16_t entry_y;
   uint8_t room, fort;

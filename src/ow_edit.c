@@ -186,6 +186,11 @@ static bool BreakTile(int player, int x, int y) {
   int town = tile == kMatBanner ? OwTownAt(&g_ow.towns, wx) : -1;
   if (town >= 0 && player < 0) return false;
   if (!ClearTile(x, y)) return false;
+  if (tile == kOwBed) {
+    for (int p = 0; p < kOwPlayers; p++)
+      if (g_ow.beds.valid[p] && g_ow.beds.x[p] == wx && g_ow.beds.y[p] == wy + 1)
+        g_ow.beds.valid[p] = g_ow.sleeping[p] = 0;
+  }
   if (town >= 0) OwTownDrop(&g_ow.towns, town, &g_ow.folks);
   OwUproot(&g_ow.farm, wx, wy);
   OwFellCrown(g_ow.seed, wx, wy, tile, LiveTile, FellTile, player);
@@ -252,9 +257,11 @@ static bool BlockSupport(int x, int y) {
   return AimSolid(o) && !OwTorchAt(g_ow.window_x0 + x, y);
 }
 
-// Small plants in a meadow yield to the foundation.
-static bool PlaceOverPlant(int item, int o) {
-  return OwFoliage(AimedTile(o)) && (item == kOwItemPipe || OwStationOf(item));
+// Generated wood walls move to the background when a block is placed.
+static bool CanPlaceOver(int item, int o) {
+  int tile = AimedTile(o);
+  return (tile == kOwBackWall && item != kOwItemPipe) ||
+         (OwFoliage(tile) && (item == kOwItemPipe || OwStationOf(item)));
 }
 
 int OwPipeSpot(int tx, int ty) {
@@ -268,7 +275,7 @@ int OwPipeSpot(int tx, int ty) {
         else if (y == ty + 1)
           fits = AimSolid(o) && (!OwPassable(AimedTile(o)) || OwOneWay(AimedTile(o))) && AimedTile(o) != kMatPipe;
         else
-          fits = o >= 0 && (!AimSolid(o) || PlaceOverPlant(kOwItemPipe, o)) && !BodyInTile(x, y, -1) && !OwIsNoBuild(g_ow.window_x0 + x, g_ow.window_y0 + y) &&
+          fits = o >= 0 && (!AimSolid(o) || CanPlaceOver(kOwItemPipe, o)) && !BodyInTile(x, y, -1) && !OwIsNoBuild(g_ow.window_x0 + x, g_ow.window_y0 + y) &&
                  !OwPlotAt(&g_ow.farm, g_ow.window_x0 + x, g_ow.window_y0 + y + 1);
       }
     if (fits) return left;
@@ -282,7 +289,8 @@ bool OwPlaceSupported(int x, int y, uint8_t item) {
   if (item == kMatBanner)
     return AimSolid(AimTile(x, y + 1)) && !OwPassable(AimedTile(AimTile(x, y + 1))) &&
            !OwTownRefusal(&g_ow.towns, g_ow.seed, g_ow.window_x0 + x, g_ow.window_y0 + y);
-  return OwWallAt(&g_ow.edits, g_ow.window_x0 + x, g_ow.window_y0 + y) ||
+  return OwTileAt(g_ow.window_x0 + x, y) == kOwBackWall ||
+         OwWallAt(&g_ow.edits, g_ow.window_x0 + x, g_ow.window_y0 + y) ||
          OwHasSolidNeighbour(BlockSupport(x - 1, y), BlockSupport(x + 1, y),
                              BlockSupport(x, y - 1), BlockSupport(x, y + 1));
 }
@@ -392,9 +400,8 @@ uint8_t OwAimSide(int p) {
   return (a->wx - g_ow.window_x0) * 16 + 8 < (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 ? 1 : 2;
 }
 
-// Village benches have no inventory row.
 int OwMineFrames(uint8_t tile, uint8_t tool) {
-  return OwDigFrames(tile == kOwVillageBench ? kOwDirt : OwMineAs(tile), tool);
+  return OwDigFrames(OwMineAs(tile), tool);
 }
 
 // What people made stays: containers, doors, beds, benches, glass, and a field someone tends.
@@ -494,7 +501,7 @@ static void OwMineContinue(int player, int tx, int ty) {
 // Preview the same sidestep as placement without moving anyone.
 bool OwStationFits(int slot, int x, int y) {
   int o = AimTile(x, y);
-  return o >= 0 && (!AimSolid(o) || OwFoliage(AimedTile(o))) &&
+  return o >= 0 && (!AimSolid(o) || CanPlaceOver(OwInvSelectedItem(&g_ow.inv[slot]), o)) &&
          !OwPlotAt(&g_ow.farm, g_ow.window_x0 + x, g_ow.window_y0 + y + 1) &&
          !BodyInTile(x, y, g_ow.acts[slot].aimed == kOwAimStepped ? slot : -1);
 }
@@ -510,7 +517,7 @@ bool OwPlaceTarget(int p, int *tx, int *ty) {
     if (!AimSolid(AimTile(*tx, *ty)) && !OwPlaceSupported(*tx, *ty, item) && !(*SmwPlayerCtxByte(p, &io_controller_hold1) & 12) &&
         AimTile(*tx, *ty + 1) >= 0 && !AimSolid(AimTile(*tx, *ty + 1)) && OwPlaceSupported(*tx, *ty + 1, item))
       ++*ty;
-  } else if (a->aimed == kOwAimPointer && AimSolid(AimTile(*tx, *ty)) && (a->press & kOwActPlace) && !PlaceOverPlant(item, AimTile(*tx, *ty))) {  // On a block: against its near side.
+  } else if (a->aimed == kOwAimPointer && AimSolid(AimTile(*tx, *ty)) && (a->press & kOwActPlace) && !CanPlaceOver(item, AimTile(*tx, *ty))) {  // On a block: against its near side.
     int px = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8, py = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 24;
     int dx = *tx * 16 + 8 - px, dy = *ty * 16 + 8 - py, n = IntMax(abs(dx), abs(dy));
     int x = px >> 4, y = py >> 4;
@@ -544,7 +551,7 @@ static void OwPlace(int player, int tx, int ty) {
     g_ow.dig_cooldown[player] = kOwDigCooldownFrames;
     return;
   }
-  if ((AimSolid(o) && !PlaceOverPlant(OwInvSelectedItem(inv), o)) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029).
+  if ((AimSolid(o) && !CanPlaceOver(OwInvSelectedItem(inv), o)) || !OwItemIsBlock(OwInvSelectedItem(inv)))  // Only blocks place (ticket 029).
     return;
   if (OwPlotAt(&g_ow.farm, g_ow.window_x0 + tx, g_ow.window_y0 + ty + 1)) return;
   if (OwInvSelectedItem(inv) == kOwItemTorch ? OwMaskHas(&g_ow.no_build, g_ow.window_x0 + tx, g_ow.window_y0 + ty)
@@ -584,7 +591,9 @@ static void OwPlace(int player, int tx, int ty) {
   bool chest = OwInvSelectedItem(inv) == kOwChest;
   OwChestTable *table = &g_ow.chests.table;
   if (chest && !OwChestPlace(table, g_ow.window_x0 + tx, g_ow.window_y0 + ty)) return;
+  bool backing = AimedTile(o) == kOwBackWall;
   if (OwSetTile(tx, ty, OwTileToMap16(OwInvSelectedItem(inv)))) {
+    if (backing) OwWallSet(&g_ow.edits, g_ow.window_x0 + tx, g_ow.window_y0 + ty, kOwBackWall);
     if (OwMineLog())
       printf("ow placed at %d,%d\n", g_ow.window_x0 + tx, g_ow.window_y0 + ty);
     if (OwInvSelectedItem(inv) == kMatBanner) {
@@ -711,8 +720,6 @@ static int BombPlayers(void) {
 
 // The rack follows its owner between zones. Recheck current claims at detonation.
 static bool OwBlastProtected(int slot, int x, int y) {
-  int tile = OwTileAt(x, y - g_ow.window_y0);
-  if (tile >= kOwPlank && tile <= kOwChest && tile == OwGenTile(g_ow.seed, x, y)) return true;
   return !OwEditAllowed(slot, x - g_ow.window_x0, y - g_ow.window_y0) ||
          OwBlastProtectedTile(OwTileAt(x, y - g_ow.window_y0));
 }

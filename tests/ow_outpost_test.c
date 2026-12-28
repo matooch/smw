@@ -26,14 +26,14 @@ static void CheckSites(int seed) {
     for (int col = v.right; col >= x; col--) {
       OwVillage again = OwOutpostAt(seed, col);
       CHECK(!memcmp(&again, &v, sizeof v));
-      CHECK(!OwCanBuild(&claims, 0, &v, col, v.floor));
+      CHECK(OwCanBuild(&claims, 0, &v, col, v.floor));
       CHECK(!OwPassable(OwGenTile(seed, col, v.floor)));
       CHECK(OwPassable(OwGenTile(seed, col, v.floor - 1)));
       CHECK(OwPassable(OwGenTile(seed, col, v.floor - 2)));
       CHECK(OwGenTile(seed, col, v.floor + 2) == kMatStone);
     }
     CHECK(OwGenTile(seed, x + 1, v.floor - 4) == kMatGem);
-    CHECK(!OwCanBuild(&claims, 0, &v, x + 1, v.floor - 4));
+    CHECK(OwCanBuild(&claims, 0, &v, x + 1, v.floor - 4));
     for (int i = 0; i < v.count; i++) {
       OwHouse h = v.houses[i];
       CHECK((OwGenTile(seed, h.right - 3, v.floor - 1) == kMatChest) == (i == 0));

@@ -439,10 +439,11 @@ static void DialogueBox(const Canvas *c, int slot, int player, OwHudRect b, bool
   if (!bed && !npc) return;
   bool small = b.w == 128;
   int x = b.x + 6, y = b.y + 7;
-  char text[96] = "Sleep until dawn?\nSet respawn here.";
+  char text[96] = {0};
   int line = g_ow.dialogue.player[player].line;
   if (bed) {
     Text(c, x + 17, y, "BED", Gold);
+    snprintf(text, sizeof(text), "Spawn point saved\nSleep until %s?", OwIsNight(g_ow.clock) ? "dawn" : "night");
   } else {
     char title[32];
     snprintf(title, sizeof(title), small ? "%s/%s" : "%s / %s", kNpcNames[npc->who % 32], kNpcRoleWords[npc->role % kNpcRoles]);
@@ -546,35 +547,50 @@ static void ChestBox(const Canvas *c, int player, const OwInv *v, OwHudRect b) {
   const OwChestMenu *m = &g_ow.chests.menu[player];
   const OwChest *box = &g_ow.chests.table.entries[m->index - 1];
   bool small = b.w == 128;
-  int rows = small ? 3 : 8;
-  char text[32];
+  int hover = player == mouse_player ? OwInputHover() : 0;
+  int focus = hover && hover <= kChestSlots + kOwSlots ? hover - 1 : m->row + m->side * kChestSlots;
+  bool pad = OwPromptOnPad(player);
+  char text[48];
   for (int side = 0; side < 2; side++) {
-    bool active = side == m->side;
-    int first = active ? OwPeopleStart(m->row, rows) : 0;
     int n = side ? kOwSlots : kChestSlots;
     const uint8_t *items = side ? v->item : box->item, *counts = side ? v->count : box->count;
-    int free_slots = 0;
-    for (int i = 0; i < n; i++) free_slots += !items[i];
-    int x = OwPeopleRow(b, side, 0, false).x;
-    snprintf(text, sizeof(text), small ? "%s" : "%s  %d FREE", side ? "PACK" : "CHEST", free_slots);
-    Text(c, x + (!side ? 17 : 0), b.y + 7, text, active ? Gold : Fog);
-    if (!small && active) {
-      snprintf(text, sizeof(text), "QUICK MOVE  %d/%d", m->row + 1, n);
-      Text(c, x, b.y + 169, text, Mint);
-    }
-    for (int i = first; i < first + rows; i++) {
-      int id = items[i];
-      const char *name = !id ? "EMPTY" : id == kChestCoins ? "COINS" : OwItem(id)->name;
-      snprintf(text, sizeof(text), "%d", counts[i]);
-      bool focus = active && i == m->row;
-      PeopleRow(c, player, OwPeopleRow(b, side, i - first, false), 1 + i + side * kChestSlots,
-                focus, id, small && id ? NULL : name, id ? text : NULL);
-      if (focus && small) {
-        snprintf(text, sizeof(text), "%s %d/%d", name, i + 1, n);
-        Text(c, b.x + 6, b.y + 78, text, Mint);
+    int first = side * kChestSlots;
+    OwHudRect start = OwChestCell(b, first);
+    int top = start.y - (small ? 10 : 13);
+    Text(c, start.x + (small && !side ? 6 : 0), top, side ? "PACK" : "CHEST", (focus >= kChestSlots) == side ? Gold : Milk);
+    int used = 0;
+    for (int i = 0; i < n; i++) {
+      int index = first + i, id = items[i];
+      OwHudRect r = OwChestCell(b, index);
+      if (player == mouse_player) kit_hits[index + 1] = r;
+      Plate(c, r.x, r.y, r.w, r.h, index == focus);
+      if (side && i == OwHandSlot(v)) Fill(c, r.x + 2, r.y + r.h - 2, r.w - 4, 1, Gold);
+      if (index == focus) {
+        const char *name = !id ? "EMPTY" : id == kChestCoins ? "COINS" : OwItem(id)->name;
+        if (id) snprintf(text, sizeof(text), "%s X%d", name, counts[i]);
+        else snprintf(text, sizeof(text), "%s", name);
+        Text(c, b.x + (small ? 5 : 20), b.y + (small ? 85 : 170), text, Gold);
       }
+      if (!id) continue;
+      used++;
+      int size = small ? 8 : 16;
+      if (id == kChestCoins) CoinIcon(c, r.x + (r.w - 6) / 2, r.y + (r.h - 8) / 2);
+      else SizedIcon(c, r.x + (r.w - size) / 2, r.y + (small ? 1 : 3), id, size, false);
+      if (!small && counts[i] > 1) StackCount(c, r.x + r.w - 16, r.y + r.h - 16, counts[i]);
     }
+    snprintf(text, sizeof(text), "%d/%d", used, n);
+    Text(c, b.x + b.w - (small ? 16 : 20) - Measure(text), top, text, Fog);
   }
+  int y = b.y + (small ? 95 : 185), h = small ? 13 : 17;
+  if (!small) {
+    char label[16];
+    KitButton(c, player, kPackMove, (OwHudRect){b.x + 6, y, 72, h},
+              Prompt(label, player, kGamepadBtn_B, "SPACE", m->side ? "STORE" : "TAKE"), false);
+    snprintf(text, sizeof(text), "%s STACK ALL SIMILAR", pad ? OwPadName(player, kGamepadBtn_X) : "SHIFT");
+  }
+  KitButton(c, player, kPackStackSimilar, (OwHudRect){b.x + (small ? 4 : 80), y, small ? 105 : 142, h},
+            small ? "STACK ALL SIMILAR" : text, false);
+  KitButton(c, player, kPackClose, (OwHudRect){b.x + (small ? 111 : 224), y, small ? 13 : 18, h}, "X", false);
 }
 
 static void TradeBox(const Canvas *c, int slot, int player, OwHudRect b, const char **action) {
@@ -951,7 +967,7 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
   if (!small && !well && !chest && !OwShopOpen(line)) b.y = 104, b.h = 86;
   Plate(c, b.x, b.y, b.w, b.h, false);
   char seat[] = {'P', '1' + player, 0};
-  Text(c, b.x + 6, b.y + 7, seat, Mint);
+  Text(c, b.x + (chest ? 4 : 6), b.y + (chest && small ? 3 : 7), seat, Mint);
   const char *action = NULL;
   if (well) {
     int kind = g_ow.well_menu[player].pipe;
@@ -963,7 +979,7 @@ static void PeoplePanel(const Canvas *c, int slot, int player, OwHudRect b) {
     }
   } else if (chest) {
     ChestBox(c, player, &g_ow.inv[slot], b);
-    action = g_ow.chests.menu[player].side ? "STORE" : "TAKE";
+    return;
   } else if (OwShopOpen(line)) {
     TradeBox(c, slot, player, b, &action);
   } else {
@@ -1917,10 +1933,12 @@ static void UseBadge(const Canvas *c, int width, int slot) {
     Fill(c, right - 3, yy, 3, 1, color);
   }
   bool shift = !a->aimed && (t.kind == kUseDoor || t.kind == kUseStation);
-  int w = shift ? 35 : t.locked ? 28 : 13;
+  bool hint = mouse && (t.kind == kUseStation || t.kind == kUseBed || t.kind == kUseChest);
+  int w = shift ? 35 : t.locked ? 28 : hint ? 24 : 13;
   int bx = (x + right - w + 1) / 2, by = y - 16;
   Plate(c, bx, by, w, 13, false);
   if (mouse) {
+    if (hint) Text(c, bx + 15, by + 3, "X", Milk);
     Fill(c, bx + 3, by + 3, 7, 7, Fog);
     Fill(c, bx + 3, by + 2, 3, 4, Rim);
     Fill(c, bx + 7, by + 2, 3, 4, Gold);
@@ -2252,9 +2270,7 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
   bool small = b.w == 128;
   char prev[16], next[16], make[16];
   int x = b.x + (small ? 4 : 8), y = b.y + (small ? 16 : 27);
-  int tx = g_ow.window_x0 + (*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8) / 16;
-  int ty = (*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 16) / 16;
-  int stations = OwStationsNear(tx, ty, OwTileAt);
+  int stations = OwActiveStationMask(slot);
   uint8_t list[256];
   int row = 0, n = OwPackList(&view, list, &row), start = row / kPackRows * kPackRows;
   int hover = player == mouse_player ? OwInputHover() : 0;
@@ -2263,11 +2279,14 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
   const OwRecipe *r = &kOwRecipes[view.rcursor];
   char text[48];
   if (!small) {
-    for (int i = 0; i < kStationCount; i++) {
-      bool near = !i || (stations & (1 << i));
-      snprintf(text, sizeof(text), "%s%s", near ? "" : "X ", OwStationName(i));
-      KitButton(c, player, kPackStation + i, (OwHudRect){x, y + i * 18, 102, 16}, text, i == r->station);
-    }
+    Plate(c, x, y, 102, 106, false);
+    const char *name = OwStationName(r->station);
+    Text(c, x + (102 - Measure(name)) / 2, y + 7, name, Gold);
+    SizedIcon(c, x + 27, y + 21, r->out, 48, false);
+    name = OwItem(r->out)->name;
+    Text(c, x + (102 - Measure(name)) / 2, y + 77, name, Milk);
+    snprintf(text, sizeof(text), "MAKES %d", r->out_count);
+    Text(c, x + (102 - Measure(text)) / 2, y + 91, text, Mint);
     for (int i = start; i < n && i < start + kPackRows; i++) {
       int id = list[i], yy = y + (i - start) * 18;
       const OwRecipe *out = &kOwRecipes[id];
@@ -2286,8 +2305,7 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
   } else {
     snprintf(text, sizeof(text), "%s X%d", OwItem(r->out)->name, r->out_count);
     Text(c, x, y, text, Gold);
-    KitButton(c, player, kPackStation + (r->station + 1) % kStationCount,
-              (OwHudRect){x, y + 9, 119, 11}, OwStationName(r->station), false);
+    Text(c, x, y + 10, OwStationName(r->station), Fog);
     y += 21;
   }
   int missing = 0;
@@ -2323,7 +2341,7 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
   if (!small) {
     snprintf(text, sizeof(text), "PAGE %d/%d", start / kPackRows + 1, (n + kPackRows - 1) / kPackRows);
     Text(c, x + 146, y + 14, text, Fog);
-    Text(c, x + 146, line, "< > STATION", Fog);
+    Text(c, x + 146, line, "< > PAGE", Fog);
   } else {
     snprintf(text, sizeof(text), "%d/%d", row + 1, n);
     Text(c, x + 120 - Measure(text), y + 30, text, Fog);

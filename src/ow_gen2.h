@@ -80,7 +80,7 @@ static inline int OwDoor(int id) {
 
 // The item whose hardness and drop a tile has.
 static inline int OwMineAs(int id) {
-	return id == kMatLedge ? kMatStalk : OwHillTop(id) ? kMatDirt : id == kMatLeafTop || id == kMatLeaf ? kMatWood :
+	return id == kMatVillageBench ? kMatBench : id == kMatLedge ? kMatStalk : OwHillTop(id) ? kMatDirt : id == kMatLeafTop || id == kMatLeaf ? kMatWood :
 	       id == kMatPipe || id == kMatSpikes ? kMatStone : id == kMatDoorShut ? kMatDoor : id;
 }
 

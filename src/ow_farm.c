@@ -124,5 +124,6 @@ void OwMealTick(OwMeal *m, OwHp *hp) {
 
 uint32_t OwRest(uint32_t clock, OwHp *hp, int players) {
   for (int i = 0; i < players; i++) OwHpFill(hp + i);
-  return (clock / kOwDayFrames + 1) * kOwDayFrames;
+  uint32_t start = clock - clock % kOwDayFrames;
+  return start + (OwIsNight(clock) ? kOwDayFrames : kOwDayFrames * 3 / 5);
 }

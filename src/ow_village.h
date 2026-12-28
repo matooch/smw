@@ -18,7 +18,7 @@ typedef struct {
 	uint8_t house[kOwPlayers];
 } OwClaims;
 
-// Per-player bed respawn point (ticket 133): the world tile of the bed the player slept in.
+// Per-player bed respawn point (ticket 133): world column and floor row of the last bed used.
 // Valid means the point may be used; a respawn checks the tile is still a bed.
 typedef struct {
 	int32_t x[kOwPlayers];

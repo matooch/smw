@@ -31,6 +31,7 @@ bool OwZoneMapPosition(int player, int *x, int *y);
 int OwZoneLocalPlayer(void);  // Render only.
 int OwZonePlayer(int slot);
 int OwZoneSlots(void);
+void OwZonesRested(void);
 bool OwPrimaryZone(void);  // Shared simulation runs once per round, including after player transfers.
 void OwZonesSave(struct ByteArray *out);
 void OwZonesLoad(const struct ByteArray *in);

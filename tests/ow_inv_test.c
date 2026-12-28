@@ -189,6 +189,15 @@ TEST_MAIN(
 	for (int station = 0; station < kStationCount; station++) {
 		OwPackStation(&v, &pack, station);
 		int first = v.rcursor;
+		OwInvRecipeMove(&v, kPackRows);
+		CHECK(kOwRecipes[v.rcursor].station == station);
+		for (int i = 0; i < kOwRecipeCount; i++) {
+			int old = v.rcursor;
+			bool same = kOwRecipes[i].station == station;
+			CHECK(OwPackSelectRecipe(&v, i) == same);
+			CHECK(v.rcursor == (same ? i : old));
+		}
+		CHECK(OwPackSelectRecipe(&v, first));
 		do {
 			CHECK(kOwRecipes[v.rcursor].station == station);
 			OwInvRecipeMove(&v, 1);

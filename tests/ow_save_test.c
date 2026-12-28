@@ -139,7 +139,7 @@ int main(void) {
 	CHECK(!OwCanBuild(&a.claims, 0, &v, v.houses[1].left, v.floor));
 	CHECK(OwClaim(&a.claims, 0, &v, v.houses[1].left, 0) && a.claims.house[0] != 2);
 	CHECK(OwClaim(&a.claims, 2, &v, v.right, 0) && a.claims.house[2] == v.count);
-	CHECK(!OwCanBuild(&a.claims, 2, &v, v.houses[1].left, v.floor));
+	CHECK(OwCanBuild(&a.claims, 2, &v, v.houses[1].left, v.floor));
 	CHECK(OwClaim(&a.claims, 1, &v, v.houses[1].left, 0) && a.claims.house[1] == 2);
 	a.dialogue.player[2] = (OwTalk){123, kOwSell, 17};
 	a.dialogue.left[0] = -42, a.dialogue.count[0] = 7, a.dialogue.next = 1;

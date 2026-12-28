@@ -690,6 +690,8 @@ static void Initialize(void) {
 // Scratch for this round only. Finish all transfers before the next snapshot.
 // A distant respawn must not drag the other slots into its new window.
 static unsigned home_mask;
+static bool rested;  // A sleep can advance the shared clock in any zone.
+void OwZonesRested(void) { rested = true; }
 void OwZoneReturnHome(int player) {
   home_mask |= 1u << player;
 }
@@ -875,6 +877,7 @@ static void RunRound(const Round *r, bool replay, bool local) {
     g_running = z;
     snes_frame_counter = M.frame;
     g_ow.clock = M.clock;
+    rested = false;
     ApplyJournal(z);
     uint32_t pads[kOwPlayers];
     for (int s = 0; s < kOwPlayers; s++)
@@ -901,7 +904,7 @@ static void RunRound(const Round *r, bool replay, bool local) {
       g_ow_stats.draw += t3 - t2;
     }
     M.zone[z].cursor = OwStoreHead(&g_ow.edits);
-    if (!z) next_clock = g_ow.clock;  // Boot can restore a saved time of day.
+    if (!z || rested) next_clock = g_ow.clock;  // Zone zero also restores time during boot.
     double t4 = g_stats ? Now() : 0;
     NotePositions(z);
     SaveLive(z);

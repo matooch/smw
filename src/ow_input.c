@@ -107,6 +107,10 @@ bool OwInputKey(SDL_Keycode key, int mod, bool pressed) {
                                key == SDLK_PAGEUP ? kPackPrev : kPackNext;
     return true;
   }
+  if (key == SDLK_x) {
+    if (pressed && !g_screen[0]) g_keys.cell = kPackInteract;
+    return true;
+  }
   if (pressed && key == SDLK_v) g_mouse = false;  // Place by proximity without a pointer.
   if (key == SDLK_TAB && g_screen[0]) {
     g_keys.tabs += pressed ? mod & KMOD_SHIFT ? -1 : 1 : 0;
@@ -446,6 +450,7 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
       all.held |= all.steps > 0 ? kDown : kUp;
     return all.held & 0xfff;
   }
+  if (all.cell == kPackInteract) pad->cell = kPackInteract;
   pad->slot = all.slot;
   if (all.steps && !pad->slot)
     pad->slot = OwBeltStep(view.selected, all.steps);

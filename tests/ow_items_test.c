@@ -43,7 +43,8 @@ static void TestTools(void) {
 	CHECK(OwDigFrames(kMatCastleStone, 51) == -1);
 	CHECK(OwBlastProtectedTile(kMatBedrock) && !OwBlastProtectedTile(kMatStone));
 	for (int t = kMatPlank; t <= kMatVillageBench; t++)
-		CHECK(OwBlastProtectedTile(t) == (t == kMatVillageBench));
+		CHECK(!OwBlastProtectedTile(t));
+	CHECK(OwMineAs(kMatVillageBench) == kMatBench);
 	for (int id = 40; id <= 51; id++) {
 		const OwItemDef *item = OwItem(id);
 		int tier = id % 4 + 1;

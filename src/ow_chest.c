@@ -7,11 +7,7 @@
 
 bool OwChestAccess(const OwClaims *claims, int player, uint64_t seed, int x, int y) {
   OwVillage v = OwVillageAt(seed, x);
-  if (!v.count || y != v.floor - 1) return true;  // Outposts have no claims.
-  for (int p = 0; p < kOwPlayers; p++)
-    if (p != player && OwCanBuild(claims, p, &v, x, y))
-      return false;
-  return true;
+  return OwCanBuild(claims, player, &v, x, y);
 }
 
 static OwChest Roll(uint64_t seed, int x, int y) {
@@ -77,6 +73,30 @@ void OwChestMove(OwChest *c, OwInv *v, uint32_t *coins, int side, int row) {
     *id = 0;
     if (side && v->hand == row) v->hand = 0;
   }
+}
+
+void OwChestNavigate(OwChestMenu *m, int dx, int dy) {
+  enum { rows = 1 + kOwSlots / kChestCols };
+  int x = (m->row % kChestCols + dx + kChestCols) % kChestCols;
+  int y = (m->side + m->row / kChestCols + dy + rows) % rows;
+  m->side = y != 0;
+  m->row = x + (y ? y - 1 : 0) * kChestCols;
+}
+
+int OwChestStackSimilar(OwChest *c, OwInv *v) {
+  int moved = 0;
+  for (int i = 0; i < kOwSlots; i++) {
+    int id = v->item[i], before = v->count[i];
+    if (!before || OwItem(id)->max_stack <= 1) continue;
+    for (int j = 0; j < kChestSlots; j++) {
+      if (c->item[j] != id || !c->count[j]) continue;
+      // Deposits only add already-present types, so the set stays fixed.
+      OwChestMove(c, v, NULL, 1, i);
+      moved += before - v->count[i];
+      break;
+    }
+  }
+  return moved;
 }
 
 void OwChestMine(OwChests *s, OwInv *v, uint32_t *coins, uint64_t seed, int x, int y) {
