@@ -127,7 +127,7 @@ bool OwInputKey(SDL_Keycode key, int mod, bool pressed) {
 }
 
 static int LocalSlot(int player) {  // The slot of a player in the zone on screen, or -1.
-  for (int s = 0; s < OwZoneSlots() && s < 4; s++)
+  for (int s = 0; s < OwZoneSlots() && s < kOwPlayers; s++)
     if (OwZonePlayer(s) == player)
       return s;
   return -1;
@@ -368,7 +368,7 @@ typedef struct InputView {
   bool level, screen, pack, right;
   int page, selected;
 } InputView;
-static InputView views[4];
+static InputView views[kMaxLocalPlayers];
 
 static InputView ReadView(int slot, int player) {
   const OwInv *v = &g_ow.inv[slot];
@@ -380,6 +380,7 @@ static InputView ReadView(int slot, int player) {
 
 void OwInputObserve(int slot) {
   int p = OwZonePlayer(slot);
+  if (p >= kMaxLocalPlayers) return;
   views[p] = ReadView(slot, p);
   g_map[p] = g_ow.map.cursor[p].open;
   g_screen[p] = g_map[p] || views[p].screen;
@@ -411,7 +412,7 @@ uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   *pad = OwPadFromScript(all.held & 0xfffff);
   OwInputExtent(pad);
   g_pack[local] = g_map[local] = g_screen[local] = false;
-  if (player >= 0 && player < 4 && g_ow.map.cursor[player].open) {
+  if (player >= 0 && player < kOwPlayers && g_ow.map.cursor[player].open) {
     g_pack[local] = g_map[local] = g_screen[local] = true;
     pad->cell = all.tabs ? kPackTab + (2 + all.tabs % 3 + 3) % 3 : all.cell;
     int zoom = (all.cell == kPackNext) - (all.cell == kPackPrev) - all.steps;

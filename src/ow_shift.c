@@ -325,7 +325,7 @@ void OwShiftTestStep(void) {
 // ---- Mode 2: run 60 frames plain, then the same 60 frames shifted out and back, and diff RAM.
 
 enum { kDiffPeriod = 100, kDiffFrames = 60 };
-typedef struct DiffFrame { uint32_t controllers, extra; uint8_t apu_port2; OwPad ow[4]; } DiffFrame;
+typedef struct DiffFrame { uint32_t controllers; uint16 extra[kOwPlayers - 2]; uint8_t apu_port2; OwPad ow[kOwPlayers]; } DiffFrame;
 
 // SMW_OW_SHIFT_LAYOUT=1: print where each part of the rollback state starts, to read the "state offset" lines.
 typedef struct Counter { SaveLoadInfo base; size_t n; } Counter;
@@ -384,7 +384,8 @@ void OwShiftTestAfterFrame(uint32_t inputs) {
     saved = true;
     return;
   }
-  rec[recorded++] = (DiffFrame){ inputs, RtlLocalPlayerInput(2) | (uint32_t)RtlLocalPlayerInput(3) << 12, g_ram[kSmwRam_APUI02] };
+  rec[recorded++] = (DiffFrame){ .controllers = inputs, .apu_port2 = g_ram[kSmwRam_APUI02] };
+  for (int p = 2; p < kOwPlayers; p++) rec[recorded - 1].extra[p - 2] = RtlLocalPlayerInput(p);
   memcpy(rec[recorded - 1].ow, RtlOwPad(0), sizeof(rec[0].ow));
   if (recorded < kDiffFrames)
     return;
@@ -398,7 +399,8 @@ void OwShiftTestAfterFrame(uint32_t inputs) {
   RtlLoadRollbackState(&state);
   int s = ShiftTestOut();
   for (int i = 0; i < kDiffFrames; i++) {
-    RtlCoopInput in = { rec[i].controllers, rec[i].apu_port2, rec[i].extra, true };
+    RtlCoopInput in = { .controllers = rec[i].controllers, .apu_port2 = rec[i].apu_port2, .rollback = true };
+    memcpy(in.extra, rec[i].extra, sizeof(in.extra));
     memcpy(in.ow, rec[i].ow, sizeof(in.ow));
     RtlRunCoopFrame(&in, true);
     g_rtl_game_info->draw_ppu_frame();

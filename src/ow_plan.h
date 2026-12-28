@@ -1,5 +1,6 @@
 #ifndef OW_PLAN_H
 #define OW_PLAN_H
+#include "ow_players.h"
 #include <stddef.h>
 #include "ow_farm.h"
 #include "ow_world.h"
@@ -17,7 +18,7 @@ typedef struct {
 typedef struct { int32_t x, y; OwPlan plan; } OwSite;  // The upper left cell.
 enum { kHandNone, kHandFirst, kHandSecond, kHandPlace };
 typedef struct { int32_t x, y, x2, y2; uint8_t mode, slot, pad[2]; } OwPlanHand;  // What a player does with a blueprint: marks two corners, or places slot.
-typedef struct { OwPlan slot[4][kPlanSlots]; OwSite site[kSiteMax]; OwPlanHand hand[4]; } OwPlans;
+typedef struct { OwPlan slot[kOwPlayers][kPlanSlots]; OwSite site[kSiteMax]; OwPlanHand hand[kOwPlayers]; } OwPlans;
 
 enum { kPlanNames = 12 };
 const char *OwPlanName(const OwPlan *plan);

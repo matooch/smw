@@ -54,7 +54,7 @@ static void Appear(OwBoss *b) {
   int best = -1;
   for (int i = 0; i < 3; i++) {
     int x = OwBossWidth(b) * (i + 1) / 4, near = 1 << 20;
-    for (int p = 0; p < 4; p++)
+    for (int p = 0; p < kOwPlayers; p++)
       if (b->players >> p & 1) {
         int d = b->px[p] < x ? x - b->px[p] : b->px[p] - x;
         near = d < near ? d : near;
@@ -118,7 +118,7 @@ void OwBigBooStep(OwBoss *b, unsigned inside) {
   b->events = 0;
   if (b->timer < 0xffff) b->timer++;
   if (b->flash) b->flash--;
-  for (int i = 0; i < 4; i++)
+  for (int i = 0; i < kOwPlayers; i++)
     if (b->away[i] < 255) b->away[i]++;
   b->bomb_wait++;
   if (b->state == kBossBeaten) {

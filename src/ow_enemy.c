@@ -55,7 +55,7 @@ void OwEnemyHpStep(void) {
     uint8_t id = spr_spriteid[k];
     OwRewardStep(&g_ow.spr_paid, k, spr_current_status[k]);
     if (spr_current_status[k] <= 2 || !OwEnemyBySprite(id)) {
-      for (int p = 0; p < 4; p++)
+      for (int p = 0; p < kOwPlayers; p++)
         g_ow.throws[p].boomerang.hits &= ~(1u << k);
       // A raid captain already has his bonus HP before stock initialization.
       if (spr_current_status[k] != 1 || g_ow.raider[k].member != 1)

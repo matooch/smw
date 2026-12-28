@@ -110,7 +110,7 @@ bool OwClaim(OwClaims *claims, int player, const OwVillage *v, int x, unsigned h
 	int best = -1, distance = 0;
 	for (int i = 0; i < v->count; i++) {
 		bool taken = haunted >> i & 1;
-		for (int p = 0; p < 4; p++)
+		for (int p = 0; p < kOwPlayers; p++)
 			if (claims->house[p] == i + 1 && claims->left[p] == v->left)
 				taken = true;
 		if (taken) continue;

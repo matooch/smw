@@ -332,7 +332,7 @@ void OwYoshiStep(void) {
 static bool HomeAt(int x, int y, int *troughs) {
   bool home = false;
   *troughs = 0;
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     int house = g_ow.claims.house[p];
     if (!house) continue;
     OwVillage v = OwVillageAt(g_ow.seed, g_ow.claims.left[p]);
@@ -461,7 +461,7 @@ void OwYoshiBoot(void) {
   for (int x = x0 + 18; (raise == 4 || raise == 6) && x < x0 + (raise == 6 ? 30 : 24); x++)
     for (int y = floor - 8; y < floor + 5; y++)
       OwStoreSet(&g_ow.edits, x, y, y < floor ? kMatAir : raise == 6 && y < floor + 4 ? kMatWater : raise == 4 && y < floor + 2 ? kMatLava : kMatStone);
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     g_ow.inv[p].item[0] = kYoshiSpottedEgg, g_ow.inv[p].count[0] = 1;
     g_ow.inv[p].item[1] = 110, g_ow.inv[p].count[1] = 20;
     g_ow.inv[p].item[2] = kYoshiHatchFeed, g_ow.inv[p].count[2] = 5;

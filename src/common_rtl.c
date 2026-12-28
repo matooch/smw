@@ -403,7 +403,8 @@ void RtlStopReplay(void) {
   StateRecorder_StopReplay(&state_recorder);
 }
 
-static uint32 g_extra_inputs, g_frame_inputs;
+static uint32 g_frame_inputs;
+static uint16 g_extra_inputs[kOwPlayers - 2];
 
 static uint32 RtlCleanDpad(uint32 v) {
   if ((v & 0x30) == 0x30) v ^= 0x30;
@@ -411,24 +412,25 @@ static uint32 RtlCleanDpad(uint32 v) {
   return v;
 }
 
-void RtlSetExtraInputs(uint32 p3_p4) {
-  g_extra_inputs = RtlCleanDpad(p3_p4 & 0xfff) | RtlCleanDpad((p3_p4 >> 12) & 0xfff) << 12;
+void RtlSetExtraInputs(const uint16 pads[kOwPlayers - 2]) {
+  for (int i = 0; i < kOwPlayers - 2; i++)
+    g_extra_inputs[i] = RtlCleanDpad(pads[i] & 0xfff);
 }
 
 uint16 RtlLocalPlayerInput(int player) {
-  assert(player >= 0 && player < 4);
-  uint32 v = player < 2 ? g_frame_inputs >> (12 * player) : g_extra_inputs >> (12 * (player - 2));
+  assert(player >= 0 && player < kOwPlayers);
+  uint32 v = player < 2 ? g_frame_inputs >> (12 * player) : g_extra_inputs[player - 2];
   return v & 0xfff;
 }
 
-static OwPad g_ow_pads[4];
+static OwPad g_ow_pads[kOwPlayers];
 
-void RtlSetOwPads(const OwPad pads[4]) {
+void RtlSetOwPads(const OwPad pads[kOwPlayers]) {
   memcpy(g_ow_pads, pads, sizeof(g_ow_pads));
 }
 
 const OwPad *RtlOwPad(int player) {
-  assert(player >= 0 && player < 4);
+  assert(player >= 0 && player < kOwPlayers);
   return &g_ow_pads[player];
 }
 
@@ -496,7 +498,7 @@ static bool RtlRunFrameInternal(uint32 inputs, RtlCoopInput *coop, bool remote) 
     RtlSetExtraInputs(coop->extra);
     RtlSetOwPads(coop->ow);
   } else if (is_replay) {
-    g_extra_inputs = 0;
+    memset(g_extra_inputs, 0, sizeof(g_extra_inputs));
     memset(g_ow_pads, 0, sizeof(g_ow_pads));  // The key log holds only the SNES buttons of players 1 and 2.
   }
   g_snes->input1_currentState = inputs & 0xfff;

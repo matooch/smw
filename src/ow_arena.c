@@ -92,7 +92,7 @@ static void LoadRoom(int level, int music) {
   flag_pause = 0;
   yoshi_carry_over_levels_flag = 0;
   mirror_current_layer1_xpos = mirror_current_layer2_xpos = 0;
-  for (int p = 0; p < 4; p++) {  // Everything in the air stays behind.
+  for (int p = 0; p < kOwPlayers; p++) {  // Everything in the air stays behind.
     g_ow.throws[p] = (OwThrows){0};
     g_ow.bombs[p] = (OwBombRack){0};
     g_ow.swing[p] = (OwSwing){0};
@@ -106,7 +106,7 @@ static void LoadRoom(int level, int music) {
   g_ow.respawn_who = 0;
   player_xspeed = player_yspeed = 0;
   player_carrying_something_flag1 = player_carrying_something_flag2 = 0;
-  for (int s = 0; s < 4; s++) g_ow.acts[s].carry = 0;
+  for (int s = 0; s < kOwPlayers; s++) g_ow.acts[s].carry = 0;
   OwLoadStockLevel(level);
   io_music_ch1 = music < 0 ? misc_music_register_backup & 0x3f : music;
 }
@@ -413,7 +413,7 @@ static void WendyAppears(int k) {
   uint32_t r = OwHash3(g_ow.seed, b->kind, b->attacks);
   static const uint8_t kPoses[7] = {0, 1, 2, 3, 4, 6, 7};  // The ones that move at once.
   int players = 0, pipe = r % kPipes, step = 1 + (r >> 8) % (kPipes - 1), pose = kPoses[(r >> 16) % 7];
-  for (int p = 0; p < 4; p++) players += b->players >> p & 1;
+  for (int p = 0; p < kOwPlayers; p++) players += b->players >> p & 1;
   // From her second third on, one next to hers stays free: else the tide could leave her out of reach, and the fight too long.
   while (OwBossThirds(b) && !NextFree(pipe, step, players > 2 ? 4 : 3)) step = step % (kPipes - 1) + 1;
   for (int i = 0; i < (players > 2 ? 4 : 3); i++) {  // One pipe stays free.
@@ -850,7 +850,7 @@ static void HallStruck(int k, int slot, int damage, bool bomb) {
     return;
   }
   int alive = OwBossAlive(b), hit = 0;
-  for (int p = 0; p < 4; p++) hit |= (b->open_hits[p] >= 2) << p;
+  for (int p = 0; p < kOwPlayers; p++) hit |= (b->open_hits[p] >= 2) << p;
   if (down && !(alive & ~hit) && spr_decrementing_table1540[k] > kDropUp) spr_decrementing_table1540[k] = kDropUp;
 }
 

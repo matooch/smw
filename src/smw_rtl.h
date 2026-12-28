@@ -1,10 +1,11 @@
 #ifndef SMW_SMW_RTL_H_
 #define SMW_SMW_RTL_H_
+#include "ow_players.h"
 #include "common_rtl.h"
 #include "snes/snes_regs.h"
 
 extern bool g_lunar_magic;
-enum { kSmwMaxPlayers = 4, kLocalCoopZoomRows = 16, kLocalCoopBaseRows = 224 };
+enum { kSmwMaxPlayers = kOwPlayers, kLocalCoopZoomRows = 16, kLocalCoopBaseRows = 224 };
 void SmwStepLocalCoop(void);
 // 0: no level is paused; 1: a level is paused; 2: it is paused and Select leaves it (the level was beaten).
 int SmwLevelPauseState(void);
@@ -36,6 +37,7 @@ void SmwCoopGiveOneUp(void);
 // Loads Toad and Toadette for players 3 and 4 when coop_characters.dat is present. After the assets.
 void SmwLoadCoopCharacters(void);
 // Character 0-3 (Mario, Luigi, Toad, Toadette): whether it can be played, its player graphics and palette colors 6-15.
+enum { kCharacterRecolored = 5, kCharacters = 8 };  // From here on they are not picked: the seats 6-8 of a full game have them.
 bool SmwHasCharacter(int character);
 const uint8 *SmwCharacterGfx(int character);
 const uint16 *SmwCharacterPalette(int character, bool fire);
@@ -52,8 +54,8 @@ void SmwDrawMenuText(int x, int y, const char *s, uint16 fill);
 bool SmwPlayerSetupJoining(void);  // JOIN GAME was picked: the frontend looks for a game.
 void SmwPlayerSetupStopJoining(void);
 // Online sessions: the host's party and who is playing.
-void SmwOnlineParty(int *players, uint8 chars[4], bool *simultaneous);
-void SmwOnlineSetParty(int players, const uint8 chars[4], bool simultaneous);
+void SmwOnlineParty(int *players, uint8 chars[kOwPlayers], bool *simultaneous);
+void SmwOnlineSetParty(int players, const uint8 chars[kOwPlayers], bool simultaneous);
 const char *SmwOnlinePlayerName(int member);
 int SmwOnlinePlayingMember(void);
 void SmwAlternatingReset(void);

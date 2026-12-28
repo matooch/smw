@@ -43,11 +43,11 @@ static int SetupPlayers(void) {
 // they look. The default party is red, green, blue and yellow, as the Yoshis.
 enum { kCharacterCount = 5 };
 static const uint8 kCharacterOrder[kCharacterCount] = {0, 1, 2, 4, 3};  // The order B goes through them.
-static const char *const kCharacterNames[kCharacterCount] = {"MARIO", "LUIGI", "BLUE TOAD", "TOADETTE", "YELLOW TOAD"};
-static int g_char[4] = {0, 1, 2, 4};
+static const char *const kCharacterNames[kCharacters] = {"MARIO", "LUIGI", "BLUE TOAD", "TOADETTE", "YELLOW TOAD", "TEAL LUIGI", "PURPLE LUIGI", "WHITE LUIGI"};
+static int g_char[kOwPlayers] = {0, 1, 2, 4, 3, 5, 6, 7};
 
 int SmwCharacterOfPlayer(int p) {
-  return g_char[p & 3];
+  return g_char[p & (kOwPlayers - 1)];
 }
 
 static bool CharacterTaken(int c, int except) {
@@ -451,27 +451,27 @@ void SmwPlayerSetupStopJoining(void) {
   g_setup.screen = kSetupCount;
 }
 
-void SmwOnlineParty(int *players, uint8 chars[4], bool *simultaneous) {
+void SmwOnlineParty(int *players, uint8 chars[kOwPlayers], bool *simultaneous) {
   *players = SetupPlayers() < 2 ? 2 : SetupPlayers();
-  for (int p = 0; p < 4; ++p)
+  for (int p = 0; p < kOwPlayers; ++p)
     chars[p] = (uint8)g_char[p];
   *simultaneous = g_setup.simultaneous;
 }
 
 // The host's party, on every machine of an online session. The game state of a resumed game comes with its checkpoint,
 // whose layout depends on the kind of play: simultaneous play is set before it loads.
-void SmwOnlineSetParty(int players, const uint8 chars[4], bool simultaneous) {
+void SmwOnlineSetParty(int players, const uint8 chars[kOwPlayers], bool simultaneous) {
   g_setup.count_row = g_setup.count_pos = players - 1;
   g_setup.screen = kSetupCount;
   g_setup.simultaneous = simultaneous;
   g_simultaneous_coop = simultaneous;
   g_simultaneous_players = players;
-  for (int p = 0; p < 4; ++p)
-    g_char[p] = chars[p] < kCharacterCount ? chars[p] : 0;
+  for (int p = 0; p < kOwPlayers; ++p)
+    g_char[p] = chars[p] < kCharacters ? chars[p] : 0;
 }
 
 const char *SmwOnlinePlayerName(int member) {
-  return kCharacterNames[g_char[member & 3]];
+  return kCharacterNames[g_char[member & (kOwPlayers - 1)]];
 }
 
 bool SmwAlternatingActive(void) {

@@ -125,7 +125,7 @@ const char *OwYoshiCheck(const OwYoshis *t) {
   for (int i = 0; i < kYoshiMax; i++) {
     const OwYoshi *a = &t->rec[i];
     if (!a->stage) continue;
-    if (!a->id || a->id > t->last_id || a->stage > kYoshiDead || a->place > kYoshiRidden || a->owner > 3 || a->color >= kYoshiColors ||
+    if (!a->id || a->id > t->last_id || a->stage > kYoshiDead || a->place > kYoshiRidden || a->owner >= kOwPlayers || a->color >= kYoshiColors ||
         a->trait >= kYoshiTraits || a->name >= kYoshiNames || a->wound > kYoshiHp || (a->stage != kYoshiDead && a->wound == kYoshiHp) ||
         a->meals > kYoshiMeals || (a->stage == kYoshiGrown) > (a->meals == kYoshiMeals) || (a->place && a->stage != kYoshiGrown))
       return "bad Yoshi";

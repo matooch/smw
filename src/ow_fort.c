@@ -722,7 +722,7 @@ static bool HasLift(int f, int room) {  // Or a crusher.
 }
 
 static bool Empty(const OwForts *s, const OwFortUse *u) {
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     if (s->man[p].alive && s->man[p].fort == u->fort && s->man[p].room == u->room)
       return false;
   return true;
@@ -968,7 +968,7 @@ bool OwFortToggle(OwForts *s, int f, int room, const OwFortPart *p) {
 bool OwFortKeyThere(const OwForts *s, int f, int room) {
   if (OwFortDone(s, f, room))
     return false;
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     if (s->key[p] == f + 1)
       return false;
   const OwFortRoom *r = &kOwForts[f].room[room - 1];
@@ -1092,7 +1092,7 @@ static bool Past(const OwForts *s, const OwFortUse *u) {
   for (int i = r->first; i < r->first + r->count; i++)
     if (kOwForts[f].parts[i].kind == kFortStart)
       right = kOwForts[f].parts[i].x < r->start;
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     const OwFortMan *m = &s->man[p];
     int x = (m->x + 8) >> 4;
     if (m->alive && m->fort == f + 1 && m->room == u->room && (r->start == kFortKeyColumn ? s->key[p] == f + 1 : right ? x >= r->start : x <= r->start))
@@ -1131,7 +1131,7 @@ bool OwFortBossBeaten(OwForts *s, int f) {
 
 unsigned OwFortTick(OwForts *s, int players) {
   unsigned near = 0;
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     OwFortMan *m = &s->man[p];
     if (p >= players)
       *m = (OwFortMan){0};

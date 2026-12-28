@@ -83,7 +83,7 @@ unsigned OwQuestDefeat(OwQuestLog *log, uint64_t seed, int player, int sprite) {
 }
 
 void OwQuestSweep(OwQuestLog *log, const OwFolks *f) {
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     for (int i = 0; i < kQuestSlots; i++) {
       OwQuestEntry *e = &log->e[p][i];
       if (!e->used) continue;

@@ -1,5 +1,6 @@
 #ifndef OW_FARM_H
 #define OW_FARM_H
+#include "ow_players.h"
 #include "ow_hp.h"
 #include "ow_inv.h"
 
@@ -18,7 +19,7 @@ typedef struct {
 
 typedef struct {
   OwPlot plots[kFarmMax];
-  OwMeal meals[4];  // Global player numbers, independent of zone slot.
+  OwMeal meals[kOwPlayers];  // Global player numbers, independent of zone slot.
 } OwFarm;
 
 OwPlot *OwPlotAt(OwFarm *farm, int x, int y);

@@ -29,6 +29,7 @@ static void Page(enum Page next) {
 void StartShow(const char *message) {
   g_start.visible = true;
   g_start.players = 1;
+  if (!g_start.online) g_start.online = 2;
   g_start.joining = false;
   free(worlds);
   count = OwListWorlds(&worlds);
@@ -58,7 +59,7 @@ static bool PlayerRow(int i) {
 
 static void Label(char *buf, int i, const GameMenu *menu) {
   static const char *const home[] = {"CONTINUE", "WORLDS", "NEW WORLD", "JOIN A FRIEND", "SETTINGS", "QUIT"};
-  static const char *const actions[] = {"PLAY", "", "HOST ONLINE", "", "RENAME", "DELETE"};
+  static const char *const actions[] = {"PLAY", "", "", "", "RENAME", "DELETE"};
   if (PlayerRow(i)) {
     snprintf(buf, 64, "PLAYERS    < %d >", g_start.players);
     return;
@@ -68,6 +69,7 @@ static void Label(char *buf, int i, const GameMenu *menu) {
   case Worlds: strcpy(buf, worlds[i].name); break;
   case Actions:
     if (i == 3) snprintf(buf, 64, "DIFFICULTY   %s", modes[g_start.difficulty]);
+    else if (i == 2) snprintf(buf, 64, "HOST ONLINE  < %d PLAYERS >", g_start.online);
     else strcpy(buf, actions[i]);
     break;
   case Delete: strcpy(buf, i ? "MOVE TO TRASH" : "KEEP WORLD"); break;
@@ -363,6 +365,9 @@ StartAction StartEvent(const SDL_Event *e, int x, int y, GameMenu *m) {
     notice = NULL;
   } else if (PlayerRow(row) && (dx || ok || k == SDLK_SPACE)) {
     g_start.players = (g_start.players + 3 + (dx ? dx : 1)) % 4 + 1;
+    notice = NULL;
+  } else if (dx && page == Actions && row == 2) {
+    g_start.online = (g_start.online - 2 + dx + kOwPlayers - 1) % (kOwPlayers - 1) + 2;
     notice = NULL;
   } else if (dx && ((page == New && row == 2) || (page == Actions && row == 3))) {
     g_start.difficulty = (g_start.difficulty + 3 + dx) % 3;

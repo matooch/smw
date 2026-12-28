@@ -1,5 +1,6 @@
 #include "smw_rtl.h"
 #include "variables.h"
+#include "ow_mode.h"
 #include "snes/saveload.h"
 #include <stdlib.h>
 #include <string.h>
@@ -71,7 +72,9 @@ int SmwPlayerCtxLoaded(void) {
 }
 
 void SmwPlayerCtxSaveLoad(SaveLoadInfo *sli) {
-  sli->func(sli, g_ctx_ram, sizeof(g_ctx_ram));
+  // The campaign has four players at most: its saved games keep their layout.
+  if (!g_ow.active) memset(g_ctx_ram[4], 0, sizeof(g_ctx_ram) - 4 * kCtxRamSize);
+  sli->func(sli, g_ctx_ram, g_ow.active ? sizeof(g_ctx_ram) : 4 * kCtxRamSize);
   sli->func(sli, &g_loaded_player, sizeof(g_loaded_player));
 }
 

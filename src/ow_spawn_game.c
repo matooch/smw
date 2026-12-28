@@ -415,7 +415,7 @@ void OwDoorStep(void) {
     const OwHouse *h = &v.houses[i / 4];
     int wx = i & 1 ? h->right : h->left, wy = v.floor - 1 - (i >> 1 & 1), tx = wx - g_ow.window_x0, ty = wy - g_ow.window_y0;
     bool owned = false;
-    for (int p = 0; p < 4; p++) owned |= g_ow.claims.house[p] == i / 4 + 1 && g_ow.claims.left[p] == v.left;
+    for (int p = 0; p < kOwPlayers; p++) owned |= g_ow.claims.house[p] == i / 4 + 1 && g_ow.claims.left[p] == v.left;
     if (!owned && (unsigned)tx < kOwWindowW && (unsigned)ty < kOwWindowH && OwTileAt(wx, ty) == kOwAir && OwGenTile(g_ow.seed, wx, wy) == kMatDoor)
       OwApplyTile(tx, ty, OwTileToMap16(kMatDoor));
   }
@@ -505,10 +505,10 @@ void OwRaidStep(void) {
       printf("ow raid dawn village %d survivors %u players %u\n", left, r->survivors, players), fflush(stdout);
     if (!r->survivors) {
       int residents = 0;
-      for (int p = 0; p < 4; p++)
+      for (int p = 0; p < kOwPlayers; p++)
         if (OwIsResident(p, left)) residents++;
       int reward = OwRaidReward(r->keys, residents);
-      for (int p = 0; p < 4; p++)
+      for (int p = 0; p < kOwPlayers; p++)
         if (players & (1u << p)) g_ow.coins[p] += reward, OwFolkRaidWon(p);
     }
     return;

@@ -7,7 +7,7 @@
 OwState g_ow;
 
 static void TestStory(void) {
-	CHECK(!OwStoryGiveKey(-1, 1) && !OwStoryGiveKey(4, 1));
+	CHECK(!OwStoryGiveKey(-1, 1) && !OwStoryGiveKey(kOwPlayers, 1));
 	CHECK(!OwStoryGiveKey(0, 0) && !OwStoryGiveKey(0, 8));
 	CHECK(!g_ow.story.found && !OwStoryCastleOpen());
 	OwStoryFind(7);

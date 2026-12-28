@@ -1,6 +1,7 @@
 #ifndef OW_CHEST_H
 #define OW_CHEST_H
 
+#include "ow_players.h"
 #include "ow_inv.h"
 #include "ow_village.h"
 
@@ -20,7 +21,7 @@ typedef struct {
 } OwChestMenu;
 typedef struct {
   OwChestTable table;
-  OwChestMenu menu[4];  // Global player ids, shared across zones.
+  OwChestMenu menu[kOwPlayers];  // Global player ids, shared across zones.
 } OwChests;
 
 bool OwChestAccess(const OwClaims *claims, int player, uint64_t seed, int x, int y);

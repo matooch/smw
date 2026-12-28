@@ -16,6 +16,60 @@ static void SetChecksum(uint8_t *data, size_t len) {
 	for (int i = 0; i < 4; i++) data[len - 4 + i] = (uint8_t)(h >> (8 * i));
 }
 
+// Ticket 247: version 65 put a second half behind what 64 wrote. The checks of the older formats take the first half, as a v64 file.
+static size_t V64(const OwSaveData *d, uint8_t *out, size_t cap) {
+	static uint8_t whole[kOwWorldFileMax + 64];
+	size_t n = OwSaveSerialise(d, whole, sizeof(whole));
+	n -= 4 + (whole[n - 4] | whole[n - 3] << 8 | whole[n - 2] << 16);
+	if (n > cap) return 0;
+	memcpy(out, whole, n), out[5] = 64;
+	SetChecksum(out, n);
+	return n;
+}
+
+// Everybody's things come back, for all eight; a damaged file does not load.
+static void EightPlayers(void) {
+	static OwSaveData in, out, none;
+	static uint8_t whole[kOwWorldFileMax];
+	in = (OwSaveData){.seed = 1234, .window_y0 = 105, .found = 3, .beaten = 3};
+	in.folks.rec[0] = (OwFolk){.left = 64, .home = 1, .used = 1, .grudge = 0xa5};
+	in.folks.villages = 1, in.folks.village[0].left = 64;
+	in.dialogue.used = 1;
+	for (int p = 0; p < kOwPlayers; p++) {
+		in.player[p] = (OwPlayerRecord){.zone = p + 1, .lives = 5 + p, .keys = 3, .y0 = 105, .x = 100 + p, .y = 50, .coins = 70000 + p};
+		in.inv[p].item[p] = 1, in.inv[p].count[p] = 10 + p, in.inv[p].selected = p;
+		in.hp_max[p] = 10 + p, in.hp[p] = 1 + p, in.rewards[p] = p & 3, in.light_day[p] = p + 40;
+		in.beds.x[p] = -100 * p, in.beds.y[p] = 60 + p, in.beds.valid[p] = 1;
+		in.explored.pin_x[p] = 900 + p, in.explored.pin_y[p] = 20 + p;
+		in.quests.e[p][1] = (OwQuestEntry){.left = 64 * p, .home = p % 5, .tier = 1 + p % 4, .count = p, .used = 1};
+		in.plans.slot[p][2] = (OwPlan){.w = 1 + p, .h = 1};
+		in.forts.save[0].chests[p] = p + 1, in.forts.key[p] = p % 3;
+		in.folks.rec[0].points[p] = 10 * p, in.folks.rec[0].did[p] = p, in.folks.rec[0].tier[p] = p % 5;
+		in.folks.village[0].warned[p] = p + 7, in.folks.village[0].since[p] = p + 9, in.folks.village[0].debt[p] = p;
+		in.dialogue.purse[0].spent[p] = 11 * p, in.dialogue.player[p].npc = p + 3, in.farm.meals[p].wait = 30 + p;
+	}
+	size_t n = OwSaveSerialise(&in, whole, sizeof(whole));
+	const char *why = OwSaveParse(whole, n, 1234, &out);
+	if (why) puts(why);
+	CHECK(n && whole[5] == 65 && !why);
+#define SAME(f) CHECK(!memcmp(&in.f, &out.f, sizeof(in.f)));
+	SAME(player) SAME(inv) SAME(hp) SAME(hp_max) SAME(rewards) SAME(light_day) SAME(beds) SAME(explored) SAME(quests);
+	SAME(plans.slot) SAME(forts.save) SAME(forts.key) SAME(folks.rec) SAME(folks.village) SAME(dialogue) SAME(farm);
+#undef SAME
+	for (size_t i = 0; i < n; i += 7) CHECK(OwSaveParse(whole, i, 1234, &out));
+	for (size_t i = 0; i < n; i += 7) { whole[i] ^= 0x40; CHECK(OwSaveParse(whole, n, 1234, &out)); whole[i] ^= 0x40; }
+	CHECK(OwSaveSerialise(&in, whole, n - 1) == 0 && OwSaveSerialise(&in, whole, n) == n);
+	// Version 64: players 5-8 are new.
+	n = V64(&in, whole, sizeof(whole));
+	CHECK(!OwSaveParse(whole, n, 1234, &out) && !memcmp(out.player, in.player, 4 * sizeof(in.player[0])) && !memcmp(out.inv, in.inv, 4 * sizeof(in.inv[0])));
+	for (int p = 4; p < kOwPlayers; p++)
+		CHECK(out.player[p].keys == 3 && !out.player[p].zone && out.hp[p] == kOwStartHp && !memcmp(&out.inv[p], &none.inv[p], sizeof(none.inv[p])));
+	in.player[6].keys = 1;  // Not what the world says.
+	n = OwSaveSerialise(&in, whole, sizeof(whole));
+	CHECK(OwSaveParse(whole, n, 1234, &out));
+}
+#define OwSaveSerialise V64
+
 // Before v61 the two villager records of this file had no tiers.
 // Takes out what v64 added for two more ghost houses: their places, and their progress. behind: the bytes after the places.
 static size_t DropHouses(uint8_t *p, size_t n, size_t behind) {
@@ -283,7 +337,7 @@ int main(void) {
 		size_t hn = OwSaveSerialise(&h, again, sizeof(again));
 		CHECK(hn == n + 2 * kOwHauntBytes && !OwSaveParse(again, hn, 1234, &b) && !memcmp(&h.towns.haunts, &b.towns.haunts, sizeof(b.towns.haunts)));
 		OwSaveFree(&b);
-		static const struct { uint8_t at, value; } bad[] = {{20, 25}, {21, 25}, {22, 13}, {23, 13}, {24, 5}, {25, 0}, {25, 5}, {26, 1}, {26, 4}, {27, 8}, {28, 16}, {3, 0x40}, {7, 0x40}, {10, 9}};
+		static const struct { uint8_t at, value; } bad[] = {{20, 25}, {21, 25}, {22, 13}, {23, 13}, {24, 5}, {25, 0}, {25, 5}, {26, 1}, {26, 4}, {27, 8}, {3, 0x40}, {7, 0x40}, {10, 9}};
 		for (int i = 0; i < (int)(sizeof(bad) / sizeof(*bad)); i++) {
 			uint8_t *at = again + hn - (tail - 5) - 2 * kOwHauntBytes + bad[i].at, was = *at;
 			*at = bad[i].value;
@@ -315,7 +369,7 @@ int main(void) {
 		memcpy(again, buf, n);
 		uint8_t *t = again + n - tail - kOwTownBytes;
 		if (!bad) t[0] = kTownMax + 1;
-		else if (bad == 1) t[1 + 8] = 4;
+		else if (bad == 1) t[1 + 8] = kOwPlayers;
 		else if (bad == 2) t[1 + 6] = 1;
 		else if (bad == 3) memcpy(t + 1 + kOwSiteBytes, t + 1, 4);
 		else if (bad == 4) t[1 + 15] = 4;  // A level, a state, a home, a bed far away and a walk through walls that can't be.
@@ -777,6 +831,7 @@ int main(void) {
 		CHECK(OwSaveParseV4(v4, sizeof(v4), 1234, &b, e, &c) == NULL && c == 2 && b.window_x0 == 256 && e[1].y == 11 && e[1].tile == 3);
 		CHECK(OwSaveParse(v4, sizeof(v4), 1234, &b) != NULL);
 	}
+	EightPlayers();
 	if (g_fail) { printf("%d failed\n", g_fail); return 1; }
 	puts("ok");
 	return 0;

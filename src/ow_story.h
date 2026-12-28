@@ -1,6 +1,7 @@
 #ifndef OW_STORY_H
 #define OW_STORY_H
 
+#include "ow_players.h"
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -14,15 +15,15 @@ enum { kOwKeyTalkDays = 3, kOwKeyCount = 7, kOwAllKeys = (1 << kOwKeyCount) - 1 
 // discovered, both = boss beaten. ST3 shares awards even with later joiners.
 typedef struct OwStory {
   uint8_t found, beaten, castle_open;
-  uint8_t keys[4];  // Global players, independent of zone slot assignments.
+  uint8_t keys[kOwPlayers];  // Global players, independent of zone slot assignments.
   uint8_t gate_open, bowser_beaten;  // The guardian of Bowser's gate is beaten; so is Bowser.
   uint8_t last_key;     // For the banner of a key: its number; kOwCastle for the gate.
   uint16_t minis;       // A bit per beaten mini-boss, and per ghost house that was found.
-  uint16_t rewards[4];  // Per player, a bit per boss reward taken: strongholds 1-7, the gate, Bowser, the ghost houses.
+  uint16_t rewards[kOwPlayers];  // Per player, a bit per boss reward taken: strongholds 1-7, the gate, Bowser, the ghost houses.
   uint32_t key_clock;   // World clock + 1 when the last key was won, 0 = none yet. People talk about it for three days.
   int32_t pipe_x;       // Left column of the travel pipe beside the first village, 0 = not risen yet.
-  uint32_t light_day[4];  // Per player: the day + 1 on which a last light saved them last.
-  uint32_t home_at[4];    // Per player: world clock + 1 when the ending set them down in the first village. Not saved.
+  uint32_t light_day[kOwPlayers];  // Per player: the day + 1 on which a last light saved them last.
+  uint32_t home_at[kOwPlayers];    // Per player: world clock + 1 when the ending set them down in the first village. Not saved.
 } OwStory;
 
 static inline uint8_t OwStoryBit(int n) {

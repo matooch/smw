@@ -8,7 +8,7 @@
 bool OwChestAccess(const OwClaims *claims, int player, uint64_t seed, int x, int y) {
   OwVillage v = OwVillageAt(seed, x);
   if (!v.count || y != v.floor - 1) return true;  // Outposts have no claims.
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     if (p != player && OwCanBuild(claims, p, &v, x, y))
       return false;
   return true;
@@ -90,7 +90,7 @@ void OwChestMine(OwChests *s, OwInv *v, uint32_t *coins, uint64_t seed, int x, i
   if (v) for (int i = 0; i < kChestSlots; i++) OwChestMove(c, v, coins, 0, i);
   if (c == &temp) return;
   // The mined tile is now an edit. Compact and fix any other open menus.
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     OwChestMenu *m = &s->menu[p];
     if (m->index == c - t->entries + 1) *m = (OwChestMenu){0};
     else if (m->index == t->used) m->index = c - t->entries + 1;

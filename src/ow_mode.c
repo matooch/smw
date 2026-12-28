@@ -100,7 +100,7 @@ uint32_t OwHash(uint32_t h) {
 // with those inputs the way a simultaneous-play rollback does (no sound), and compare the gameplay hashes.
 #define kSelfCheckPeriod 300
 #define kSelfCheckFrames 60
-typedef struct SelfCheckFrame { uint32_t controllers, extra; uint8_t apu_port2; OwPad ow[4]; } SelfCheckFrame;
+typedef struct SelfCheckFrame { uint32_t controllers; uint16 extra[kOwPlayers - 2]; uint8_t apu_port2; OwPad ow[kOwPlayers]; } SelfCheckFrame;
 
 void OwSelfCheckFrame(uint32_t inputs) {
   if (g_ow_zones) {  // Zones: the state is every zone and the shared world (src/ow_zones.c).
@@ -125,14 +125,16 @@ void OwSelfCheckFrame(uint32_t inputs) {
     saved = true;
     return;
   }
-  rec[recorded++] = (SelfCheckFrame){ inputs, RtlLocalPlayerInput(2) | (uint32_t)RtlLocalPlayerInput(3) << 12, g_ram[kSmwRam_APUI02] };
+  rec[recorded++] = (SelfCheckFrame){ .controllers = inputs, .apu_port2 = g_ram[kSmwRam_APUI02] };
+  for (int p = 2; p < kOwPlayers; p++) rec[recorded - 1].extra[p - 2] = RtlLocalPlayerInput(p);
   memcpy(rec[recorded - 1].ow, RtlOwPad(0), sizeof(rec[0].ow));
   if (recorded < kSelfCheckFrames)
     return;
   uint32_t live = CoopGameplayHash(), counter = snes_frame_counter;
   RtlLoadRollbackState(&state);
   for (int i = 0; i < kSelfCheckFrames; i++) {
-    RtlCoopInput in = { rec[i].controllers, rec[i].apu_port2, rec[i].extra, true };
+    RtlCoopInput in = { .controllers = rec[i].controllers, .apu_port2 = rec[i].apu_port2, .rollback = true };
+    memcpy(in.extra, rec[i].extra, sizeof(in.extra));
     memcpy(in.ow, rec[i].ow, sizeof(in.ow));
     RtlRunCoopFrame(&in, true);
     g_rtl_game_info->draw_ppu_frame();
@@ -268,7 +270,7 @@ void OwBoot(void) {
   if (trade_script || script == 167)
     g_ow.coins[0] = 150;
   if (getenv("SMW_OW_GIVE"))
-    for (int p = 0; p < 4; p++) {
+    for (int p = 0; p < kOwPlayers; p++) {
       if (atoi(getenv("SMW_OW_GIVE")) == 3) {
         OwInv *inv = &g_ow.inv[p];
         for (int tier = 0; tier < 4; tier++) {
@@ -299,7 +301,7 @@ void OwBoot(void) {
     }
   {
     const char *equip = getenv("SMW_OW_EQUIP");
-    for (int p = 0; equip && p < 4; p++) {
+    for (int p = 0; equip && p < kOwPlayers; p++) {
       if (OwItem(atoi(equip))->kind == kKindTool)
         g_ow.inv[p].item[0] = (uint8_t)atoi(equip), g_ow.inv[p].count[0] = 1;
       else
@@ -307,7 +309,7 @@ void OwBoot(void) {
     }
   }
   // SMW_OW_ARMOR=n (debug, ticket 173): player p wears helm and vest n + p, 1 copper to 5 nova and round again.
-  for (int p = 0; getenv("SMW_OW_ARMOR") && p < 4; p++) {
+  for (int p = 0; getenv("SMW_OW_ARMOR") && p < kOwPlayers; p++) {
     int tier = (atoi(getenv("SMW_OW_ARMOR")) + p + 4) % 5;
     g_ow.inv[p].helm = 76 + tier, g_ow.inv[p].vest = 81 + tier;
   }
@@ -327,7 +329,7 @@ void OwBoot(void) {
       OwFortSetPlaces(g_ow.forts.place);
     }
     OwWorldForget();
-    for (int p = 0; p < 4; p++)
+    for (int p = 0; p < kOwPlayers; p++)
       for (int i = 0; i < 3; i++) OwInvAdd(&g_ow.inv[p], 110);
     if (!getenv("SMW_OW_X0")) {
       g_ow.spawn_x = OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, 16)).left - 2;
@@ -400,7 +402,7 @@ void OwBoot(void) {
     if (script >= 50 && script <= 53) {  // Ticket 160: the trader's favourite in slot 0, a sword, a boomerang, bombs and money.
       OwVillage v = OwVillageAt(g_ow.seed, g_ow.spawn_x);
       OwPersona who = OwPersonaOf(g_ow.seed, v.left, 0, v.count > 5 ? 5 : v.count, 0);
-      for (int p = 0; p < 4; p++) {
+      for (int p = 0; p < kOwPlayers; p++) {
         for (int i = 0; i < 20; i++) OwInvAdd(&g_ow.inv[p], who.likes);
         g_ow.inv[p].item[1] = kOwItemCopperSword, g_ow.inv[p].count[1] = 1;
         g_ow.inv[p].item[2] = kOwItemBoomerang, g_ow.inv[p].count[2] = 1;
@@ -418,13 +420,13 @@ void OwBoot(void) {
     printf("ow village: spawn column %d\n", g_ow.spawn_x);
   }
   g_ow.window_y0 = biome_row ? biome_row - 16 : outpost.count ? outpost.floor - 16 : (uint16_t)OwStartY0(g_ow.seed, g_ow.spawn_x);  // Ticket 102: the surface lands on table row 16.
-  for (int p = 0; p < 4; p++)  // Every player starts at full HP, before a saved world could replace anything.
+  for (int p = 0; p < kOwPlayers; p++)  // Every player starts at full HP, before a saved world could replace anything.
     OwHpFill(&g_ow.hp[p]);
   OwSaveBoot();  // A saved world replaces the above (window, edits, inventories, Mario's position, the clock).
   fprintf(stderr, "ow rules %d\n", g_ow.rules);
   for (int i = 0; i < kOwRecipeCount; i++)
     if (kOwRecipes[i].out == kOwBench)
-      for (int p = 0; p < 4; p++) g_ow.inv[p].rcursor = i;
+      for (int p = 0; p < kOwPlayers; p++) g_ow.inv[p].rcursor = i;
   OwFortBoot();
   if (script == 168 || script == 174) {
     g_ow.spawn_x = OwWellInRegion(g_ow.seed, OwSurfaceRegion(g_ow.seed, 16)) - 1;
@@ -439,7 +441,7 @@ void OwBoot(void) {
     OwStoreSet(&g_ow.edits, x, y - 1, kMatBed);
     OwStoreSet(&g_ow.edits, x - 4, y - 1, kMatPot);
     g_ow.clock = 24000;
-    for (int p = 0; p < 4; p++) {
+    for (int p = 0; p < kOwPlayers; p++) {
       g_ow.inv[p] = (OwInv){.item = {86, 112, 87, 121}, .count = {1, 1, 1, 1}};
       g_ow.hp[p].hp = 8;
     }
@@ -455,14 +457,14 @@ void OwBoot(void) {
     for (int i = -12; i <= 32; i++)
       for (int j = 4; j < 22; j++)
         OwStoreSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, j < 16 ? kMatAir : i >= 5 && i <= 20 && j < 19 ? kMatLava : kMatStone);
-    for (int p = 0; p < 4; p++)
+    for (int p = 0; p < kOwPlayers; p++)
       if (p != 1) g_ow.inv[p].acc[0] = kOwItemEmberCloak;
   }
   if (script == 186) {  // A rope that ends a cell above the floor, and more of it to place.
     for (int i = -4; i <= 12; i++)
       for (int j = 4; j < 18; j++)
         OwStoreSet(&g_ow.edits, g_ow.spawn_x + i, g_ow.window_y0 + j, j >= 16 || (j == 5 && i >= 4) ? kMatStone : j > 5 && j < 15 && i == 4 ? kMatRope : kMatAir);
-    for (int p = 0; p < 4; p++) g_ow.inv[p].item[0] = kMatRope, g_ow.inv[p].count[0] = 20;
+    for (int p = 0; p < kOwPlayers; p++) g_ow.inv[p].item[0] = kMatRope, g_ow.inv[p].count[0] = 20;
   }
   if (script == 188 || script == 189) {  // Ticket 190: a room of each wall to the right, and things to put walls behind on the left. 189: with a trowel. SMW_OW_WALLS=1: walls everywhere, to time.
     for (int i = -14; i <= 46; i++)
@@ -482,7 +484,7 @@ void OwBoot(void) {
     static const int8_t things[][3] = {{-3, 15, kMatBed}, {-2, 13, kMatLamp}, {2, 15, kMatStone}, {-6, 15, kMatChest}};
     for (int i = 0; i < 4; i++)
       OwStoreSet(&g_ow.edits, g_ow.spawn_x + things[i][0], g_ow.window_y0 + things[i][1], things[i][2]);
-    for (int p = 0; p < 4; p++)
+    for (int p = 0; p < kOwPlayers; p++)
       g_ow.inv[p] = (OwInv){.item = {54, kOwItemHammer, kOwItemBomb, kOwItemStoneWall, script == 189 ? kOwItemTrowel : 0}, .count = {20, 1, 5, 20, script == 189}};
   }
   if ((script >= 195 && script <= 198) || (script >= 223 && script <= 239) || script == 241 || script == 243) {  // Ticket 190: a house for a town's banner to know, one without a light and one without a roof. Player one has the banner. 196-198: three good houses.
@@ -499,14 +501,14 @@ void OwBoot(void) {
           OwStoreSet(&g_ow.edits, x, y, script == 195 && k == 2 && !j && i == 3 ? kMatAir : c == '#' ? mats[k] : c == 'D' ? kMatDoor : c == 'B' ? kMatBed : c == 'C' ? kMatBench : c == 'i' && (k != 1 || script > 195) ? kOwTorch : kMatAir);
           if (c != '#' && c != 'D') OwWallSet(&g_ow.edits, x, y, walls[k]);
         }
-    for (int p = 0; p < 4; p++) g_ow.inv[p] = (OwInv){.item = {p ? 0 : kMatBanner, kOwItemHammer, kMatBanner}, .count = {!p, 1, 1}};
-    for (int p = 0; script > 195 && p < 4; p++) g_ow.coins[p] = 500;
+    for (int p = 0; p < kOwPlayers; p++) g_ow.inv[p] = (OwInv){.item = {p ? 0 : kMatBanner, kOwItemHammer, kMatBanner}, .count = {!p, 1, 1}};
+    for (int p = 0; script > 195 && p < kOwPlayers; p++) g_ow.coins[p] = 500;
     if (script >= 223) OwWorkBoot(script);
     else if (script >= 197) {  // The town is there already. 197: a guide in the first village is a friend. 198: ready for a raid.
       OwStoreSet(&g_ow.edits, g_ow.spawn_x + 3, g_ow.window_y0 + 15, kMatBanner);
       OwTownAdd(&g_ow.towns, g_ow.spawn_x + 3, g_ow.window_y0 + 15, 0);
       OwFolkWarm(OwFolkGet(&g_ow.folks, OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, 16)).left, kNpcGuide), 0, 60);
-      for (int p = 0; (script == 198 || script == 241 || script == 243) && p < 4; p++) g_ow.inv[p] = (OwInv){.item = {72}, .count = {1}, .equip = kOwItemFlower};
+      for (int p = 0; (script == 198 || script == 241 || script == 243) && p < kOwPlayers; p++) g_ow.inv[p] = (OwInv){.item = {72}, .count = {1}, .equip = kOwItemFlower};
     }
   }
   if (script >= 240 && script <= 243) {  // Ticket 088c: whoever lived in the first house died on the first day.
@@ -516,7 +518,7 @@ void OwBoot(void) {
     if (script & 1)
       g_ow.towns.site[0].home[0] = (OwResident){.from = left, .bed_x = g_ow.spawn_x + 7, .bed_y = g_ow.window_y0 + 15, .door_x = g_ow.spawn_x + 6,
                                                 .floor = g_ow.window_y0 + 16, .gen = 1, .count = kTownHomes, .state = kHomeLived};
-    for (int p = 0; p < 4; p++) g_ow.inv[p] = (OwInv){.item = {72, 116}, .count = {1, 3}, .equip = kOwItemFlower};
+    for (int p = 0; p < kOwPlayers; p++) g_ow.inv[p] = (OwInv){.item = {72, 116}, .count = {1, 3}, .equip = kOwItemFlower};
   }
   if (script == 187) {  // Travel pipes far away and deep down, and two to build. SMW_OW_ONEPIPE=1: only the far one.
     for (int k = 0; k < (getenv("SMW_OW_ONEPIPE") ? 1 : 2); k++) {
@@ -526,7 +528,7 @@ void OwBoot(void) {
           OwStoreSet(&g_ow.edits, x + i, y + j, !j ? kMatStone : j >= -2 && (i == 0 || i == 1) ? kMatPipe : kMatAir);
       OwPipeAdd(&g_ow.wells, x, y - 2);
     }
-    for (int p = 0; p < 4; p++) g_ow.inv[p].item[0] = kOwItemPipe, g_ow.inv[p].count[0] = 2;
+    for (int p = 0; p < kOwPlayers; p++) g_ow.inv[p].item[0] = kOwItemPipe, g_ow.inv[p].count[0] = 2;
   }
   if (script >= 145 && script <= 147) {  // Ticket 087d, for a wide glove: things people made, ores and stone to the right, soils to the left. 146: at the world's top, 147: at its bottom.
     static const uint8_t kWall[3][7] = {  // The last three rows above the floor, columns -4 to -2 and 2 to 4.
@@ -542,7 +544,7 @@ void OwBoot(void) {
         if (j > row + 3 && script != 147) break;
         OwStoreSet(&g_ow.edits, x + i, g_ow.window_y0 + j, j >= row ? kMatStone : k >= 0 && k < 3 && c >= 0 && c < 7 ? kWall[k][c] : !i && script == 146 && j == 4 ? kMatBed : kMatAir);
       }
-    for (int p = 0; p < 4; p++)
+    for (int p = 0; p < kOwPlayers; p++)
       g_ow.inv[p] = (OwInv){.item = {kOwItemCopperPick, kOwItemCopperShovel, 51}, .count = {1, 1, 1}, .acc = {kOwItemWideGlove}};
     if (script == 146) g_ow.beds.x[0] = x, g_ow.beds.y[0] = 5, g_ow.beds.valid[0] = 1;  // Nobody can start this far up: the fall ends in this bed, with the camera in place.
   }
@@ -1059,7 +1061,7 @@ static void OwRefillStep(void) {
 // something to say, and then walks back to where the day has them.
 static void Homecoming(OwTown *town) {
   uint32_t last = 0;
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     if (g_ow.story.home_at[p] > last) last = g_ow.story.home_at[p];
   uint32_t t = g_ow.clock + 1 - last;
   if (!last || t > 7200 || !town->count || town->left != OwVillageAt(g_ow.seed, OwNearestVillageStart(g_ow.seed, 16)).left) return;
@@ -1077,7 +1079,7 @@ static void Homecoming(OwTown *town) {
 // Ticket 145: the pointer is an offset from where each player stood when their machine drew the last frame, so it is
 // made a world tile here, before the window or anyone moves.
 void OwAimLatch(void) {
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     const OwPad *in = RtlOwPad(p);
     OwActs *a = &g_ow.acts[p];
     int cx, cy;
@@ -1705,7 +1707,7 @@ static void OwFallStep(int p) {
   if (g_ow.satchels.difficulty == kDeathEasy || OwTileAt(col, under) == kOwCap)
     damage = 0;  // Easy deaths, and a mushroom cap, take the landing.
   else
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < kOwPlayers; i++) {
       const OwCap *cap = &g_ow.caps[i];
       if (cap->until > g_ow.clock && cap->x == col && cap->y - g_ow.window_y0 == under)
         damage = 0;  // Or a bounce cap under the feet.

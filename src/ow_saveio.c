@@ -201,7 +201,7 @@ void OwSaveBoot(void) {
   for (int i = 0; i < kYoshiMax; i++)  // Whoever rode it may not be back: it stands beside them.
     if (g_ow.yoshis.rec[i].place == kYoshiRidden) g_ow.yoshis.rec[i].place = kYoshiOut;
   memcpy(g_ow.inv, g_loaded.inv, sizeof(g_ow.inv));
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     g_ow.story.keys[p] = g_loaded.player[p].keys;
     g_ow.coins[p] = g_loaded.player[p].coins;
     g_ow.hp[p].max = g_loaded.hp_max[p];  // Ticket 216.
@@ -270,20 +270,20 @@ bool OwSaveWrite(void) {
   d.folks = g_ow.folks;
   d.yoshis = g_ow.yoshis;
   memcpy(d.inv, g_ow.inv, sizeof(d.inv));
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     d.player[p].coins = g_ow.coins[p];
     d.hp[p] = g_ow.hp[p].hp;         // Ticket 029: HP saves with the world.
     d.hp_max[p] = OwHpMax(&g_ow.hp[p]);
   }
   if (g_ow_zones) OwZonesExport(&d);
   else if (OwSavedPlayers())  // Ticket 215: played alone, the others keep their place for next time.
-    for (int p = 1; p < 4; p++) {
+    for (int p = 1; p < kOwPlayers; p++) {
       d.player[p] = OwSavedPlayers()->player[p];
       d.player[p].coins = g_ow.coins[p];
     }
   // A fight is never saved: its players are at the lantern and the gate is open.
   int bx, by;
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     if (OwBossSavedPlace(p, &bx, &by)) {
       d.player[p].x = bx - d.player[p].x0 * 16, d.player[p].y = by - d.player[p].y0 * 16;
       if (p == 0) d.xpos = bx - d.window_x0 * 16, d.ypos = by - d.window_y0 * 16;
@@ -299,9 +299,9 @@ bool OwSaveWrite(void) {
   d.pipe_x = g_ow.story.pipe_x;
   memcpy(d.light_day, g_ow.story.light_day, sizeof(d.light_day));
   memcpy(d.rewards, g_ow.story.rewards, sizeof(d.rewards));
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     d.player[p].keys = g_ow.story.keys[p];
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     OwInvReturnHeld(&d.inv[p]);      // A stack held by the inventory screen goes back in its slots.
   }
   // Ticket 107: the window's unflushed edits are written without touching the store (nothing a rollback or the hash sees

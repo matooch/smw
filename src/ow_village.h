@@ -1,6 +1,7 @@
 #ifndef OW_VILLAGE_H
 #define OW_VILLAGE_H
 
+#include "ow_players.h"
 #include "ow_gen2.h"
 #include <stdbool.h>
 
@@ -13,16 +14,16 @@ typedef struct {
 
 // Indexed by global player. Zero means unclaimed, otherwise house index + 1.
 typedef struct {
-	int32_t left[4];
-	uint8_t house[4];
+	int32_t left[kOwPlayers];
+	uint8_t house[kOwPlayers];
 } OwClaims;
 
 // Per-player bed respawn point (ticket 133): the world tile of the bed the player slept in.
 // Valid means the point may be used; a respawn checks the tile is still a bed.
 typedef struct {
-	int32_t x[4];
-	int32_t y[4];
-	uint8_t valid[4];
+	int32_t x[kOwPlayers];
+	int32_t y[kOwPlayers];
+	uint8_t valid[kOwPlayers];
 } OwBeds;
 
 bool OwClaim(OwClaims *claims, int player, const OwVillage *v, int x, unsigned haunted);  // haunted: bit per house nobody can move into.

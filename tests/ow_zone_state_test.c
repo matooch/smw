@@ -11,7 +11,7 @@ int main(void) {
   m.zone[3].slot_player[0] = 2;
   m.zone[3].cursor = m.head;
   m.lives[2] = 4;
-  uint8_t a[3] = {1,2,3}, b[3] = {4,5,6}, *images[4] = {a, NULL, NULL, b};
+  uint8_t a[3] = {1,2,3}, b[3] = {4,5,6}, *images[kMaxZones] = {a, NULL, NULL, b};
   uint8_t bytes[sizeof(m) + 6];
   CHECK(OwZoneBytes(&m, 3) == sizeof(bytes));
   OwZoneTransfer(&m, images, 3, bytes, 0);

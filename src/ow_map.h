@@ -1,6 +1,7 @@
 #ifndef OW_MAP_H
 #define OW_MAP_H
 
+#include "ow_players.h"
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -13,7 +14,7 @@ typedef struct {
   uint32_t next;
   int32_t town_x[kMapTowns], town_y[kMapTowns];
   uint32_t towns;
-  int32_t pin_x[4], pin_y[4];  // Row plus one, zero means absent.
+  int32_t pin_x[kOwPlayers], pin_y[kOwPlayers];  // Row plus one, zero means absent.
 } OwExplored;
 
 // The cursor determines the next pin, so replay needs it too.
@@ -25,7 +26,7 @@ typedef struct {
 
 typedef struct {
   OwExplored explored;
-  OwMapCursor cursor[4];
+  OwMapCursor cursor[kOwPlayers];
 } OwMap;
 
 static inline int OwMapPage(const OwExplored *e, int page) {

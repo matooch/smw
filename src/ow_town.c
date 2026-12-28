@@ -83,7 +83,7 @@ int OwTownHouses(const OwWorldEdits *edits, uint64_t seed, const OwTownSite *sit
 }
 
 bool OwPlayersHouse(const OwWorldEdits *edits, uint64_t seed, const OwBeds *beds, int x, int y) {
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     OwRoom room;
     if (!beds->valid[p] || abs(beds->x[p] - x) > kHouseMaxW || abs(beds->y[p] - y) > kHouseMaxH) continue;
     OwHouseCheck(edits, seed, beds->x[p], beds->y[p] - 1, &room);  // They keep the floor under the bed.

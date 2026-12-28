@@ -449,12 +449,12 @@ static void SettleMorning(uint32_t day) {
   for (int h = 0; h < count; h++) {
     const OwFolk *f = OwFolkFind(&g_ow.folks, s->left, h);
     int done = 0;
-    for (int p = 0; f && p < 4; p++) done = f->tier[p] > done ? f->tier[p] : done;
+    for (int p = 0; f && p < kOwPlayers; p++) done = f->tier[p] > done ? f->tier[p] : done;
     why.quests += done;
     why.died |= f && f->died && (f->died - 1) / kOwDayFrames + 1 >= day;
   }
   unsigned claimed = 0;
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     if (g_ow.claims.house[p] && g_ow.claims.left[p] == s->left) claimed |= 1u << (g_ow.claims.house[p] - 1);
   for (int x = v.left - 24; !why.station && x <= v.right + 24; x++)  // Only what a player put there is in the store.
     for (int y = v.floor - 12; y <= v.floor + 12; y++) {

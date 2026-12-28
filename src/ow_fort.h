@@ -8,6 +8,7 @@
 // A stronghold is named by its index f in the table of room files. Sheet cells (sx, sy) count from its top left corner;
 // the apron outside the entrance has columns -kFortApron..-1. A cell's tile is generated for a fresh room; every change
 // is a stored world edit that follows from OwForts through OwFortCell.
+#include "ow_players.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include "ow_gen2.h"
@@ -71,7 +72,7 @@ typedef struct OwFortSave {
   uint16_t finished;   // Bit n - 1: room n.
   uint8_t checkpoint;  // The room of the last lit lantern, or 0.
   uint8_t locks;       // Opened locks, one bit each; in the castle its torches that burn (kFortTorch).
-  uint8_t chests[4];   // Opened supply chests of each global player.
+  uint8_t chests[kOwPlayers];   // Opened supply chests of each global player.
 } OwFortSave;
 
 // A room that is not in its generated or finished state: someone is or was just in it. Zero is a free entry.
@@ -99,11 +100,11 @@ typedef struct OwFortSlip { uint8_t wait, x, y; } OwFortSlip;  // A player on th
 typedef struct OwForts {
   OwFortSave save[kFortMax];
   OwFortUse use[kFortUses];
-  uint8_t key[4];      // Global player: index + 1 of the stronghold whose key they carry. Never an item, so it cannot leave.
-  OwFortMan man[4];
-  OwFortWarp warp[4];
-  OwFortSlip slip[4];
-  uint8_t rode[4];     // Ticket 087f: the room in whose lava an ember cloak has carried the player; until they are back at its start. Not saved.
+  uint8_t key[kOwPlayers];      // Global player: index + 1 of the stronghold whose key they carry. Never an item, so it cannot leave.
+  OwFortMan man[kOwPlayers];
+  OwFortWarp warp[kOwPlayers];
+  OwFortSlip slip[kOwPlayers];
+  uint8_t rode[kOwPlayers];     // Ticket 087f: the room in whose lava an ember cloak has carried the player; until they are back at its start. Not saved.
   uint16_t place[kFortMax];  // Where each one stands: its candidate + 1, chosen once a world (OwFortChoose). 0 = not yet.
 } OwForts;
 

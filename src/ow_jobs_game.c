@@ -20,7 +20,7 @@ static bool Log(void) {
 
 // No player in the cell or next to it, wherever they are.
 static bool Room(int x, int y) {
-  for (int p = 0, px, py; p < 4; p++)
+  for (int p = 0, px, py; p < kOwPlayers; p++)
     if (OwZoneMapPosition(p, &px, &py) && abs(px - x) <= 1 && abs(py - y) <= 2) return false;
   return !OwIsNoBuild(x, y);
 }

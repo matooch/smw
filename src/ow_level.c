@@ -495,7 +495,7 @@ static bool OwMoveWindowY(int n) {
   g_ow.window_y0 += n;
   OwLoadWindow(g_ow.window_x0);
   OwShiftWorldY(-n);
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     g_ow.mine_y[p] -= n;  // The tile being mined is a table row; a mine that left the table is cancelled by the aim check.
   uint8 dirs[2] = { camera_layer1_scrolling_direction, camera_layer2_scrolling_direction };
   uint8 screen = blocks_screen_to_place_current_object;

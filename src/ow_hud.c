@@ -159,7 +159,7 @@ static uint32_t Argb(uint16_t c) { return 0xff000000 | (c & 31) << 19 | (c & 992
 
 // Ticket 084d. A cap blinks in its last second and a half.
 static void DrawCaps(const Canvas *c) {
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     const OwCap *cap = &g_ow.caps[p];
     uint32_t left = cap->until - g_ow.clock;
     if (!OwWorldOn() || cap->until <= g_ow.clock || (left < 90 && left & 8) || abs(cap->x - g_ow.window_x0) > 1024) continue;
@@ -175,7 +175,7 @@ static void DrawCaps(const Canvas *c) {
 
 // The cloud bridges of ticket 086d blink the same way.
 static void DrawJars(const Canvas *c) {
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     const OwJar *jar = &g_ow.jars[p];
     uint32_t left = jar->until - g_ow.clock;
     if (!OwWorldOn() || jar->until <= g_ow.clock || (left < 90 && left & 8) || abs(jar->x - g_ow.window_x0) > 1024) continue;
@@ -796,7 +796,7 @@ static void DrawToLet(const Canvas *c) {
   OwVillage v = OwVillageAt(g_ow.seed, s->left);
   for (int i = 0; i < town->count && i < v.count; i++) {
     bool claimed = false;
-    for (int p = 0; p < 4; p++) claimed |= g_ow.claims.house[p] == i + 1 && g_ow.claims.left[p] == s->left;
+    for (int p = 0; p < kOwPlayers; p++) claimed |= g_ow.claims.house[p] == i + 1 && g_ow.claims.left[p] == s->left;
     if (s->here >> i & 1 || claimed) continue;
     const OwHouse *h = &v.houses[i];
     int y = (v.floor - g_ow.window_y0) * 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
@@ -822,7 +822,7 @@ static void DrawPlans(const Canvas *world, const Canvas *hud, int first, int cou
   if (g_ow.arena) return;
   for (int i = 0; world && i < kSiteMax; i++)
     if (g_ow.plans.site[i].plan.w) DrawPlan(world, &g_ow.plans.site[i].plan, g_ow.plans.site[i].x, g_ow.plans.site[i].y, -1);
-  for (int p = first; p < first + count && p < 4; p++) {
+  for (int p = first; p < first + count && p < kOwPlayers; p++) {
     int player = OwZonePlayer(p), x, y, tx, ty;
     const OwPlanHand *h = &g_ow.plans.hand[player];
     const OwPlan *plan;
@@ -1149,7 +1149,7 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
 }
 
 // The clock when a last light saved the player, as this picture has seen it; one from before the world was loaded does not count.
-static struct { uint32_t day, clock; bool known; } light_seen[4];
+static struct { uint32_t day, clock; bool known; } light_seen[kOwPlayers];
 static uint32_t LightSaved(int player) {
   uint32_t day = g_ow.story.light_day[player];
   if (light_seen[player].known && day > light_seen[player].day) light_seen[player].clock = g_ow.clock;
@@ -1160,7 +1160,7 @@ static uint32_t LightSaved(int player) {
 
 // A ring of light goes out from whoever it saved.
 static void DrawLastLight(const Canvas *c, int first, int count) {
-  for (int p = first; p < first + count && p < 4; p++) {
+  for (int p = first; p < first + count && p < kOwPlayers; p++) {
     uint32_t t = g_ow.clock - LightSaved(OwZonePlayer(p));
     if (t >= 48) continue;
     int x = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
@@ -1224,7 +1224,7 @@ static void HomeHud(const Canvas *c, int player) {
   Text(c, 128 - Measure(sign + split + 1) / 2, 52, sign + split + 1, Milk);
 }
 
-static struct { int fort, frames, gift, gift_of, news; unsigned rewards, free; } seen[4] = {{-1}, {-1}, {-1}, {-1}};
+static struct { int fort, frames, gift, gift_of, news; unsigned rewards, free; } seen[kOwPlayers] = {{-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}};
 
 // Ticket 085. A new key, for everyone wherever they are, once the boss has had his last word; the name of the stronghold
 // this player walked into; and what was in the reward chest. The last two are kept here and are only a picture.
@@ -1280,7 +1280,7 @@ static void FortHud(const Canvas *c, int player) {
       Banner(c, 150, text, 0xffffffff);
     }
   }
-  static struct { unsigned lit; int frames, of; } torch[4];  // Room "Seven doors": a line for each torch (SCRIPT 8).
+  static struct { unsigned lit; int frames, of; } torch[kOwPlayers];  // Room "Seven doors": a line for each torch (SCRIPT 8).
   static const char *const lines[kOwKeyCount] = {"Root. It pushes up through\nanything, given time.", "Spore. It lands anywhere and\nmakes a home of it.", "Tide. It goes out.\nIt comes back.",
                                                  "Sky. Nobody owns it.\nMany have tried.", "Lantern. Small light,\nlong night, good trade.", "Stone. It remembers\neveryone who built it.",
                                                  "Ember. Share it, and you\nhave more, not less."};
@@ -1288,7 +1288,7 @@ static void FortHud(const Canvas *c, int player) {
   if (now && fort == kFortCastle + 1 && seen[player].fort >= 0) torch[player].of = __builtin_ctz(now), torch[player].frames = 240;
   torch[player].lit = lit;
   if (torch[player].frames && torch[player].frames--) Banner(c, 30, lines[torch[player].of], 0xffffffff);
-  static struct { unsigned beaten, frames; } goal[4];
+  static struct { unsigned beaten, frames; } goal[kOwPlayers];
   unsigned won = s->beaten | s->gate_open << 8 | s->bowser_beaten << 9;
   if (goal[player].beaten != won || g_ow.clock == 1) {
     goal[player].beaten = won;
@@ -1314,7 +1314,7 @@ static const char *QuestName(const OwQuestEntry *e) {
 
 // Ticket 232: "10 GOOMBAS DONE", once, when the last one falls. Drawing only.
 static void QuestNews(const Canvas *c, int player, bool ready) {
-  static struct { unsigned done; int frames; char text[48]; } seen[4];
+  static struct { unsigned done; int frames; char text[48]; } seen[kOwPlayers];
   unsigned done = 0;
   for (int i = 0; i < kQuestSlots; i++) {
     const OwQuestEntry *e = &g_ow.quests.e[player][i];
@@ -1336,13 +1336,13 @@ typedef struct LossNotice {
   uint32_t clock, coins;
   uint8_t active, stacks, item[kSatchelSlots], count[kSatchelSlots];
 } LossNotice;
-static LossNotice notices[4];
+static LossNotice notices[kOwPlayers];
 
 typedef struct CraftNotice {
   uint32_t clock;
   int recipe;
 } CraftNotice;
-static CraftNotice crafts[4];
+static CraftNotice crafts[kOwPlayers];
 
 void OwHudCraft(int player, int recipe) {
   crafts[player] = (CraftNotice){g_ow.clock, recipe + 1};
@@ -1371,7 +1371,7 @@ void OwHudReset(void) {
   memset(notices, 0, sizeof(notices));
   memset(crafts, 0, sizeof(crafts));
   memset(seen, 0, sizeof(seen));
-  for (int p = 0; p < 4; p++) seen[p].fort = -1;
+  for (int p = 0; p < kOwPlayers; p++) seen[p].fort = -1;
 }
 
 static void DrawLoss(const Canvas *c, int player, int row) {
@@ -1431,7 +1431,7 @@ static void DrawSatchels(const Canvas *world, const Canvas *hud, int first, int 
     if (x >= left && x <= right && y >= 0 && y <= 208) {
       SatchelIcon(world, dx, dy, b->death);
     } else if (b->death) {
-      for (int j = first; j < first + count && j < 4; j++)
+      for (int j = first; j < first + count && j < kOwPlayers; j++)
         if (b->owner == OwZonePlayer(j) && (pane_crop.w || !g_ow_zones || b->owner == OwZoneLocalPlayer()))
           SatchelIcon(hud, IntMax(left, IntMin(right, x)), IntMax(0, IntMin(208, y)), true);
     }
@@ -1530,7 +1530,7 @@ static const uint8_t kQuestFlag[8] = {0x1e, 0x7e, 0xfe, 0x1a, 0x02, 0x02, 0x02, 
 static const uint8_t kQuestTick[8] = {0x00, 0x80, 0xc0, 0x61, 0x33, 0x1e, 0x0c, 0x00};
 
 static int SlotOf(int player) {
-  for (int s = 0, n = g_ow_zones ? OwZoneSlots() : 4; s < n; s++)
+  for (int s = 0, n = g_ow_zones ? OwZoneSlots() : kOwPlayers; s < n; s++)
     if (OwZonePlayer(s) == player) return s;
   return -1;
 }
@@ -1610,7 +1610,7 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
   int px, py;
   bool here = OwZoneMapPosition(p, &px, &py);
   if (here) {
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < kOwPlayers; i++) {
       int x, y;
       if (i == p || !OwZoneMapPosition(i, &x, &y)) continue;
       if (abs(x - px) * v.scale < 7 && abs(y - py) * v.scale < 7)
@@ -1806,7 +1806,7 @@ static void Belt(const Canvas *c, int slot, int n, int seat) {
       }
     }
   }
-  static struct { int slot, item, frames; } last[4];
+  static struct { int slot, item, frames; } last[kOwPlayers];
   int item = OwInvSelectedItem(v);
   if (last[player].slot != OwHandSlot(v) || last[player].item != item) {
     last[player].slot = OwHandSlot(v);
@@ -1914,8 +1914,8 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   DrawYoshiMoods(&world);
   DrawLastLight(&world, first, count);
   DrawFood(&world);
-  if (count > 4)
-    count = 4;
+  if (count > kOwPlayers)
+    count = kOwPlayers;
   used = fixed = 0;
   hud_local = local;
   int viewer = local >= 0 ? local : g_ow_zones ? OwZoneLocalPlayer() : 0;
@@ -1935,17 +1935,17 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   // Online has one local seat even when sharing a zone. Couch players keep
   // their global corners when another player leaves the visible zone.
   int locals = local < 0 && g_simultaneous_coop ? g_simultaneous_players : 1;
-  for (int p = first; p < first + count && p < 4; p++) {
+  for (int p = first; p < first + count && p < kOwPlayers; p++) {
     int x, y;
     HudPosition(width,
         (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos,
         (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) + 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), &x, &y);
     occupied[used++] = (OwHudRect){x - 24, y - 32, 48, 64};
   }
-  for (int p = first; p < first + count && p < 4; p++)
+  for (int p = first; p < first + count && p < kOwPlayers; p++)
     OwSelectorDraw(pixels, pitch, width, pixel_scale, p);
   fixed = used;  // Hearts, belts and banners keep their places, whoever walks behind them.
-  for (int p = first; p < first + count && p < 4; p++) {
+  for (int p = first; p < first + count && p < kOwPlayers; p++) {
     int player = OwZonePlayer(p);
     if (local >= 0 && player != local) continue;
     bool panel = g_ow.chests.menu[player].index || g_ow.well_menu[player].open ||
@@ -1960,7 +1960,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   }
   if (!g_ow.arena && (!reading || compact)) ClockPlate(&c, locals);
   DrawPlans(NULL, &c, first, count, local);
-  for (int i = first; i < first + count && i < 4; i++)
+  for (int i = first; i < first + count && i < kOwPlayers; i++)
     if (pane_crop.w || !g_ow_zones || OwZonePlayer(i) == OwZoneLocalPlayer()) {
       BossHud(&c, OwBossShown(OwZonePlayer(i)));
       FortHud(&c, OwZonePlayer(i));
@@ -1994,7 +1994,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
       Text(&world, x - 2, y - 9, a->state == kRaidWarning ? "!" : "?", Gold);
     }
   }
-  for (int i = first; i < first + count && i < 4; i++) {
+  for (int i = first; i < first + count && i < kOwPlayers; i++) {
     int player = OwZonePlayer(i);
     if (local >= 0 && player != local) continue;
     PeoplePanel(&c, i, player, OwPackBounds(width, player, compact));
@@ -2031,7 +2031,7 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
     return;
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   unsigned tagged = 0;
-  for (int i = first; i < first + count && i < 4; i++) {
+  for (int i = first; i < first + count && i < kOwPlayers; i++) {
     int player = OwZonePlayer(i);
     if ((local >= 0 && player != local) || g_ow.dialogue.player[player].line) continue;
     const OwNpc *speaker = OwVillagerAt(i, 0);
@@ -2085,7 +2085,8 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
 // last-village value and the timer are file statics, so nothing enters g_ow,
 // the snapshot or the hash (WORKFLOW rule 7). Each machine draws only its own
 // player's banner: the loop skips the other players' slots as OwNpcTagsDraw does.
-static struct { int32_t last_left; int frames; } kVillageBanner[4] = {
+static struct { int32_t last_left; int frames; } kVillageBanner[kOwPlayers] = {
+  { INT32_MIN, 0 }, { INT32_MIN, 0 }, { INT32_MIN, 0 }, { INT32_MIN, 0 },
   { INT32_MIN, 0 }, { INT32_MIN, 0 }, { INT32_MIN, 0 }, { INT32_MIN, 0 },
 };
 
@@ -2158,7 +2159,7 @@ static void VillageNews(const Canvas *c, int player, int tx) {
 
 static void OwVillageBannerDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first, int count) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
-  for (int i = first; i < first + count && i < 4; i++) {
+  for (int i = first; i < first + count && i < kOwPlayers; i++) {
     int player = OwZonePlayer(i);
     if (!pane_crop.w && g_ow_zones && player != OwZoneLocalPlayer()) continue;
     // The player's world tile column and row, as OwInvUiDraw reads them.

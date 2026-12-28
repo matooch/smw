@@ -1,5 +1,6 @@
 #ifndef OW_DIALOGUE_H
 #define OW_DIALOGUE_H
+#include "ow_players.h"
 #include "ow_npc.h"
 #include "ow_story.h"
 #include <stdbool.h>
@@ -41,10 +42,10 @@ typedef struct {
   struct OwPurse {
     uint32_t npc;
     int32_t left;
-    uint16_t spent[4];
+    uint16_t spent[kOwPlayers];
   } purse[kOwTalkSites];
   uint32_t day, used;
-  OwTalk player[4];  // Global player numbers, independent of zone slot order.
+  OwTalk player[kOwPlayers];  // Global player numbers, independent of zone slot order.
   int32_t left[kOwTalkSites];
   uint32_t count[kOwTalkSites], next;
 } OwDialogue;

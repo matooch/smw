@@ -6,6 +6,7 @@
 //
 // Who someone is comes from the seed. A record is made only for someone who was met, scared, hurt or killed, and belongs
 // to the house, so whoever moves in after a death keeps the count of those who went before.
+#include "ow_players.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include "ow_clock.h"
@@ -43,7 +44,7 @@ typedef struct OwFolk {
   uint32_t day;                 // Day + 1 for the daily flags.
   uint16_t gen;
   uint8_t home, used;
-  uint8_t points[4], did[4];    // Per global player. did: daily flags below bit 4, last key heard above.
+  uint8_t points[kOwPlayers], did[kOwPlayers];    // Per global player. did: daily flags below bit 4, last key heard above.
   uint8_t wound;                // HP missing when last hurt. It heals with the clock, so it needs no steps far away.
   uint8_t grudge;               // Bit per player who killed their friend: never a friend again.
   // The moment, stepped once a frame by the first zone that has the village. Not saved.
@@ -53,14 +54,14 @@ typedef struct OwFolk {
   uint32_t stepped;
   uint8_t foe, moved;
   uint8_t away, pad;            // away: how many of gen moved to a town instead of dying. Saved, up to 15.
-  uint8_t tier[4];              // Per global player: how far their trust goes, 0-4 (ticket 231). Saved.
+  uint8_t tier[kOwPlayers];              // Per global player: how far their trust goes, 0-4 (ticket 231). Saved.
 } OwFolk;
 
 typedef struct OwStanding {     // How a village sees each player.
   int32_t left;
-  uint32_t warned[4];           // Clock + 1 of the first blow; forgotten after a day.
-  uint32_t since[4];            // Clock + 1 of the last time they turned on the player or made peace.
-  uint8_t debt[4];              // Purses the fine costs; nonzero: hostile.
+  uint32_t warned[kOwPlayers];           // Clock + 1 of the first blow; forgotten after a day.
+  uint32_t since[kOwPlayers];            // Clock + 1 of the last time they turned on the player or made peace.
+  uint8_t debt[kOwPlayers];              // Purses the fine costs; nonzero: hostile.
 } OwStanding;
 
 typedef struct OwFolks {

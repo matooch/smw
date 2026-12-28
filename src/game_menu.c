@@ -562,7 +562,7 @@ void GameMenuDrawPauseHint(const GameMenu *m, uint8 *pixels, int pitch, int widt
 void GameMenuDrawLobby(const GameMenu *m, uint8 *pixels, int pitch, int width, int pixel_scale, const CoopLobbyInfo *lobby) {
   Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
   int joined = 0;
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     joined += lobby->joined >> p & 1;
   if (m->from_start)
     Fill(&c, -c.offset, 0, width, 224, Ink);

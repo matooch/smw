@@ -212,7 +212,7 @@ static void Bridge(int slot) {
   int x = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos), feet = (int16)*y + 32 + (*SmwPlayerCtxByte(slot, &player_riding_yoshi_flag) ? 16 : 0);
   if ((int8)*yspeed < 0 || *SmwPlayerCtxByte(slot, &player_climbing_flag) || *SmwPlayerCtxByte(slot, &player_current_state))
     return;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < kOwPlayers; i++) {
     const OwJar *j = &g_ow.jars[i];
     int left = (j->x - g_ow.window_x0) * 16, top = (j->y - g_ow.window_y0) * 16;
     if (j->until <= g_ow.clock || x + 11 < left || x + 4 >= left + j->n * 16 || feet < top - 2 || feet >= top + 8)
@@ -928,7 +928,7 @@ static int EditsIn(int x0, int y0, int x1, int y1) {
     if (g_ow.towns.site[i].x + kTownReach >= x0 && g_ow.towns.site[i].x - kTownReach <= x1 && g_ow.towns.site[i].y >= y0 - 48)  // Not what is deep under it.
       n += g_ow.towns.site[i].y <= y1 + 48 ? 10000 : 0;
   const OwSaveData *d = OwSavedPlayers();
-  for (int p = -1; d && p < 4; p++) {
+  for (int p = -1; d && p < kOwPlayers; p++) {
     if (p >= 0 && !d->player[p].zone)
       continue;
     int x = p < 0 ? d->window_x0 + d->xpos / 16 : d->player[p].x0 + d->player[p].x / 16;

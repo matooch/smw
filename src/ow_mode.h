@@ -4,6 +4,7 @@
 // Open-world mode (ticket 004). --open-world SEED stores the seed and boots straight
 // into one fixed level, skipping title, file select, player select and the overworld
 // map. See src/ow_mode.c and docs/open-world/spikes/S1-boot-into-level.md.
+#include "ow_players.h"
 #include <stdint.h>
 #include "ow_flow.h"
 #include "ow_chest.h"
@@ -69,18 +70,18 @@ typedef struct OwState {
   uint64_t seed;
   uint8_t active;           // True once --open-world was parsed.
   uint8_t booted;           // OwBoot has run. In the snapshot so a rollback to before the boot re-runs it, matching g_ram.
-  OwInv inv[4];             // Per-player inventory and L/R chord state (ticket 015).
-  uint32_t coins[4];        // Balance follows the player in each live zone slot.
-  OwHp hp[4];               // Per-player HP and armor (ticket 025). Filled by OwBoot; nothing calls it yet (026).
-  uint16_t dig_cooldown[4];
-  OwActs acts[4];
-  OwSwing swing[4];
-  OwThrows throws[4];
-  OwBombRack bombs[4];
-  int32_t mine_x[4];        // World column of the tile being mined (ticket 037).
-  uint8_t mine_y[4];        // Row of the tile being mined (ticket 037).
-  uint16_t mine_left[4];    // Frames left to mine it; 0 = not mining.
-  uint16_t mine_total[4];   // Frames the mine started with (ticket 037): the progress bar's denominator.
+  OwInv inv[kOwPlayers];             // Per-player inventory and L/R chord state (ticket 015).
+  uint32_t coins[kOwPlayers];        // Balance follows the player in each live zone slot.
+  OwHp hp[kOwPlayers];               // Per-player HP and armor (ticket 025). Filled by OwBoot; nothing calls it yet (026).
+  uint16_t dig_cooldown[kOwPlayers];
+  OwActs acts[kOwPlayers];
+  OwSwing swing[kOwPlayers];
+  OwThrows throws[kOwPlayers];
+  OwBombRack bombs[kOwPlayers];
+  int32_t mine_x[kOwPlayers];        // World column of the tile being mined (ticket 037).
+  uint8_t mine_y[kOwPlayers];        // Row of the tile being mined (ticket 037).
+  uint16_t mine_left[kOwPlayers];    // Frames left to mine it; 0 = not mining.
+  uint16_t mine_total[kOwPlayers];   // Frames the mine started with (ticket 037): the progress bar's denominator.
   int32_t window_x0;        // First world column in the level table (ticket 020); any int32, a multiple of kOwRebaseCols (107).
   uint16_t window_y0;       // World row of the level table's row 0 (ticket 102): fixed after the boot until the vertical re-base (103).
   uint8_t respawn_who;      // Player + 1 whose respawn needs the window moved to the surface (ticket 103), done at the next frame start; 0 = none.
@@ -92,13 +93,13 @@ typedef struct OwState {
   OwClaims claims;
   OwNoBuild no_build;
   OwChests chests;
-  uint8_t sleeping[4];       // In a village bed at night (ticket 126), indexed like claims; wakes on any button.
+  uint8_t sleeping[kOwPlayers];       // In a village bed at night (ticket 126), indexed like claims; wakes on any button.
   OwStory story;
   OwBoss bosses[kOwBossSlots];  // Fights (ticket 084). Shared by the zones: a room is wider than one. Never saved to disk.
   OwBeds beds;               // Per-player bed respawn point (ticket 133), set when sleeping, used when respawning without a claim.
   OwRaids raids;
-  OwCap caps[4];            // Each global player's bounce cap (ticket 084d). Never saved to disk: it lasts 10 seconds.
-  OwJar jars[4];            // Each global player's cloud bridge, kept like the caps.
+  OwCap caps[kOwPlayers];            // Each global player's bounce cap (ticket 084d). Never saved to disk: it lasts 10 seconds.
+  OwJar jars[kOwPlayers];            // Each global player's cloud bridge, kept like the caps.
   OwForts forts;            // Stronghold rooms, keys and lanterns (ticket 082).
   OwSatchels satchels;
   OwFarm farm;
@@ -111,7 +112,7 @@ typedef struct OwState {
   uint8_t rules;  // Ticket 229: what the world was made with, see OwWorldSetRules.
   OwQuestLog quests;  // Ticket 231.
   OwSettle settle;    // Ticket 237. All zero: everybody is there.
-  OwWellMenu well_menu[4];
+  OwWellMenu well_menu[kOwPlayers];
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).
   OwYoshis yoshis;          // Every Yoshi: eggs, babies, the grown and the dead (ticket 171a). Shared by the zones.
@@ -173,7 +174,7 @@ static inline bool OwStoryBossBeaten(int n) {
 }
 
 static inline bool OwStoryHasKey(int player, int n) {
-  return (unsigned)player < 4 && (g_ow.story.keys[player] & OwStoryBit(n)) != 0;
+  return (unsigned)player < kOwPlayers && (g_ow.story.keys[player] & OwStoryBit(n)) != 0;
 }
 
 static inline bool OwStoryCastleOpen(void) {
@@ -190,11 +191,11 @@ static inline bool OwStoryGiveKey(int player, int n) {
     g_ow.story.last_key = n, g_ow.story.key_clock = g_ow.clock + 1;
     return true;
   }
-  if ((unsigned)player >= 4 || !bit || OwStoryBossBeaten(n))
+  if ((unsigned)player >= kOwPlayers || !bit || OwStoryBossBeaten(n))
     return false;
   OwStoryFind(n);
   g_ow.story.beaten |= bit;
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     g_ow.story.keys[p] |= bit;
   g_ow.story.castle_open = g_ow.story.keys[player] == kOwAllKeys;
   g_ow.story.last_key = n, g_ow.story.key_clock = g_ow.clock + 1;

@@ -1,4 +1,5 @@
 #pragma once
+#include "ow_players.h"
 #include "types.h"
 #include "snes/snes_regs.h"
 #include "ow_pad.h"
@@ -127,18 +128,18 @@ void RtlApuUpload(const uint8 *p);
 void RtlRenderAudio(int16 *audio_buffer, int samples, int channels);
 void RtlPushApuState();
 bool RtlRunFrame(uint32 inputs);
-void RtlSetExtraInputs(uint32 p3_p4);
+void RtlSetExtraInputs(const uint16 pads[kOwPlayers - 2]);  // Players 3 and up, 12 bits each.
 uint16 RtlLocalPlayerInput(int player);
-// Open world: the four players' records for the next frame (ticket 145), beside the SNES buttons.
-void RtlSetOwPads(const OwPad pads[4]);
+// Open world: the players' records for the next frame (ticket 145), beside the SNES buttons.
+void RtlSetOwPads(const OwPad pads[kOwPlayers]);
 const OwPad *RtlOwPad(int player);
 // Co-op frames and checkpoints are used at frame boundaries on the game thread.
 typedef struct RtlCoopInput {
   uint32 controllers;
   uint8 apu_port2;
-  uint32 extra;   // Simultaneous play: players 3 and 4, 12 bits each, as RtlSetExtraInputs takes them.
+  uint16 extra[kOwPlayers - 2];  // Simultaneous play: players 3 and up, as RtlSetExtraInputs takes them.
   bool rollback;  // The frame runs again after a late input: its sounds were played the first time.
-  OwPad ow[4];    // Open world only; zero in the campaign.
+  OwPad ow[kOwPlayers];    // Open world only; zero in the campaign.
 } RtlCoopInput;
 
 typedef struct ByteArray ByteArray;

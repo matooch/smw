@@ -563,7 +563,7 @@ static void ZonesDraw(int panes) {
   }
   if (g_pane_width != g_snes_width) OwInputMouseLeave();
   int slots = OwZoneSlots(), extra = 1, rows = 0;
-  OwPane dst[4], src[4];
+  OwPane dst[kOwPlayers], src[kOwPlayers];  // With eight players there are no panes.
   // Keep the zone camera for a lone player, with a safety margin for the
   // shorter half view. Shared cameras pan per player within the PPU buffer.
   int margin = OwWorldOn() && misc_game_mode == 0x14 ? kLocalCoopBaseRows / 2 : 0;
@@ -675,7 +675,7 @@ static void DrawPpuFrameWithPerf(bool redraw) {
     OwHudDraw(pixel_buffer, pitch, g_snes_width, render_scale, first, count, local);
     for (int p = first; p < first + count; p++)
       OwInvUiDraw(pixel_buffer, pitch, g_snes_width, render_scale, p);
-    OwMapDraw(pixel_buffer, pitch, g_snes_width, render_scale, local, g_coop ? 4 : g_simultaneous_coop ? g_simultaneous_players : 1);
+    OwMapDraw(pixel_buffer, pitch, g_snes_width, render_scale, local, g_coop ? kOwPlayers : g_simultaneous_coop ? g_simultaneous_players : 1);
   }
   CoopLobbyInfo lobby;
   if (g_start.visible)
@@ -967,7 +967,7 @@ static void BeginWorld(StartAction action) {
   ClearInputState();
   RtlReset(0);
   if (online) {
-    SmwPlayerSetupDefaults(2, true);
+    SmwPlayerSetupDefaults(joining ? 2 : g_start.online, true);
     bool auto_join = joining && !*g_menu.address;
     g_coop = CoopOpen(!joining, auto_join ? g_found_address : joining ? g_menu.address : "",
                       auto_join ? g_found_port : g_menu.port, NULL);
@@ -2533,7 +2533,7 @@ static bool OwScriptPad(uint32 *pad) {
     if (tick == 350 || tick == 490) {
       int units = 0;  // In the chest and all packs: none may appear or go.
       for (int i = 0; i < kChestSlots; i++) units += g_ow.chests.table.entries[0].count[i];
-      for (int p = 0; p < 4; p++)
+      for (int p = 0; p < kOwPlayers; p++)
         for (int i = 0; i < kOwSlots; i++) units += g_ow.inv[p].count[i];
       printf("ow chest t%u units %d open %u records %u first stack %u\n", tick, units, g_ow.chests.menu[0].index,
              g_ow.chests.table.used, g_ow.chests.table.entries[0].count[0]);
@@ -2980,7 +2980,9 @@ int main(int argc, char** argv) {
     bool has_count = argc == 2 && argv[1][0] >= '0' && argv[1][0] <= '9';
     if (has_count)
       players = atoi(argv[1]);
-    if (g_debug_flag || argc != 1 + has_count || players < 2 || players > kMaxLocalPlayers) {
+    // Four at one machine. The walking test of the zones (ticket 247) runs eight without pads.
+    bool walk = getenv("SMW_OW_ZONES_WALK") && atoi(getenv("SMW_OW_ZONES_WALK")) >= 5;
+    if (g_debug_flag || argc != 1 + has_count || players < 2 || players > (walk ? kOwPlayers : kMaxLocalPlayers)) {
       fprintf(stderr, "Usage: smw [--config FILE] --simultaneous-coop [2-4]\n");
       return 1;
     }
@@ -3013,8 +3015,8 @@ int main(int argc, char** argv) {
       else
         usage = true;
     }
-    if (usage || players < 2 || players > 4) {
-      fprintf(stderr, "Usage: smw --coop-host BIND_IP PORT [--campaign FILE] [--players 2-4] [--simultaneous] [--open-world SEED] |"
+    if (usage || players < 2 || players > (g_ow.active && simultaneous ? kOwPlayers : 4)) {
+      fprintf(stderr, "Usage: smw --coop-host BIND_IP PORT [--campaign FILE] [--players 2-4, or 2-8 in an open world] [--simultaneous] [--open-world SEED] |"
                       " smw --coop-join HOST PORT [--campaign FILE]\n");
       return 1;
     }
@@ -3218,7 +3220,7 @@ error_reading:;
 
   for (int i = 0; i < SDL_NumJoysticks(); i++)
     OpenOneGamepad(i);
-  if (g_ow.active && !g_coop) OwInputStart(g_simultaneous_coop ? g_simultaneous_players : 1);
+  if (g_ow.active && !g_coop) OwInputStart(g_simultaneous_coop ? IntMin(g_simultaneous_players, kMaxLocalPlayers) : 1);
 
   if (!g_start.enabled && !g_coop && g_config.autosave)
     HandleCommand(kKeys_Load + 0, true);
@@ -3601,7 +3603,7 @@ error_reading:;
     OwPad ow[kMaxLocalPlayers] = {0};
     if (g_ow.active) {
       packed = 0;
-      int players = g_simultaneous_coop ? g_simultaneous_players : 1;
+      int players = g_simultaneous_coop ? IntMin(g_simultaneous_players, kMaxLocalPlayers) : 1;
       for (int i = 0; i < players; i++)
         packed |= (uint64)OwInputGet(i, players, i, &ow[i]) << (12 * i);
       OwInputDone();
@@ -3621,8 +3623,11 @@ error_reading:;
       }
     }
     inputs |= GetActiveControllers();
-    RtlSetExtraInputs((uint32)((packed >> 24) & 0xffffff));
-    RtlSetOwPads(ow);
+    OwPad all[kOwPlayers] = {0};
+    memcpy(all, ow, sizeof(ow));
+    uint16 extra[kOwPlayers - 2] = { (packed >> 24) & 0xfff, (packed >> 36) & 0xfff };
+    RtlSetExtraInputs(extra);
+    RtlSetOwPads(all);
     OwZonesPad(&inputs);  // After the extra inputs: with four players it sets players 3 and 4 itself.
     bool zones = OwZonesOn();  // Zones: one game per zone; OwZonesFrame runs them all, and the draw below only shows the picture.
     bool is_replay = false;

@@ -2,6 +2,7 @@
 #define OW_QUEST_H
 
 // What a villager asks before they trust a player (tickets 230-235). Pure: unit-tested in tests/ow_quest_test.c.
+#include "ow_players.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -26,7 +27,7 @@ typedef struct OwQuestEntry {
   uint8_t used;               // 0: free. Else the villager's role + 1, and above it the low bits of who lives there.
 } OwQuestEntry;
 enum { kQuestSlots = 4 };
-typedef struct OwQuestLog { OwQuestEntry e[4][kQuestSlots]; } OwQuestLog;
+typedef struct OwQuestLog { OwQuestEntry e[kOwPlayers][kQuestSlots]; } OwQuestLog;
 
 static inline int OwQuestRole(const OwQuestEntry *e) { return (e->used & 7) - 1; }
 OwQuest OwQuestOf(uint64_t seed, const OwQuestEntry *e);

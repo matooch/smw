@@ -84,7 +84,7 @@ static void WatchReznor(void) {
   const OwFortPart *g = Guard(&room);
   OwBoss *b = Reznor();
   unsigned inside = 0;
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     const OwFortMan *m = &g_ow.forts.man[p];
     if (m->alive && m->fort == kFortCastle + 1 && m->room == room) inside |= 1 << p;
   }
@@ -198,7 +198,7 @@ static void WatchBigBoo(int f) {
   int room = d->rooms - 1;  // The last is the vault (build.py).
   OwBoss *b = BigBoo(d->number);
   unsigned inside = 0;
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     const OwFortMan *m = &g_ow.forts.man[p];
     if (m->alive && m->fort == f + 1 && m->room == room) inside |= 1 << p;
   }
@@ -263,7 +263,7 @@ static void StepFight(OwBoss *b) {
   b->minion_count = 0;
   OwBossStep(b);
   if (ending && !alive) b->kind = kOwBossNone;  // All have skipped it.
-  for (int p = 0; p < 4 && ending && !b->kind; p++)
+  for (int p = 0; p < kOwPlayers && ending && !b->kind; p++)
     if (alive >> p & 1) g_ow.story.home_at[p] = g_ow.clock + 1;
   if (state >= kBossWipe && !b->kind) Gate(&b->arena, b->arena.gate_in, false);
   // Not on frame 0: the first player's pad is read a frame late, and the stone would crush them in the gateway.
@@ -306,7 +306,7 @@ static void ZoneMinions(OwBoss *b) {
   if (b->state == kBossCall && b->timer == 1)
     for (int i = 0; i < b->spots; i++) {
       int near = -1;
-      for (int p = 0; p < 4; p++)
+      for (int p = 0; p < kOwPlayers; p++)
         if ((OwBossAlive(b) >> p & 1) && (near < 0 || abs(b->px[p] - b->spot[i]) < abs(b->px[near] - b->spot[i])))
           near = p;
       for (int s = 0; s < OwZoneSlots(); s++)
@@ -996,7 +996,7 @@ static void ReznorLine(const Line *in, int cam) {
       bool sits = b->spots >> i & 1;
       int bump = b->open_hits[i] && b->open_hits[i] < 10 ? (b->open_hits[i] < 5 ? b->open_hits[i] : 10 - b->open_hits[i]) : 0;
       int near = -1;
-      for (int p = 0; p < 4; p++)
+      for (int p = 0; p < kOwPlayers; p++)
         if (b->players >> p & 1 && (near < 0 || abs(b->px[p] - px[i]) < abs(b->px[near] - px[i]))) near = p;
       bool open = b->state == kBossWalk && (b->spot[i] <= kReznorLift || b->spot[i] > kReznorEvery - 12);
       if (sits)

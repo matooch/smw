@@ -86,7 +86,7 @@ static bool VillageHome(uint64_t seed, int32_t left, int home, const OwClaims *c
   OwVillage v = OwVillageAt(seed, left);
   if (v.left != left || home >= v.count) return false;
   OwHouse h = v.houses[home];
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     if (claims->house[p] == home + 1 && claims->left[p] == left) return false;
     if (beds->valid[p] && beds->x[p] >= h.left && beds->x[p] <= h.right && beds->y[p] > h.top && beds->y[p] <= v.floor) return false;
   }

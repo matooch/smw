@@ -36,10 +36,10 @@ typedef struct CoopLobbyInfo {
   int players, local_player;  // local_player is -1 until the host places this machine.
   unsigned joined;            // A bit per player.
   bool host, starting;
-  const char *names[4];
+  const char *names[kOwPlayers];
 } CoopLobbyInfo;
 bool CoopLobby(const CoopSession *session, CoopLobbyInfo *info);
-int CoopLocalPlayer(const CoopSession *session);  // This machine's player 0-3, or -1 until the host places it.
+int CoopLocalPlayer(const CoopSession *session);  // This machine's player 0-7, or -1 until the host places it.
 // Finding games: on the local network (Bonjour, Apple systems only), where a host bound to every address advertises
 // itself, and on a Tailscale network (the machines `tailscale status` lists, and those in CoopRememberPeer's list).
 // CoopFindHost, called every frame, returns the first game found (pointers stay valid until the next call).

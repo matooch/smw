@@ -41,7 +41,7 @@ static void Fire(OwBoss *b, int i) {
   int x, y, dx = 0, dy = 0, best = 1 << 30;
   OwReznorPlatform(b, i, 0, &x, &y);
   y -= kReznorHigh - 8;
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     int px = b->px[p] - x, py = b->py[p] - 12 - y;
     if (b->players >> p & 1 && px * px + py * py < best) best = px * px + py * py, dx = px, dy = py;
   }
@@ -56,7 +56,7 @@ void OwReznorStep(OwBoss *b, unsigned inside) {
   b->events = 0;
   if (b->timer < 0xffff) b->timer++;
   if (b->flash) b->flash--;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < kOwPlayers; i++) {
     if (b->away[i] < 255) b->away[i]++;
     if (b->open_hits[i] && b->open_hits[i] < 255) b->open_hits[i]++;
   }

@@ -58,7 +58,7 @@ static void KeepNear(int k, const OwHaunt *h) {
 static void Cleared(const OwHaunt *h) {
   for (int i = 0; g_ow.town.count && g_ow.town.left == h->left && i < g_ow.town.count; i++) {
     OwFolk *f = g_ow.town.actors[i].state == kNpcGone ? NULL : OwFolkGet(&g_ow.folks, h->left, i);
-    for (int p = 0; f && p < 4; p++)
+    for (int p = 0; f && p < kOwPlayers; p++)
       if (h->helpers >> p & 1) OwFolkWarm(f, p, 4);
   }
   io_sound_ch3 = 10;

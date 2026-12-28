@@ -35,7 +35,7 @@ enum {
   kSelfCheckPeriod = 300, kSelfCheckFrames = 60,
 };
 
-typedef struct Round { uint32_t inputs, extra; uint8_t apu; uint8_t pad[3]; OwPad ow[4]; } Round;
+typedef struct Round { uint32_t inputs; uint16_t extra[kOwPlayers - 2]; uint8_t apu; uint8_t pad[3]; OwPad ow[kOwPlayers]; } Round;
 
 static Meta M;
 static ByteArray g_blob[kMaxZones];
@@ -68,7 +68,7 @@ bool OwZonesOn(void) {
     g_delta = g_stats && atoi(getenv("SMW_OW_ZONES_STATS")) == 2;
     g_skipdraw = !getenv("SMW_OW_ZONES_SKIPDRAW") || atoi(getenv("SMW_OW_ZONES_SKIPDRAW"));
     g_split = getenv("SMW_OW_SPLIT") ? !!atoi(getenv("SMW_OW_SPLIT")) : -1;
-    g_local = getenv("SMW_OW_ZONES_LOCAL") ? atoi(getenv("SMW_OW_ZONES_LOCAL")) & 3 : 0;
+    g_local = getenv("SMW_OW_ZONES_LOCAL") ? atoi(getenv("SMW_OW_ZONES_LOCAL")) & (kOwPlayers - 1) : 0;
   }
   return true;
 }
@@ -339,7 +339,7 @@ static void NotePositions(int z) {  // Zone z is live, after its frame.
   M.zone[z].x0 = g_ow.window_x0, M.zone[z].y0 = g_ow.window_y0;
   M.zone[z].arena = g_ow.arena;
   M.zone[z].coop_ok = CoopRunning(z) && !g_ow.arena;  // A boss room keeps its players however far apart they are.
-  for (int s = M.zone[z].nslots; s < 4; s++) {
+  for (int s = M.zone[z].nslots; s < kOwPlayers; s++) {
     M.zone[z].slot_player[s] = -1;
     M.zone[z].wx[s] = M.zone[z].wy[s] = 0;
   }
@@ -349,7 +349,7 @@ static void NotePositions(int z) {  // Zone z is live, after its frame.
   if (trace < 0)
     trace = getenv("SMW_OW_ZONES_TRACE") ? atoi(getenv("SMW_OW_ZONES_TRACE")) : 0;
   if (trace && M.frame % trace == 0 && g_running == z)
-    printf("ow zones trace: frame %u zone %d x0 %d y0 %d players %d,%d,%d,%d world x %d y %d (col %d row %d)\n", M.frame, z, g_ow.window_x0, g_ow.window_y0, M.zone[z].slot_player[0], M.zone[z].slot_player[1], M.zone[z].slot_player[2], M.zone[z].slot_player[3],
+    printf("ow zones trace: frame %u zone %d x0 %d y0 %d %d players from %d, world x %d y %d (col %d row %d)\n", M.frame, z, g_ow.window_x0, g_ow.window_y0, M.zone[z].nslots, M.zone[z].slot_player[0],
            M.zone[z].wx[0], M.zone[z].wy[0], M.zone[z].wx[0] >> 4, M.zone[z].wy[0] >> 4), fflush(stdout);
 }
 
@@ -379,7 +379,7 @@ static void Topology(void) {
     for (int b = a + 1; b < kMaxZones; b++) {
       const ZoneMeta *za = &M.zone[a], *zb = &M.zone[b];
       if (!za->used || !zb->used || !za->coop_ok || !zb->coop_ok || !za->nslots || !zb->nslots ||
-          za->nslots + zb->nslots > 4 || !Fits(za, zb) || !Fits(zb, za))
+          za->nslots + zb->nslots > kOwPlayers || !Fits(za, zb) || !Fits(zb, za))
         continue;
       Merge(a, b);
       NotePositions(a);
@@ -410,7 +410,7 @@ void OwZonesExport(OwSaveData *d) {
     memcpy(d->player, old->player, sizeof(d->player));
     // A returning player may have missed a session in which zone indices
     // were reused. Give absent players independent groups until they return.
-    for (int p = 0; p < 4; p++)
+    for (int p = 0; p < kOwPlayers; p++)
       if (d->player[p].zone) d->player[p].zone = p + 1;
     memcpy(d->inv, old->inv, sizeof(d->inv));
     memcpy(d->hp, old->hp, sizeof(d->hp));
@@ -485,7 +485,7 @@ static void RestorePlayers(void) {
 // ---- One round.
 
 static uint16_t PadOf(const Round *r, int player) {
-  return player < 0 ? 0 : player < 2 ? (r->inputs >> (12 * player)) & 0xfff : (r->extra >> (12 * (player - 2))) & 0xfff;
+  return player < 0 ? 0 : player < 2 ? (r->inputs >> (12 * player)) & 0xfff : r->extra[player - 2] & 0xfff;
 }
 
 static void ForceZones(void);
@@ -498,7 +498,7 @@ static void Initialize(void) {
   M.zone[0].used = 1;
   M.zone[0].nslots = g_simultaneous_coop ? g_simultaneous_players : 1;
   M.head = M.zone[0].cursor = OwStoreHead(&g_ow.edits);
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     M.zone[0].slot_player[p] = p < M.zone[0].nslots ? p : -1;
     M.lives[p] = 5;
   }
@@ -523,7 +523,7 @@ static int Alone(int player, unsigned with) {
   }
   Enter(z);
   if (!(others & ~with)) return z;
-  int nz = 0;  // At most four players, so a shared zone guarantees a free one.
+  int nz = 0;  // As many zones as players, so a shared zone guarantees a free one.
   while (M.zone[nz].used) nz++;
   Split(z, s, nz);
   return nz;
@@ -544,13 +544,13 @@ static void Arenas(void) {
     const OwBoss *b = &g_ow.bosses[i];
     if (!OwBossFighting(b) || !kOwBossDefs[b->kind].level) continue;
     unsigned go = 0;
-    for (int p = 0; p < 4; p++) {
+    for (int p = 0; p < kOwPlayers; p++) {
       int z = ZoneOf(p);
       if ((OwBossAlive(b) >> p & 1) && z >= 0 && !M.zone[z].arena) go |= 1u << p;
     }
     if (!go) continue;
     int a = -1;
-    for (int p = 0; p < 4; p++) {
+    for (int p = 0; p < kOwPlayers; p++) {
       if (!(go >> p & 1)) continue;
       int z = Alone(p, go);
       if (a >= 0 && z != a) {
@@ -566,7 +566,7 @@ static void Arenas(void) {
     if (getenv("SMW_OW_LOG"))
       printf("ow arena f%u players %x enter, zone %d\n", M.clock, go, a), fflush(stdout);
   }
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     int z = ZoneOf(p);
     if (z < 0 || !M.zone[z].arena) continue;
     const OwBoss *b = &g_ow.bosses[M.zone[z].arena - 1];
@@ -590,7 +590,7 @@ static void RunRound(const Round *r, bool replay, bool local) {
   // Use the same membership for all draws. Transfers at the end of this
   // round first appear in the next round's pictures.
   int panes = 0;
-  if (local && g_simultaneous_coop && g_simultaneous_players > 1 &&
+  if (local && g_simultaneous_coop && g_simultaneous_players > 1 && g_simultaneous_players <= 4 &&
       (g_split < 0 ? M.zone[shown].nslots < g_simultaneous_players : g_split))
     panes = g_simultaneous_players;
   uint32_t next_clock = M.clock;
@@ -602,11 +602,12 @@ static void RunRound(const Round *r, bool replay, bool local) {
     snes_frame_counter = M.frame;
     g_ow.clock = M.clock;
     ApplyJournal(z);
-    uint32_t pads[4] = {0, 0, 0, 0};
-    for (int s = 0; s < 4; s++)
+    uint32_t pads[kOwPlayers];
+    for (int s = 0; s < kOwPlayers; s++)
       pads[s] = s < M.zone[z].nslots ? PadOf(r, M.zone[z].slot_player[s]) : 0;
     bool show = z == shown && !replay;
-    RtlCoopInput in = { (r->inputs & 0xC0000000u) | pads[0] | pads[1] << 12, r->apu, pads[2] | pads[3] << 12, !show };
+    RtlCoopInput in = { .controllers = (r->inputs & 0xC0000000u) | pads[0] | pads[1] << 12, .apu_port2 = r->apu, .rollback = !show };
+    for (int s = 2; s < kOwPlayers; s++) in.extra[s - 2] = pads[s];
     for (int s = 0; s < M.zone[z].nslots; s++)
       in.ow[s] = r->ow[M.zone[z].slot_player[s]];
     double t1 = g_stats ? Now() : 0;
@@ -636,7 +637,7 @@ static void RunRound(const Round *r, bool replay, bool local) {
   double t5 = g_stats ? Now() : 0;
   RestorePlayers();
   ForceZones();
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     if (home_mask & (1u << p)) ReturnHome(p);
   Arenas();
   Topology();
@@ -676,7 +677,7 @@ static void ForceZones(void) {
       ByteArray_AppendData(&g_blob[z], g_blob[0].data, g_blob[0].size);
       M.zone[z] = M.zone[0];
       M.zone[z].nslots = 0;
-      for (int p = 0; p < 4; p++)
+      for (int p = 0; p < kOwPlayers; p++)
         M.zone[z].slot_player[p] = -1;
     }
   Enter(ShownZone());
@@ -684,8 +685,9 @@ static void ForceZones(void) {
 
 void OwZonesFrame(uint32_t inputs, const OwZonesHooks *hooks) {
   g_hooks = hooks;
-  Round r = { inputs, (uint32_t)(RtlLocalPlayerInput(2) | (uint32_t)RtlLocalPlayerInput(3) << 12), RtlApuPort2() };
-  for (int p = 0; p < 4; p++)
+  Round r = { .inputs = inputs, .apu = RtlApuPort2() };
+  for (int p = 2; p < kOwPlayers; p++) r.extra[p - 2] = RtlLocalPlayerInput(p);
+  for (int p = 0; p < kOwPlayers; p++)
     r.ow[p] = *RtlOwPad(p);
   g_last = r;
   RunRound(&r, false, true);
@@ -693,10 +695,11 @@ void OwZonesFrame(uint32_t inputs, const OwZonesHooks *hooks) {
 
 // ---- Save, load and hash of the whole multi-zone state (the snapshot of one frame, for rollback and the self-check).
 
-void OwZonesOnline(uint32_t pads, uint32_t extra, uint8_t apu, const OwPad ow[4], bool replay, int local, const OwZonesHooks *hooks) {
+void OwZonesOnline(uint32_t pads, const uint16_t extra[kOwPlayers - 2], uint8_t apu, const OwPad ow[kOwPlayers], bool replay, int local, const OwZonesHooks *hooks) {
   g_local = local;
   g_hooks = hooks;
-  Round r = { pads, extra, apu };
+  Round r = { .inputs = pads, .apu = apu };
+  memcpy(r.extra, extra, sizeof(r.extra));
   memcpy(r.ow, ow, sizeof(r.ow));
   RunRound(&r, replay, false);
 }
@@ -708,7 +711,7 @@ static size_t SharedBytes(void) {
 
 void OwZonesSave(ByteArray *out) {
   Initialize();
-  uint8_t *images[4];
+  uint8_t *images[kMaxZones];
   for (int z = 0; z < kMaxZones; z++) images[z] = g_blob[z].data;
   ByteArray_Resize(out, OwZoneBytes(&M, g_blob[0].size) + SharedBytes());
   OwZoneTransfer(&M, images, g_blob[0].size, out->data, false);
@@ -743,7 +746,7 @@ void OwZonesSave(ByteArray *out) {
 }
 
 void OwZonesLoad(const ByteArray *in) {
-  uint8_t *images[4];
+  uint8_t *images[kMaxZones];
   if (in->size < sizeof(M)) exit(1);
   memcpy(&M, in->data, sizeof(M));
   if (in->size != OwZoneBytes(&M, g_blob[0].size) + SharedBytes() || !OwStoreSeek(&g_ow.edits, M.head)) {
@@ -908,15 +911,24 @@ bool OwZonesPad(uint32_t *inputs) {
   if (!g_ow.booted || misc_game_mode != 0x14)
     return true;
   unsigned t = tick++;
-  uint32_t pad[4] = {0, 0, 0, 0};
+  uint32_t pad[kOwPlayers] = {0};
   bool back = enabled == 1 && t >= 3600;
-  int players = enabled == 4 ? g_simultaneous_players : enabled == 3 ? 4 : 2;
+  int players = enabled >= 4 ? g_simultaneous_players : enabled == 3 ? 4 : 2;
   for (int p = 0; p < players; p++) {
     // Walk 4: local parties of 2-4 part, wait, then retrace their steps.
     if (enabled == 4) {
       unsigned lag = p < 2 ? 0 : 40;
       bool walk = (t >= 60 + lag && t < 180) || (t >= 280 && t < 400 - lag);
       pad[p] = walk ? ((p & 1) == (t >= 280) ? 0x80 : 0x40) | (t % 40 < 16) : 0;
+      continue;
+    }
+    // Walk 5: any number in one place, each jumping and turning at another time. Walk 6: they walk off one after another.
+    if (enabled == 5) {
+      pad[p] = ((t + 60 * p) / 90 % 2 ? 0x80 : 0x40) | ((t + 13 * p) % 50 < 14 ? 0x1 : 0);
+      continue;
+    }
+    if (enabled == 6) {
+      pad[p] = t < 60 + 150u * (p / 2) ? 0 : (p & 1 ? 0x40 : 0x80) | ((t + 20 * p) % 40 < 16 ? 0x1 : 0) | 0x2;
       continue;
     }
     bool right = (p & 1) == 0 ? !back : back;
@@ -926,16 +938,18 @@ bool OwZonesPad(uint32_t *inputs) {
   static const unsigned kDig[2] = {400, 520};
   for (int p = 0; p < 2; p++) {
     unsigned d = t - kDig[p];
-    if (enabled != 4 && t >= kDig[p] && d < 70)
+    if (enabled < 4 && t >= kDig[p] && d < 70)
       pad[p] = d < 24 ? 0 : (d < 60 ? 0x20 | kPadBreak : 0);
   }
-  OwPad ow[4];
-  for (int p = 0; p < 4; p++) {
+  OwPad ow[kOwPlayers];
+  for (int p = 0; p < kOwPlayers; p++) {
     ow[p] = OwPadFromScript(pad[p]);
     pad[p] &= 0xfff;
   }
   RtlSetOwPads(ow);
   *inputs = (*inputs & 0xC0000000u) | pad[0] | pad[1] << 12;
-  RtlSetExtraInputs(pad[2] | pad[3] << 12);
+  uint16_t extra[kOwPlayers - 2];
+  for (int p = 2; p < kOwPlayers; p++) extra[p - 2] = pad[p];
+  RtlSetExtraInputs(extra);
   return true;
 }

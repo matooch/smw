@@ -48,7 +48,8 @@ static const char *GetInv(const uint8_t *p, OwSaveData *out) {
   return NULL;
 }
 
-size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
+// The world and players 1-4.
+static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
   if (d->no_build.count > kOwMaskWords || d->refill.count > kOwRefillN || d->chests.used > kChestMax || d->folks.villages > kStandingMax)
     return 0;
   size_t nfolk = 0;
@@ -142,7 +143,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p, (uint32_t)a->left, 4), Put(p + 4, a->died, 4), Put(p + 8, a->hurt, 4), Put(p + 12, a->day, 4), Put(p + 16, a->gen, 2);
     p[18] = a->home;
     memcpy(p + 19, a->points, 4), memcpy(p + 23, a->did, 4);
-    p[27] = a->wound, p[28] = a->grudge | a->away << 4;
+    p[27] = a->wound, p[28] = (a->grudge & 15) | a->away << 4;
     memcpy(p + 29, a->tier, 4);
     p += kOwFolkBytes;
   }
@@ -249,7 +250,7 @@ static bool RegionListFits(const uint8_t *in, size_t n, size_t pos) {
   return count <= 1u << 24 && n == pos + 8 + (size_t)count * 8;
 }
 
-const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out) {
+static const char *GetBody(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out) {
   if (n < 5 + 1 || memcmp(in, kMagic, 5))  // The size check below rejects anything shorter than the header.
     return "not an open-world save (or truncated)";
   if (in[5] >= 1 && in[5] < 4)  // Ticket 102: versions 1-3 describe the old generator's world; their edits mean nothing now.
@@ -404,7 +405,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     r->x = Get(q + 8, 2), r->y = Get(q + 10, 2);
     if (in[5] >= 7)
       r->coins = (uint32_t)Get(q + 12, 4);
-    if (r->zone > 4 || r->x0 % kOwRebaseCols || r->y0 > kOwWorldRows - kOwWindowH)
+    if (r->zone > kOwPlayers || r->x0 % kOwRebaseCols || r->y0 > kOwWorldRows - kOwWindowH)
       return "bad player window";
   }
   if (in[5] >= 8) {
@@ -611,7 +612,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     if (in[towns] > kTownMax) return "bad town count";
     for (int i = 0; i < in[towns]; i++, q += site) {
       int32_t x = (int32_t)Get(q, 4), y = (int32_t)Get(q + 4, 4);
-      if (x < kOwGen2MinCx * kOwChunk || x >= kOwGen2MaxCx * kOwChunk || (uint32_t)y >= kOwWorldRows || q[8] >= 4 ||
+      if (x < kOwGen2MinCx * kOwChunk || x >= kOwGen2MaxCx * kOwChunk || (uint32_t)y >= kOwWorldRows || q[8] >= kOwPlayers ||
           !OwTownAdd(&out->towns, x, y, q[8])) return "bad town";
       OwTownSite *s = &out->towns.site[i];
       s->day = out->clock / kOwDayFrames;
@@ -639,7 +640,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
                  .since = Get(q + 12, 4), .night = Get(q + 16, 4), .west = -(int)q[20], .east = q[21], .up = -(int)q[22], .down = q[23],
                  .home = q[24], .state = q[25], .ghosts = q[26], .beaten = q[27], .helpers = q[28]};
     if (h.state < kHauntEmpty || h.state > kHauntCleared || (h.home >= 5 && h.home != kHauntTownHome) || q[20] > 24 || q[21] > 24 || q[22] > 12 || q[23] > 12 ||
-        (h.state >= kHauntHaunted ? h.ghosts < 2 || h.ghosts > 3 : h.ghosts > 3) || h.beaten >> 3 || h.helpers > 15 || (uint32_t)h.y >= kOwWorldRows ||
+        (h.state >= kHauntHaunted ? h.ghosts < 2 || h.ghosts > 3 : h.ghosts > 3) || h.beaten >> 3 || (uint32_t)h.y >= kOwWorldRows ||
         h.x < h.left || (int64_t)h.x - h.left > 2 * kTownReach) return "bad haunted home";
     out->towns.haunts.rec[i] = h;
   }
@@ -738,7 +739,7 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
       OwSatchel *b = &s->bag[i];
       b->x = (int32_t)Get(q, 4), b->born = Get(q + 4, 4), b->y = (int16_t)Get(q + 8, 2);
       b->owner = q[10], b->death = q[11];
-      if (b->owner >= 4 || b->death > 1) return "bad satchel";
+      if (b->owner >= kOwPlayers || b->death > 1) return "bad satchel";
       for (int j = 0; j < bag_slots; j++) {
         uint8_t id = b->item[j] = q[12 + j], n = b->count[j] = q[12 + bag_slots + j];
         if (!id != !n || (id && OwItem(id)->kind == kKindNone) || OwItem(id)->kind == kKindKey || n > OwItem(id)->max_stack)
@@ -778,6 +779,68 @@ const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *
     }
   }
   return NULL;
+}
+
+// Ticket 247. Four seats of everything that is kept for each player: f and the three after it, to t and the three after it.
+static void CopySeats(OwSaveData *to, int t, const OwSaveData *from, int f) {
+#define SEATS(field) memcpy(&to->field[t], &from->field[f], kOwSavedSeats * sizeof(from->field[0]))
+  SEATS(player), SEATS(inv), SEATS(hp), SEATS(hp_max), SEATS(rewards), SEATS(light_day);
+  SEATS(dialogue.player), SEATS(claims.left), SEATS(claims.house), SEATS(beds.x), SEATS(beds.y), SEATS(beds.valid);
+  SEATS(farm.meals), SEATS(explored.pin_x), SEATS(explored.pin_y), SEATS(quests.e), SEATS(plans.slot), SEATS(forts.key);
+  for (int i = 0; i < kOwTalkSites; i++) SEATS(dialogue.purse[i].spent);
+  for (int i = 0; i < kFortMax; i++) SEATS(forts.save[i].chests);
+  for (int i = 0; i < kFolkMax; i++) {  // Both halves hold the same villagers and villages, in the same order.
+    SEATS(folks.rec[i].points), SEATS(folks.rec[i].did), SEATS(folks.rec[i].tier);
+    to->folks.rec[i].grudge = (to->folks.rec[i].grudge & ~(15 << t)) | (from->folks.rec[i].grudge >> f & 15) << t;
+  }
+  for (int i = 0; i < kStandingMax; i++)
+    SEATS(folks.village[i].warned), SEATS(folks.village[i].since), SEATS(folks.village[i].debt);
+#undef SEATS
+}
+
+// The file: the world with players 1-4, then the world again with players 5-8 in their places and no regions, then the size of that
+// second half. A version before 65 ends after the first.
+size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
+  size_t n = PutBody(d, out, cap);
+  OwSaveData *rest = n ? malloc(sizeof(*rest)) : NULL;
+  if (!rest) return 0;
+  *rest = *d;
+  CopySeats(rest, 0, d, kOwSavedSeats);
+  rest->regions = NULL, rest->nregions = 0;
+  size_t m = PutBody(rest, out + n, cap - n);
+  free(rest);
+  if (!m || cap - n - m < 4) return 0;
+  Put(out + n + m, m, 4);
+  return n + m + 4;
+}
+
+const char *OwSaveParse(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out) {
+  if (n < 6 || memcmp(in, kMagic, 5) || in[5] < 65) {
+    const char *why = GetBody(in, n, seed, out);
+    for (int p = kOwSavedSeats; !why && p < kOwPlayers; p++)  // Players 5-8 are new here.
+      out->player[p].keys = out->beaten, out->hp[p] = kOwStartHp;
+    return why;
+  }
+  if (in[5] > kOwSaveVersion) return "unknown save version";
+  size_t m = n >= 16 ? Get(in + n - 4, 4) : 0;
+  if (!m || m > n - 10) return "wrong size (truncated or damaged)";
+  OwSaveData *rest = malloc(sizeof(*rest));
+  if (!rest) return "out of memory";
+  const char *why = GetBody(in + n - 4 - m, m, seed, rest);
+  if (!why && (rest->nregions || in[n - 4 - m + 5] != in[5])) why = "bad second half";
+  if (!why && !(why = GetBody(in, n - 4 - m, seed, out))) {
+    CopySeats(out, kOwSavedSeats, rest, 0);
+    for (int p = kOwSavedSeats; !why && p < kOwPlayers; p++) {
+      if (out->player[p].keys != out->beaten || (out->rewards[p] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8 |
+          (out->minis / kOwMiniBigBoo & ((1 << kOwHouses) - 1)) << (kOwHouse - 1)))) why = "halves of different worlds";
+      for (int j = 0; j < kOwSavedSeats; j++)
+        if (out->claims.house[p] && out->claims.house[j] == out->claims.house[p] && out->claims.left[j] == out->claims.left[p]) why = "duplicate house";
+    }
+    if (why) OwSaveFree(out);
+  }
+  OwSaveFree(rest);
+  free(rest);
+  return why;
 }
 
 void OwSaveFree(OwSaveData *d) {

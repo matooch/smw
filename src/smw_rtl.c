@@ -349,7 +349,7 @@ void SmwCoopGiveOneUp(void) {
 
 // The team's reserve: one slot per player and one selection. Select is one gesture at a time, started by the lowest-numbered
 // player who presses it: a tap moves to the next occupied slot, a hold drops the selected item above the holder.
-enum { kReserveSlots = 4, kReserveHoldFrames = 24 };
+enum { kReserveSlots = kSmwMaxPlayers, kReserveHoldFrames = 24 };
 static uint8 g_reserve[kReserveSlots];
 static int g_reserve_sel = -1, g_select_owner = -1, g_select_hold;
 static bool g_select_done;
@@ -798,7 +798,7 @@ static void CoopMoveFirstTo(int p);
 // Called when the first player first stands in a room: everyone is placed at the entrance, keeping their power-up
 // and the Yoshi they carried in (and anyone who was in a bubble is back).
 static void SmwActivateExtraPlayers(void) {
-  static const int kStartOffsets[kSmwMaxPlayers] = {0, 20, -20, 40};
+  static const int kStartOffsets[kSmwMaxPlayers] = {0, 20, -20, 40, -40, 60, -60, 80};
   DecompressTo(kGraphicsPtrs(2).ptr, g_rescue_bubble_gfx);
   memset(g_coop, 0, sizeof(g_coop));
   memset(g_spr_owner, 0, sizeof(g_spr_owner));
@@ -1335,18 +1335,23 @@ static CoopFocus g_coop_focus[2] = {{-1}, {-1}};
 // frame to the next. Drawing state (the HUD, the extra rows) is made again each frame.
 void SmwSimultaneousSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &(v), sizeof(v))
+#define PER_PLAYER(v) do { \
+    if (!g_ow.active) memset(&(v)[4], 0, sizeof(v) / 2); \
+    sli->func(sli, (v), g_ow.active ? sizeof(v) : sizeof(v) / 2); \
+  } while (0)
   // A zone draws its extra players before switching images. Keep captured
   // tiles and graphics addresses out of both the ring and gameplay hash.
   if (g_ow_zone_blob) {
     for (int p = 0; p < kSmwMaxPlayers; p++)
       sli->func(sli, &g_coop[p], offsetof(CoopPlayer, tile_count));
   } else {
-    X(g_coop);  // Preserve the existing campaign checkpoint format.
+    PER_PLAYER(g_coop);  // The campaign has four players at most: its saved games keep their layout.
   }
   X(g_extra_player_died); X(g_pending_enter); X(g_pending_exit); X(g_level_ending); X(g_timer_seen);
   X(g_fire_owner); X(g_yoshi_thanked); X(g_pool_empty); X(g_spr_owner); X(g_in_sprite); X(g_no_retarget); X(g_bound);
-  X(g_cur_sprite); X(g_bounce_owner); X(g_bounce_swapped); X(g_reserve); X(g_reserve_sel); X(g_select_owner);
-  X(g_select_hold); X(g_select_done); X(g_select_prev); X(g_carry_prev_pad); X(g_bubble_prev_pad); X(g_coop_focus);
+  X(g_cur_sprite); X(g_bounce_owner); X(g_bounce_swapped); PER_PLAYER(g_reserve); X(g_reserve_sel); X(g_select_owner);
+  X(g_select_hold); X(g_select_done); X(g_select_prev); PER_PLAYER(g_carry_prev_pad); PER_PLAYER(g_bubble_prev_pad); X(g_coop_focus);
+#undef PER_PLAYER
 #undef X
   SmwPlayerCtxSaveLoad(sli);
 }
@@ -1666,14 +1671,28 @@ static const CoopCharacter *CoopPlayerCharacter(int p) {
 // the Toads and Toadette (and players 3 and 4 without coop_characters.dat).
 static const uint16 *CoopStockPalette(int p, uint8 power) {
   int c = SmwCharacterOfPlayer(OwZonePlayer(p));
-  return c < 2 ? kPlayerPalettes + c * 10 + (power == 3 ? 20 : 0) : kCoopExtraPalettes[OwZonePlayer(p) >= 2 ? OwZonePlayer(p) - 2 : 0];
+  return c < 2 ? kPlayerPalettes + c * 10 + (power == 3 ? 20 : 0) : c >= kCharacterRecolored ? SmwCharacterPalette(c, power == 3) : kCoopExtraPalettes[c == 2 ? 0 : 1];
 }
 
 bool SmwHasCharacter(int character) {
   return character < 2 || CoopCharacterOf(character);
 }
 
-// Character 0-4 (Mario, Luigi, Toad, Toadette, yellow Toad): player graphics in GFX32's layout, and colors 6-15 of its
+// Ticket 247: players 6-8 of a full game are Luigi with his greens turned to another color.
+static const uint16 *RecoloredPalette(int which, bool fire) {
+  static uint16 made[3][2][10];
+  uint16 *out = made[which][fire];
+  for (int i = 0; i < 10; ++i) {
+    uint16 from = kPlayerPalettes[10 + (fire ? 20 : 0) + i];
+    int r = from & 31, g = from >> 5 & 31, b = from >> 10 & 31;
+    if (g > r + 2 && g > b + 2)
+      from = which == 0 ? r / 2 | g << 5 | g << 10 : which == 1 ? g * 3 / 4 | r / 2 << 5 | g << 10 : g | g << 5 | g << 10;
+    out[i] = from;
+  }
+  return out;
+}
+
+// Character 0-7 (Mario, Luigi, Toad, Toadette, yellow Toad, then the recolored ones): player graphics in GFX32's layout, and colors 6-15 of its
 // palette.
 const uint8 *SmwCharacterGfx(int character) {
   const CoopCharacter *ch = CoopCharacterOf(character);
@@ -1682,6 +1701,7 @@ const uint8 *SmwCharacterGfx(int character) {
 
 const uint16 *SmwCharacterPalette(int character, bool fire) {
   const CoopCharacter *ch = CoopCharacterOf(character);
+  if (character >= kCharacterRecolored) return RecoloredPalette((character - kCharacterRecolored) % 3, fire);
   return ch ? ch->palette[fire] : kPlayerPalettes + (character & 1) * 10 + (fire ? 20 : 0);
 }
 
@@ -1918,7 +1938,7 @@ static void SmwDrawTownLine(Ppu *ppu, uint32 *line, int y) {
     unsigned step = a->x / 4;
     if (a->facing_left) step = 0u - step;
     int frame = a->state == kNpcIdle ? ((g_ow.clock / 36 + i) & 1) : 2 + (step & 3);
-    for (int p = 0; p < 4; p++) {
+    for (int p = 0; p < kOwPlayers; p++) {
       const OwTalk *talk = &g_ow.dialogue.player[p];
       if (talk->line && talk->npc == a->id)
         frame = 6 + ((g_ow.clock / 8) & 1);

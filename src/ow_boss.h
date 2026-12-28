@@ -4,6 +4,7 @@
 // Boss framework (ticket 084, BOSSES.md 1 and 2). ow_boss.c is the pure fight: state tables, movement, hits. It knows
 // only arena pixels, so world re-bases and zones can't move a boss. ow_boss_game.c joins it to players, sprites, tiles
 // and drawing.
+#include "ow_players.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include "ow_story.h"
@@ -61,7 +62,7 @@ typedef struct OwBossShot {  // A floor wave, in px; y is always the floor. Wend
 typedef struct OwBoss {
   OwArena arena;
   OwBossBody body[2];
-  int32_t px[4], py[4];    // Every player: centre and feet, px from the arena's left wall and floor.
+  int32_t px[kOwPlayers], py[kOwPlayers];    // Every player: centre and feet, px from the arena's left wall and floor.
   OwBossShot shot[kOwBossShots];
   int16_t spot[kOwBossSpots];  // Wendy: 0 = frames into the tide, 1 = its length. Larry: see ow_arena.c.
   uint16_t timer, attacks;  // Frames into the state (counts up); attacks so far.
@@ -69,14 +70,14 @@ typedef struct OwBoss {
   uint16_t bomb_wait;
   uint8_t kind, state, phase, step;  // kind 0 = none. step = place in the attack pattern; in phase 3 also the jumping half.
   uint8_t stronghold, target, players, dead;  // players and dead are masks of global players.
-  uint8_t away[4];         // Frames since each player was seen.
-  uint8_t hit_wait[4], open_hits[4];
-  uint8_t calm[4];         // Frames without contact after a stomp.
+  uint8_t away[kOwPlayers];         // Frames since each player was seen.
+  uint8_t hit_wait[kOwPlayers], open_hits[kOwPlayers];
+  uint8_t calm[kOwPlayers];         // Frames without contact after a stomp.
   uint8_t spots, minions, minion_count, events;  // minions = alive last frame; minion_count collects this frame's.
   uint8_t flash, pad;
-  uint8_t quit[4];         // Frames each player has held the inventory button to leave.
+  uint8_t quit[kOwPlayers];         // Frames each player has held the inventory button to leave.
 } OwBoss;
-_Static_assert(sizeof(OwBoss) == 196, "OwBoss must have no hidden padding");
+_Static_assert(sizeof(OwBoss) == 248, "OwBoss must have no hidden padding");
 
 typedef struct OwBossState {
   const char *name;

@@ -108,7 +108,7 @@ const OwFolk *OwFolkBest(const OwFolks *f, unsigned players, int *level) {
   const OwFolk *best = NULL;
   int most = 0;
   for (int i = 0; i < kFolkMax; i++)
-    for (int p = 0; p < 4; p++)
+    for (int p = 0; p < kOwPlayers; p++)
       if (f->rec[i].used && !f->rec[i].died && (players >> p & 1) && f->rec[i].points[p] > most && !OwHostile(f, p, f->rec[i].left))
         best = &f->rec[i], most = best->points[p];
   *level = OwLevelOf(most);
@@ -130,7 +130,7 @@ bool OwFolkFirst(OwFolk *a, int player, uint8_t did, uint32_t clock) {
   uint32_t day = clock / kOwDayFrames + 1;
   if (a->day != day) {
     a->day = day;
-    for (int p = 0; p < 4; p++) a->did[p] &= 0xf0;
+    for (int p = 0; p < kOwPlayers; p++) a->did[p] &= 0xf0;
   }
   bool first = !(a->did[player] & did);
   a->did[player] |= did;

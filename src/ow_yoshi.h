@@ -5,6 +5,7 @@
 // tests/ow_yoshi_test.c. src/ow_yoshi_game.c moves them and lends a rider's Yoshi to the original game's sprite.
 //
 // An id is never used twice and a dead Yoshi stays dead. Only the owner rides, so "ridden" needs no second player.
+#include "ow_players.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include "ow_clock.h"
@@ -40,7 +41,7 @@ typedef struct OwYoshiNote { uint32_t clock; uint8_t code, rec; uint16_t pad; } 
 typedef struct OwYoshis {
   OwYoshi rec[kYoshiMax];
   uint32_t last_id;
-  OwYoshiNote note[4];  // Global player numbers.
+  OwYoshiNote note[kOwPlayers];  // Global player numbers.
 } OwYoshis;
 
 static inline uint32_t OwYoshiDay(uint32_t clock) { return clock / kOwDayFrames; }

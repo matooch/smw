@@ -72,8 +72,8 @@ int OwBossThirds(const OwBoss *b) { return 3 - (3 * b->hp + b->hp_max - 1) / b->
 int OwBossPush(const OwBoss *b, bool stomp) {
   static const uint8_t kFrames[2][4] = {{16, 13, 12, 11}, {24, 20, 18, 16}};
   int n = 0;
-  for (int p = 0; p < 4; p++) n += b->players >> p & 1;
-  return kFrames[stomp][n ? n - 1 : 0];
+  for (int p = 0; p < kOwPlayers; p++) n += b->players >> p & 1;
+  return kFrames[stomp][n > 4 ? 3 : n ? n - 1 : 0];
 }
 
 int OwBossLeapY(int t, bool half) {
@@ -99,9 +99,9 @@ void OwBossBox(const OwBoss *b, int body, int *x0, int *y0, int *x1, int *y1) {
 }
 
 int OwBossNextPlayer(unsigned alive, int after) {
-  for (int i = 1; i <= 4; i++)
-    if (alive >> ((after + i) & 3) & 1)
-      return (after + i) & 3;
+  for (int i = 1; i <= kOwPlayers; i++)
+    if (alive >> (after + i) % kOwPlayers & 1)
+      return (after + i) % kOwPlayers;
   return after;
 }
 
@@ -110,7 +110,7 @@ static void Enter(OwBoss *b, int state) {
   b->timer = 0;
   memset(b->open_hits, 0, sizeof(b->open_hits));
   if (kOwBossDefs[b->kind].states[state].flags & kBossOpen)  // The long wait of an awake hit must not cost an opening.
-    for (int p = 0; p < 4; p++) b->hit_wait[p] = Clamp(b->hit_wait[p], 0, kBossHitWait);
+    for (int p = 0; p < kOwPlayers; p++) b->hit_wait[p] = Clamp(b->hit_wait[p], 0, kBossHitWait);
 }
 
 // The next attack comes from the phase's pattern. Phases change only here, between attacks.
@@ -163,7 +163,7 @@ static void Waves(OwBoss *b, int body) {
 static void PickSpots(OwBoss *b) {
   static const int16_t kShift[] = {0, 40, -40, 80, -80, 120, -120};
   int alive = OwBossAlive(b), n = 0;
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     n += alive >> p & 1;
   n = b->phase + 2 + n / 2;
   if (n > kBossMaxMinions - b->minions)
@@ -174,7 +174,7 @@ static void PickSpots(OwBoss *b) {
     for (unsigned s = 0; s < sizeof(kShift) / sizeof(kShift[0]); s++) {
       int x = Clamp(base + kShift[s], 16, OwBossWidth(b) - 16);
       bool ok = true;
-      for (int p = 0; p < 4; p++)
+      for (int p = 0; p < kOwPlayers; p++)
         ok &= !(alive >> p & 1) || abs(b->px[p] - x) >= 32;
       for (int j = 0; j < b->spots; j++)
         ok &= abs(b->spot[j] - x) >= 24;
@@ -217,7 +217,7 @@ static void StartFight(OwBoss *b) {
   int n = 0, left = (b->arena.lobby_x0 - b->arena.x0) * 16, right = (b->arena.lobby_x1 + 1 - b->arena.x0) * 16;
   if (left > 0) left = 0;
   if (right < OwBossWidth(b)) right = OwBossWidth(b);
-  for (int p = 0; p < 4; p++)
+  for (int p = 0; p < kOwPlayers; p++)
     if (b->away[p] < 2 && b->px[p] >= left && b->px[p] < right && b->py[p] <= 16 && b->py[p] > -b->arena.height * 16)
       b->players |= 1 << p, n++;
   if (!n) {
@@ -225,7 +225,7 @@ static void StartFight(OwBoss *b) {
     return;
   }
   b->hp = b->hp_max = b->kind == kOwBossBowser ? n > 2 ? 9 : 6 : OwBossHp(kOwBossDefs[b->kind].hp, n);  // Two or three throws a third.
-  b->target = OwBossNextPlayer(b->players, 3);
+  b->target = OwBossNextPlayer(b->players, kOwPlayers - 1);
   bool from_left = b->arena.gate_in < b->arena.x0;
   // Near enough to be on the screen of a player who has just come in.
   b->body[0] = (OwBossBody){OwBossWidth(b) * (from_left ? 6 : 10), -b->arena.height * 256, 0, from_left ? -1 : 1, 1};
@@ -251,7 +251,7 @@ static void StepBeaten(OwBoss *b) {
 static void StepRoom(OwBoss *b) {
   if (b->state == kBossIntro && !b->timer) {  // Wait for the room to load and fade in.
     int seen = 255;
-    for (int p = 0; p < 4; p++)
+    for (int p = 0; p < kOwPlayers; p++)
       if ((OwBossAlive(b) >> p & 1) && b->away[p] < seen) seen = b->away[p];
     if (seen > 1 && seen < 255) return;
   }
@@ -267,7 +267,7 @@ void OwBossStep(OwBoss *b) {
   if (!b->kind) return;
   if (b->bomb_wait) b->bomb_wait--;
   if (b->flash) b->flash--;
-  for (int p = 0; p < 4; p++) {
+  for (int p = 0; p < kOwPlayers; p++) {
     if (b->away[p] < 255) b->away[p]++;
     if (b->hit_wait[p]) b->hit_wait[p]--;
     if (b->calm[p]) b->calm[p]--;
@@ -279,7 +279,7 @@ void OwBossStep(OwBoss *b) {
   }
   if (OwBossFighting(b) && b->state != kBossBeaten) {
     if (b->state != kBossIntro || b->timer >= kBossFreezeFrames)
-      for (int p = 0; p < 4; p++)
+      for (int p = 0; p < kOwPlayers; p++)
         if ((OwBossAlive(b) >> p & 1) && (b->away[p] >= kBossGoneFrames || (!def->level && (b->px[p] < -16 || b->px[p] > OwBossWidth(b) + 16))))
           b->players &= ~(1 << p);  // Left or disconnected.
     if (!OwBossAlive(b)) {
@@ -383,7 +383,7 @@ void OwBossStep(OwBoss *b) {
   case kBossDizzy: {
     int need = half ? 1 : 2;
     bool all = true;
-    for (int p = 0; p < 4; p++)
+    for (int p = 0; p < kOwPlayers; p++)
       all &= !(OwBossAlive(b) >> p & 1) || b->open_hits[p] >= need;
     if (all || done) NextAttack(b);
     break;
