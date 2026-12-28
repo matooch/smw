@@ -1187,10 +1187,16 @@ static void RememberPeer(CoopSocket socket) {
 // session was closed.
 static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *data, size_t size) {
   if (s->host) {
+    // Any version's hello starts with these eight bytes. What follows, and its size, may differ.
+    if (kind == kHelloPacket && l->state == kLinkHello && size >= 8 && !memcmp(data, "SMWC", 4) &&
+        (Read32(data + 4) != kProtocolVersion || size != kHelloSize)) {
+      RejectLink(l, Read32(data + 4) < kProtocolVersion ? "Your game is older than the host's. Update it" :
+                                                          "The host's game is older than yours");
+      return false;
+    }
     if (kind == kHelloPacket && l->state == kLinkHello && size == kHelloSize) {
-      if (memcmp(data, "SMWC", 4) || Read32(data + 4) != kProtocolVersion ||
-          Read32(data + 8) != s->asset_hash || data[14] != SmwHasCharacter(2)) {
-        RejectLink(l, "Peer requires a matching co-op build and game assets");
+      if (memcmp(data, "SMWC", 4) || Read32(data + 8) != s->asset_hash || data[14] != SmwHasCharacter(2)) {
+        RejectLink(l, "The host has other game files (smw_assets.dat)");
         return false;
       }
       if (data[13] != (s->campaign != NULL)) {
