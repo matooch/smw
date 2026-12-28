@@ -127,7 +127,7 @@ typedef struct OwState {
   uint16_t arena_floor;     // Where its players came from and go back to: the lantern's column and floor row in the world,
   int32_t arena_x;
   uint16_t arena_px, arena_py;  // and the room's entrance, where a fall puts them back.
-  uint16_t tilt[4][2];      // On the tilting platform: where each extra player stands on it when it is level (ticket 084d).
+  uint16_t tilt[kOwPlayers][2];      // On the tilting platform: where each extra player stands on it when it is level (ticket 084d).
   uint32_t snap_head;       // Journal position, only so a snapshot carries it (ticket 107): see OwSaveLoad.
   OwWorldEdits edits;       // Stored edits, sparse (107). NOT in snapshots: they hold snap_head and a load seeks the journal to it. The window's own edits are in g_ram until OwFlushWindow.
 } OwState;
