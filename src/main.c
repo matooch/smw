@@ -269,6 +269,9 @@ static GameMenuInfo GetGameMenuInfo(void) {
     .can_connect = game_id == kGameID_SMW && !g_lunar_magic && kRom_SIZE == 524288 && !g_debug_flag,
     .protocol = CoopProtocolVersion(),
     .online_status = g_coop ? CoopStatus(g_coop) : "",
+    .host_address = g_coop ? CoopHostAddress(g_coop, false) : "",
+    .host_tailscale = g_coop ? CoopHostAddress(g_coop, true) : "",
+    .host_port = g_coop ? CoopHostPort(g_coop) : "",
     .found_host = g_found_name,
     .difficulty = g_ow.active && !g_coop && !g_start.visible ? g_ow.satchels.difficulty : -1,  // Online it is shared state.
   };

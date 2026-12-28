@@ -30,6 +30,7 @@ typedef struct GameMenuInfo {
   unsigned protocol, saved_frame, saved_turn;
   int difficulty;  // Of the open world being played here, or -1: no such row.
   const char *online_status;
+  const char *host_address, *host_tailscale, *host_port;  // Of the game hosted here, else empty.
   const char *found_host;  // A co-op game found on the local network, or NULL.
 } GameMenuInfo;
 

@@ -507,6 +507,19 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
   }
   if (m->from_start && m->tab == kOnline && !info->online) {
     UiText(&c, 17, 49, "Host or join from the start screen", 37, 1, Milk);
+  } else if (m->tab == kOnline && info->online && info->host_address[0]) {
+    char value[40];
+    UiText(&c, 17, 90, "Friends join with this address:", 37, 1, Milk);
+    UiText(&c, 17, 103, info->host_address, 15, 2, Gold);
+    snprintf(value, sizeof(value), "Port %s", info->host_port);
+    UiText(&c, 17, 123, value, 37, 1, Gold);
+    if (info->host_tailscale[0]) {
+      snprintf(value, sizeof(value), "On Tailscale: %s", info->host_tailscale);
+      UiText(&c, 17, 138, value, 37, 1, Mint);
+    }
+    UiText(&c, 17, 153, "This works in the same network. Over", 37, 1, Fog);
+    UiText(&c, 17, 163, "the internet they need your router's", 37, 1, Fog);
+    UiText(&c, 17, 173, "public IP, with this port opened.", 37, 1, Fog);
   } else if (m->tab == kAbout) {
     char value[40];
     UiText(&c, 17, 49, "Build " SMW_BUILD_VERSION, 37, 1, Milk);
@@ -567,7 +580,8 @@ void GameMenuDrawLobby(const GameMenu *m, uint8 *pixels, int pitch, int width, i
   if (m->from_start)
     Fill(&c, -c.offset, 0, width, 224, Ink);
   int places = lobby->open ? 0 : lobby->players;
-  int h = 52 + 12 * places, top = (224 - h) / 2;
+  bool tell = lobby->host && lobby->address[0];
+  int h = 52 + 12 * places + 14 * tell, top = (224 - h) / 2;
   if (m->from_start) {
     Plate(&c, 24, top, 208, h, false);
   } else {
@@ -592,6 +606,10 @@ void GameMenuDrawLobby(const GameMenu *m, uint8 *pixels, int pitch, int width, i
     UiText(&c, 40, y, line, 20, 1, in ? 0xfff3ebd9 : 0xff7d8590);
     const char *state = !in ? "WAITING" : p == lobby->local_player ? "YOU" : "READY";
     UiText(&c, 216 - 6 * (int)strlen(state), y, state, 10, 1, p == lobby->local_player ? 0xffffcc73 : in ? 0xff8fd18a : 0xff7d8590);
+  }
+  if (tell) {
+    snprintf(line, sizeof(line), "YOUR IP %s  PORT %s", lobby->address, lobby->port);
+    UiText(&c, 128 - 3 * (int)strlen(line), top + h - 28, line, 40, 1, 0xffffcc73);
   }
   static const char kLeave[] = " TO LEAVE";
   const char *leave = !m->from_start ? Hint(m, 7, "B") : GamepadLast() < 0 ? "ESC" :

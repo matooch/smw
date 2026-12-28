@@ -199,7 +199,8 @@ struct CoopSession {
   ByteArray world;  // A joiner: what kWorldPacket brought, until this machine has booted.
   uint64 self, seat[kOwPlayers];  // A joiner's own number, and on the host whose place each one is.
   char notice[40];
-  uint32 notice_since;
+  uint32 notice_since, notice_ms;
+  char at[2][16], port[6];  // The host's addresses (the local network's, Tailscale's) and port, to show.
 };
 
 enum { kNoRollback = 0xffffffffu };
@@ -213,6 +214,40 @@ static bool Here(const CoopSession *s, int p, uint32 frame) {
 static void Notice(CoopSession *s, int p, const char *what) {
   snprintf(s->notice, sizeof(s->notice), "PLAYER %d %s", p + 1, what);
   s->notice_since = SDL_GetTicks();
+  s->notice_ms = 5000;
+}
+
+// This machine's address on the way to `to`. Connecting a UDP socket only picks the way: nothing is sent.
+static void AddressToward(const char *to, char out[16]) {
+  CoopSocket socket_ = socket(AF_INET, SOCK_DGRAM, 0);
+  if (socket_ == kInvalidSocket)
+    return;
+  struct sockaddr_in address = {0};
+  AddressSize size = sizeof(address);
+  address.sin_family = AF_INET;
+  address.sin_port = htons(9);
+  inet_pton(AF_INET, to, &address.sin_addr);
+  if (connect(socket_, (struct sockaddr *)&address, sizeof(address)) == 0 &&
+      getsockname(socket_, (struct sockaddr *)&address, &size) == 0)
+    inet_ntop(AF_INET, &address.sin_addr, out, 16);
+  CloseSocket(socket_);
+}
+
+static bool Tailscale(const char *address) {  // 100.64.0.0/10
+  unsigned a, b;
+  return sscanf(address, "%u.%u.", &a, &b) == 2 && a == 100 && b >= 64 && b < 128;
+}
+
+static void FindOwnAddresses(CoopSession *s, const char *bound, const char *port) {
+  snprintf(s->port, sizeof(s->port), "%s", port);
+  if (*bound && strcmp(bound, "0.0.0.0")) {
+    snprintf(s->at[0], sizeof(s->at[0]), "%s", bound);
+    return;
+  }
+  AddressToward("192.0.2.1", s->at[0]);        // An address nobody has: the way out of the local network.
+  AddressToward("100.100.100.100", s->at[1]);  // Tailscale's own.
+  if (!Tailscale(s->at[1]))
+    s->at[1][0] = 0;
 }
 
 // Message fields are little-endian. The checkpoint body uses the runtime format.
@@ -835,10 +870,17 @@ CoopSession *CoopOpen(bool host, const char *address, const char *port, const ch
     Fail(s, host ? "Could not listen on this address and port" : "Could not connect to the host");
   else if (any_address)
     s->advert = CoopAdvertise(port);
+  if (host && s->phase != kFailed)
+    FindOwnAddresses(s, address, port);
   if (host && s->phase == kLobby && Open(s)) {  // Nobody to wait for.
     SeatFile(s, false);
     StartPlay(s);
-    strcpy(s->notice, "FRIENDS CAN JOIN AT ANY TIME");
+    if (s->at[0][0])
+      snprintf(s->notice, sizeof(s->notice), "YOUR IP %s  PORT %s", s->at[0], s->port);
+    else
+      strcpy(s->notice, "FRIENDS CAN JOIN AT ANY TIME");
+    s->notice_since = SDL_GetTicks();
+    s->notice_ms = 20000;
   }
   return s;
 }
@@ -2152,8 +2194,11 @@ int CoopLocalPlayer(const CoopSession *s) {
   return s->local_player < kOwPlayers ? s->local_player : -1;
 }
 
+const char *CoopHostAddress(const CoopSession *s, bool tailscale) { return s->at[tailscale]; }
+const char *CoopHostPort(const CoopSession *s) { return s->port; }
+
 const char *CoopNotice(const CoopSession *s) {
-  return s->notice[0] && SDL_GetTicks() - s->notice_since < 5000 ? s->notice : NULL;
+  return s->notice[0] && SDL_GetTicks() - s->notice_since < s->notice_ms ? s->notice : NULL;
 }
 
 bool CoopLobby(const CoopSession *s, CoopLobbyInfo *info) {
@@ -2168,6 +2213,7 @@ bool CoopLobby(const CoopSession *s, CoopLobbyInfo *info) {
   info->local_player = s->local_player < kOwPlayers ? s->local_player : -1;
   info->host = s->host;
   info->open = Open(s);
+  info->address = s->at[0], info->port = s->port;
   info->starting = s->phase == kAwaitStartReady || s->phase == kAwaitStartGo;
   for (int p = 0; p < kOwPlayers; p++)
     info->names[p] = SmwOnlinePlayerName(p);
