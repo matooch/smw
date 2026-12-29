@@ -67,7 +67,7 @@ typedef socklen_t AddressSize;
 
 enum {
   kProtocolVersion = 117,
-  kMaxLinks = kOwPlayers - 1,  // The host's connections.
+  kMaxLinks = kOwPlayers,  // The host's or server's connections: a server serves every seat, and a host serves the rest.
   kNoPlayer = 0xff,
   kBufferSize = 8 * 1024 * 1024,  // The most a joiner is sent at once: eight zones and every edit of the world.
   kIoChunk = 64 * 1024,
@@ -152,11 +152,11 @@ typedef struct CoopLink {
 //   assigns seats, originates start/hash/checkpoint packets, and persists seats.
 // - kCoopRoleClient: connects once, plays the one seat the host assigns (1..players-1), and never listens, assigns,
 //   or saves.
-// - kCoopRoleDedicatedServer: reserved for a later brief. It keeps the host's coordination and save duties but must
-//   never take a player seat and never supply local input. Nothing creates it yet.
-// Today s->host is the source of truth and means both "listens and coordinates" and "plays as player 0"; s->role is
-// derived from it and only CoopGetRole reads it, so no wire byte, save layout, or seat rule changes. A dedicated
-// server will split the two halves of s->host: coordination stays, local_player stays kNoPlayer.
+// - kCoopRoleDedicatedServer: keeps the host's coordination and save duties but takes no player seat and never supplies
+//   local input.
+// s->host stays the source of truth for "listens and coordinates" and is set for a dedicated server too. The half of it
+// that used to mean "and plays as player 0" is now asked of HasLocalPlayer(), so no wire byte, save layout, or seat
+// rule changes.
 struct CoopSession {
   CoopLink links[kMaxLinks];  // A joiner uses the first.
   CoopSocket listener;
@@ -229,6 +229,12 @@ struct CoopSession {
 enum { kNoRollback = 0xffffffffu };
 
 static bool Open(const CoopSession *s) { return g_ow.active && s->simultaneous && !s->campaign; }
+
+// A host and a dedicated server both coordinate: they accept links, hand out seats, forward inputs and hold the save.
+static bool Coordinates(const CoopSession *s) { return s->role != kCoopRoleClient; }
+
+// A dedicated server plays nothing, so it has no seat of its own.
+static bool HasLocalPlayer(const CoopSession *s) { return s->local_player < kOwPlayers; }
 
 static bool Here(const CoopSession *s, int p, uint32 frame) {
   return !Open(s) || (frame >= s->from[p] && frame < s->until[p]);
@@ -694,7 +700,7 @@ static void RejectLink(CoopLink *l, const char *reason) {
 static unsigned JoinedPlayers(const CoopSession *s) {
   if (!s->host)
     return s->joined;
-  unsigned joined = s->local_player < kOwPlayers ? 1u << s->local_player : 0;
+  unsigned joined = HasLocalPlayer(s) ? 1u << s->local_player : 0;  // A dedicated server holds no seat of its own.
   for (int i = 0; i < kMaxLinks; i++)
     if (s->links[i].state >= kLinkJoined)
       joined |= 1u << s->links[i].player;
@@ -739,21 +745,24 @@ static uint64 OwnNumber(void) {
   return id;
 }
 
+// The first seat the coordinator may hand out: a host keeps seat 0 for itself, a dedicated server gives every one away.
+static int FirstSeat(const CoopSession *s) { return s->host && HasLocalPlayer(s) ? 1 : 0; }
+
 static int AssignSeat(CoopSession *s, uint64 id) {
   unsigned taken = JoinedPlayers(s);
   int seat = -1;
-  for (int p = 1; p < s->players; p++) {
+  for (int p = FirstSeat(s); p < s->players; p++) {
     if (s->seat[p] == id && !(taken >> p & 1))
       return p;
   }
-  for (int p = 1; p < s->players; p++)  // A place nobody has had, or else the first that is empty.
+  for (int p = FirstSeat(s); p < s->players; p++)  // A place nobody has had, or else the first that is empty.
     if (!(taken >> p & 1) && (seat < 0 || (s->seat[seat] && !s->seat[p])))
       seat = p;
   return seat;
 }
 
 static void RememberSeat(CoopSession *s, const CoopLink *l) {
-  for (int p = 1; p < s->players; p++)
+  for (int p = FirstSeat(s); p < s->players; p++)
     if (s->seat[p] == l->id)
       return;  // A second game on the same computer is a guest.
   s->seat[l->player] = l->id;
@@ -945,6 +954,71 @@ void CoopClose(CoopSession *s) {
 #endif
 }
 
+// A dedicated server (docs/dedicated-server/03-server-session-no-seat.md): it listens like a host, but never takes a
+// seat. Every player seat belongs to a client; this machine only coordinates input, rollback, and hashes, and owns the
+// shared world save.
+CoopSession *CoopOpenServer(const char *port, int players) {
+#ifdef _WIN32
+  WSADATA winsock;
+  if (WSAStartup(MAKEWORD(2, 2), &winsock) != 0) {
+    fprintf(stderr, "Co-op: could not initialize Winsock\n");
+    return NULL;
+  }
+#endif
+  if (players < 1 || players > kOwPlayers) {  // Capacity refers only to player profiles (brief 03).
+    fprintf(stderr, "Co-op: server seats must be between 1 and %d\n", kOwPlayers);
+#ifdef _WIN32
+    WSACleanup();
+#endif
+    return NULL;
+  }
+  CoopSession *s = (CoopSession *)calloc(1, sizeof(*s));
+  if (!s) {
+#ifdef _WIN32
+    WSACleanup();
+#endif
+    return NULL;
+  }
+  s->listener = kInvalidSocket;
+  for (int i = 0; i < kMaxLinks; i++)
+    s->links[i].socket = kInvalidSocket;
+  s->host = true;
+  s->role = kCoopRoleDedicatedServer;
+  s->local_player = kNoPlayer;  // The server never holds a seat, so it is never in JoinedPlayers.
+  s->players = (uint8)players;
+  s->simultaneous = true;  // A dedicated server only coordinates a simultaneous open world.
+  s->asset_hash = AssetHash();
+  // Every machine starts the session from the same state, whatever it played before.
+  SmwAlternatingReset();
+  SmwOnlineSetParty(s->players, s->chars, s->simultaneous);
+
+  char *end;
+  long port_number = strtol(port, &end, 10);
+  if (*end || port_number < 1 || port_number > 65535) {
+    Fail(s, "Port must be between 1 and 65535");
+    return s;
+  }
+
+  struct addrinfo hints = {0};
+  hints.ai_family = AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+  hints.ai_flags = AI_NUMERICHOST | AI_PASSIVE;
+  if (getaddrinfo(NULL, port, &hints, &s->addresses) != 0) {  // Listen on every network.
+    Fail(s, "Could not resolve the IPv4 address");
+    return s;
+  }
+  if (!OpenConnection(s))
+    Fail(s, "Cannot listen on this address/port");
+  if (s->phase != kFailed && Open(s)) {  // An open world with no host seat: start at once, as the host does.
+    SeatFile(s, false);
+    StartPlay(s);
+    snprintf(s->notice, sizeof(s->notice), "SERVER COORDINATING %d PLAYERS", s->players);
+    s->notice_since = SDL_GetTicks();
+    s->notice_ms = 20000;
+  }
+  return s;
+}
+
 // A joiner's connection closed. Before the game it frees the player's place; during it, every machine goes back to
 // the saved campaign.
 static void LinkLost(CoopSession *s, CoopLink *l, const char *error) {
@@ -1071,6 +1145,8 @@ static bool QueueStart(CoopSession *s) {
 }
 
 static bool OwnsTurn(const CoopSession *s) {
+  if (!HasLocalPlayer(s))
+    return false;
   return SmwOnlinePlayingMember() == s->local_player;
 }
 
@@ -1086,7 +1162,7 @@ static void StartPlay(CoopSession *s) {
     s->rollback_to = kNoRollback;
     s->last_wait = 0;
     for (int p = 0; p < kOwPlayers; p++) {
-      bool here = !Open(s) || (s->host && p == 0);
+      bool here = !Open(s) || (HasLocalPlayer(s) && s->host && p == 0);
       s->from[p] = here ? 0 : kNoRollback;
       s->until[p] = here ? kNoRollback : 0;
       s->received[p] = here ? s->frame : kNoRollback;
@@ -1098,8 +1174,12 @@ static void StartPlay(CoopSession *s) {
     memset(s->ow, 0, sizeof(s->ow));
     memset(s->apu, 0, sizeof(s->apu));
     s->rollbacks = s->rerun = s->deepest = s->waits = 0;
-    fprintf(stderr, "Co-op: %s at frame %u as player %d of %d, simultaneous\n", s->has_played ? "resumed" : "started",
-            s->frame, s->local_player + 1, s->players);
+    if (HasLocalPlayer(s))
+      fprintf(stderr, "Co-op: %s at frame %u as player %d of %d, simultaneous\n", s->has_played ? "resumed" : "started",
+              s->frame, s->local_player + 1, s->players);
+    else
+      fprintf(stderr, "Co-op: %s at frame %u, coordinating %d players, no seat, simultaneous\n",
+              s->has_played ? "resumed" : "started", s->frame, s->players);
     s->has_played = true;
     s->reconnecting = false;
     return;
@@ -1112,8 +1192,10 @@ static void StartPlay(CoopSession *s) {
   if (s->frame || s->reconnecting)
     fprintf(stderr, "Co-op: resumed at frame %u, turn %u as %s\n",
             s->frame, s->turn, owns_turn ? "player" : "spectator");
-  else
+  else if (HasLocalPlayer(s))
     fprintf(stderr, "Co-op: started as player %d of %d\n", s->local_player + 1, s->players);
+  else
+    fprintf(stderr, "Co-op: started, coordinating %d players, no seat\n", s->players);
   s->has_played = true;
   s->reconnecting = false;
 }
@@ -1685,7 +1767,8 @@ static bool SimInput(CoopSession *s, const uint8 *data, size_t size) {
   if (p == 0)
     s->apu[slot] = data[7];
   s->received[p] = frame + 1;
-  s->peer_lead[p] = (int8)data[8 + s->local_player];
+  if (HasLocalPlayer(s))
+    s->peer_lead[p] = (int8)data[8 + s->local_player];
   // A frame that ran with a wrong guess: the game goes back to it. Frames still to run again take the input anyway.
   if (frame < s->frame && frame < s->rollback_to &&
       (s->used_pad[slot][p] != pad || memcmp(&s->used_ow[slot][p], &ow, sizeof(ow)) || (p == 0 && s->used_apu[slot] != data[7])))
@@ -1999,7 +2082,7 @@ static CoopFrameMode SimNextFrame(CoopSession *s, RtlCoopInput *input, bool loca
   uint32 confirmed = SimConfirmed(s);
   // A transferred stay can include our own old pads. Only an open-ended stay
   // (StartPlay for the host, Arrive for a guest) accepts new local input.
-  bool playing = s->received[s->local_player] != kNoRollback && Here(s, s->local_player, s->frame);
+  bool playing = HasLocalPlayer(s) && s->received[s->local_player] != kNoRollback && Here(s, s->local_player, s->frame);
   bool behind = !playing && s->frame < confirmed;
   if (s->frame >= s->target && !behind) {
     if (!s->host && !s->caught_up && Open(s) && drained) {
@@ -2320,7 +2403,10 @@ const char *CoopStatus(const CoopSession *s) {
     snprintf(text, sizeof(text), s->peer_paused ? "%s paused the game" : "Watching %s", name);
     return text;
   case kSimultaneous:
-    snprintf(text, sizeof(text), "Playing as %s", SmwOnlinePlayerName(s->local_player));
+    if (!HasLocalPlayer(s))
+      snprintf(text, sizeof(text), "Coordinating %d players", s->players);
+    else
+      snprintf(text, sizeof(text), "Playing as %s", SmwOnlinePlayerName(s->local_player));
     return text;
   case kAwaitOffer: case kAwaitReady: case kAwaitCommit: return "Passing the turn";
   case kFailed: return s->error;

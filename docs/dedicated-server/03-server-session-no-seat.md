@@ -1,6 +1,6 @@
 # 03 — Dedicated session with no server seat
 
-Phase: 2 · Depends on: 01, 02 · Status: todo
+Phase: 2 · Depends on: 01, 02 · Status: done
 
 ## Goal
 Allow a dedicated server to coordinate simultaneous open-world sessions while all player seats belong to clients. A one-client session must have one player, not “server plus player.”
