@@ -1,6 +1,6 @@
 # 04 — Persistent player profile identity
 
-Phase: 2 · Depends on: 03 · Status: todo
+Phase: 2 · Depends on: 03 · Status: done
 
 ## Goal
 Give each player a persistent server-side profile identity and a display username. Rejoining with the profile credential restores the same identity even when the display name changes.

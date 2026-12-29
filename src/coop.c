@@ -43,6 +43,7 @@
 #include <SDL_timer.h>
 
 #include "coop.h"
+#include "coop_profile.h"
 #include "ow_mode.h"
 #include "ow_zones.h"
 #include "ow_saveio.h"
@@ -66,14 +67,14 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 117,
+  kProtocolVersion = 118,  // 118: the hello carries a profile credential and username, the welcome a profile id (brief 04).
   kMaxLinks = kOwPlayers,  // The host's or server's connections: a server serves every seat, and a host serves the rest.
   kNoPlayer = 0xff,
   kBufferSize = 8 * 1024 * 1024,  // The most a joiner is sent at once: eight zones and every edit of the world.
   kIoChunk = 64 * 1024,
   kHeaderSize = 5,
-  kHelloSize = 24,
-  kWelcomeSize = 16,
+  kHelloSize = 24 + COOP_PROFILE_CREDENTIAL_SIZE + COOP_PROFILE_USERNAME_MAX + 1,  // Profile fields follow the 24 legacy bytes.
+  kWelcomeSize = 16 + 8,  // The profile id follows the 16 legacy bytes.
   kFramePacketSize = 14,
   kHashInterval = 120,
   kCatchupFrames = 12,
@@ -139,6 +140,7 @@ typedef struct CoopLink {
   LinkState state;      // On the host: how far the joiner got. A joiner's one link only uses the socket.
   uint8 player;         // The joiner's player, 0-7.
   uint64 id;            // Provisional until the host admits this link.
+  uint64 profile_id;    // On the host: the joiner's profile, resolved from its credential. On a joiner: the one the host gave.
   bool start_ready;
   ByteArray campaign;   // The joiner's campaign message, kept until the game starts.
   uint32 last_received, last_sent, last_input;
@@ -221,6 +223,7 @@ struct CoopSession {
   ByteArray world;  // A joiner: what kWorldPacket brought, until this machine has booted.
   uint64 self, seat[kOwPlayers];  // A joiner's own number, and on the host whose place each one is.
   bool seats_loaded, seats_dirty;
+  CoopProfileStore profile_store;  // On a coordinator: credential to profile id and display name (brief 04). Never logged.
   char notice[40];
   uint32 notice_since, notice_ms;
   char at[2][16], port[6];  // The host's addresses (the local network's, Tailscale's) and port, to show.
@@ -745,6 +748,56 @@ static uint64 OwnNumber(void) {
   return id;
 }
 
+// This machine's profile credential (docs/dedicated-server/04-player-profile-identity.md): a secret made once and kept
+// in saves/, which git ignores. It is never logged and never written to a source-controlled file.
+static void OwnCredential(uint8 credential[COOP_PROFILE_CREDENTIAL_SIZE]) {
+  FILE *f = fopen("saves/profile-credential", "rb");
+  if (f) {
+    bool ok = fread(credential, 1, COOP_PROFILE_CREDENTIAL_SIZE, f) == COOP_PROFILE_CREDENTIAL_SIZE;
+    fclose(f);
+    if (ok)
+      return;
+  }
+  if (!CoopGenerateCredential(credential)) {  // No entropy source: the all-zero credential is rejected by the host.
+    memset(credential, 0, COOP_PROFILE_CREDENTIAL_SIZE);
+    return;
+  }
+  MkDir("saves");
+  if ((f = fopen("saves/profile-credential", "wb"))) {
+    fwrite(credential, 1, COOP_PROFILE_CREDENTIAL_SIZE, f);
+    fclose(f);
+  }
+}
+
+// The display name this machine proposes, or the fallback when the saved one is missing or invalid. It is a public
+// label, never proof of who somebody is; the credential is.
+static void OwnUsername(char username[COOP_PROFILE_USERNAME_MAX + 1]) {
+  FILE *f = fopen("saves/profile-name", "rb");
+  if (f) {
+    size_t got = fread(username, 1, COOP_PROFILE_USERNAME_MAX, f);
+    fclose(f);
+    username[got] = 0;
+    if (CoopValidateUsername(username))
+      return;
+  }
+  strcpy(username, "Player");
+}
+
+// Brief 04: load the coordinator's credential store. A file that exists but will not load is corrupt: refuse to
+// start rather than quietly forget every identity and overwrite the store on the first save.
+static bool LoadProfiles(CoopSession *s) {
+  CoopLoadProfileStore(&s->profile_store, "saves/profiles.dat");
+  if (!s->profile_store.count) {
+    FILE *probe = fopen("saves/profiles.dat", "rb");
+    if (probe) {
+      fclose(probe);
+      Fail(s, "The profile store saves/profiles.dat is malformed; fix or remove it");
+      return false;
+    }
+  }
+  return true;
+}
+
 // The first seat the coordinator may hand out: a host keeps seat 0 for itself, a dedicated server gives every one away.
 static int FirstSeat(const CoopSession *s) { return s->host && HasLocalPlayer(s) ? 1 : 0; }
 
@@ -804,6 +857,13 @@ static void Connected(CoopSession *s) {
     hello[14] = SmwHasCharacter(2);  // Toad and Toadette: the alternating game differs without them.
     hello[15] = s->local_player;     // The place this machine had, for a saved game.
     Write32(hello + 16, (uint32)s->self), Write32(hello + 20, (uint32)(s->self >> 32));
+    uint8 credential[COOP_PROFILE_CREDENTIAL_SIZE];  // Brief 04: who this machine is, and what to call it. The
+    char username[COOP_PROFILE_USERNAME_MAX + 1];    //   credential is proof, the name is only a label. Never logged.
+    OwnCredential(credential);
+    OwnUsername(username);
+    memcpy(hello + 24, credential, COOP_PROFILE_CREDENTIAL_SIZE);
+    memset(hello + 24 + COOP_PROFILE_CREDENTIAL_SIZE, 0, COOP_PROFILE_USERNAME_MAX + 1);
+    memcpy(hello + 24 + COOP_PROFILE_CREDENTIAL_SIZE, username, strlen(username));
   }
 }
 
@@ -887,6 +947,10 @@ CoopSession *CoopOpen(bool host, const char *address, const char *port, const ch
     Fail(s, "Could not restore the campaign checkpoint");
     return s;
   }
+  // Brief 04: a host coordinates profiles too; load the store so a host session never overwrites one
+  // another coordinator made.
+  if (host && !LoadProfiles(s))
+    return s;
   if (host)
     SmwOnlineSetParty(s->players, s->chars, s->simultaneous);
 
@@ -935,6 +999,8 @@ void CoopClose(CoopSession *s) {
   CloseConnection(&s->listener);
   if (s->host && Open(s))
     SeatFile(s, true);  // The world's folder may be new.
+  if (s->host && s->profile_store.dirty && !CoopSaveProfileStore(&s->profile_store, "saves/profiles.dat"))
+    fprintf(stderr, "Co-op: could not save the profile store\n");  // Brief 04: identities outlive the process.
   ByteArray_Destroy(&s->world);
   if (s->addresses)
     freeaddrinfo(s->addresses);
@@ -988,6 +1054,9 @@ CoopSession *CoopOpenServer(const char *port, int players) {
   s->players = (uint8)players;
   s->simultaneous = true;  // A dedicated server only coordinates a simultaneous open world.
   s->asset_hash = AssetHash();
+  // Brief 04: credential to profile, kept across restarts.
+  if (!LoadProfiles(s))
+    return s;
   // Every machine starts the session from the same state, whatever it played before.
   SmwAlternatingReset();
   SmwOnlineSetParty(s->players, s->chars, s->simultaneous);
@@ -1306,6 +1375,28 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
         RejectLink(l, "Use --campaign on every computer to share a save");
         return false;
       }
+      // Brief 04: the joiner presents a credential and a display name. The server resolves the profile from its
+      // own credential store; anything the joiner claims about its own identity is ignored.
+      const uint8 *credential = data + 24;
+      char username[COOP_PROFILE_USERNAME_MAX + 1];
+      memcpy(username, data + 24 + COOP_PROFILE_CREDENTIAL_SIZE, COOP_PROFILE_USERNAME_MAX);
+      username[COOP_PROFILE_USERNAME_MAX] = 0;
+      static const uint8 zero[COOP_PROFILE_CREDENTIAL_SIZE] = {0};
+      if (!memcmp(credential, zero, sizeof(zero))) {
+        RejectLink(l, "Your game could not create a profile credential");
+        return false;
+      }
+      if (!CoopValidateUsername(username)) {
+        RejectLink(l, "That username is not allowed: use 1 to 63 printable characters");
+        return false;
+      }
+      const CoopProfile *profile = CoopUpsertProfile(&s->profile_store, credential, username);
+      if (!profile) {
+        RejectLink(l, "The server's profile store is full or unreadable");
+        return false;
+      }
+      l->profile_id = profile->profile_id;
+      s->profile_store.dirty = true;
       l->id = Read32(data + 16) | (uint64)Read32(data + 20) << 32;
       int player = Open(s) ? AssignSeat(s, l->id) :
                    s->phase == kLobby ? AssignPlayer(s, data[15]) : -1;
@@ -1328,6 +1419,8 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       welcome[7] = g_ow.active | g_ow.folks.spare << 1 | g_ow.satchels.difficulty << 2 | (g_ow.rules & 7) << 4 | (OwSaveChosenDifficulty() >= 0) << 7;  // Open-world mode, its seed and its rules come from the host.
       for (int i = 0; i < 8; i++)
         welcome[8 + i] = (uint8)(g_ow.seed >> (8 * i));
+      for (int i = 0; i < 8; i++)
+        welcome[16 + i] = (uint8)(l->profile_id >> (8 * i));  // Brief 04: the joiner's server-side profile.
       fprintf(stderr, "Co-op: player %d joined\n", player + 1);
       if (!Open(s))
         QueueLobby(s);
@@ -1384,6 +1477,9 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     g_ow.seed = 0;
     for (int i = 0; i < 8; i++)
       g_ow.seed |= (uint64)data[8 + i] << (8 * i);
+    s->links[0].profile_id = 0;  // Brief 04: the profile the host resolved for this machine's credential.
+    for (int i = 0; i < 8; i++)
+      s->links[0].profile_id |= (uint64)data[16 + i] << (8 * i);
     RememberPeer(s->links[0].socket);
     SmwOnlineSetParty(s->players, s->chars, s->simultaneous);
     if (!QueueCampaign(s, kCampaignPacket))
