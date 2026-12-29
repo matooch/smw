@@ -1413,6 +1413,13 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       l->profile_id = profile->profile_id;
       s->profile_store.dirty = true;
       l->id = Read32(data + 16) | (uint64)Read32(data + 20) << 32;
+      // Brief 06: one live connection per profile. A second machine presenting the same credential would drive the
+      // same saved player record twice, so turn it away; the holder of the connection keeps its seat and its save.
+      for (int i = 0; i < kMaxLinks; i++)
+        if (&s->links[i] != l && s->links[i].state >= kLinkJoined && s->links[i].profile_id == l->profile_id) {
+          RejectLink(l, "This profile is already connected; close the other game");
+          return false;
+        }
       // Brief 05: a dedicated server seats the profile, not the machine, so a returning profile resumes its saved
       // player record (position, inventory, health) from any computer. The profile id is non-zero, so 0 still marks
       // an empty seat.

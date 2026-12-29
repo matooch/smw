@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <signal.h>
 #include <SDL.h>
 #ifdef _WIN32
 #include "platform/win32/volume_control.h"
@@ -138,9 +139,16 @@ static bool g_coop_enabled, g_allow_stretched_original;
 static ByteArray g_offline_state, g_start_state;
 
 // Dedicated server (docs/dedicated-server/02-headless-runtime.md): runs the simulation with no window, no renderer,
-// no audio device and no seat. Brief 03 gives it a session; until then main() brings the game up and stops.
+// no audio device and no seat. Brief 03 gives it a session; brief 06 gives it a shutdown path.
 static bool g_coop_server;
 static int g_coop_server_port, g_coop_server_players;
+// Brief 06: SIGTERM and SIGINT only raise this flag. The save flush and socket close stay in the main loop, where
+// they are safe, instead of inside the async signal handler.
+static volatile sig_atomic_t g_server_shutdown;
+static void ServerShutdownSignal(int sig) {
+  (void)sig;
+  g_server_shutdown = 1;
+}
 
 static GamepadInfo g_gamepad[kMaxLocalPlayers];
 static int g_last_gamepad = -1;
@@ -3250,8 +3258,8 @@ int main(int argc, char** argv) {
 #endif
 
   // Dedicated-server startup: only the timer subsystem comes up, so there is no window, renderer, audio device or
-  // controller to set up and no draw or present call on this path. The session that would use this port belongs to
-  // brief 03, so report the startup state and stop instead of playing a seat.
+  // controller to set up and no draw or present call on this path. The session coordinates players without a seat;
+  // the loop below only polls it, and a termination signal flushes the saves before exit (brief 06).
   if (g_coop_server) {
     if (SDL_Init(SDL_INIT_TIMER) != 0) {
       char buf[256];
@@ -3268,10 +3276,26 @@ int main(int argc, char** argv) {
     }
     fprintf(stderr, "[dedicated-server] mode=dedicated port=%d seed=%llu players=%d window=no audio=no seat=no\n",
             g_coop_server_port, (unsigned long long)g_ow.seed, g_coop_server_players);
-    fprintf(stderr, "Dedicated server network mode is not implemented yet;"
-                    " see docs/dedicated-server/03-server-session-no-seat.md.\n");
+    signal(SIGTERM, ServerShutdownSignal);
+    signal(SIGINT, ServerShutdownSignal);
+    char port_str[16];
+    snprintf(port_str, sizeof(port_str), "%d", g_coop_server_port);
+    g_coop = CoopOpenServer(port_str, g_coop_server_players);
+    if (!g_coop || CoopFailed(g_coop)) {
+      char buf[256];
+      snprintf(buf, sizeof(buf), "unable to start dedicated server: %s", g_coop ? CoopStatus(g_coop) : "out of memory");
+      Die(buf);
+    }
+    while (!g_server_shutdown && !CoopFailed(g_coop)) {
+      CoopPoll(g_coop);
+      OwSaveTick();
+      SDL_Delay(1);
+    }
+    OwSaveWrite();  // Flush the authoritative save before the sockets close.
+    CoopClose(g_coop);
+    g_coop = NULL;
     SDL_Quit();
-    return 1;
+    return 0;
   }
 
   for (int i = 0; i < kMaxLocalPlayers; i++)

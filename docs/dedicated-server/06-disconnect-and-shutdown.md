@@ -1,6 +1,6 @@
 # 06 — Disconnects and graceful shutdown
 
-Phase: 3 · Depends on: 04, 05 · Status: todo
+Phase: 3 · Depends on: 04, 05 · Status: done
 
 ## Goal
 Keep player profiles and the shared world consistent across disconnects, reconnects, and normal server shutdown.
