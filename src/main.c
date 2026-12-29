@@ -137,6 +137,11 @@ static CoopSession *g_coop;
 static bool g_coop_enabled, g_allow_stretched_original;
 static ByteArray g_offline_state, g_start_state;
 
+// Dedicated server (docs/dedicated-server/02-headless-runtime.md): runs the simulation with no window, no renderer,
+// no audio device and no seat. Brief 03 gives it a session; until then main() brings the game up and stops.
+static bool g_coop_server;
+static int g_coop_server_port, g_coop_server_players;
+
 static GamepadInfo g_gamepad[kMaxLocalPlayers];
 static int g_last_gamepad = -1;
 
@@ -170,13 +175,16 @@ static void AndroidLogStdio(void) {
 #endif
 
 void NORETURN Die(const char *error) {
-  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
+  // A server has no video subsystem up, and must not force one open to report a problem.
+  if (!g_coop_server)
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
   fprintf(stderr, "Error: %s\n", error);
   exit(1);
 }
 
 void Warning(const char *error) {
-  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, kWindowTitle, error, NULL);
+  if (!g_coop_server)
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, kWindowTitle, error, NULL);
   fprintf(stderr, "Warning: %s\n", error);
 }
 
@@ -3120,6 +3128,53 @@ int main(int argc, char** argv) {
     SmwPlayerSetupDefaults(players, true);
     argc -= 1 + has_count, argv += 1 + has_count;
   }
+  // Dedicated server (docs/dedicated-server/02-headless-runtime.md). Parsed ahead of the co-op flags so a bad server
+  // command line shows usage and exits before SDL is initialized. A server coordinates a session and takes no seat,
+  // so the flags that belong to a machine that plays are refused here.
+  const char *server_rom = NULL;
+  if (argc && strcmp(argv[0], "--coop-server") == 0) {
+    bool usage = g_simultaneous_coop || argc < 2;
+    unsigned long port = 0;
+    if (!usage) {
+      char *end;
+      port = strtoul(argv[1], &end, 10);
+      if (end == argv[1] || *end || port < 1 || port > 65535)
+        usage = true;
+    }
+    int players = kOwPlayers;
+    for (int i = 2; !usage && i < argc; i++) {
+      if (i + 1 < argc && !strcmp(argv[i], "--open-world")) {
+        g_ow.active = true;
+        g_ow.seed = strtoull(argv[i + 1], NULL, 10);
+        i++;
+      } else if (i + 1 < argc && !strcmp(argv[i], "--players")) {
+        char *end;
+        long count = strtol(argv[i + 1], &end, 10);
+        if (end == argv[i + 1] || *end || count < 1 || count > kOwPlayers)
+          usage = true;
+        else
+          players = (int)count;
+        i++;
+      } else if (argv[i][0] == '-' && argv[i][1] == '-') {
+        usage = true;  // Unknown, or one that only means something for a machine that plays.
+      } else if (!server_rom) {
+        server_rom = argv[i];
+      } else {
+        usage = true;  // One ROM.
+      }
+    }
+    if (usage || !g_ow.active || !server_rom) {
+      fprintf(stderr,
+              "Usage: smw [--config FILE] --coop-server PORT --open-world SEED [--players 1-%d] ROM\n"
+              "A dedicated server has no window, no audio and no player seat; --coop-host, --coop-join and"
+              " --simultaneous-coop do not apply to it.\n",
+              kOwPlayers);
+      return 1;
+    }
+    g_coop_server = true;
+    g_coop_server_port = (int)port;
+    g_coop_server_players = players;
+  }
   bool coop_host = argc && strcmp(argv[0], "--coop-host") == 0;
   bool coop_join = argc && strcmp(argv[0], "--coop-join") == 0;
   g_coop_enabled = coop_host || coop_join;
@@ -3193,6 +3248,31 @@ int main(int argc, char** argv) {
   LoadAssets();
   SmwLoadCoopCharacters();
 #endif
+
+  // Dedicated-server startup: only the timer subsystem comes up, so there is no window, renderer, audio device or
+  // controller to set up and no draw or present call on this path. The session that would use this port belongs to
+  // brief 03, so report the startup state and stop instead of playing a seat.
+  if (g_coop_server) {
+    if (SDL_Init(SDL_INIT_TIMER) != 0) {
+      char buf[256];
+      snprintf(buf, sizeof(buf), "Failed to init SDL: %s", SDL_GetError());
+      Die(buf);
+    }
+    size_t rom_size = 0;
+    kRom = ReadWholeFile(server_rom, &rom_size);
+    kRom_SIZE = (uint32)rom_size;
+    if (!kRom || SnesInit(kRom, kRom_SIZE) == NULL) {
+      char buf[256];
+      snprintf(buf, sizeof(buf), "unable to load rom: %s", server_rom);
+      Die(buf);
+    }
+    fprintf(stderr, "[dedicated-server] mode=dedicated port=%d seed=%llu players=%d window=no audio=no seat=no\n",
+            g_coop_server_port, (unsigned long long)g_ow.seed, g_coop_server_players);
+    fprintf(stderr, "Dedicated server network mode is not implemented yet;"
+                    " see docs/dedicated-server/03-server-session-no-seat.md.\n");
+    SDL_Quit();
+    return 1;
+  }
 
   for (int i = 0; i < kMaxLocalPlayers; i++)
     g_gamepad[i].joystick_id = -1;

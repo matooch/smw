@@ -1,6 +1,6 @@
 # 02 — Headless runtime
 
-Phase: 1 · Depends on: 01 · Status: todo
+Phase: 1 · Depends on: 01 · Status: done
 
 ## Goal
 Add a dedicated-server command-line mode that starts the existing game simulation without creating a visible window or opening audio. It may initially report that network server mode is not ready; it must not masquerade as an ordinary player host.
