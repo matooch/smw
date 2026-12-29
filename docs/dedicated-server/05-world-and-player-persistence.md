@@ -1,6 +1,6 @@
 # 05 — Shared world and player persistence
 
-Phase: 3 · Depends on: 03, 04 · Status: todo
+Phase: 3 · Depends on: 03, 04 · Status: done
 
 ## Goal
 Make the dedicated server the durable owner of shared open-world progress and restore each joining profile's last saved position, inventory, health, and other existing per-player state.

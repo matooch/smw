@@ -711,6 +711,12 @@ static unsigned JoinedPlayers(const CoopSession *s) {
 }
 
 // Whose place each one is, beside the world: a friend who comes back finds their own things.
+// Brief 05 (docs/dedicated-server/05-world-and-player-persistence.md): seats.dat holds one identity per seat,
+// up to kOwPlayers — the same number as saved player records, so seat p is exactly player record p. A dedicated
+// server keys seats by the server-side profile id (brief 04), which survives a machine change: an offline
+// profile keeps its seat and its saved position, inventory and health across restarts. When every one of the
+// kOwPlayers seats is taken, a profile with no seat of its own is turned away with "The game is full"; growing
+// past kOwPlayers profiles is out of scope for this version.
 static void SeatFile(CoopSession *s, bool write) {
   if (write && (!s->seats_loaded || !s->seats_dirty))
     return;
@@ -814,11 +820,20 @@ static int AssignSeat(CoopSession *s, uint64 id) {
   return seat;
 }
 
+// The identity a seat belongs to until it is freed. A dedicated server uses the profile id, which is stable across
+// machines, so a returning profile finds its saved seat even from a new computer. A host keeps using the machine's
+// peer id: without a credential exchange there is no stable profile to key on, and a second game on the same
+// computer is a guest.
+static uint64 SeatOwner(const CoopSession *s, const CoopLink *l) {
+  return s->role == kCoopRoleDedicatedServer ? l->profile_id : l->id;
+}
+
 static void RememberSeat(CoopSession *s, const CoopLink *l) {
+  uint64 owner = SeatOwner(s, l);
   for (int p = FirstSeat(s); p < s->players; p++)
-    if (s->seat[p] == l->id)
-      return;  // A second game on the same computer is a guest.
-  s->seat[l->player] = l->id;
+    if (s->seat[p] == owner)
+      return;
+  s->seat[l->player] = owner;
   s->seats_dirty = true;
   SeatFile(s, true);
 }
@@ -1398,7 +1413,10 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       l->profile_id = profile->profile_id;
       s->profile_store.dirty = true;
       l->id = Read32(data + 16) | (uint64)Read32(data + 20) << 32;
-      int player = Open(s) ? AssignSeat(s, l->id) :
+      // Brief 05: a dedicated server seats the profile, not the machine, so a returning profile resumes its saved
+      // player record (position, inventory, health) from any computer. The profile id is non-zero, so 0 still marks
+      // an empty seat.
+      int player = Open(s) ? AssignSeat(s, SeatOwner(s, l)) :
                    s->phase == kLobby ? AssignPlayer(s, data[15]) : -1;
       if (player < 0) {
         RejectLink(l, s->phase == kLobby || Open(s) ? "The game is full" : "The game has already started");
