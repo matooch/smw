@@ -16,6 +16,18 @@ typedef enum CoopFrameMode {
   kCoopFrameIdle,
 } CoopFrameMode;
 
+// What this machine is in a co-op session (docs/dedicated-server/ROLE.md). CoopOpen's host flag bundles "listens for
+// peers and coordinates the session" with "plays as player 0"; this enum names the split. kCoopRoleDedicatedServer is
+// reserved for a later brief: it coordinates and owns the shared world save, but never takes a player seat and never
+// supplies local input. CoopOpen only creates the first two roles.
+typedef enum CoopRole {
+  kCoopRoleHost,            // The legacy playable host: listens, coordinates, and plays as player 0.
+  kCoopRoleClient,          // A joining client: plays one assigned seat (1..players-1).
+  kCoopRoleDedicatedServer  // Reserved: session coordinator and save owner, with no seat and no local input.
+} CoopRole;
+
+CoopRole CoopGetRole(const CoopSession *session);  // kCoopRoleHost or kCoopRoleClient for now; see ROLE.md.
+
 CoopSession *CoopOpen(bool host, const char *address, const char *port, const char *campaign);
 void CoopClose(CoopSession *session);
 void CoopPoll(CoopSession *session);

@@ -146,12 +146,24 @@ typedef struct CoopLink {
   SocketBuffer incoming, outgoing;
 } CoopLink;
 
+// Role invariants (docs/dedicated-server/ROLE.md). A session's machine is exactly one role, stored in s->role and
+// set once by CoopOpen:
+// - kCoopRoleHost: listens for peers, coordinates the session, and plays as player 0. Only this role accepts links,
+//   assigns seats, originates start/hash/checkpoint packets, and persists seats.
+// - kCoopRoleClient: connects once, plays the one seat the host assigns (1..players-1), and never listens, assigns,
+//   or saves.
+// - kCoopRoleDedicatedServer: reserved for a later brief. It keeps the host's coordination and save duties but must
+//   never take a player seat and never supply local input. Nothing creates it yet.
+// Today s->host is the source of truth and means both "listens and coordinates" and "plays as player 0"; s->role is
+// derived from it and only CoopGetRole reads it, so no wire byte, save layout, or seat rule changes. A dedicated
+// server will split the two halves of s->host: coordination stays, local_player stays kNoPlayer.
 struct CoopSession {
   CoopLink links[kMaxLinks];  // A joiner uses the first.
   CoopSocket listener;
   struct addrinfo *addresses;
   CoopPhase phase;
   bool host;
+  CoopRole role;  // Set once in CoopOpen from host; s->host remains the source of truth until the server briefs.
   uint8 local_player;  // 0-7, or kNoPlayer for a joiner the host has not placed.
   uint8 players, chars[kOwPlayers];
   uint8 joined;        // A joiner's copy of the lobby: a bit per player.
@@ -847,6 +859,7 @@ CoopSession *CoopOpen(bool host, const char *address, const char *port, const ch
   for (int i = 0; i < kMaxLinks; i++)
     s->links[i].socket = kInvalidSocket;
   s->host = host;
+  s->role = host ? kCoopRoleHost : kCoopRoleClient;  // The only two roles CoopOpen creates (ROLE.md).
   s->local_player = host ? 0 : kNoPlayer;
   int players;
   SmwOnlineParty(&players, s->chars, &s->simultaneous);
@@ -2248,6 +2261,10 @@ bool CoopRequestCheckpoint(CoopSession *s) {
 
 int CoopLocalPlayer(const CoopSession *s) {
   return s->local_player < kOwPlayers ? s->local_player : -1;
+}
+
+CoopRole CoopGetRole(const CoopSession *s) {
+  return s->role;
 }
 
 const char *CoopHostAddress(const CoopSession *s, bool tailscale) { return s->at[tailscale]; }
