@@ -573,9 +573,9 @@ static void ChestBox(const Canvas *c, int player, const OwInv *v, OwHudRect b) {
       }
       if (!id) continue;
       used++;
-      int size = small ? 8 : 16;
+      int size = small ? 7 : 16;
       if (id == kChestCoins) CoinIcon(c, r.x + (r.w - 6) / 2, r.y + (r.h - 8) / 2);
-      else SizedIcon(c, r.x + (r.w - size) / 2, r.y + (small ? 1 : 3), id, size, false);
+      else SizedIcon(c, r.x + (r.w - size) / 2, r.y, id, size, false);
       if (!small && counts[i] > 1) StackCount(c, r.x + r.w - 16, r.y + r.h - 16, counts[i]);
     }
     snprintf(text, sizeof(text), "%d/%d", used, n);

@@ -186,7 +186,7 @@ static inline bool OwStoryCastleOpen(void) {
 static inline bool OwStoryGiveKey(int player, int n) {
   uint8_t bit = OwStoryBit(n);
   if (n == kOwBowser && g_ow.story.gate_open && !g_ow.story.bowser_beaten)  // No key either.
-    return g_ow.story.bowser_beaten = 1;
+    return (g_ow.story.bowser_beaten = 1);
   if (n == kOwCastle && OwStoryCastleOpen() && !g_ow.story.gate_open) {  // Larry has no key: the gate stays open, for everyone.
     g_ow.story.gate_open = 1;
     g_ow.story.last_key = n, g_ow.story.key_clock = g_ow.clock + 1;

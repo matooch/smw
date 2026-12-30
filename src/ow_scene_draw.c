@@ -230,7 +230,7 @@ static uint16_t Leaves(int style, int wx, int wy, const bool open[4] /* up, righ
 		{RGB(4, 8, 3), RGB(8, 15, 4), RGB(15, 23, 5), RGB(25, 30, 10)}};
 	int x = wx & 15, y = wy & 15, far = kNear;
 	const uint16_t *c = colors[style == kStyleSnow ? 1 : style == kStyleDesert ? 2 : 0];
-	int up = open[0] ? y - bump[wx & 7] : far, down = open[2] ? 15 - y - (style == kStyleForest ? bump[wx + 3 & 7] : bump[wx & 7] * 2) : far;
+	int up = open[0] ? y - bump[wx & 7] : far, down = open[2] ? 15 - y - (style == kStyleForest ? bump[(wx + 3) & 7] : bump[wx & 7] * 2) : far;
 	int left = open[3] ? x - bump[wy & 7] : far, right = open[1] ? 15 - x - bump[wy & 7] : far;
 	if (open[0] && open[3] && x + y < 6) return 0;
 	if (open[0] && open[1] && 15 - x + y < 6) return 0;
