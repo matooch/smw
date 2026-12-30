@@ -846,6 +846,8 @@ static void Seats(unsigned here) {
   if (!M.restored) return;
   for (int p = 0; p < kOwPlayers; p++) {
     bool on = here >> p & 1;
+    // Unpark a replacement before removing the last runnable slot.
+    if (!on && M.here == (1u << p)) continue;
     if (on == (M.here >> p & 1) || !(on ? Unpark(p) : Park(p))) continue;
     M.here ^= 1u << p;
     if (getenv("SMW_OW_LOG"))
@@ -862,6 +864,12 @@ static void RunRound(const Round *r, bool replay, bool local) {
   double replay_start = replay ? OwProfileTime() : 0;
   double t0 = g_stats ? Now() : 0;
   Initialize();
+  // With no connected players, retain the last runnable zone for the next
+  // arrival. Advance network time without moving any offline players.
+  if (!local && M.restored && !r->here) {
+    snes_frame_counter = ++M.frame;
+    return;
+  }
   int shown = ShownZone();
   // Use the same membership for all draws. Transfers at the end of this
   // round first appear in the next round's pictures.
@@ -917,7 +925,7 @@ static void RunRound(const Round *r, bool replay, bool local) {
   M.head = OwStoreHead(&g_ow.edits);
   double t5 = timing ? Now() : 0;
   RestorePlayers();
-  Seats(r->here);
+  if (r->here) Seats(r->here);
   ForceZones();
   for (int p = 0; p < kOwPlayers; p++)
     if (home_mask & (1u << p)) ReturnHome(p);

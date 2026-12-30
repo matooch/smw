@@ -15,7 +15,7 @@ For unattended sequential implementation with the configured local llama.cpp mod
 - The first supported mode is online simultaneous Biome open-world play. Existing local play and existing online co-op modes keep working.
 - Docker must use operator-supplied game assets and persistent save storage. Do not copy ROMs or private assets into a published image.
 
-## Existing implementation facts
+## Baseline before the server work
 
 - `src/coop.c` implements the network protocol. `CoopSession` currently treats the host as player 0; `AssignSeat` only allocates player seats 1 and above. `StartPlay` marks player 0 as local on the host.
 - Open-world online mode is selected by `Open(s)`, currently `g_ow.active && s->simultaneous && !s->campaign`.
@@ -47,3 +47,16 @@ For unattended sequential implementation with the configured local llama.cpp mod
 - Do not add credentials, ROMs, `smw_assets.dat`, local save data, or `coop_peers.txt` to commits or container layers.
 - Do not silently use a display name as account authentication. Profile restoration must use the persistent credential described by brief 04.
 - Finish each brief with changed files, behavior, build result, and remaining limitations. Do not start the next brief automatically.
+
+## Native verification
+
+Use a separate data directory for each server and client. Set SMW_DATA_DIR to an absolute directory containing smw_assets.dat and the matching assets folder. With a ROM-inclusive asset pack, run the following commands in separate terminals.
+
+```sh
+./smw --coop-server 47861 --open-world 12345 --players 2
+./smw --coop-join 127.0.0.1 47861
+```
+
+Seats stay reserved while offline. A world with all seats assigned refuses new profiles. The server stores up to 16 profiles across worlds in one data directory. Keep saves/profile-credential private on the client. A display name of 1–63 printable ASCII characters can be placed in saves/profile-name without a trailing newline. All peers must use the same protocol revision. Use trusted networks because the transport is unencrypted.
+
+Run `make -f tests/server.mk test-server` for the scripted Linux test. On December 31, 2026, two SDL dummy-driver clients joined a headless server over loopback. They moved and dug, then rejoined in reverse order after SIGTERM and restart. Both inventories, seat IDs and region files matched. Horizontal positions matched and vertical positions were within one tile. Renaming a player preserved the profile. A duplicate login and a third player were refused while both seats were active. The third player was also refused when the seats were reserved offline. Docker verification remains open. See [Docker instructions](DOCKER.md).

@@ -150,9 +150,9 @@ typedef struct CoopLink {
 
 // Role invariants (docs/dedicated-server/ROLE.md). A session's machine is exactly one role, stored in s->role and
 // set once by CoopOpen:
-// - kCoopRoleHost: listens for peers, coordinates the session, and plays as player 0. Only this role accepts links,
-//   assigns seats, originates start/hash/checkpoint packets, and persists seats.
-// - kCoopRoleClient: connects once, plays the one seat the host assigns (1..players-1), and never listens, assigns,
+// - kCoopRoleHost: listens for peers, coordinates the session, and plays as player 0. Both coordinators accept links,
+//   assign seats, originate start/hash/checkpoint packets, and persist seats.
+// - kCoopRoleClient: connects once, plays the one seat the host assigns (including 0 on dedicated servers), and never listens, assigns,
 //   or saves.
 // - kCoopRoleDedicatedServer: keeps the host's coordination and save duties but takes no player seat and never supplies
 //   local input.
@@ -223,6 +223,7 @@ struct CoopSession {
   ByteArray world;  // A joiner: what kWorldPacket brought, until this machine has booted.
   uint64 self, seat[kOwPlayers];  // A joiner's own number, and on the host whose place each one is.
   bool seats_loaded, seats_dirty;
+  char username[COOP_PROFILE_USERNAME_MAX + 1];
   CoopProfileStore profile_store;  // On a coordinator: credential to profile id and display name (brief 04). Never logged.
   char notice[40];
   uint32 notice_since, notice_ms;
@@ -244,7 +245,10 @@ static bool Here(const CoopSession *s, int p, uint32 frame) {
 }
 
 static void Notice(CoopSession *s, int p, const char *what) {
-  snprintf(s->notice, sizeof(s->notice), "PLAYER %d %s", p + 1, what);
+  if (!s->host && p == s->local_player && s->links[0].profile_id)
+    snprintf(s->notice, sizeof(s->notice), "P%d %.16s %s", p + 1, s->username, what);
+  else
+    snprintf(s->notice, sizeof(s->notice), "PLAYER %d %s", p + 1, what);
   s->notice_since = SDL_GetTicks();
   s->notice_ms = 5000;
 }
@@ -721,16 +725,19 @@ static void SeatFile(CoopSession *s, bool write) {
   if (write && (!s->seats_loaded || !s->seats_dirty))
     return;
   char *path = StrFmt("saves/ow_%llu/seats.dat", (unsigned long long)g_ow.seed);
-  FILE *f = path ? fopen(path, write ? "wb" : "rb") : NULL;
+  char *temp = write && path ? StrFmt("%s.tmp", path) : NULL;
+  FILE *f = write ? (temp ? fopen(temp, "wb") : NULL) : (path ? fopen(path, "rb") : NULL);
   if (!write) {
-    s->seats_loaded = f ? fread(s->seat, 1, sizeof(s->seat), f) == sizeof(s->seat) : path && errno == ENOENT;
+    s->seats_loaded = f ? fread(s->seat, 1, sizeof(s->seat), f) == sizeof(s->seat) && fgetc(f) == EOF && !ferror(f) : path && errno == ENOENT;
     if (!s->seats_loaded)
       memset(s->seat, 0, sizeof(s->seat));
     if (f) fclose(f);
   } else if (f) {
     bool ok = fwrite(s->seat, 1, sizeof(s->seat), f) == sizeof(s->seat);
-    s->seats_dirty = fclose(f) != 0 || !ok;
+    s->seats_dirty = fclose(f) != 0 || !ok || !ReplaceCampaign(temp, path);
+    if (s->seats_dirty) remove(temp);
   }
+  free(temp);
   free(path);
 }
 
@@ -769,10 +776,10 @@ static void OwnCredential(uint8 credential[COOP_PROFILE_CREDENTIAL_SIZE]) {
     return;
   }
   MkDir("saves");
-  if ((f = fopen("saves/profile-credential", "wb"))) {
-    fwrite(credential, 1, COOP_PROFILE_CREDENTIAL_SIZE, f);
-    fclose(f);
-  }
+  f = fopen("saves/profile-credential", "wb");
+  bool ok = f && fwrite(credential, 1, COOP_PROFILE_CREDENTIAL_SIZE, f) == COOP_PROFILE_CREDENTIAL_SIZE;
+  if (f && fclose(f)) ok = false;
+  if (!ok) memset(credential, 0, COOP_PROFILE_CREDENTIAL_SIZE);
 }
 
 // The display name this machine proposes, or the fallback when the saved one is missing or invalid. It is a public
@@ -811,12 +818,14 @@ static int AssignSeat(CoopSession *s, uint64 id) {
   unsigned taken = JoinedPlayers(s);
   int seat = -1;
   for (int p = FirstSeat(s); p < s->players; p++) {
-    if (s->seat[p] == id && !(taken >> p & 1))
+    if (id && s->seat[p] == id && !(taken >> p & 1))
       return p;
   }
   for (int p = FirstSeat(s); p < s->players; p++)  // A place nobody has had, or else the first that is empty.
     if (!(taken >> p & 1) && (seat < 0 || (s->seat[seat] && !s->seat[p])))
       seat = p;
+  if (s->role == kCoopRoleDedicatedServer && seat >= 0 && s->seat[seat])
+    return -1;
   return seat;
 }
 
@@ -876,6 +885,7 @@ static void Connected(CoopSession *s) {
     char username[COOP_PROFILE_USERNAME_MAX + 1];    //   credential is proof, the name is only a label. Never logged.
     OwnCredential(credential);
     OwnUsername(username);
+    strcpy(s->username, username);
     memcpy(hello + 24, credential, COOP_PROFILE_CREDENTIAL_SIZE);
     memset(hello + 24 + COOP_PROFILE_CREDENTIAL_SIZE, 0, COOP_PROFILE_USERNAME_MAX + 1);
     memcpy(hello + 24 + COOP_PROFILE_CREDENTIAL_SIZE, username, strlen(username));
@@ -962,10 +972,7 @@ CoopSession *CoopOpen(bool host, const char *address, const char *port, const ch
     Fail(s, "Could not restore the campaign checkpoint");
     return s;
   }
-  // Brief 04: a host coordinates profiles too; load the store so a host session never overwrites one
-  // another coordinator made.
-  if (host && !LoadProfiles(s))
-    return s;
+
   if (host)
     SmwOnlineSetParty(s->players, s->chars, s->simultaneous);
 
@@ -1067,7 +1074,9 @@ CoopSession *CoopOpenServer(const char *port, int players) {
   s->role = kCoopRoleDedicatedServer;
   s->local_player = kNoPlayer;  // The server never holds a seat, so it is never in JoinedPlayers.
   s->players = (uint8)players;
-  s->simultaneous = true;  // A dedicated server only coordinates a simultaneous open world.
+  int party;
+  SmwOnlineParty(&party, s->chars, &s->simultaneous);
+  s->simultaneous = true;
   s->asset_hash = AssetHash();
   // Brief 04: credential to profile, kept across restarts.
   if (!LoadProfiles(s))
@@ -1094,7 +1103,28 @@ CoopSession *CoopOpenServer(const char *port, int players) {
   if (!OpenConnection(s))
     Fail(s, "Cannot listen on this address/port");
   if (s->phase != kFailed && Open(s)) {  // An open world with no host seat: start at once, as the host does.
+    char *dir = StrFmt("saves/ow_%llu", (unsigned long long)g_ow.seed);
+    if (!dir) {
+      Fail(s, "Cannot allocate save path");
+      return s;
+    }
+    MkDir(dir);
+    free(dir);
     SeatFile(s, false);
+    for (int p = 0; p < kOwPlayers; p++) {
+      if (!s->seat[p]) continue;
+      if (p >= s->players) {
+        Fail(s, "Increase --players to include all saved seats");
+        return s;
+      }
+      if (!CoopFindProfileById(&s->profile_store, s->seat[p])) s->seats_loaded = false;
+      for (int q = 0; q < p; q++)
+        if (s->seat[q] == s->seat[p]) s->seats_loaded = false;
+    }
+    if (!s->seats_loaded) {
+      Fail(s, "Cannot read server seat assignments");
+      return s;
+    }
     StartPlay(s);
     snprintf(s->notice, sizeof(s->notice), "SERVER COORDINATING %d PLAYERS", s->players);
     s->notice_since = SDL_GetTicks();
@@ -1405,18 +1435,12 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
         RejectLink(l, "That username is not allowed: use 1 to 63 printable characters");
         return false;
       }
-      const CoopProfile *profile = CoopUpsertProfile(&s->profile_store, credential, username);
-      if (!profile) {
-        RejectLink(l, "The server's profile store is full or unreadable");
-        return false;
-      }
-      l->profile_id = profile->profile_id;
-      s->profile_store.dirty = true;
       l->id = Read32(data + 16) | (uint64)Read32(data + 20) << 32;
-      // Brief 06: one live connection per profile. A second machine presenting the same credential would drive the
-      // same saved player record twice, so turn it away; the holder of the connection keeps its seat and its save.
+      bool dedicated = s->role == kCoopRoleDedicatedServer;
+      const CoopProfile *profile = dedicated ? CoopFindProfileByCredential(&s->profile_store, credential) : NULL;
+      l->profile_id = profile ? profile->profile_id : 0;
       for (int i = 0; i < kMaxLinks; i++)
-        if (&s->links[i] != l && s->links[i].state >= kLinkJoined && s->links[i].profile_id == l->profile_id) {
+        if (profile && &s->links[i] != l && s->links[i].state >= kLinkJoined && s->links[i].profile_id == l->profile_id) {
           RejectLink(l, "This profile is already connected; close the other game");
           return false;
         }
@@ -1428,6 +1452,15 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       if (player < 0) {
         RejectLink(l, s->phase == kLobby || Open(s) ? "The game is full" : "The game has already started");
         return false;
+      }
+      if (dedicated) {
+        profile = CoopUpsertProfile(&s->profile_store, credential, username);
+        if (!profile || (s->profile_store.dirty && !CoopSaveProfileStore(&s->profile_store, "saves/profiles.dat"))) {
+          RejectLink(l, "Server cannot store this profile");
+          return false;
+        }
+        s->profile_store.dirty = false;
+        l->profile_id = profile->profile_id;
       }
       l->player = (uint8)player;
       l->state = kLinkJoined;
@@ -1488,7 +1521,7 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     return false;
   }
   if (kind == kWelcomePacket && s->phase == kHello && size == kWelcomeSize &&
-      data[1] >= 2 && data[1] <= kOwPlayers && data[0] < data[1] && data[6] <= 1 && (data[7] >> 2 & 3) <= kDeathHard) {
+      (data[1] >= 2 || (data[1] == 1 && data[6] && (data[7] & 1))) && data[1] <= kOwPlayers && data[0] < data[1] && data[6] <= 1 && (data[7] >> 2 & 3) <= kDeathHard) {
     s->local_player = data[0];
     s->players = data[1];
     UnpackChars(s->chars, data + 2);
@@ -2081,6 +2114,10 @@ static void ServeJoiners(CoopSession *s) {
       l->next_input = frame;
       l->last_input = SDL_GetTicks();
       RememberSeat(s, l);
+      if (s->role == kCoopRoleDedicatedServer && s->seats_dirty) {
+        Fail(s, "Cannot save server seat assignments");
+        return;
+      }
       Arrive(s, l->player, frame);
       QueueSeat(s, kArrivePacket, l->player, frame);
     }
@@ -2204,7 +2241,7 @@ static CoopFrameMode SimNextFrame(CoopSession *s, RtlCoopInput *input, bool loca
   // A transferred stay can include our own old pads. Only an open-ended stay
   // (StartPlay for the host, Arrive for a guest) accepts new local input.
   bool playing = HasLocalPlayer(s) && s->received[s->local_player] != kNoRollback && Here(s, s->local_player, s->frame);
-  bool behind = !playing && s->frame < confirmed;
+  bool behind = !playing && confirmed != kNoRollback && s->frame < confirmed;
   if (s->frame >= s->target && !behind) {
     if (!s->host && !s->caught_up && Open(s) && drained) {
       if (!LinkQueue(s, &s->links[0], kCaughtUpPacket, 0))

@@ -7,6 +7,7 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#include <io.h>
 #else
 #include <fcntl.h>
 #include <unistd.h>
@@ -33,15 +34,17 @@ static uint64 ReadU64(const uint8 *b) {
   return v;
 }
 
-static bool ReadFile(const char *path, uint8 **out, size_t *size) {
+static bool ReadProfileBytes(const char *path, uint8 **out, size_t *size) {
   FILE *f = fopen(path, "rb");
   if (!f)
     return false;
-  if (fseek(f, 0, SEEK_END) || (*size = ftell(f)) < 0 || fseek(f, 0, SEEK_SET)) {
+  long length = fseek(f, 0, SEEK_END) ? -1 : ftell(f);
+  if (length < 8 || length > 8 + COOP_PROFILE_MAX * COOP_PROFILE_RECORD_SIZE || fseek(f, 0, SEEK_SET)) {
     fclose(f);
     return false;
   }
-  uint8 *data = malloc(*size ? *size : 1);
+  *size = (size_t)length;
+  uint8 *data = malloc(*size);
   if (!data) {
     fclose(f);
     return false;
@@ -56,7 +59,7 @@ static bool ReadFile(const char *path, uint8 **out, size_t *size) {
   return true;
 }
 
-static bool ReplaceFile(const char *path, const uint8 *data, size_t size) {
+static bool ReplaceProfileBytes(const char *path, const uint8 *data, size_t size) {
   char temp[1024];
   if (snprintf(temp, sizeof temp, "%s.tmp", path) >= (int)sizeof temp)
     return false;
@@ -90,10 +93,10 @@ static bool ReplaceFile(const char *path, const uint8 *data, size_t size) {
 
 bool CoopGenerateCredential(uint8 credential[COOP_PROFILE_CREDENTIAL_SIZE]) {
 #if defined(_WIN32)
-  HMODULE bcrypt = LoadLibraryA("bcrypt.dll");
+  HMODULE bcrypt = LoadLibraryA("advapi32.dll");
   if (!bcrypt)
     return false;
-  typedef BOOL(WINAPI * RtlGenRandomFn)(PVOID, ULONG);
+  typedef BOOLEAN(WINAPI * RtlGenRandomFn)(PVOID, ULONG);
   RtlGenRandomFn gen = (RtlGenRandomFn)GetProcAddress(bcrypt, "SystemFunction036");
   if (!gen) {
     FreeLibrary(bcrypt);
@@ -119,7 +122,7 @@ bool CoopValidateUsername(const char *name) {
   if (!len || len > COOP_PROFILE_USERNAME_MAX)
     return false;
   for (size_t i = 0; i < len; i++)
-    if (!isprint((unsigned char)name[i]))
+    if (name[i] < 32 || name[i] > 126)
       return false;
   return true;
 }
@@ -153,9 +156,11 @@ static bool ReadStore(uint8 *b, size_t size, CoopProfileStore *store) {
     CoopProfile *p = &store->profiles[store->count];
     memcpy(p->credential, r, COOP_PROFILE_CREDENTIAL_SIZE);
     memcpy(p->username, r + COOP_PROFILE_CREDENTIAL_SIZE, COOP_PROFILE_USERNAME_MAX + 1);
-    p->username[COOP_PROFILE_USERNAME_MAX] = 0;
+    static const uint8 zero[COOP_PROFILE_CREDENTIAL_SIZE] = {0};
     p->profile_id = ReadU64(r + COOP_PROFILE_CREDENTIAL_SIZE + COOP_PROFILE_USERNAME_MAX + 1);
-    if (!p->profile_id || !p->username[0]) {
+    if (!p->profile_id || p->username[COOP_PROFILE_USERNAME_MAX] || !CoopValidateUsername(p->username) ||
+        !memcmp(p->credential, zero, sizeof(zero)) || CoopFindProfileById(store, p->profile_id) ||
+        CoopFindProfileByCredential(store, p->credential)) {
       store->count = 0;
       return false;
     }
@@ -169,7 +174,7 @@ void CoopLoadProfileStore(CoopProfileStore *store, const char *path) {
   store->dirty = false;
   uint8 *data = NULL;
   size_t size = 0;
-  if (ReadFile(path, &data, &size) && ReadStore(data, size, store))
+  if (ReadProfileBytes(path, &data, &size) && ReadStore(data, size, store))
     store->dirty = false;
   else {
     store->count = 0;
@@ -184,7 +189,7 @@ bool CoopSaveProfileStore(const CoopProfileStore *store, const char *path) {
   if (!data)
     return false;
   WriteStore(data, store);
-  bool ok = ReplaceFile(path, data, size);
+  bool ok = ReplaceProfileBytes(path, data, size);
   free(data);
   return ok;
 }

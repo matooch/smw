@@ -1,6 +1,6 @@
 # 08 — End-to-end acceptance
 
-Phase: 5 · Depends on: 01–07 · Status: todo
+Phase: 5 · Depends on: 01–07 · Status: review
 
 ## Goal
 Verify the dedicated open-world server from a clean data directory through player reconnect and server restart, then close any integration gaps found.

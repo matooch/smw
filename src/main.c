@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -713,6 +714,9 @@ static void ZonesRestore(void) {
   memcpy(g_pixels, g_zone_pixels[0], sizeof(g_pixels));
   memcpy(g_my_pixels, g_zone_pixels[1], sizeof(g_my_pixels));
 }
+static void ServerDraw(int panes) {}
+static void ServerPixels(void) {}
+static const OwZonesHooks kServerHooks = { ServerDraw, ServerPixels, ServerPixels };
 static const OwZonesHooks kOwZonesHooks = { ZonesDraw, ZonesCapture, ZonesRestore };
 
 static void DrawPpuFrameWithPerf(bool redraw) {
@@ -3153,7 +3157,11 @@ int main(int argc, char** argv) {
     for (int i = 2; !usage && i < argc; i++) {
       if (i + 1 < argc && !strcmp(argv[i], "--open-world")) {
         g_ow.active = true;
-        g_ow.seed = strtoull(argv[i + 1], NULL, 10);
+        char *end;
+        errno = 0;
+        g_ow.seed = strtoull(argv[i + 1], &end, 10);
+        if (errno || *end || argv[i + 1][0] < '0' || argv[i + 1][0] > '9')
+          usage = true;
         i++;
       } else if (i + 1 < argc && !strcmp(argv[i], "--players")) {
         char *end;
@@ -3171,9 +3179,9 @@ int main(int argc, char** argv) {
         usage = true;  // One ROM.
       }
     }
-    if (usage || !g_ow.active || !server_rom) {
+    if (usage || !g_ow.active) {
       fprintf(stderr,
-              "Usage: smw [--config FILE] --coop-server PORT --open-world SEED [--players 1-%d] ROM\n"
+              "Usage: smw [--config FILE] --coop-server PORT --open-world SEED [--players 1-%d] [ROM]\n"
               "A dedicated server has no window, no audio and no player seat; --coop-host, --coop-join and"
               " --simultaneous-coop do not apply to it.\n",
               kOwPlayers);
@@ -3259,21 +3267,29 @@ int main(int argc, char** argv) {
 
   // Dedicated-server startup: only the timer subsystem comes up, so there is no window, renderer, audio device or
   // controller to set up and no draw or present call on this path. The session coordinates players without a seat;
-  // the loop below only polls it, and a termination signal flushes the saves before exit (brief 06).
+  // the loop advances the shared simulation, and a termination signal flushes the saves before exit (brief 06).
   if (g_coop_server) {
     if (SDL_Init(SDL_INIT_TIMER) != 0) {
       char buf[256];
       snprintf(buf, sizeof(buf), "Failed to init SDL: %s", SDL_GetError());
       Die(buf);
     }
-    size_t rom_size = 0;
-    kRom = ReadWholeFile(server_rom, &rom_size);
-    kRom_SIZE = (uint32)rom_size;
-    if (!kRom || SnesInit(kRom, kRom_SIZE) == NULL) {
-      char buf[256];
-      snprintf(buf, sizeof(buf), "unable to load rom: %s", server_rom);
-      Die(buf);
+    if (server_rom) {
+      size_t size = 0;
+      kRom = ReadWholeFile(server_rom, &size);
+      kRom_SIZE = (uint32)size;
     }
+    if (!kRom || kRom_SIZE != 524288 || !SnesInit(kRom, kRom_SIZE) ||
+        game_id != kGameID_SMW || g_lunar_magic || !RtlUsesOnlyNativeFrames())
+      Die("Dedicated server requires original US SMW ROM data in the assets or a supplied ROM.");
+    g_audio_mutex = SDL_CreateMutex();
+    if (!g_audio_mutex) Die("No mutex");
+    g_spc_player = SmwSpcPlayer_Create();
+    g_spc_player->initialize(g_spc_player);
+    MkDir("saves");
+    g_coop_enabled = g_player_setup_online_session = true;
+    SmwPlayerSetupDefaults(g_coop_server_players, true);
+    if (!OwZonesOn()) Die("Dedicated server requires open-world zones.");
     fprintf(stderr, "[dedicated-server] mode=dedicated port=%d seed=%llu players=%d window=no audio=no seat=no\n",
             g_coop_server_port, (unsigned long long)g_ow.seed, g_coop_server_players);
     signal(SIGTERM, ServerShutdownSignal);
@@ -3286,16 +3302,32 @@ int main(int argc, char** argv) {
       snprintf(buf, sizeof(buf), "unable to start dedicated server: %s", g_coop ? CoopStatus(g_coop) : "out of memory");
       Die(buf);
     }
+    uint64 due = 0, step = SDL_GetPerformanceFrequency() / 60;
     while (!g_server_shutdown && !CoopFailed(g_coop)) {
       CoopPoll(g_coop);
+      uint64 now = SDL_GetPerformanceCounter();
+      RtlCoopInput input = {0};
+      CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= due);
+      if (mode != kCoopFrameWait && mode != kCoopFrameRollback) {
+        if (now > due + 8 * step) due = now;
+        due += step;
+      }
+      if (mode == kCoopFrameStep || mode == kCoopFrameRollback) {
+        // Zone zero is the view reference only. Membership comes from input.here.
+        OwZonesOnline(input.controllers, input.extra, input.apu_port2, input.ow,
+                      input.here, input.rollback, 0, &kServerHooks);
+        CoopFinishFrame(g_coop, mode, &input, false);
+      }
       OwSaveTick();
       SDL_Delay(1);
     }
-    OwSaveWrite();  // Flush the authoritative save before the sockets close.
+    bool failed = CoopFailed(g_coop);
+    if (failed) fprintf(stderr, "Server failed: %s\n", CoopStatus(g_coop));
+    if (OwSaveReady() && !OwSaveWrite()) failed = true;
     CoopClose(g_coop);
     g_coop = NULL;
     SDL_Quit();
-    return 0;
+    return failed ? 1 : 0;
   }
 
   for (int i = 0; i < kMaxLocalPlayers; i++)

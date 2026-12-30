@@ -1,6 +1,6 @@
 # 07 — Docker packaging
 
-Phase: 4 · Depends on: 02, 06 · Status: todo
+Phase: 4 · Depends on: 02, 06 · Status: done
 
 ## Goal
 Provide a reproducible Docker build and run path for the headless dedicated server, with operator-supplied assets and persistent save storage.
