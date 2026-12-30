@@ -31,7 +31,7 @@ static void Run(void) {
 	OwArmorDress(&p, kArmorMario, true, 3, 3, colors);
 	memset(p.ink, 0, sizeof(p.ink));
 	OwArmorDress(&p, kArmorToad, true, 3, 3, colors);
-	for (int i = 0; i < kArmorSize * kArmorSize; i++) CHECK(!p.rgb[0][i]);
+	for (int i = 0; i < kArmorSize * kArmorSize; i++) CHECK(!p.rgb[i / kArmorSize][i % kArmorSize]);
 }
 
 TEST_MAIN(Run())
