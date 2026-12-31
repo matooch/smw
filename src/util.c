@@ -178,9 +178,8 @@ void ByteArray_Resize(ByteArray *arr, size_t new_size) {
 }
 
 void ByteArray_Destroy(ByteArray *arr) {
-  void *data = arr->data;
-  arr->data = NULL;
-  free(data);
+  free(arr->data);
+  *arr = (ByteArray){0};  // The size too: an array that is used again must allocate again.
 }
 
 void ByteArray_AppendData(ByteArray *arr, const uint8 *data, size_t data_size) {
