@@ -1,6 +1,3 @@
-#include "coop_profile.h"
-
-#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,10 +5,20 @@
 #if defined(_WIN32)
 #include <windows.h>
 #include <io.h>
+// types.h defines its own; see coop.c.
+#undef FORCEINLINE
+#undef LOBYTE
+#undef HIBYTE
+#undef LOWORD
+#undef HIWORD
+#undef near
+#undef far
 #else
 #include <fcntl.h>
 #include <unistd.h>
 #endif
+
+#include "coop_profile.h"
 
 static void WriteU32(uint8 *b, uint32 v) {
   for (int i = 0; i < 4; i++)
@@ -127,20 +134,19 @@ bool CoopValidateUsername(const char *name) {
   return true;
 }
 
-static size_t StoreSize(const CoopProfileStore *store) {
-  return 8 + (size_t)store->count * COOP_PROFILE_RECORD_SIZE;
-}
-
-static void WriteStore(uint8 *b, const CoopProfileStore *store) {
+static size_t WriteStore(uint8 *b, const CoopProfileStore *store) {
+  uint8 *r = b + 8;
   WriteU32(b, COOP_PROFILE_MAGIC);
   WriteU32(b + 4, COOP_PROFILE_VERSION);
   for (int i = 0; i < store->count; i++) {
     const CoopProfile *p = &store->profiles[i];
-    uint8 *r = b + 8 + (size_t)i * COOP_PROFILE_RECORD_SIZE;
+    if (p->guest) continue;
     memcpy(r, p->credential, COOP_PROFILE_CREDENTIAL_SIZE);
     memcpy(r + COOP_PROFILE_CREDENTIAL_SIZE, p->username, COOP_PROFILE_USERNAME_MAX + 1);
     WriteU64(r + COOP_PROFILE_CREDENTIAL_SIZE + COOP_PROFILE_USERNAME_MAX + 1, p->profile_id);
+    r += COOP_PROFILE_RECORD_SIZE;
   }
+  return r - b;
 }
 
 static bool ReadStore(uint8 *b, size_t size, CoopProfileStore *store) {
@@ -157,6 +163,7 @@ static bool ReadStore(uint8 *b, size_t size, CoopProfileStore *store) {
     memcpy(p->credential, r, COOP_PROFILE_CREDENTIAL_SIZE);
     memcpy(p->username, r + COOP_PROFILE_CREDENTIAL_SIZE, COOP_PROFILE_USERNAME_MAX + 1);
     static const uint8 zero[COOP_PROFILE_CREDENTIAL_SIZE] = {0};
+    p->guest = false;
     p->profile_id = ReadU64(r + COOP_PROFILE_CREDENTIAL_SIZE + COOP_PROFILE_USERNAME_MAX + 1);
     if (!p->profile_id || p->username[COOP_PROFILE_USERNAME_MAX] || !CoopValidateUsername(p->username) ||
         !memcmp(p->credential, zero, sizeof(zero)) || CoopFindProfileById(store, p->profile_id) ||
@@ -184,12 +191,11 @@ void CoopLoadProfileStore(CoopProfileStore *store, const char *path) {
 }
 
 bool CoopSaveProfileStore(const CoopProfileStore *store, const char *path) {
-  size_t size = StoreSize(store);
-  uint8 *data = malloc(size);
+  uint8 *data = malloc(8 + COOP_PROFILE_MAX * COOP_PROFILE_RECORD_SIZE);
   if (!data)
     return false;
-  WriteStore(data, store);
-  bool ok = ReplaceProfileBytes(path, data, size);
+  size_t size = WriteStore(data, store);
+  bool ok = size == 8 || ReplaceProfileBytes(path, data, size);  // Only guests: nothing to keep.
   free(data);
   return ok;
 }
@@ -240,8 +246,13 @@ const CoopProfile *CoopUpsertProfile(CoopProfileStore *store, const uint8 creden
   memset(p->username, 0, sizeof p->username);
   memcpy(p->username, username, strlen(username));
   p->profile_id = id;
+  p->guest = true;
   store->dirty = true;
   return p;
+}
+
+void CoopForgetProfile(CoopProfileStore *store, int index) {
+  store->profiles[index] = store->profiles[--store->count];
 }
 
 bool CoopUpdateProfileUsername(CoopProfileStore *store, const uint8 credential[COOP_PROFILE_CREDENTIAL_SIZE], const char *username) {

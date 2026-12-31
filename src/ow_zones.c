@@ -1097,6 +1097,7 @@ void OwZonesLoad(const ByteArray *in) {
   OwWorldSetRules(g_ow.rules);
   g_live = -1;
   Enter(ShownZone());
+  snes_frame_counter = M.frame;
 }
 
 // ---- For a machine that joins (ticket 248): a snapshot of this machine's, and the edits the world had then.
@@ -1193,6 +1194,7 @@ uint32_t OwZonesHash(void) {
   uint64_t store = OwStoreHash(&g_ow.edits);
   h = Fnv(h, &store, sizeof(store));
   Enter(ShownZone());
+  snes_frame_counter = M.frame;  // A server nobody plays on counts on while its zones stand still.
   return h;
 }
 

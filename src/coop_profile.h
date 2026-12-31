@@ -18,6 +18,7 @@ typedef struct {
   uint8 credential[COOP_PROFILE_CREDENTIAL_SIZE];
   char username[COOP_PROFILE_USERNAME_MAX + 1];
   uint64 profile_id;
+  bool guest;  // Not in a world yet: never written, and forgotten when the connection goes.
 } CoopProfile;
 
 typedef struct {
@@ -45,10 +46,13 @@ const CoopProfile *CoopFindProfileByCredential(const CoopProfileStore *store, co
 // Find a profile by its server-assigned ID, or NULL.
 const CoopProfile *CoopFindProfileById(const CoopProfileStore *store, uint64 profile_id);
 
-// Find the profile for credential, creating one with a fresh ID when absent. The display username
+// Find the profile for credential, creating a guest with a fresh ID when absent. The display username
 // is updated when a valid, different one is given. Returns NULL when the store is full or the
 // inputs are invalid.
 const CoopProfile *CoopUpsertProfile(CoopProfileStore *store, const uint8 credential[COOP_PROFILE_CREDENTIAL_SIZE], const char *username);
+
+// Forget the guest at index. Pointers into the store are stale afterwards.
+void CoopForgetProfile(CoopProfileStore *store, int index);
 
 // Change the display username of the profile for credential. Returns false if the credential is
 // unknown or the username is invalid. The profile ID never changes.

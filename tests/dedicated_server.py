@@ -34,6 +34,32 @@ def expect(log, message):
     raise AssertionError(f'{log.parent.name} missing {message}')
 
 
+def drop_joiners():
+    """More connections than the store has places say hello and go. None may keep one."""
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        sock.listen()
+        (root / 'hello').mkdir()
+        for item in ('smw_assets.dat', 'smw.ini', 'assets'):
+            (root / 'hello' / item).symlink_to(Path.cwd() / item)
+        proc = subprocess.Popen(['./smw', '--coop-join', '127.0.0.1', str(sock.getsockname()[1])],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                env=dict(os.environ, SMW_DATA_DIR=str(root / 'hello'),
+                                         SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy'))
+        with sock.accept()[0] as peer:
+            hello = b''
+            while len(hello) < 125:
+                hello += peer.recv(125 - len(hello))
+        proc.terminate()
+        proc.wait()
+    for _ in range(20):
+        with socket.create_connection(('127.0.0.1', int(port))) as peer:
+            peer.sendall(hello[:29] + os.urandom(32) + hello[61:])
+            assert peer.recv(1) == b'\x10'  # Welcome
+        time.sleep(.05)
+    assert not (root / 'server/saves/profiles.dat').exists()
+
+
 def stop():
     for proc, log in reversed(running):
         if proc.poll() is None:
@@ -60,6 +86,9 @@ with tempfile.TemporaryDirectory() as temp:
             script = {"alice": "1", "bob": "2"} if first == "alice" else {}
             server = start('server')
             expect(server, 'no seat')
+            time.sleep(3)  # Nobody plays: the server must still be there after its first state check.
+            if first == 'alice':
+                drop_joiners()
             if first == 'bob':
                 expect(start('other'), 'game is full')
             for name in (first, second):

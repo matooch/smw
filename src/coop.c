@@ -811,6 +811,27 @@ static bool LoadProfiles(CoopSession *s) {
   return true;
 }
 
+// Connections that never reached the world must not use up the places in the store.
+static void ForgetGuests(CoopSession *s) {
+  for (int i = s->profile_store.count - 1; i >= 0; i--) {
+    const CoopProfile *p = &s->profile_store.profiles[i];
+    bool linked = !p->guest;
+    for (int k = 0; k < kMaxLinks; k++)
+      linked |= s->links[k].state >= kLinkJoined && s->links[k].profile_id == p->profile_id;
+    if (!linked) CoopForgetProfile(&s->profile_store, i);
+  }
+}
+
+// Whoever is in the world is kept, with the name they came with.
+static bool KeepProfile(CoopSession *s, uint64 id) {
+  CoopProfile *p = (CoopProfile *)CoopFindProfileById(&s->profile_store, id);
+  if (!p) return false;
+  if (p->guest) p->guest = false, s->profile_store.dirty = true;
+  if (s->profile_store.dirty && !CoopSaveProfileStore(&s->profile_store, "saves/profiles.dat")) return false;
+  s->profile_store.dirty = false;
+  return true;
+}
+
 // The first seat the coordinator may hand out: a host keeps seat 0 for itself, a dedicated server gives every one away.
 static int FirstSeat(const CoopSession *s) { return s->host && HasLocalPlayer(s) ? 1 : 0; }
 
@@ -1141,7 +1162,8 @@ static void LinkLost(CoopSession *s, CoopLink *l, const char *error) {
     return;
   }
   if (Open(s)) {
-    fprintf(stderr, "Co-op: player %d's connection ended: %s\n", l->player + 1, error);
+    if (l->state >= kLinkJoined)  // Not a port check, which a container does every few seconds.
+      fprintf(stderr, "Co-op: player %d's connection ended: %s\n", l->player + 1, error);
     bool in = l->state == kLinkIn;
     CloseLink(l);
     uint8 gone[kHeaderSize + 1] = { kLeavePacket, 1 };  // After every input of theirs that came before.
@@ -1454,12 +1476,12 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
         return false;
       }
       if (dedicated) {
+        ForgetGuests(s);
         profile = CoopUpsertProfile(&s->profile_store, credential, username);
-        if (!profile || (s->profile_store.dirty && !CoopSaveProfileStore(&s->profile_store, "saves/profiles.dat"))) {
+        if (!profile) {
           RejectLink(l, "Server cannot store this profile");
           return false;
         }
-        s->profile_store.dirty = false;
         l->profile_id = profile->profile_id;
       }
       l->player = (uint8)player;
@@ -2113,6 +2135,10 @@ static void ServeJoiners(CoopSession *s) {
       l->state = kLinkIn;
       l->next_input = frame;
       l->last_input = SDL_GetTicks();
+      if (s->role == kCoopRoleDedicatedServer && !KeepProfile(s, l->profile_id)) {  // Before the seat that names it.
+        Fail(s, "Cannot save the player profiles");
+        return;
+      }
       RememberSeat(s, l);
       if (s->role == kCoopRoleDedicatedServer && s->seats_dirty) {
         Fail(s, "Cannot save server seat assignments");
