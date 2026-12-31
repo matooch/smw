@@ -2286,7 +2286,7 @@ static void SendLocalInput(CoopSession *s, uint32 frame, uint16 pad, const OwPad
   uint32 slot = frame % kRing;
   int p = s->local_player;
   s->pad[slot][p] = pad;
-  if (s->host)
+  if (Open(s) ? s->host : p == 0)  // Everybody takes player 1's, and a resumed campaign's host can be another player.
     s->apu[slot] = RtlApuPort2();
   s->received[p] = frame + 1;
   uint8 *message = Queue(s, kInputPacket, SimInputSize());
