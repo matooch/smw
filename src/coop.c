@@ -47,6 +47,8 @@
 #include "ow_mode.h"
 #include "ow_zones.h"
 #include "ow_saveio.h"
+#include "ow_console.h"
+#include "ow_clock.h"
 #include "smw_rtl.h"
 #include "util.h"
 #include "assets/smw_assets.h"
@@ -67,7 +69,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 120,  // 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
+  kProtocolVersion = 121,  // 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
   kMaxLinks = kOwPlayers,  // The host's or server's connections: a server serves every seat, and a host serves the rest.
   kNoPlayer = 0xff,
   kBufferSize = 8 * 1024 * 1024,  // The most a joiner is sent at once: eight zones and every edit of the world.
@@ -116,13 +118,14 @@ typedef enum CoopPacket {
   kInputPacket, kHashPacket,  // Simultaneous play.
   // An open world (ticket 248). The world, to a joiner; its answer; and, to everybody, who comes and goes and when.
   kWorldPacket, kCaughtUpPacket, kArrivePacket, kLeavePacket,
+  kOrderPacket,  // Ticket 260: a command, and the frame every machine runs it on.
 } CoopPacket;
 
 // Game messages go to every machine; the others are between a joiner and the host.
 static bool IsGamePacket(uint8 kind) {
   return (kind >= kFramePacket && kind <= kCatchupCheckpointPacket) ||
          (kind >= kLevelCheckpointPacket && kind <= kPausePacket) || kind == kInputPacket || kind == kHashPacket ||
-         kind == kArrivePacket || kind == kLeavePacket;
+         kind == kArrivePacket || kind == kLeavePacket || kind == kOrderPacket;
 }
 
 typedef struct SocketBuffer {
@@ -141,6 +144,7 @@ typedef struct CoopLink {
   uint8 player;         // The joiner's player, 0-7.
   uint64 id;            // Provisional until the host admits this link.
   uint64 profile_id;    // On the host: the joiner's profile, resolved from its credential. On a joiner: the one the host gave.
+  char name[COOP_PROFILE_USERNAME_MAX + 1];  // On the host: what the joiner calls itself.
   bool start_ready;
   ByteArray campaign;   // The joiner's campaign message, kept until the game starts.
   uint32 last_received, last_sent, last_input;
@@ -214,6 +218,9 @@ struct CoopSession {
   uint32 next_hash, last_wait;
   uint32 host_hash[4], host_hash_frame[4], own_hash[4], own_hash_frame[4];
   ByteArray scratch;
+  OwOrder order[kRing];   // By frame, like the pads.
+  uint32 last_order;      // The frame of the newest,
+  bool ordered;           // and whether its answer is still to come.
   uint32 stats_frame, rollbacks, rerun, deepest, waits, compared;
 
   // An open world (ticket 248): the host starts alone, and the others come and go. A player who is not here has received
@@ -794,6 +801,20 @@ static void OwnUsername(char username[COOP_PROFILE_USERNAME_MAX + 1]) {
       return;
   }
   strcpy(username, "Player");
+}
+
+const char *CoopOwnName(void) {
+  static char name[COOP_PROFILE_USERNAME_MAX + 1];
+  OwnUsername(name);
+  return name;
+}
+
+bool CoopSetOwnName(const char *name) {
+  if (!CoopValidateUsername(name)) return false;
+  MkDir("saves");
+  FILE *f = fopen("saves/profile-name", "wb");
+  bool ok = f && fwrite(name, 1, strlen(name), f) == strlen(name);
+  return f && !fclose(f) && ok;
 }
 
 // Brief 04: load the coordinator's credential store. A file that exists but will not load is corrupt: refuse to
@@ -1485,6 +1506,7 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
         l->profile_id = profile->profile_id;
       }
       l->player = (uint8)player;
+      strcpy(l->name, username);
       l->state = kLinkJoined;
       RememberPeer(l->socket);
       uint8 *welcome = LinkQueue(s, l, kWelcomePacket, kWelcomeSize);
@@ -1987,6 +2009,35 @@ static bool SimCheckpointMessage(CoopSession *s, const uint8 *data, size_t size)
 static void GoBackTo(CoopSession *s, uint32 frame) {
   if (frame < s->frame && frame < s->rollback_to)
     s->rollback_to = frame;
+  // Hashes of the frames that run again are of another past.
+  if (s->next_hash > frame)
+    s->next_hash = (frame + kHashInterval - 1) / kHashInterval * kHashInterval;
+  for (int k = 0; k < 4; k++)
+    if (s->own_hash_frame[k] != kNoRollback && s->own_hash_frame[k] >= frame)
+      s->own_hash_frame[k] = kNoRollback;
+}
+
+static bool TakeOrder(CoopSession *s, const uint8 *data) {
+  OwOrder o = { .frame = Read32(data), .player = data[4] };
+  memcpy(o.text, data + 5, sizeof(o.text));
+  if (o.player >= kOwPlayers || !o.text[0] || o.text[sizeof(o.text) - 1] || o.frame + kRing - kMaxAhead <= s->frame) {
+    Fail(s, "Invalid command");
+    return false;
+  }
+  s->order[o.frame % kRing] = o;
+  GoBackTo(s, o.frame);
+  if (!strcmp(o.text, "PVP ON") || !strcmp(o.text, "PVP OFF")) {
+    snprintf(s->notice, sizeof(s->notice), "%s", o.text[5] == 'N' ? "PVP IS ON: PLAYERS CAN HURT YOU" : "PVP IS OFF");
+    s->notice_since = SDL_GetTicks();
+    s->notice_ms = 5000;
+  }
+  return true;
+}
+
+static void WriteOrder(uint8 *out, const OwOrder *o) {
+  Write32(out, o->frame);
+  out[4] = o->player;
+  memcpy(out + 5, o->text, sizeof(o->text));
 }
 
 static void Arrive(CoopSession *s, int p, uint32 frame) {
@@ -2063,7 +2114,10 @@ static void ServeWorld(CoopSession *s, CoopLink *l) {
     last[p] = LastInput(frame, s->received[p], s->until[p]);
     pads += (last[p] - (frame - 1)) * (3 + kOwPadBytes);
   }
-  size_t size = 4 + blob_size + 4 + 12 * kOwPlayers + pads + world;
+  size_t orders = 0;
+  for (int i = 0; i < kRing; i++)
+    orders += s->order[i].text[0] && s->order[i].frame >= frame;
+  size_t size = 4 + blob_size + 4 + 12 * kOwPlayers + pads + 1 + orders * kOwOrderBytes + world;
   if (!world || size > kBufferSize / 2) {
     RejectLink(l, "The world is too large to send");
     return;
@@ -2082,6 +2136,10 @@ static void ServeWorld(CoopSession *s, CoopLink *l) {
       out[0] = (uint8)s->pad[f % kRing][p], out[1] = s->pad[f % kRing][p] >> 8, out[2] = s->apu[f % kRing];
       OwPadWrite(out + 3, &s->ow[f % kRing][p]);
     }
+  *out++ = (uint8)orders;
+  for (int i = 0; i < kRing; i++)
+    if (s->order[i].text[0] && s->order[i].frame >= frame)
+      WriteOrder(out, &s->order[i]), out += kOwOrderBytes;
   OwZonesPackWorld(snapshot, out);
   l->state = kLinkServed;
   fprintf(stderr, "Co-op: sent player %d the world at frame %u, %u KB\n", l->player + 1, frame, (unsigned)(size / 1024));
@@ -2108,11 +2166,20 @@ static bool TakeWorld(CoopSession *s) {
       s->ow[f % kRing][q] = OwPadRead(p + 3);
     }
   }
+  memset(s->order, 0, sizeof(s->order));
+  int orders = p < end ? *p++ : 255;
+  if (orders > kRing || end - p < orders * kOwOrderBytes)
+    return false;
+  const uint8 *order = p;
+  p += orders * kOwOrderBytes;
   if (!frame || !OwZonesUnpackWorld(p, end - p) || (uint32)snes_frame_counter != frame)
     return false;
   s->frame = s->target = s->stats_frame = frame;
   s->next_hash = (frame + kHashInterval - 1) / kHashInterval * kHashInterval;
   s->rollback_to = kNoRollback;
+  for (int i = 0; i < orders; i++)
+    if (!TakeOrder(s, order + i * kOwOrderBytes))
+      return false;
   ByteArray_Destroy(&s->world);
   s->world.size = 0;
   fprintf(stderr, "Co-op: took over the world at frame %u\n", frame);
@@ -2166,6 +2233,8 @@ static bool SimMessage(CoopSession *s, uint8 kind, const uint8 *data, size_t siz
     return HandleControl(s, kind, data, size);
   if (Open(s) && (kind == kArrivePacket || kind == kLeavePacket))
     return SimSeatMessage(s, kind, data, size);
+  if (Open(s) && !s->host && kind == kOrderPacket && size == kOwOrderBytes)
+    return TakeOrder(s, data);
   Fail(s, "Unexpected message for current co-op state");
   return false;
 }
@@ -2237,7 +2306,7 @@ static CoopFrameMode SimNextFrame(CoopSession *s, RtlCoopInput *input, bool loca
     if (in->end - in->begin < kHeaderSize + size)
       break;
     // A joiner still catching up plays the frames it has inputs for before it reads on.
-    if (Open(s) && header[0] == kInputPacket && size == SimInputSize() &&
+    if (Open(s) && ((header[0] == kInputPacket && size == SimInputSize()) || (header[0] == kOrderPacket && size == kOwOrderBytes)) &&
         (int)(Read32(header + kHeaderSize) - SimReached(s)) >= kRing - kMaxAhead) {
       drained = false;
       break;
@@ -2305,6 +2374,8 @@ static CoopFrameMode SimNextFrame(CoopSession *s, RtlCoopInput *input, bool loca
   memcpy(input->extra, pad + 2, sizeof(input->extra));
   memcpy(input->ow, s->used_ow[slot], sizeof(input->ow));
   input->apu_port2 = s->used_apu[slot];
+  const OwOrder *order = &s->order[slot];
+  input->order = Open(s) && order->text[0] && order->frame == frame ? order : NULL;
   input->rollback = mode == kCoopFrameRollback;
   return mode;
 }
@@ -2354,6 +2425,124 @@ static void SimCheckpoint(CoopSession *s) {
   Write32(message, s->turn);
   Write32(message + 4, frame);
   memcpy(message + 8, s->level_checkpoint.data, s->level_checkpoint.size);
+}
+
+// ---- Commands of the host or the server (ticket 260).
+
+static const char *PlayerName(const CoopSession *s, int p) {
+  if (p == s->local_player) return CoopOwnName();
+  for (int i = 0; i < kMaxLinks; i++)
+    if (s->links[i].state == kLinkIn && s->links[i].player == p) return s->links[i].name;
+  return "?";
+}
+
+static bool Playing(const CoopSession *s, int p) { return p < s->players && s->received[p] != kNoRollback; }
+
+// The player `*text` starts with, by number (P2) or name, and moves it past them. -1: none. -2: two go by that name.
+static int TakePlayer(const CoopSession *s, const char **text) {
+  int found = -1;
+  size_t longest = 0;
+  bool quoted = **text == '"';
+  const char *at = *text + quoted;
+  for (int p = 0; p < s->players; p++)
+    for (int way = 0; way < 2 && Playing(s, p); way++) {
+      char name[COOP_PROFILE_USERNAME_MAX + 1];
+      if (way) snprintf(name, sizeof(name), "%s", PlayerName(s, p));
+      else snprintf(name, sizeof(name), "P%d", p + 1);
+      size_t n = strlen(name);
+      if (SDL_strncasecmp(at, name, n) || (quoted ? at[n] != '"' : at[n] && at[n] != ' ') || n < longest) continue;
+      found = n == longest && found >= 0 && found != p ? -2 : p;
+      longest = n;
+    }
+  if (found >= 0) {
+    at += longest + quoted;
+    while (*at == ' ') at++;
+    *text = at;
+  }
+  return found;
+}
+
+static const char *ListPlayers(const CoopSession *s, const char *before) {
+  static char out[900];
+  size_t n = snprintf(out, sizeof(out), "%s", before);
+  int count = 0;
+  for (int p = 0; p < s->players; p++) {
+    if (!Playing(s, p)) continue;
+    int x = 0, y = 0;
+    bool placed = OwZoneMapPosition(p, &x, &y);
+    n += snprintf(out + n, sizeof(out) - n, "%sP%d \"%s\"", count++ ? "; " : "", p + 1, PlayerName(s, p));
+    if (placed) n += snprintf(out + n, sizeof(out) - n, " AT COLUMN %d ROW %d", x, y);
+  }
+  if (!count) snprintf(out + n, sizeof(out) - n, "NOBODY IS PLAYING");
+  return out;
+}
+
+const char *CoopCommand(CoopSession *s, const char *line) {
+  static const char *const kWorld[] = {"PVP", "TIME", "DIFFICULTY"};
+  static const char *const kPlayer[] = {"GIVE", "KIT", "COINS", "KEYS", "HEAL", "SPAWN", "BOSS", "RAID", "HAUNT", "TP"};
+  static char said[200];
+  char word[16] = "", text[120];
+  int n = 0;
+  if (!s->host || !Open(s) || s->phase != kSimultaneous || !OwZonesReady()) return "THE WORLD IS NOT READY";
+  if (s->ordered) return "BUSY: ASK AGAIN";
+  for (const char *c = line; *c; c++)
+    if (*c < 32 || *c > 126) return "PLAIN LETTERS ONLY";
+  sscanf(line, " %15s %n", word, &n);
+  for (char *c = word; *c; c++) *c = SDL_toupper(*c);
+  const char *rest = n ? line + n : "";
+  bool world = false, player = false;
+  for (size_t i = 0; i < countof(kWorld); i++) world |= !strcmp(word, kWorld[i]);
+  for (size_t i = 0; i < countof(kPlayer); i++) player |= !strcmp(word, kPlayer[i]);
+  if (!strcmp(word, "PLAYERS")) {
+    char before[100];
+    int minute = (int)((uint64)(g_ow.clock % kOwDayFrames) * 1440 / kOwDayFrames);
+    snprintf(before, sizeof(before), "DAY %u, %d%% OF IT GONE, PVP %s. ", g_ow.clock / kOwDayFrames + 1, minute * 100 / 1440, g_ow.pvp ? "ON" : "OFF");
+    return ListPlayers(s, before);
+  }
+  if (!world && !player)
+    return "PLAYERS. PVP ON|OFF. DIFFICULTY EASY|NORMAL|HARD. TIME DAY|DUSK|NIGHT|DAWN. WITH A PLAYER'S NAME OR P1-P8 AFTER THE FIRST WORD: "
+           "GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL, SPAWN GOOMBA 3, BOSS LEMMY, RAID, HAUNT, TP (ANOTHER PLAYER, HOME, VILLAGE, TOWN, FORT 3, CASTLE, DESERT, 500)";
+  int who = 0;
+  if (player) {
+    who = TakePlayer(s, &rest);
+    if (who == -2) return ListPlayers(s, "TWO PLAYERS HAVE THAT NAME, USE THE NUMBER: ");
+    if (who < 0 && HasLocalPlayer(s)) who = s->local_player;
+    if (who < 0) return ListPlayers(s, "WHICH PLAYER? PUT THE NAME AFTER THE FIRST WORD. HERE: ");
+  }
+  if (!strcmp(word, "TP")) {
+    if (!SDL_strncasecmp(rest, "TO ", 3)) rest += 3;
+    const char *place = rest;
+    int to = TakePlayer(s, &place);
+    if (to == -2) return ListPlayers(s, "TWO PLAYERS HAVE THAT NAME, USE THE NUMBER: ");
+    if (to >= 0 && !*place) snprintf(said, sizeof(said), "P%d", to + 1), rest = said;
+  }
+  if (snprintf(text, sizeof(text), "%s%s%s", word, *rest ? " " : "", rest) >= 39) return "TOO LONG";
+  n = (int)strlen(text);
+  while (n && text[n - 1] == ' ') text[--n] = 0;
+  OwOrder o = { .frame = s->frame + kArriveLead, .player = (uint8)who };  // Ahead of everybody, so that few have to go back.
+  if (o.frame <= s->last_order) o.frame = s->last_order + 1;
+  for (int i = 0; i < n; i++) o.text[i] = SDL_toupper(text[i]);
+  uint8 bytes[kOwOrderBytes], *message = Queue(s, kOrderPacket, kOwOrderBytes);
+  if (!message) return "THE CONNECTION FAILED";
+  WriteOrder(bytes, &o);
+  memcpy(message, bytes, sizeof(bytes));
+  s->last_order = o.frame;
+  s->ordered = true;
+  return TakeOrder(s, bytes) ? NULL : "THAT DID NOT WORK";
+}
+
+const char *CoopAnswer(CoopSession *s) {
+  uint32 confirmed = SimConfirmed(s), frame = s->last_order;
+  if (!s->ordered || s->phase != kSimultaneous) return s->ordered = false, "THE CONNECTION FAILED";
+  if (s->frame <= frame || s->frame < s->target || (s->rollback_to != kNoRollback && s->rollback_to <= frame) || confirmed <= frame) return NULL;
+  s->ordered = false;
+  static char said[800];
+  int who = s->order[frame % kRing].player;
+  const char *text = s->order[frame % kRing].text;
+  bool world = !strncmp(text, "PVP", 3) || !strncmp(text, "TIME", 4) || !strncmp(text, "DIFFICULTY", 10);
+  if (world) snprintf(said, sizeof(said), "%s", OwOrderAnswer());
+  else snprintf(said, sizeof(said), "P%d \"%s\": %s", who + 1, PlayerName(s, who), OwOrderAnswer());
+  return said;
 }
 
 static void SimFinishFrame(CoopSession *s) {

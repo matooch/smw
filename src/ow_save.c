@@ -230,7 +230,7 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
     p += kOwHauntBytes;
   }
   Put(p, nwork, 4), memcpy(p + 4, work, nwork), p += 4 + nwork;
-  *p++ = d->rules;  // Ticket 229.
+  *p++ = d->rules | d->pvp << 7;  // Tickets 229 and 260.
   for (int i = 0; i < 4 * kQuestSlots; i++, p += 8) {  // Ticket 231.
     const OwQuestEntry *q = &d->quests.e[i / kQuestSlots][i % kQuestSlots];
     Put(p, (uint32_t)q->left, 4), p[4] = q->home, p[5] = q->tier, p[6] = q->count, p[7] = q->used;
@@ -365,7 +365,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   }
   size_t rules = regions;
   if (in[5] >= 60) {
-    if (n < rules + 1 || in[rules] > 15) return "bad rules number";
+    if (n < rules + 1 || (in[rules] & (in[5] >= 67 ? 127 : 255)) > 15) return "bad rules number";
     regions++;
   }
   size_t quests = regions;
@@ -385,7 +385,8 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   memset(out, 0, sizeof(*out));
   // Claims, beds and travel destinations must be checked against this
   // save's terrain even when inspecting another world from the menu.
-  out->rules = in[5] >= 60 ? in[rules] : 0;
+  out->rules = in[5] >= 60 ? in[rules] & 127 : 0;
+  out->pvp = in[5] >= 67 && in[rules] >> 7;
   OwWorldSetRules(out->rules);
   out->seed = Get(in + 6, 8);
   out->window_x0 = (int32_t)(uint32_t)Get(in + 14, 4);

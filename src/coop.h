@@ -46,6 +46,14 @@ void CoopSavedPosition(const CoopSession *session, unsigned *frame, unsigned *tu
 uint32 CoopGameplayHash(void);  // g_ram + SRAM + open-world state, as the simultaneous-play hash packets use.
 bool CoopRequestCheckpoint(CoopSession *session);
 const char *CoopStatus(const CoopSession *session);
+// Ticket 260: a command of whoever runs the world, for everybody's game: PLAYERS, PVP ON, or one of the prompt's with the
+// player's name or number after its first word (GIVE ALICE TORCH 20, TP P2 ALICE). A host may leave out its own.
+// The answer at once, or NULL: CoopAnswer has it once every machine's input for that frame is known. One at a time.
+const char *CoopCommand(CoopSession *session, const char *line);
+const char *CoopAnswer(CoopSession *session);
+// The name this machine goes by online (saves/profile-name).
+const char *CoopOwnName(void);
+bool CoopSetOwnName(const char *name);
 // Before the game starts (and while everybody reconnects): who is in the host's lobby.
 typedef struct CoopLobbyInfo {
   int players, local_player;  // local_player is -1 until the host places this machine.

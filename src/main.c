@@ -26,6 +26,7 @@
 #include "common_cpu_infra.h"
 #include "config.h"
 #include "coop.h"
+#include "coop_admin.h"
 #include "frame_dump.h"
 #include "gl_world.h"
 #include "game_menu.h"
@@ -143,6 +144,7 @@ static ByteArray g_offline_state, g_start_state;
 // no audio device and no seat. Brief 03 gives it a session; brief 06 gives it a shutdown path.
 static bool g_coop_server;
 static int g_coop_server_port, g_coop_server_players;
+static const char *g_coop_server_admin;  // --admin, or NULL.
 // Brief 06: SIGTERM and SIGINT only raise this flag. The save flush and socket close stay in the main loop, where
 // they are safe, instead of inside the async signal handler.
 static volatile sig_atomic_t g_server_shutdown;
@@ -294,6 +296,7 @@ static GameMenuInfo GetGameMenuInfo(void) {
     .host_port = g_coop ? CoopHostPort(g_coop) : "",
     .found_host = g_found_name,
     .difficulty = g_ow.active && !g_coop && !g_start.visible ? g_ow.satchels.difficulty : -1,  // Online it is shared state.
+    .pvp = g_ow.active && !g_start.visible && (g_coop ? CoopGetRole(g_coop) == kCoopRoleHost && g_simultaneous_coop : g_simultaneous_coop) ? g_ow.pvp : -1,
   };
 #ifdef __SWITCH__
   info.can_connect = false;
@@ -1103,6 +1106,7 @@ static void BeginWorld(StartAction action) {
   g_ow.active = !joining;
   g_ow.seed = joining ? 0 : g_start.seed;
   g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;
+  g_ow.pvp = 0;
   g_ow.folks.spare = g_config.spare_villagers;
   OwSaveSetJoiner(joining);
   OwSaveChooseSize(g_start.fresh ? g_start.world_size : kOwRulesNow);
@@ -1144,6 +1148,10 @@ static void ApplyGameMenuAction(GameMenuAction action) {
     break;
   case kMenuDifficulty:
     g_ow.satchels.difficulty = g_menu.difficulty;
+    break;
+  case kMenuPvp:
+    if (!g_coop) g_ow.pvp = !g_ow.pvp;
+    else OwConsoleSend(g_ow.pvp ? "PVP OFF" : "PVP ON");
     break;
   case kMenuHudChanged:
     UpdateNativeViewport();
@@ -3154,6 +3162,7 @@ int main(int argc, char** argv) {
         usage = true;
     }
     int players = kOwPlayers;
+    const char *admin = NULL;
     for (int i = 2; !usage && i < argc; i++) {
       if (i + 1 < argc && !strcmp(argv[i], "--open-world")) {
         g_ow.active = true;
@@ -3171,6 +3180,8 @@ int main(int argc, char** argv) {
         else
           players = (int)count;
         i++;
+      } else if (i + 1 < argc && !strcmp(argv[i], "--admin")) {
+        admin = argv[++i];
       } else if (argv[i][0] == '-' && argv[i][1] == '-') {
         usage = true;  // Unknown, or one that only means something for a machine that plays.
       } else if (!server_rom) {
@@ -3181,7 +3192,7 @@ int main(int argc, char** argv) {
     }
     if (usage || !g_ow.active) {
       fprintf(stderr,
-              "Usage: smw [--config FILE] --coop-server PORT --open-world SEED [--players 1-%d] [ROM]\n"
+              "Usage: smw [--config FILE] --coop-server PORT --open-world SEED [--players 1-%d] [--admin [ADDRESS:]PORT] [ROM]\n"
               "A dedicated server has no window, no audio and no player seat; --coop-host, --coop-join and"
               " --simultaneous-coop do not apply to it.\n",
               kOwPlayers);
@@ -3190,6 +3201,7 @@ int main(int argc, char** argv) {
     g_coop_server = true;
     g_coop_server_port = (int)port;
     g_coop_server_players = players;
+    g_coop_server_admin = admin;
   }
   bool coop_host = argc && strcmp(argv[0], "--coop-host") == 0;
   bool coop_join = argc && strcmp(argv[0], "--coop-join") == 0;
@@ -3302,9 +3314,11 @@ int main(int argc, char** argv) {
       snprintf(buf, sizeof(buf), "unable to start dedicated server: %s", g_coop ? CoopStatus(g_coop) : "out of memory");
       Die(buf);
     }
+    if (g_coop_server_admin && !CoopAdminOpen(g_coop_server_admin)) Die("Cannot take commands (--admin).");
     uint64 due = 0, step = SDL_GetPerformanceFrequency() / 60;
     while (!g_server_shutdown && !CoopFailed(g_coop)) {
       CoopPoll(g_coop);
+      CoopAdminPoll(g_coop);
       uint64 now = SDL_GetPerformanceCounter();
       RtlCoopInput input = {0};
       CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= due);
@@ -3315,7 +3329,7 @@ int main(int argc, char** argv) {
       if (mode == kCoopFrameStep || mode == kCoopFrameRollback) {
         // Zone zero is the view reference only. Membership comes from input.here.
         OwZonesOnline(input.controllers, input.extra, input.apu_port2, input.ow,
-                      input.here, input.rollback, 0, &kServerHooks);
+                      input.here, input.order, input.rollback, 0, &kServerHooks);
         CoopFinishFrame(g_coop, mode, &input, false);
       }
       OwSaveTick();
@@ -3324,6 +3338,7 @@ int main(int argc, char** argv) {
     bool failed = CoopFailed(g_coop);
     if (failed) fprintf(stderr, "Server failed: %s\n", CoopStatus(g_coop));
     if (OwSaveReady() && !OwSaveWrite()) failed = true;
+    CoopAdminClose();
     CoopClose(g_coop);
     g_coop = NULL;
     SDL_Quit();
@@ -3642,7 +3657,7 @@ error_reading:;
       }
       if (!was_open) {
         bool prompt = OwConsoleOpen();
-        if (OwConsoleEvent(&event, g_coop != NULL)) {
+        if (OwConsoleEvent(&event, !g_coop ? kPromptAlone : CoopGetRole(g_coop) == kCoopRoleHost ? kPromptHost : kPromptGuest)) {
           if (prompt != OwConsoleOpen()) {
             menu_dirty = true;
             ClearInputState();
@@ -3775,6 +3790,11 @@ error_reading:;
       double net_begin = OwProfileTime();
       CoopPoll(g_coop);
       CoopSetMenuOpen(g_coop, g_menu.open);
+      static bool asked;  // Ticket 260: the host's prompt.
+      const char *command = OwConsoleTake(), *answer = NULL;
+      if (command) answer = CoopCommand(g_coop, command), asked = !answer;
+      else if (asked && (answer = CoopAnswer(g_coop))) asked = false;
+      if (answer) OwConsoleTell(answer);
       int stepped = 0;
       // Replaying buffered inputs faster than real time keeps the watcher close.
       // The active player uses the local clock, regardless of spectator progress.
@@ -3831,7 +3851,7 @@ error_reading:;
         if (profile) g_ow_stats.net += OwProfileTime() - net_begin;
         bool changed = false;
         if (zones) {
-          OwZonesOnline(input.controllers, input.extra, input.apu_port2, input.ow, input.here, input.rollback, CoopLocalPlayer(g_coop), &kOwZonesHooks);
+          OwZonesOnline(input.controllers, input.extra, input.apu_port2, input.ow, input.here, input.order, input.rollback, CoopLocalPlayer(g_coop), &kOwZonesHooks);
         } else {
           changed = RtlRunCoopFrame(&input, mode != kCoopFrameLocal && mode != kCoopFrameTakeover);
           g_rtl_game_info->draw_ppu_frame();

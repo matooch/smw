@@ -141,6 +141,7 @@ typedef struct RtlCoopInput {
   bool rollback;  // The frame runs again after a late input: its sounds were played the first time.
   OwPad ow[kOwPlayers];    // Open world only; zero in the campaign.
   uint8 here;              // Open world online: a bit for each player who is in the game this frame.
+  const struct OwOrder *order;  // Open world online: the server's command for this frame, or NULL.
 } RtlCoopInput;
 
 typedef struct ByteArray ByteArray;

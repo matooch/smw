@@ -179,6 +179,7 @@ void OwSaveBoot(void) {
   g_ow.quests = g_loaded.quests;
   g_ow.settle = g_loaded.settle;
   g_ow.rules = g_loaded.rules;
+  g_ow.pvp = g_loaded.pvp;
   OwWorldSetRules(g_ow.rules);
   g_ow.raids = g_loaded.raids;
   g_ow.refill = g_loaded.refill;  // Ticket 132: the coin block refill table comes back with the world (empty from a v10 save).
@@ -264,6 +265,7 @@ bool OwSaveWrite(void) {
   d.quests = g_ow.quests;
   d.settle = g_ow.settle;
   d.rules = g_ow.rules;
+  d.pvp = g_ow.pvp;
   d.raids = g_ow.raids;
   d.refill = g_ow.refill;  // Ticket 132: the coin block refill table saves with the world.
   d.beds = g_ow.beds;      // Ticket 133: the bed respawn points save with the world.

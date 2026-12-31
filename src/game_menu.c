@@ -129,11 +129,18 @@ static int DifficultyRow(const GameMenu *m, const GameMenuInfo *info) {
   return m->from_start ? 2 : 4;
 }
 
+// Ticket 260: after the others.
+static int PvpRow(const GameMenu *m, const GameMenuInfo *info) {
+  if (info->pvp < 0 || m->at_start) return -1;
+  int difficulty = DifficultyRow(m, info);
+  return difficulty >= 0 ? difficulty + 1 : m->from_start || info->online ? 2 : 4;
+}
+
 static int RowCount(const GameMenu *m, const GameMenuInfo *info) {
   switch (m->tab) {
   case kDisplay: return 6;
   case kControls: return kGameMenuButtons;
-  case kPlay: return DifficultyRow(m, info) >= 0 ? DifficultyRow(m, info) + 1 : m->from_start ? (m->at_start ? 1 : 2) : info->online ? 2 : 4;
+  case kPlay: return PvpRow(m, info) >= 0 ? PvpRow(m, info) + 1 : DifficultyRow(m, info) >= 0 ? DifficultyRow(m, info) + 1 : m->from_start ? (m->at_start ? 1 : 2) : info->online ? 2 : 4;
   case kOnline: return m->from_start && !info->online ? 0 : info->online ? 2 : 5;
   default: return 0;
   }
@@ -192,6 +199,7 @@ static GameMenuAction Select(GameMenu *m, const GameMenuInfo *info, int step, bo
       m->difficulty = Cycle(info->difficulty, step, 3);
       return kMenuDifficulty;
     }
+    if (m->row == PvpRow(m, info)) return kMenuPvp;
     if (m->from_start && m->row == 1) return accept ? kMenuReturn : kMenuNone;
     if (info->online)
       return accept && m->row == 1 ? kMenuCheckpoint : kMenuNone;
@@ -431,6 +439,7 @@ static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row
     return m->edit == row ? "Press a key or button" : SDL_GetKeyName(Binding(m, row));
   case kPlay:
     if (row == DifficultyRow(m, info)) return (const char *const[]){"Normal", "Easy", "Hard"}[info->difficulty];
+    if (row == PvpRow(m, info)) return info->pvp ? "On" : "Off";
     if (row == 0)
       return info->online ? "1x" : (const char *const[]){"50%", "100%", "200%"}[m->speed];
     if (!m->from_start && !info->online && row == 1) {
@@ -462,7 +471,7 @@ static const char *RowLabel(const GameMenu *m, const GameMenuInfo *info, int row
   switch (m->tab) {
   case kDisplay: return display[row];
   case kControls: return kButtons[row];
-  case kPlay: return row == DifficultyRow(m, info) ? "Difficulty" : m->from_start && row == 1 ? "Save and quit" : info->online && row == 1 ? "Make checkpoint" : play[row];
+  case kPlay: return row == PvpRow(m, info) ? "PvP" : row == DifficultyRow(m, info) ? "Difficulty" : m->from_start && row == 1 ? "Save and quit" : info->online && row == 1 ? "Make checkpoint" : play[row];
   case kOnline: return info->online ? (row == 0 ? "Status" : "Disconnect") : online[row];
   default: return "";
   }
