@@ -30,6 +30,9 @@ unsigned CoopProtocolVersion(void);
 void CoopSavedPosition(const CoopSession *session, unsigned *frame, unsigned *turn);
 uint32 CoopGameplayHash(void);  // g_ram + SRAM + open-world state, as the simultaneous-play hash packets use.
 bool CoopRequestCheckpoint(CoopSession *session);
+// Simultaneous play, on the host: everyone goes back to the newest checkpoint (0) or an older one (1-4).
+bool CoopGoBack(CoopSession *session, int back);
+int CoopCheckpointAge(const CoopSession *session, int back);  // In seconds of play, or -1: there is none.
 const char *CoopStatus(const CoopSession *session);
 // Before the game starts (and while everybody reconnects): who is in the host's lobby.
 typedef struct CoopLobbyInfo {

@@ -23,7 +23,7 @@ Config g_config;
 static const uint16 kDefaultKbdControls[kKeys_Total] = {
   0,
   // Controls
-  _(SDLK_UP), _(SDLK_DOWN), _(SDLK_LEFT), _(SDLK_RIGHT), _(SDLK_RSHIFT), _(SDLK_RETURN), _(SDLK_x), _(SDLK_z), _(SDLK_s), _(SDLK_a), _(SDLK_c), _(SDLK_v),
+  _(SDLK_w), _(SDLK_s), _(SDLK_a), _(SDLK_d), _(SDLK_RSHIFT), _(SDLK_RETURN), _(SDLK_RIGHT), _(SDLK_DOWN), _(SDLK_UP), _(SDLK_LEFT), _(SDLK_c), _(SDLK_v),
   // ControlsP2, ControlsP3, ControlsP4
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -39,7 +39,7 @@ static const uint16 kDefaultKbdControls[kKeys_Total] = {
   // Replay Ref State
   C(SDLK_1), C(SDLK_2), C(SDLK_3), C(SDLK_4), C(SDLK_5), C(SDLK_6), C(SDLK_7), C(SDLK_8), C(SDLK_9), C(SDLK_0), C(SDLK_MINUS), C(SDLK_EQUALS), C(SDLK_BACKSPACE), N, N, N, N, N, N, N,
   // CheatLife, CheatJump, ToggleWhichFrame,
-  _(SDLK_w), _(SDLK_q), S(SDLK_r),
+  C(SDLK_w), C(SDLK_q), S(SDLK_r),
   // ClearKeyLog, StopReplay, Fullscreen, Reset, Pause, PauseDimmed, Turbo, ReplayTurbo, WindowBigger, WindowSmaller, DisplayPerf, ToggleRenderer
   _(SDLK_k), _(SDLK_l), A(SDLK_RETURN), C(SDLK_r), S(SDLK_p), _(SDLK_p), _(SDLK_TAB), _(SDLK_t), N, N, _(SDLK_f), _(SDLK_r),
   // VolumeUp VolumeDown

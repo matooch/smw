@@ -3853,6 +3853,9 @@ void Spr083_LeftFlyingBlock(uint8 k) {  // 01ad6e
     spr_table1528[misc_scratch7e185e] = 1;
     if (spr_spriteid[v9] == 117)
       spr_table00c2[v8] = -1;
+    for (uint8 i = 0; g_simultaneous_coop && !g_ow.active && i < 12; ++i)  // The other players' copies.
+      if (i != v8 && spr_current_status[i] && spr_spriteid[i] == spr_spriteid[v8] && spr_decrementing_table1540[i] == 62)
+        spr_table1528[i] = 1, spr_table00c2[i] = spr_table00c2[v8];
     v6 = v12;
   }
   uint8 r0 = kSpr083_LeftFlyingBlock_DATA_01AE7F[v6 >> 1];
@@ -5567,7 +5570,8 @@ void SprXXX_PowerUps_GiveMarioCape(uint8 k) {  // 01c598
   io_sound_ch1 = 13;
   GivePoints(k, 4);
   SprXXX_PowerUps_01C5AE();
-  ++flag_sprites_locked;
+  if (player_current_state == 3 || !g_simultaneous_coop)  // Off the screen nothing starts, so nothing would let go.
+    ++flag_sprites_locked;
 }
 
 void SprXXX_PowerUps_01C5AE() {  // 01c5ae
@@ -6327,6 +6331,10 @@ void Spr029_KoopaKid_MortonRoyLudwig_ProcessRoysAttacks(uint8 k) {  // 01d116
           timer_shake_layer1 = 32;
           if (!player_in_air_flag)
             timer_stun_player = 40;
+          if (!g_ow.active)
+            for (int q = SmwCoopNextSolidPlayer(-1); q >= 0; q = SmwCoopNextSolidPlayer(q))
+              if (!player_in_air_flag)
+                timer_stun_player = 40;
           io_sound_ch3 = 9;
           spr_decrementing_table1540[k] = g_ow.arena ? OwArenaHallLands(k) : 40;
           misc_m7_rotation = 0;
@@ -8966,11 +8974,18 @@ LABEL_35:;
   }
 }
 
+static void Spr029_KoopaKid_IggyLarry_Touch(uint8 k, PointU16 pt);
 void Spr029_KoopaKid_IggyLarry_01FC62(uint8 k, PointU16 pt) {  // 01fc62
   if (g_ow.arena) {
     OwArenaIggy(k, (uint8)pt.x, (int8)pt.y);
     return;
   }
+  Spr029_KoopaKid_IggyLarry_Touch(k, pt);
+  for (int q = SmwCoopNextSolidPlayer(-1); q >= 0; q = SmwCoopNextSolidPlayer(q))
+    Spr029_KoopaKid_IggyLarry_Touch(k, pt);
+}
+
+static void Spr029_KoopaKid_IggyLarry_Touch(uint8 k, PointU16 pt) {
   if (!player_current_state && !spr_table160e[k]) {
     if (spr_xpos_lo[k] < 0x20 || spr_xpos_lo[k] >= 0xD8) {
       spr_xpos_lo[k] = pt.x;

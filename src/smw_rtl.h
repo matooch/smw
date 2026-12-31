@@ -7,7 +7,9 @@
 extern bool g_lunar_magic;
 enum { kSmwMaxPlayers = kOwPlayers, kLocalCoopZoomRows = 16, kLocalCoopBaseRows = 224, kLocalCoopExtraRowsMax = 128 };
 void SmwStepLocalCoop(void);
-// 0: no level is paused; 1: a level is paused; 2: it is paused and Select leaves it (the level was beaten).
+bool SmwCoopLeaveLevel(void);  // Campaign co-op: reads everyone's buttons, and leaves the level when asked.
+bool SmwCoopAnyPressed(uint16 buttons);  // Any player pressed one of these pad bits this frame. False outside campaign co-op.
+// 0: no level is paused; 1: a level is paused; 2: it is paused and Select leaves it (the level was beaten, or co-op).
 int SmwLevelPauseState(void);
 bool SmwAtTitleScreens(void);  // The title or the file screens, before the player select.
 void SmwRunExtraPlayers(void);
@@ -32,7 +34,7 @@ int SmwCoopFireballSlot(void);
 int SmwCoopFireballOwner(int k);  // Player slot.
 // The Yoshi "thanks" message appears once per game, however many Yoshis hatch.
 bool SmwCoopYoshiThanks(void);
-// The team shares one lives pool and one four-slot reserve. A 1-up from anyone refills the pool.
+// The team shares one lives pool and one four-slot reserve. A life is lost only when everyone is down.
 void SmwCoopGiveOneUp(void);
 // Loads Toad and Toadette for players 3 and 4 when coop_characters.dat is present. After the assets.
 void SmwLoadCoopCharacters(void);
@@ -111,6 +113,7 @@ void SmwCoopBeginProjectile(void);
 // Bounce sprites act on the player that hit the block.
 void SmwCoopNoteBounce(uint8 k);
 void SmwCoopExtraYoshiEggs(uint8 j);
+void SmwCoopExtraPowerUps(uint8 j);
 void SmwCoopBeginBounce(uint8 k);
 void SmwCoopEndBounce(void);
 // An extra player's PlayerDraw goes to a tile list, drawn later over the frame.

@@ -133,7 +133,7 @@ static int RowCount(const GameMenu *m, const GameMenuInfo *info) {
   switch (m->tab) {
   case kDisplay: return 6;
   case kControls: return kGameMenuButtons;
-  case kPlay: return DifficultyRow(m, info) >= 0 ? DifficultyRow(m, info) + 1 : m->from_start ? (m->at_start ? 1 : 2) : info->online ? 2 : 4;
+  case kPlay: return DifficultyRow(m, info) >= 0 ? DifficultyRow(m, info) + 1 : m->from_start ? (m->at_start ? 1 : 2) : info->online ? 3 : 4;
   case kOnline: return m->from_start && !info->online ? 0 : info->online ? 2 : 5;
   default: return 0;
   }
@@ -193,13 +193,20 @@ static GameMenuAction Select(GameMenu *m, const GameMenuInfo *info, int step, bo
       return kMenuDifficulty;
     }
     if (m->from_start && m->row == 1) return accept ? kMenuReturn : kMenuNone;
+    if (info->online && m->row == 2) {
+      if (accept)
+        return kMenuGoBack;
+      m->slot = Cycle(m->slot % (kCoopOlderCheckpoints + 1), step, kCoopOlderCheckpoints + 1);
+      return kMenuNone;
+    }
     if (info->online)
       return accept && m->row == 1 ? kMenuCheckpoint : kMenuNone;
     if (m->row == 0) {
       m->speed = Cycle(m->speed, step, 3);
       SaveSettings(m);
     } else if (m->row == 1) {
-      m->slot = Cycle(m->slot, step, 10);
+      int slots = info->local_coop ? kCoopOlderCheckpoints + 1 : 10;
+      m->slot = Cycle(m->slot % slots, step, slots);
     } else if (accept) {
       return m->row == 2 ? kMenuSave : kMenuLoad;
     }
@@ -433,6 +440,17 @@ static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row
     if (row == DifficultyRow(m, info)) return (const char *const[]){"Normal", "Easy", "Hard"}[info->difficulty];
     if (row == 0)
       return info->online ? "1x" : (const char *const[]){"50%", "100%", "200%"}[m->speed];
+    if (info->online && row == 2) {
+      if (info->checkpoint_age < 0)
+        return "None";
+      snprintf(buf, size, "%d: %d:%02d ago", m->slot % (kCoopOlderCheckpoints + 1) + 1, info->checkpoint_age / 60, info->checkpoint_age % 60);
+      return buf;
+    }
+    if (info->local_coop && row == 1) {
+      int back = m->slot % (kCoopOlderCheckpoints + 1);
+      snprintf(buf, size, back ? "%d back" : "Newest", back);
+      return buf;
+    }
     if (!m->from_start && !info->online && row == 1) {
       snprintf(buf, size, "%d", m->slot + 1);
       return buf;
@@ -462,7 +480,8 @@ static const char *RowLabel(const GameMenu *m, const GameMenuInfo *info, int row
   switch (m->tab) {
   case kDisplay: return display[row];
   case kControls: return kButtons[row];
-  case kPlay: return row == DifficultyRow(m, info) ? "Difficulty" : m->from_start && row == 1 ? "Save and quit" : info->online && row == 1 ? "Make checkpoint" : play[row];
+  case kPlay: return row == DifficultyRow(m, info) ? "Difficulty" : m->from_start && row == 1 ? "Save and quit" : info->online && row == 1 ? "Make checkpoint" :
+      info->online && row == 2 ? "Go back to" : info->local_coop && row ? (const char *const[]){"Checkpoint", "Save checkpoint", "Load checkpoint"}[row - 1] : play[row];
   case kOnline: return info->online ? (row == 0 ? "Status" : "Disconnect") : online[row];
   default: return "";
   }
@@ -528,7 +547,7 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
   } else if (m->tab == kPlay && info->online && info->saved_frame) {
     char value[40];
     snprintf(value, sizeof(value), "Saved frame %u / turn %u", info->saved_frame, info->saved_turn);
-    UiText(&c, 17, 88, value, 37, 1, Fog);
+    UiText(&c, 17, 106, value, 37, 1, Fog);
   }
   char actions[48];
   if (g_ow.active && m->tab == kControls)

@@ -8,7 +8,7 @@ enum { kGameMenuButtons = 12, kGameMenuMaxWidth = 524 };
 
 typedef enum GameMenuAction {
   kMenuNone, kMenuWindowChanged, kMenuHudChanged, kMenuFullscreen, kMenuSave, kMenuLoad,
-  kMenuHost, kMenuJoin, kMenuDisconnect, kMenuCheckpoint, kMenuReturn, kMenuDifficulty,
+  kMenuHost, kMenuJoin, kMenuDisconnect, kMenuCheckpoint, kMenuReturn, kMenuDifficulty, kMenuGoBack,
 } GameMenuAction;
 
 typedef struct GameMenu {
@@ -27,6 +27,8 @@ typedef struct GameMenu {
 
 typedef struct GameMenuInfo {
   bool online, can_connect;
+  bool local_coop;      // Simultaneous play here: the save slots are its last checkpoints.
+  int checkpoint_age;   // Online, in seconds: of the checkpoint `slot` chooses, or -1.
   unsigned protocol, saved_frame, saved_turn;
   int difficulty;  // Of the open world being played here, or -1: no such row.
   const char *online_status;

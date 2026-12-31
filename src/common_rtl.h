@@ -156,6 +156,15 @@ struct SaveLoadInfo;
 void SmwAlternatingSaveLoad(struct SaveLoadInfo *sli);  // The game's native state that checkpoints carry.
 bool RtlValidateCoopCheckpoint(const uint8 *data, size_t size, uint32 frame);
 bool RtlLoadCoopCheckpoint(const uint8 *data, size_t size);
+void RtlSetCoopCheckpointFrame(uint8 *data, uint32 frame);
+uint32 SmwCoopProgress(void);  // Changes when the campaign gets somewhere. 0: not a place to save.
+// Co-op keeps its last checkpoints: the newest at `path`, and older ones, a minute or more apart, as path.1 to path.4.
+enum { kCoopOlderCheckpoints = 4, kCoopOlderFrames = 60 * 60 };
+bool RtlKeepOlderCheckpoint(const char *path);  // path becomes path.1, path.1 becomes path.2, and so on.
+// Simultaneous play on one machine. Step, after every frame, saves one each minute if the game got somewhere.
+void RtlLocalCoopCheckpointStep(void);
+bool RtlSaveLocalCoopCheckpoint(void);
+bool RtlLoadLocalCoopCheckpoint(int back);  // 0: the newest.
 void SmwSimultaneousSaveLoad(struct SaveLoadInfo *sli);  // Simultaneous play's state outside the game's RAM.
 // Online simultaneous play: the audio port the host samples for every machine, and the rollback snapshots, which are
 // the game state without the audio processor (it plays on, apart from the game).

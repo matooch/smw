@@ -150,7 +150,7 @@ enum {
   // The camera keeps the leader at most this far right of its focus.
   kCoopLeaderLead = 96,
   // In a vertical level the lowest player floats up to the others when this far below the highest.
-  kCoopVerticalGap = 176,
+  kCoopVerticalGap = 320,
 };
 
 // One tile of an extra player's PlayerDraw, which includes its Yoshi. order is its OAM entry (lower is in front).
@@ -189,9 +189,7 @@ static bool g_level_ending, g_timer_seen;
 // Fireball slot -> player + 1.
 static uint8 g_fire_owner[10];
 static bool g_yoshi_thanked;
-// The extra players' lives were set for this game.
-// A defeat past the last life: the pool shows 0 until a 1-up refills it.
-static bool g_pool_empty;
+static uint8 g_stuck_frames;  // Frames in a row that a freeze flag has held the game (CoopStepWatchdog).
 // Sprite slot -> carrying player + 1 (0 = nobody). Kept natively, outside g_ram.
 static uint8 g_spr_owner[12];
 // Set while a normal sprite runs with its target player loaded; g_no_retarget stops nested searches.
@@ -217,10 +215,11 @@ static const uint16 kCoopExtraPalettes[2][10] = {
 #define CTX8(p, var) (*SmwPlayerCtxByte((p), &(var)))
 #define CTX16(p, var) (*(uint16 *)SmwPlayerCtxByte((p), &(var)))
 
-// Co-op runs in every ordinary level room: any world, any sublevel. It stays off in the boss rooms, whose scripted
-// fights and cutscenes assume one player: the Mode 7 Koopaling and Bowser rooms (misc_nmito_use_flag bits 6 and 7),
-// and Reznor and the Big Boo boss, which are plain rooms with a boss sprite. The first player plays those alone.
+// The campaign's co-op runs in every level room, the bosses' too. In the open world it stays off in the boss rooms
+// that are not its own arenas: the Mode 7 ones (misc_nmito_use_flag bits 6 and 7), Reznor and the Big Boo boss.
 static bool SmwCoopBossRoom(void) {
+  if (!g_ow.active)
+    return false;
   if (misc_nmito_use_flag & 0xC0)  // Open world: the tilting platform and the hall hold everyone (tickets 084d, 084e).
     return !g_ow.arena;
   for (int k = 0; k < 12; ++k)
@@ -233,9 +232,14 @@ static bool SmwLocalCoopRoom(void) {
   return g_simultaneous_coop && misc_game_mode == 0x14 && !SmwCoopBossRoom();
 }
 
+// The halls of Morton, Roy and Ludwig are 384 pixels wide, with a camera that holds everyone in one view.
+static bool CoopHallScrolls(void) {
+  return g_ow.active ? OwArenaScrolls() : (misc_nmito_use_flag & 0xC1) == 0xC0;
+}
+
 // A vertical level is two screens wide. A boss hall says 255 screens.
 static int CoopLevelWidth(void) {
-  return misc_level_layout_flags & 1 ? 512 : misc_nmito_use_flag & 0x40 ? OwArenaScrolls() ? 384 : 256 : misc_screens_in_lvl * 256;
+  return misc_level_layout_flags & 1 ? 512 : CoopHallScrolls() ? 384 : misc_nmito_use_flag & 0xC0 ? 256 : misc_screens_in_lvl * 256;
 }
 
 // Zooming out needs the level map to draw beyond the screen, which is only done for horizontal levels.
@@ -329,21 +333,9 @@ static int CoopAliveCount(void) {
   return n;
 }
 
-// A defeat charges the team's shared lives once. The life count is one less than shown, and only the native death
-// sequence takes it below 0 (a game over), so a defeat past the last life marks the pool empty instead.
-static void CoopChargeLife(void) {
-  if ((int8)player_current_life_count > 0)
-    --player_current_life_count;
-  else
-    g_pool_empty = true;
-}
-
 void SmwCoopGiveOneUp(void) {
   if (g_ow_zones) { OwZoneChangeLives(SmwPlayerCtxLoaded(), 1); return; }
-  if (g_pool_empty)
-    g_pool_empty = false;
-  else
-    ++player_current_life_count;
+  ++player_current_life_count;
 }
 
 // The team's reserve: one slot per player and one selection. Select is one gesture at a time, started by the lowest-numbered
@@ -480,8 +472,8 @@ static int CoopY(int p) {
 
 // Co-op players may leave the screen, so only the level's edges hold them.
 bool SmwCoopLevelEdges(uint16 *left, uint16 *right) {
-  // A vertical level's camera is held at its screen, and Ludwig's hall keeps everyone in the one view they share.
-  if (!SmwLocalCoopRoom() || misc_level_layout_flags & 1 || OwArenaScrolls())
+  // A vertical level's camera is held at its screen, and a scrolling boss hall keeps everyone in the one view they share.
+  if (!SmwLocalCoopRoom() || misc_level_layout_flags & 1 || CoopHallScrolls())
     return false;
   *left = 0;
   *right = CoopLevelWidth() - 256;
@@ -575,6 +567,13 @@ static void SmwBubblePlayer(int p, bool keep) {
     spr_table00c2[yoshi - 1] = 0;
     spr_xspeed[yoshi - 1] = 0;
   }
+  // The game may be held for this player: a Yoshi growing, or a power-up animation. Nobody is left to end that.
+  if (!g_ow.active) {
+    if (cp->had_yoshi && growing_yoshi_timer)
+      growing_yoshi_timer = player_freeze_player_flag = flag_sprites_locked = 0;
+    if (CTX8(p, player_current_state) >= 1 && CTX8(p, player_current_state) <= 4)
+      flag_sprites_locked = 0;
+  }
   // A bubbled player is not drawn, so a stale claim must not draw whatever lives in that slot.
   CTX8(p, sprites_yoshi_slot_index) = CTX8(p, yoshi_stray_yoshi_flag) = 0;
   CTX8(p, yoshi_carry_over_levels_flag) = 0;
@@ -588,8 +587,7 @@ static void SmwBubblePlayer(int p, bool keep) {
   CTX8(p, player_current_state) = 0;
   if (!keep) {
     CTX8(p, player_current_power_up) = 0;
-    if (g_ow_zones) OwZoneChangeLives(p, -1);
-    else CoopChargeLife();
+    if (g_ow_zones) OwZoneChangeLives(p, -1);  // The campaign's lives are the team's: only everyone down costs one.
   }
   CTX8(p, player_spin_jump_flag) = CTX8(p, player_cape_flying_phase) = 0;
   CTX8(p, player_climbing_flag) = CTX8(p, player_ducking_flag) = CTX8(p, player_sliding_on_ground) = 0;
@@ -794,6 +792,32 @@ bool SmwLocalMarioInMouth(void) {
 
 static void CoopMoveFirstTo(int p);
 
+// The level's Map16 tile at this point; 0 where there is none.
+static uint16 CoopTileAt(int x, int y) {
+  const uint16 *layout = GetLayerLayoutPtr(0, misc_level_mode_setting);
+  if (misc_nmito_use_flag & 0xC0 || !layout || x < 0 || x >= CoopLevelWidth() || y < 0)
+    return 0;
+  if (!(misc_level_layout_flags & 1))
+    return y >= 27 * 16 ? 0 : SmwReadForegroundBlock(layout, x, y);
+  if (y >= misc_screens_in_lvl * 256)
+    return 0;
+  int offset = layout[y >> 8] + (x >> 8) * 256 + (y & 0xf0) + (x >> 4 & 15);
+  return g_ram[offset] | g_ram[offset + 0x10000] << 8;
+}
+
+// Whether the level is solid at this point (Map16 page 1, but its ledges can be passed from below).
+static bool CoopSolidAt(int x, int y) {
+  uint16 tile = CoopTileAt(x, y);
+  return x < 0 || x >= CoopLevelWidth() || (tile >= 0x111 && tile < 0x16e);
+}
+
+// Whether someone can stand beside the first player at this x: not in a wall, and over ground if they are.
+static bool CoopCanStartAt(int x) {
+  int feet = (int16)player_ypos + 32;
+  return !CoopSolidAt(x + 8, feet - 8) &&
+         (CoopTileAt((int16)player_xpos + 8, feet + 8) < 0x100 || CoopTileAt(x + 8, feet + 8) >= 0x100);
+}
+
 // Called when the first player first stands in a room: everyone is placed at the entrance, keeping their power-up
 // and the Yoshi they carried in (and anyone who was in a bubble is back).
 static void SmwActivateExtraPlayers(void) {
@@ -811,12 +835,15 @@ static void SmwActivateExtraPlayers(void) {
     CTX8(p, player_current_power_up) = power;
     CTX8(p, yoshi_current_yoshi_color) = color;
     int x = IntMax(0, IntMin((int16)player_xpos + kStartOffsets[p], CoopLevelWidth() - 16));
+    if (!g_ow.active && !CoopCanStartAt(x))
+      x = (int16)player_xpos;
     CTX16(p, player_xpos) = CTX16(p, player_current_xpos) = x;
     CTX16(p, player_ypos) = CTX16(p, player_current_ypos) = player_ypos;
     CTX8(p, player_facing_direction) = player_facing_direction;
     CTX8(p, player_in_air_flag) = 1;
     g_coop[p].active = true;
-    if (carry) {
+    CTX8(p, yoshi_carry_over_levels_flag) = carry;
+    if (carry && !flag_prevent_yoshi_carry_over) {  // Else their Yoshi waits outside the castle, as the first player's.
       CoopSwapTo(p);
       CoopSpawnMountedYoshi();
       CoopSwapTo(0);
@@ -838,9 +865,79 @@ static void SmwCoopLeaveRoom(void) {
   g_level_ending = g_timer_seen = g_extra_player_died = false;
 }
 
+// The buttons each player pressed this frame, for what any player of the campaign may do.
+static uint16 g_new_buttons[kSmwMaxPlayers];
+
+bool SmwCoopAnyPressed(uint16 buttons) {
+  bool any = false;
+  for (int p = 0; g_simultaneous_coop && !g_ow.active && p < g_simultaneous_players; ++p)
+    any |= (g_new_buttons[p] & buttons) != 0;
+  return any;
+}
+
+// The campaign's co-op can leave any level, finished or not: Select while paused, or Start and Select held together,
+// which also works when a message or a freeze keeps the game from pausing. Called first in every level frame.
+bool SmwCoopLeaveLevel(void) {
+  enum { kSelect = 4, kStartSelect = 12 };
+  if (!g_simultaneous_coop || g_ow.active)
+    return false;
+  bool leave = false;
+  for (int p = 0; p < g_simultaneous_players; ++p) {
+    uint16 pad = RtlLocalPlayerInput(p);
+    g_new_buttons[p] = pad & ~g_bubble_prev_pad[p];
+    g_bubble_prev_pad[p] = pad;
+    leave |= (pad & kStartSelect) == kStartSelect || (flag_pause && (g_new_buttons[p] & kSelect));
+  }
+  if (!leave || player_current_state == 9)
+    return false;
+  misc_exit_level_action = 0x80;
+  ++counter_enemy_rollcall_screen;
+  misc_game_mode = 11;
+  return true;
+}
+
+// What makes a new checkpoint worth more than the last one: the level, the map, what everyone has, and where they are to
+// the nearest screen. Clocks and small steps don't count.
+uint32 SmwCoopProgress(void) {
+  if ((misc_game_mode != 0x14 && misc_game_mode != 0x0E) || player_current_state == 9)
+    return 0;
+  uint32 hash = 2166136261u;
+#define X(v) hash = (hash ^ (uint32)(v)) * 16777619u
+  X(misc_game_mode); X(ow_level_number_lo); X(counter_sublevels_entered); X(player_current_life_count);
+  X(player_current_coin_count); X(counter_yoshi_coins_collected);
+  for (int i = 0; i < 96; ++i) X(ow_level_tile_settings[i]);
+  for (int i = 0; i < 15; ++i) X(ow_event_flags[i]);
+  for (int p = 0; p < g_simultaneous_players; ++p) {
+    X(CTX8(p, player_current_power_up)); X(CTX8(p, yoshi_carry_over_levels_flag)); X(g_reserve[p]);
+    if (misc_game_mode == 0x14 && CoopAlive(p)) X((CoopX(p) >> 8) * 256 + (CoopY(p) >> 8));
+  }
+#undef X
+  return hash | 1;
+}
+
+// Something may leave a freeze flag set with nobody to clear it. No native freeze but the ends of a level lasts this
+// long, so then the game goes on. It also frees a saved game that was frozen before.
+static void CoopStepWatchdog(void) {
+  enum { kStuckFrames = 250 };
+  if (g_ow.active || !(flag_sprites_locked | player_freeze_player_flag) || player_current_state >= 9 ||
+      timer_end_level || timer_end_level_via_keyhole) {
+    g_stuck_frames = 0;
+    return;
+  }
+  if (++g_stuck_frames < kStuckFrames)
+    return;
+  g_stuck_frames = 0;
+  flag_sprites_locked = player_freeze_player_flag = 0;
+  growing_yoshi_timer = yoshi_egg_lay_timer = flag_lrscroll_flag = 0;
+  for (int p = 0; p < g_simultaneous_players; ++p)
+    if (CTX8(p, player_current_state) >= 1 && CTX8(p, player_current_state) <= 4)
+      CTX8(p, player_current_state) = 0;
+}
+
 void SmwStepLocalCoop(void) {
   if (!SmwLocalCoopRoom())
     return;
+  CoopStepWatchdog();
   if (counter_timer_hundreds | counter_timer_tens | counter_timer_ones)
     g_timer_seen = true;
   if (!timer_end_level)
@@ -853,11 +950,11 @@ void SmwStepLocalCoop(void) {
   for (int p = 0; p < g_simultaneous_players; ++p)
     if (g_coop[p].bubbled)
       SmwStepRescueBubble(p);
-  // Up + A: a player takes a bubble by choice, keeping their power-up and Yoshi.
+  // L or R (in the open world Up + A): a player takes a bubble by choice, keeping their power-up and Yoshi.
   for (int p = 0; p < g_simultaneous_players; ++p) {
-    uint16 pad = RtlLocalPlayerInput(p), pressed = pad & ~g_bubble_prev_pad[p];
+    uint16 pad = RtlLocalPlayerInput(p), pressed = g_ow.active ? pad & ~g_bubble_prev_pad[p] : g_new_buttons[p];
     g_bubble_prev_pad[p] = pad;
-    if ((pad & 0x10) && (pressed & 0x100) && CoopAlive(p) && CoopAliveCount() > 1 && !CTX8(p, player_current_state) &&
+    if ((g_ow.active ? (pad & 0x10) && (pressed & 0x100) : (pressed & 0xC00) != 0) && CoopAlive(p) && CoopAliveCount() > 1 && !CTX8(p, player_current_state) &&
         !g_coop[p].carried_by)
       SmwBubblePlayer(p, true);
   }
@@ -914,6 +1011,11 @@ static void CoopMoveFirstTo(int p) {
   player_ypos = player_current_ypos = CoopY(p);
   player_sub_xpos = player_sub_ypos = player_sub_xspeed = player_xspeed = 0;
   player_facing_direction = CTX8(p, player_facing_direction);
+  if (!g_ow.active && (misc_nmito_use_flag & 0xC0) == 0x80 && p) {
+    player_in_air_flag = CTX8(p, player_in_air_flag);
+    player_on_tilting_platform_xpos = CTX16(p, player_on_tilting_platform_xpos);
+    player_on_tilting_platform_ypos = CTX16(p, player_on_tilting_platform_ypos);
+  }
   g_coop[0].bubbled = false;
 }
 
@@ -952,10 +1054,12 @@ static void SmwEndExtraPlayer(int p) {
 
 static void SmwStepExtraPlayer(int p) {
   CoopPlayer *cp = &g_coop[p];
+  // Where they stand on a tilting platform. In the campaign it is kept in their RAM image, outside the swapped bytes.
+  uint16 *tilt = g_ow.active ? g_ow.tilt[p] : &CTX16(p, player_on_tilting_platform_xpos);
   SmwPlayerCtxLoad(p);
 
   // Same derivation as PollJoypadInputs. Start, Select and L/R belong to the first player.
-  uint16 pad = RtlLocalPlayerInput(p);
+  uint16 pad = CTX8(0, player_current_state) == 11 ? 0 : RtlLocalPlayerInput(p);  // 11: the princess is saved.
   uint8 hold1 = SmwReverseBits(pad) & 0xCF, hold2 = SmwReverseBits(pad >> 8) & (g_ow.active ? 0xF0 : 0xC0);
   uint8 press1 = hold1 & ~cp->prev_hold1, press2 = hold2 & ~cp->prev_hold2;
   cp->prev_hold1 = hold1;
@@ -977,6 +1081,7 @@ static void SmwStepExtraPlayer(int p) {
   }
 
   uint8 mode = misc_game_mode, sublevels = counter_sublevels_entered, exit_action = misc_exit_level_action;
+  bool switch_down = misc_color_of_palace_switch_pressed1;
   uint8 end_timer = timer_end_level, music = io_music_ch1, music_backup = misc_music_register_backup;
   if (!flag_sprites_locked)
     for (uint8 *timer = &player_anim_timer; timer <= &timer_active_cape_spin; ++timer)
@@ -986,11 +1091,11 @@ static void SmwStepExtraPlayer(int p) {
   UpdateCurrentPlayerPositionRAM();
   SmwUpdatePlayerOnScreenPos();
   uint16 tilt_x = player_on_tilting_platform_xpos, tilt_y = player_on_tilting_platform_ypos;
-  if (g_ow.arena)
-    player_on_tilting_platform_xpos = g_ow.tilt[p][0], player_on_tilting_platform_ypos = g_ow.tilt[p][1];
+  if (g_ow.arena || !g_ow.active)
+    player_on_tilting_platform_xpos = tilt[0], player_on_tilting_platform_ypos = tilt[1];
   GameMode14_InLevel_HandlePlayerState();
-  if (g_ow.arena) {
-    g_ow.tilt[p][0] = player_on_tilting_platform_xpos, g_ow.tilt[p][1] = player_on_tilting_platform_ypos;
+  if (g_ow.arena || !g_ow.active) {
+    tilt[0] = player_on_tilting_platform_xpos, tilt[1] = player_on_tilting_platform_ypos;
     player_on_tilting_platform_xpos = tilt_x, player_on_tilting_platform_ypos = tilt_y;
   }
   if (g_ow.active)
@@ -1000,9 +1105,11 @@ static void SmwStepExtraPlayer(int p) {
   misc_game_mode = mode;
   counter_sublevels_entered = sublevels;
   misc_exit_level_action = exit_action;
-  timer_end_level = end_timer;
-  io_music_ch1 = music;
-  misc_music_register_backup = music_backup;
+  if (switch_down == !!misc_color_of_palace_switch_pressed1) {  // Else they pressed a palace switch, which ends the level.
+    timer_end_level = end_timer;
+    io_music_ch1 = music;
+    misc_music_register_backup = music_backup;
+  }
   if (player_current_state == 7 || player_current_state >= 9)
     player_current_state = 0;
   SmwEndExtraPlayer(p);
@@ -1306,7 +1413,7 @@ static void SmwDrawFrozenExtraPlayer(int p) {
 void SmwRunExtraPlayers(void) {
   if (!SmwLocalCoopRoom() || !g_coop[1].active)
     return;
-  bool frozen = player_current_state == 9 || timer_end_level || timer_end_level_via_keyhole;
+  bool frozen = player_current_state == 9 || player_current_state == 12 || timer_end_level || timer_end_level_via_keyhole;
   SmwPlayerCtxStore(0);
   for (int p = 1; p < g_simultaneous_players && misc_game_mode == 0x14; ++p) {
     if (!CoopAlive(p))
@@ -1347,7 +1454,7 @@ void SmwSimultaneousSaveLoad(SaveLoadInfo *sli) {
     PER_PLAYER(g_coop);  // The campaign has four players at most: its saved games keep their layout.
   }
   X(g_extra_player_died); X(g_pending_enter); X(g_pending_exit); X(g_level_ending); X(g_timer_seen);
-  X(g_fire_owner); X(g_yoshi_thanked); X(g_pool_empty); X(g_spr_owner); X(g_in_sprite); X(g_no_retarget); X(g_bound);
+  X(g_fire_owner); X(g_yoshi_thanked); X(g_stuck_frames); X(g_spr_owner); X(g_in_sprite); X(g_no_retarget); X(g_bound);
   X(g_cur_sprite); X(g_bounce_owner); X(g_bounce_swapped); PER_PLAYER(g_reserve); X(g_reserve_sel); X(g_select_owner);
   X(g_select_hold); X(g_select_done); X(g_select_prev); PER_PLAYER(g_carry_prev_pad); PER_PLAYER(g_bubble_prev_pad); X(g_coop_focus);
 #undef PER_PLAYER
@@ -1373,7 +1480,7 @@ uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical) {
   if (!count)
     return mario;
   // Follow the leader so whoever falls behind can drop off-screen and catch up.
-  int focus = vertical ? sum / count : OwArenaScrolls() ? (last + leader) / 2 : IntMax(sum / count, leader - kCoopLeaderLead);
+  int focus = vertical ? sum / count : g_ow.active && OwArenaScrolls() ? (last + leader) / 2 : IntMax(sum / count, leader - kCoopLeaderLead);
   CoopFocus *f = &g_coop_focus[vertical];
   if (f->frame != snes_frame_counter) {
     if (f->frame < 0)
@@ -1388,6 +1495,37 @@ uint16 SmwLocalCoopCameraFocus(uint16 mario, bool vertical) {
     f->focus = focus;
   }
   return focus + f->offset / 16;
+}
+
+// A block gives its power-up once for every player: copies come up beside sprite j, where there is room.
+void SmwCoopExtraPowerUps(uint8 j) {
+  uint8 id = spr_spriteid[j];
+  if (g_ow.active || !g_coop[1].active || !SmwLocalCoopRoom() || !(id >= 0x74 && id <= 0x77 || id == 0x81))
+    return;
+  int x = GetSprXPos(j), y = GetSprYPos(j), reach[2] = {0, 0}, k = 11;
+  for (int copy = 1; copy < g_simultaneous_players; ++copy) {
+    while (k >= 0 && spr_current_status[k])
+      --k;
+    if (k < 0)
+      return;  // shortcut: with all 12 sprite slots in use there are fewer copies.
+    int side = copy & 1, to = 0;  // Right first, then left, one block further each time; else the other side.
+    for (int i = 0; i < 2 && !to; ++i, side ^= 1) {
+      int next = x + (reach[side] + 16) * (side ? 1 : -1);
+      if (!CoopSolidAt(next + 8, y - 8))
+        reach[side] += 16, to = next - x;
+    }
+    spr_current_status[k] = spr_current_status[j];
+    spr_spriteid[k] = id;
+    SetSprXYPos(k, x + to, y);
+    InitializeNormalSpriteRAMTables(k);
+    ++spr_xoffscreen_flag[k];
+    spr_load_status_table_index[k] = 0xff;
+    spr_decrementing_table1540[k] = 62;
+    spr_yspeed[k] = -48;
+    spr_decrementing_table154c[k] = 44;
+    if (spr_property_bits190f[k] & 0x80)
+      spr_decrementing_table15ac[k] = 16;
+  }
 }
 
 // A Yoshi block hatches an egg for every other player who has no Yoshi yet.
@@ -1418,6 +1556,7 @@ void SmwCoopExtraYoshiEggs(uint8 j) {
   }
 }
 
+// Open world only: the campaign is always drawn at its own size.
 static int SmwLocalCoopZoomTargetQ8(void) {
   if (player_current_state == 9 || timer_end_level || CoopAliveCount() < 2 || !SmwCoopCanZoom())
     return 0;
@@ -1438,7 +1577,7 @@ int SmwLocalCoopZoomQ8(void) {
   static int zoom, frame = -1;
   if (SmwOwZoomRoom())  // Rows per side that make the view 100 / pct times larger.
     return zoom = kLocalCoopBaseRows * (100 - SmwOwZoomPct()) * 256 / (2 * SmwOwZoomPct());
-  if (!SmwLocalCoopRoom())
+  if (!g_ow.active || !SmwLocalCoopRoom())
     return zoom = 0;
   if (frame != snes_frame_counter) {
     frame = snes_frame_counter;
@@ -2250,7 +2389,7 @@ static void SmwDrawCoopHud(void) {
   for (int p = n - 1; p >= 0; --p)
     HudHead(kHudHeadX + p * kHudHeadPitch, kHudHeadY, p);
   int x = kHudHeadX + (n - 1) * kHudHeadPitch + 17;
-  int lives = g_ow_zones ? OwZoneLives(0) : g_pool_empty ? 0 : IntMax(0, IntMin((int8)player_current_life_count + 1, 99));
+  int lives = g_ow_zones ? OwZoneLives(0) : IntMax(0, IntMin((int8)player_current_life_count + 1, 99));
   // As the classic lives count under the name: x, then the digits, the tens left blank below 10.
   HudTile(x, kHudHeadY + 4, 0x26, HudTilemap(3, 3));
   if (lives >= 10)
@@ -2389,10 +2528,8 @@ void SmwRunOneFrameOfGame(void) {
   if (g_simultaneous_coop) {
     if (!SmwLocalCoopRoom())
       SmwCoopLeaveRoom();
-    if (player_current_state == 9)
-      g_pool_empty = false;  // The death sequence charges the last life itself.
     if (misc_game_mode < 0x0B) {  // A new game starts everyone small again.
-      g_yoshi_thanked = g_pool_empty = false;
+      g_yoshi_thanked = false;
       memset(g_reserve, 0, sizeof(g_reserve));
       g_reserve_sel = g_select_owner = -1;
       for (int p = 1; p < g_simultaneous_players; ++p)
@@ -2459,8 +2596,9 @@ bool SmwAtTitleScreens(void) {
 int SmwLevelPauseState(void) {
   if (misc_game_mode != 0x14 || !(flag_pause & 1))
     return 0;
-  // The same test the level's pause code uses before Select exits.
-  return (ow_level_tile_settings[ow_level_number_lo] & 0x80) && (int8)misc_exit_level_action <= 0 ? 2 : 1;
+  // The same test the level's pause code uses before Select exits. Co-op can always leave (SmwCoopLeaveLevel).
+  return g_simultaneous_coop && !g_ow.active || (
+         ow_level_tile_settings[ow_level_number_lo] & 0x80) && (int8)misc_exit_level_action <= 0 ? 2 : 1;
 }
 
 // Spike S2 (docs/open-world/spikes/S2-positions.md): move the co-op state kept outside g_ram by whole screens.

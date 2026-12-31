@@ -62,7 +62,7 @@ Any player can open the next session with `--coop-host`. Everyone uses their exi
 
 With a shared campaign, every game window automatically tries to reconnect when any connection drops: the host opens its lobby again, and play resumes at the latest shared checkpoint once everybody is back, each in their own place. Progress made during the interrupted turn may need to be replayed. Every player needs a build with co-op protocol 17. Campaign files from protocol 11 and earlier cannot be resumed; such a file starts a new campaign. To change the connection host, reopen the game with the roles swapped as described above.
 
-In online simultaneous play (`--simultaneous` with `--coop-host` from the terminal), everyone plays the level together, each machine controlling its own player. Your own input takes effect at once. Every machine runs the whole game; another player's input is guessed until it arrives, and when a guess was wrong the game goes back to that frame and runs again with the real input (rollback), so a remote player can jump a little on screen. The host saves the shared campaign about every ten seconds. Opening the game menu does not pause simultaneous play. Add `--open-world SEED` to the host's command line to play the generated open world together: a plain `--coop-join` receives the mode and seed from the host.
+In online simultaneous play (`--simultaneous` with `--coop-host` from the terminal), everyone plays the level together, each machine controlling its own player. Your own input takes effect at once. Every machine runs the whole game; another player's input is guessed until it arrives, and when a guess was wrong the game goes back to that frame and runs again with the real input (rollback), so a remote player can jump a little on screen. The host saves the shared campaign about every ten seconds, but only when something changed: the level, the map, what a player has, or where they are to the nearest screen. The last five checkpoints are kept, about a minute apart (`co-op.campaign`, then `.1` to `.4`). If a session gets stuck, the host can pick **Go back to** on the game menu's **Play** tab to restart everyone from an older one. Every player needs a build with co-op protocol 118. Opening the game menu does not pause simultaneous play. Add `--open-world SEED` to the host's command line to play the generated open world together: a plain `--coop-join` receives the mode and seed from the host.
 
 ### Local open-world co-op
 
@@ -85,7 +85,7 @@ Without a shared campaign, a dropped connection ends the session. A sync error s
 After choosing a file, pick **1 Player** to **4 Players**. One player goes straight into the regular game. For two to four players, choose the connection and play style on the next screen:
 
 - **Local + Alternating** takes turns, one player at a time, as the original two-player game does. With three or four players the turns go player 1, 2, 3, 4. Each player keeps their own lives, power-up, item, coins, score and overworld position, and players out of lives are skipped.
-- **Local + Simultaneous** puts everyone in the level together, with a shared lives pool and reserve. Players can carry each other: hold Y against a ducking player to pick them up, then let go of Y to throw them forward (Up: throw up, Down: set them down). A rider's Yoshi can also eat a ducking player and spit them out with Y. A thrown player tumbles for a moment and slides to a stop; a carried player jumps to get free.
+- **Local + Simultaneous** puts everyone in the level together, with a shared lives pool and reserve. See [Simultaneous co-op](#simultaneous-co-op). Players can carry each other: hold Y against a ducking player to pick them up, then let go of Y to throw them forward (Up: throw up, Down: set them down). A rider's Yoshi can also eat a ducking player and spit them out with Y. A thrown player tumbles for a moment and slides to a stop; a carried player jumps to get free.
 - **Online + Alternating** and **Online + Simultaneous** open the co-op menu to host or join, as described above.
 - **Join Game**, under 4 Players, looks for a game on the network and joins the first one found (Apple systems; elsewhere it opens the co-op menu to type the address). B goes back.
 
@@ -96,6 +96,16 @@ Simultaneous play can also be started directly, which preselects it on the setup
 ```
 ./smw --simultaneous-coop 4
 ```
+
+### Simultaneous co-op
+
+These rules are for the original game, locally and online; the open world has its own.
+
+- A life is lost only when everyone is down: dead or in a bubble at the same time.
+- **L** or **R** puts you in a bubble and another player's touch lets you out. You keep your power-up and Yoshi, also when you were bubbled for falling too far off the screen. The view does not zoom out; you can go some way past its edge first.
+- A block with a power-up gives one to each player. Everyone enters boss rooms, and any player can press a palace's switch.
+- Any player can leave a level at any time: hold **Start** and **Select** together, or press Select while paused. Everyone keeps their power-up and Yoshi for the next level.
+- Local play keeps its last five checkpoints as well. Load one with **Load checkpoint** on the game menu's **Play** tab.
 
 Players 1 and 2 use the first two controllers, or `Controls` and `ControlsP2` in `smw.ini`. Players 3 and 4 use `ControlsP3` and `ControlsP4`, or the third and fourth controllers. In alternating play, each player whose own controller is connected plays their turns with it, and only with it. A player without one uses player 1's controller (and their own keys), so with one controller it is passed between turns, as in the original game.
 
@@ -113,7 +123,7 @@ Press **Esc** to open the game menu. Use Tab to switch pages, the arrow keys to 
 - **Input** changes player one's keyboard bindings and the controller buttons. Pick a control and press a key or a pad button for it. A pad button applies to every controller, each for its own player. Picking a button another control already uses swaps the two. Display, speed, and binding preferences are stored in `smw-menu.cfg`.
 
 The window icon is Mario from the game's graphics. To use your own picture, put a PNG named `smw-icon.png` (256x256 works well) next to `smw.ini`.
-- **Play** selects offline game speed and saves or loads local snapshots. In co-op, it shows the saved frame and offers a manual checkpoint during your active level turn. Wait for the saved frame to advance before relying on the new save.
+- **Play** selects offline game speed and saves or loads local snapshots. In local simultaneous co-op it saves and loads checkpoints instead. In online co-op, it shows the saved frame and offers a manual checkpoint during your active level turn. Wait for the saved frame to advance before relying on the new save.
 - **Co-op** hosts, joins, or disconnects over TCP. The address is Auto unless you enter one: a host listens on every network, and Join takes the game found on the network (Apple systems). Enter the port and your local campaign path. Use different paths on each process when testing on one computer.
 - **About** shows the build version and co-op protocol.
 
@@ -121,16 +131,16 @@ The game supports snapshots. The joypad input history is also saved in the snaps
 
 | Button | Key         |
 | ------ | ----------- |
-| Up     | Up arrow    |
-| Down   | Down arrow  |
-| Left   | Left arrow  |
-| Right  | Right arrow |
+| Up     | W           |
+| Down   | S           |
+| Left   | A           |
+| Right  | D           |
 | Start  | Enter       |
 | Select | Right shift |
-| A      | X           |
-| B      | Z           |
-| X      | S           |
-| Y      | A           |
+| A      | Right arrow |
+| B      | Down arrow  |
+| X      | Up arrow    |
+| Y      | Left arrow  |
 | L      | C           |
 | R      | V           |
 

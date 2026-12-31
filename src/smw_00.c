@@ -2284,6 +2284,8 @@ void GameMode0E_ShowOverworld() {  // 00a1be
 }
 
 void GameMode14_InLevel() {  // 00a1da
+  if (SmwCoopLeaveLevel())
+    return;
   if (misc_display_message) {
     DisplayMessage();
   } else {
@@ -2308,7 +2310,7 @@ void GameMode14_InLevel() {  // 00a1da
     }
     if (timer_prevent_pause) {
       --timer_prevent_pause;
-    } else if ((io_controller_press1 & 0x10) != 0 && !timer_end_level && player_current_state < 9) {
+    } else if (((io_controller_press1 & 0x10) != 0 || SmwCoopAnyPressed(8)) && !timer_end_level && player_current_state < 9) {
       timer_prevent_pause = 60;
       uint8 v1 = 18;
       flag_pause ^= 1;
@@ -2334,7 +2336,7 @@ void GameMode14_InLevel() {  // 00a1da
           HackHandleWalljump();
         LmHook_LevelTileAnimations();
       } else {
-        if (g_ow.arena && g_simultaneous_coop)
+        if (g_simultaneous_coop && (g_ow.arena || !g_ow.active))
           SmwStepLocalCoop();
         GameMode14_InLevel_InMode7Level();
       }
@@ -4208,8 +4210,8 @@ void PlayerState00_HandleLRScrolling() {  // 00cddd
     } else {
       if (io_controller_hold1 | io_controller_hold2 & 0xCF)
         goto LABEL_16;
-      uint8 v2 = g_ow.active ? 0 : io_controller_hold2 & 0x30;  // Open world: L/R are the inventory.
-      if ((io_controller_hold2 & 0x30) == 0 || v2 == 48)
+      uint8 v2 = g_ow.active || g_simultaneous_coop ? 0 : io_controller_hold2 & 0x30;  // Open world: L/R are the inventory. Co-op: the bubble.
+      if (v2 == 0 || v2 == 48)
         goto LABEL_16;
       uint8 v3 = v2 >> 3;
       if (++timer_time_before_lrscroll < 0x10 ||
@@ -5836,7 +5838,9 @@ LABEL_10:
       blocks_xpos -= 16;
     }
     uint8 v1 = (uint8)(misc_color_of_palace_switch_pressed2 - 1) >> 2;
-    if (!flag_activated_switches[v1]) {
+    // Co-op may have a switch from an older saved game that is down in a palace never finished: it works again.
+    if (!flag_activated_switches[v1] || (g_simultaneous_coop && !misc_color_of_palace_switch_pressed1 &&
+                                         !(ow_level_tile_settings[ow_level_number_lo] & 0x80))) {
       flag_activated_switches[v1] = 1;
       misc_color_of_palace_switch_pressed1 = 1;
       sprites_color_of_flat_palace_switch_to_spawn = v1;
@@ -6853,6 +6857,10 @@ void SpawnMountedYoshiOnLevelLoad() {  // 00fc7a
         j = 3;
     }
   }
+  if (g_simultaneous_coop && !g_ow.active)  // Another player's Yoshi may have the slot.
+    for (uint8 i = 12; spr_current_status[j] && i--;)
+      if (!spr_current_status[i])
+        j = i;
   spr_current_status[j] = 8;
   spr_spriteid[j] = 53;
   SetSprXPos(j, player_xpos);

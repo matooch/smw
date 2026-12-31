@@ -1090,7 +1090,10 @@ LABEL_46:
     SmwCoopExtraYoshiEggs(j);
     break;
   }
-  default: spr_decrementing_table1540[j] = 62; break;
+  default:
+    spr_decrementing_table1540[j] = 62;
+    SmwCoopExtraPowerUps(j);
+    break;
   }
   spr_yspeed[j] = -48;
   spr_decrementing_table154c[j] = 44;
