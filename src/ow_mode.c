@@ -771,7 +771,13 @@ static void LeavePack(int slot) {
   ClosePack(slot);
 }
 
+// A world that opens for several puts them all beside the first one, maybe inside the ground, before each gets their saved
+// place (RestorePlayers). Nothing may happen to them until then.
+static bool Arriving(void) { return g_ow_zones && g_simultaneous_coop && !OwZonesReady(); }
+
 static void Hurt(int damage, bool lava) {
+  if (Arriving())
+    return;
   if (player_current_state || timer_end_level || timer_star_power || timer_player_hurt)
     return;
   int p = SmwPlayerCtxLoaded();
@@ -914,6 +920,10 @@ static void SettleSatchel(int *x, int *y) {
 }
 
 void OwRespawn(void) {
+  if (Arriving()) {
+    player_yspeed = 0;
+    return;
+  }
   int p = SmwPlayerCtxLoaded();
   if (g_ow.arena && OwArenaFell(p))
     return;

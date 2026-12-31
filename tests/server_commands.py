@@ -111,7 +111,8 @@ def fight():
         stop(name)
     log = running['server'][1]
     say('pvp off')
-    swings = '1,0,2,4 ' + '1,0,b,14 -1,0,b,14 ' * 200
+    # What she digs up on the way may take the second place in her pack, so the sword is in the second or the third.
+    swings = '1,0,2,4 1,0,b,14 -1,0,b,14 1,0,3,4 1,0,b,14 -1,0,b,14 ' * 100
     start('Dora', SMW_OW_SCRIPT='29', SMW_OW_AIM=swings)
     start('Eve', to=slow_road(.6), SMW_OW_SCRIPT='0')
     expect('Eve', 'player [1-6] is in the world')
