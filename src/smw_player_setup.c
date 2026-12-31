@@ -4,6 +4,7 @@
 #include "smw_rtl.h"
 #include "ow_zones.h"
 #include "ow_mode.h"
+#include "ow_look.h"
 #include "variables.h"
 #include "funcs.h"
 #include "common_rtl.h"
@@ -47,7 +48,13 @@ static const char *const kCharacterNames[kCharacters] = {"MARIO", "LUIGI", "BLUE
 static int g_char[kOwPlayers] = {0, 1, 2, 4, 3, 5, 6, 7};
 
 int SmwCharacterOfPlayer(int p) {
-  return g_char[p & (kOwPlayers - 1)];
+  p &= kOwPlayers - 1;
+  return g_ow.active && g_ow.look[p] ? OwLookCharacter(g_ow.look[p]) : g_char[p];
+}
+
+// Colors 6-15 of player p.
+const uint16 *SmwPlayerPalette(int p, bool fire) {
+  return SmwLookPalette(SmwCharacterOfPlayer(p), g_ow.active ? OwLookColor(g_ow.look[p & (kOwPlayers - 1)]) : 0, fire);
 }
 
 static bool CharacterTaken(int c, int except) {
@@ -307,16 +314,25 @@ static void SetupHead(int x, int y, int character) {
   SetupSprite16(x, y, SetupTile(character, 112), SmwCharacterPalette(character, false));
 }
 
-// The face of player p's character, looking right, as 16x16 ARGB pixels. 0: nothing there.
-void SmwPlayerFace(int p, uint32 *out) {
-  int character = SmwCharacterOfPlayer(p);
-  const uint8 *gfx = SetupTile(character, 112);
-  const uint16 *palette = SmwCharacterPalette(character, false);
+// 16x16 ARGB pixels of a tile, looking right. 0: nothing there.
+static void TilePixels(uint32 *out, const uint8 *gfx, const uint16 *palette) {
   for (int i = 0; i < 256; ++i) {
     unsigned ink = SpriteInk(gfx, 15 - i % 16, i / 16);
     uint16 c = ink >= 6 ? palette[ink - 6] : kPlayerFixedColors[ink];
     out[i] = !ink ? 0 : 0xff000000u | (c & 31) * 255 / 31 << 16 | (c >> 5 & 31) * 255 / 31 << 8 | (c >> 10 & 31) * 255 / 31;
   }
+}
+
+// The face of player p, 16x16.
+void SmwPlayerFace(int p, uint32 *out) {
+  TilePixels(out, SetupTile(SmwCharacterOfPlayer(p), 112), SmwPlayerPalette(p, false));
+}
+
+// Somebody who stands there, big, 16x32: for the menu.
+void SmwLookPicture(int character, int color, uint32 *out) {
+  const uint16 *palette = SmwLookPalette(character, color, false);
+  TilePixels(out, SetupTile(character, kPlayerGFXRt_HeadTilePointerIndex[0x46]), palette);
+  TilePixels(out + 256, SetupTile(character, kPlayerGFXRt_BodyTilePointerIndex[0x46]), palette);
 }
 
 // Big Mario standing, from the game's own graphics, as 64x64 ARGB pixels for the window and taskbar icon.
@@ -502,7 +518,7 @@ void SmwOnlineSetParty(int players, const uint8 chars[kOwPlayers], bool simultan
 }
 
 const char *SmwOnlinePlayerName(int member) {
-  return kCharacterNames[g_char[member & (kOwPlayers - 1)]];
+  return kCharacterNames[SmwCharacterOfPlayer(member)];
 }
 
 bool SmwAlternatingActive(void) {
@@ -539,7 +555,8 @@ void SmwAlternatingReset(void) {
 
 // The character that player is: 0 Mario, 1 Luigi, 2 blue Toad, 3 Toadette, 4 yellow Toad.
 int SmwPlayerCharacter(void) {
-  return g_alt_players || g_simultaneous_coop ? g_char[OwZonePlayer(SmwPlayerMember())] : player_current_character & 1;
+  if (g_ow.active && !g_simultaneous_coop) return OwLookCharacter(g_ow.look[0]);  // Alone they are Mario until they choose.
+  return g_alt_players || g_simultaneous_coop ? SmwCharacterOfPlayer(OwZonePlayer(SmwPlayerMember())) : player_current_character & 1;
 }
 
 static void AltStore(int slot, AltPlayer *a) {
@@ -659,9 +676,12 @@ void SmwAlternatingGfxReloaded(void) {
 
 const uint16 *SmwAlternatingPalette(const uint16 *stock) {
   // The stock palettes are Mario, Luigi, fire Mario and fire Luigi, ten colors each.
+  bool fire = stock - kPlayerPalettes >= 20;
+  if (g_ow.active && !g_simultaneous_coop)
+    return SmwLookPalette(SmwPlayerCharacter(), OwLookColor(g_ow.look[0]), fire);
   if (!g_alt_players && !g_simultaneous_coop)
     return stock;
-  return SmwCharacterPalette(SmwPlayerCharacter(), stock - kPlayerPalettes >= 20);
+  return g_alt_players ? SmwCharacterPalette(SmwPlayerCharacter(), fire) : SmwPlayerPalette(OwZonePlayer(SmwPlayerMember()), fire);
 }
 
 // Controls follow the player, not the slot. A player whose own pad is connected plays with it (and their own keys) alone;

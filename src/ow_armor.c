@@ -63,8 +63,7 @@ static int FindHat(const OwArmorPic *pic, const Head *h, bool big, Mask hat) {
   return top;
 }
 
-static void Helm(OwArmorPic *pic, const Head *h, Mask hat, int top, int tier, const uint32_t colors[16]) {
-  const uint32_t *metal = kMetal[tier];
+static void Helm(OwArmorPic *pic, const Head *h, Mask hat, int top, int tier, const uint32_t metal[5], const uint32_t colors[16]) {
   int x0 = kArmorSize, x1 = -1, y0 = kArmorSize, y1 = -1;
   for (int y = 0; y < kArmorSize; y++)
     for (int x = 0; x < kArmorSize; x++)
@@ -101,7 +100,7 @@ static void Helm(OwArmorPic *pic, const Head *h, Mask hat, int top, int tier, co
     }
 }
 
-static void Vest(OwArmorPic *pic, const Head *h, Mask hat, int tier) {
+static void Vest(OwArmorPic *pic, const Head *h, Mask hat, const uint32_t metal[5]) {
   int sum = 0, n = 0, low = 0;
   for (int y = 0; y < kArmorSize; y++)
     for (int x = 0; x < kArmorSize; x++)
@@ -115,12 +114,22 @@ static void Vest(OwArmorPic *pic, const Head *h, Mask hat, int tier) {
     for (int x = from; x <= to; x++)
       if (CLOTH(x, y)) {
         float d = (x - ax) * .7f + (y - ay);
-        pic->rgb[y][x] = 0xff000000 | kMetal[tier][pic->ink[y][x] == 9 && d < 2 ? 4 : d < 4 ? 3 : d < 8 ? 2 : 1];
+        pic->rgb[y][x] = 0xff000000 | metal[pic->ink[y][x] == 9 && d < 2 ? 4 : d < 4 ? 3 : d < 8 ? 2 : 1];
       }
 #undef CLOTH
 }
 
-void OwArmorDress(OwArmorPic *pic, int head, bool big, int helm, int vest, const uint32_t colors[16]) {
+// The metal of a tier. The shine stays, so that gold is still gold.
+static void Tinted(uint32_t out[5], int tier, uint32_t tint) {
+  static const int part[5] = {0, 60, 55, 25, 0};  // Percent.
+  for (int i = 0; i < 5; i++) {
+    out[i] = 0;
+    for (int s = 0; s < 24; s += 8)
+      out[i] |= ((kMetal[tier][i] >> s & 255) * (100 - (tint ? part[i] : 0)) + (tint >> s & 255) * (i == 1 ? 6 : 10) / 10 * (tint ? part[i] : 0)) / 100 << s;
+  }
+}
+
+void OwArmorDress(OwArmorPic *pic, int head, bool big, int helm, int vest, const uint32_t colors[16], uint32_t tint) {
   const Head *h = &kHeads[head];
   Mask hat = {{0}};
   memset(pic->rgb, 0, sizeof(pic->rgb));
@@ -128,6 +137,7 @@ void OwArmorDress(OwArmorPic *pic, int head, bool big, int helm, int vest, const
   bool any = false;
   for (int y = 0; y < kArmorSize; y++) any |= memchr(hat[y], 1, kArmorSize) != NULL;
   if (top < 0 || !any) return;
-  if (helm) Helm(pic, h, hat, top, helm - 1, colors);
-  if (vest) Vest(pic, h, hat, vest - 1);
+  uint32_t metal[5];
+  if (helm) Tinted(metal, helm - 1, tint), Helm(pic, h, hat, top, helm - 1, metal, colors);
+  if (vest) Tinted(metal, vest - 1, tint), Vest(pic, h, hat, metal);
 }
