@@ -46,6 +46,8 @@
 #include "ow_village.h"
 #include "ow_zones.h"
 #include "ow_panes.h"
+#include "ow_render.h"
+#include "ow_look.h"
 #include "ow_hud.h"
 #include "ow_aim.h"
 #include "ow_input.h"
@@ -285,6 +287,13 @@ enum { kCanFindGames = 1 };  // Bonjour: see coop_discovery.c.
 enum { kCanFindGames = 0 };
 #endif
 
+// Ticket 264: tells the game how a player of this machine wants to look, until it knows. It takes the hotbar's place in
+// their controls, so it waits while that is used.
+static void SendLook(OwPad *pad, int local, int player) {
+  uint8 look = g_menu.look[local];
+  if (look && player >= 0 && g_ow.look[player] != look && !pad->slot) pad->slot = kOwPadLook | look;
+}
+
 static GameMenuInfo GetGameMenuInfo(void) {
   GameMenuInfo info = {
     .online = g_coop != NULL,
@@ -298,6 +307,14 @@ static GameMenuInfo GetGameMenuInfo(void) {
     .difficulty = g_ow.active && !g_coop && !g_start.visible ? g_ow.satchels.difficulty : -1,  // Online it is shared state.
     .pvp = g_ow.active && !g_start.visible && (g_coop ? CoopGetRole(g_coop) == kCoopRoleHost && g_simultaneous_coop : g_simultaneous_coop) ? g_ow.pvp : -1,
   };
+  if (g_ow.active && !g_start.visible) {
+    info.looks = g_coop || !g_simultaneous_coop ? 1 : IntMin(g_simultaneous_players, 4);
+    for (int i = 0; i < info.looks; i++) {
+      int p = g_coop ? IntMax(CoopLocalPlayer(g_coop), 0) : i, c = g_coop || g_simultaneous_coop ? SmwCharacterOfPlayer(p) : 0;
+      static const uint8 kStart[kCharacters][2] = {{0, 0}, {1, 0}, {2, 0}, {3, 0}, {2, 3}, {1, 5}, {1, 7}, {1, 10}};  // The seats' own looks, as near as there are.
+      info.look[i] = OwLookMake(kStart[c][0], kStart[c][1]);
+    }
+  }
 #ifdef __SWITCH__
   info.can_connect = false;
 #endif
@@ -643,15 +660,23 @@ static void ZonesDraw(int panes) {
       // zone being rendered, before topology changes for the next frame.
       for (int s = 0; s < OwZoneSlots(); s++) {
         if (OwZonePlayer(s) != OwZoneLocalPlayer()) continue;
-        int x = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
-        int y = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos) + 16 - (int16)mirror_current_layer1_ypos;
+        // Where he is drawn: player_xpos has already moved on to the next frame.
+        int x = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_current_xpos) + 8 - (int16)mirror_current_layer1_xpos;
+        int y = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_current_ypos) + 16 - (int16)mirror_current_layer1_ypos;
         OwPane view = OwFollowCrop(g_snes_width, SmwOwZoomPct(), kPpuBufferWidth, kLocalCoopExtraRowsMax,
                                    x + kPpuExtraLeftRight, y);
         int extra = kPpuExtraLeftRight - IntMin(view.x, kPpuBufferWidth - view.x - view.w);
         PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, IntMax(1, extra), g_menu.hud_edges);
         view.x -= kPpuExtraLeftRight;
         g_ow_online_crop = view;
+        // The sky follows this view, not the camera the players share.
+        uint16 sky_x = g_ppu->hScroll[1], sky_y = g_ppu->vScroll[1];
+        g_ow_view_dx = view.x + view.w / 2 - 128;
+        g_ow_view_dy = view.y + view.h / 2 - g_snes_height / 2;
+        g_ow_view_margin = (view.h - g_snes_height + 1) / 2;
         SmwDrawPpuFrameRows(IntMax(0, -view.y), IntMax(0, view.y + view.h - g_snes_height));
+        g_ow_view_dx = g_ow_view_dy = g_ow_view_margin = 0;
+        g_ppu->hScroll[1] = sky_x, g_ppu->vScroll[1] = sky_y;
         return;
       }
     }
@@ -674,9 +699,9 @@ static void ZonesDraw(int panes) {
   for (int s = 0; s < slots; s++) {
     dst[s] = OwPaneFor(panes, OwZonePlayer(s), g_snes_width, g_snes_height);
     int x = kPpuBufferWidth / 2, y = g_snes_height / 2;
-    int py = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos) + 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    int py = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_current_ypos) + 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
     if (slots > 1) {
-      x = kPpuExtraLeftRight + (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
+      x = kPpuExtraLeftRight + (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_current_xpos) + 8 - (int16)mirror_current_layer1_xpos;
       y = py;
     } else if (dst[s].w > g_snes_width) {
       y = IntMax(py - 48, IntMin(y, py + 48));
@@ -1107,6 +1132,7 @@ static void BeginWorld(StartAction action) {
   g_ow.seed = joining ? 0 : g_start.seed;
   g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;
   g_ow.pvp = 0;
+  memset(g_ow.look, 0, sizeof(g_ow.look));
   g_ow.folks.spare = g_config.spare_villagers;
   OwSaveSetJoiner(joining);
   OwSaveChooseSize(g_start.fresh ? g_start.world_size : kOwRulesNow);
@@ -3819,6 +3845,7 @@ error_reading:;
             input.ow[0] = OwScriptRecord(pad);
           }
         }
+        if (g_ow.active) SendLook(&input.ow[0], 0, CoopLocalPlayer(g_coop));
         bool zones = OwZonesOn();
         CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= coop_due);
         if (mode == kCoopFrameWait)
@@ -3983,6 +4010,8 @@ error_reading:;
       }
     }
     inputs |= GetActiveControllers();
+    for (int i = 0; g_ow.active && i < (g_simultaneous_coop ? IntMin(g_simultaneous_players, kMaxLocalPlayers) : 1); i++)
+      SendLook(&ow[i], i, i);
     OwPad all[kOwPlayers] = {0};
     memcpy(all, ow, sizeof(ow));
     uint16 extra[kOwPlayers - 2] = { (packed >> 24) & 0xfff, (packed >> 36) & 0xfff };

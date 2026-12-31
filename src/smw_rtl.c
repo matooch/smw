@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include "smw_rtl.h"
 #include "ow_mode.h"
+#include "ow_look.h"
 #include "ow_villager.h"
 #include "ow_zones.h"
 #include "ow_render.h"
@@ -260,11 +261,10 @@ void SmwOwSetZoomWidth(int width) {
     g_ow_zoom_width = width;
 }
 
-// The smallest zoom percent that fits the PPU buffer at this output width (ticket 096): the view needs
-// (width * 100 / pct - kPpuXPixels) / 2 columns each side and the buffer holds kPpuExtraLeftRight of them,
-// so pct must be at least width * 100 / kPpuBufferWidth. Integer ceil; render only.
+// The smallest zoom percent that fits the PPU buffer at this output width (ticket 096): a view is at most
+// kPpuViewWidth wide, so pct must be at least width * 100 / kPpuViewWidth. Integer ceil; render only.
 int SmwOwZoomMinPct(int width) {
-  return (width * 100 + kPpuBufferWidth - 1) / kPpuBufferWidth;
+  return (width * 100 + kPpuViewWidth - 1) / kPpuViewWidth;
 }
 
 // The zoom in percent, eased toward the target by a fixed step per frame (integer Q8): a full change, 100 to 50,
@@ -1666,11 +1666,35 @@ static const CoopCharacter *CoopPlayerCharacter(int p) {
   return CoopCharacterOf(SmwCharacterOfPlayer(OwZonePlayer(p)));
 }
 
+// `from` is a palette of `character` that stays where it is; made once for each color.
+static const uint16 *Recolored(const uint16 *from, int character, bool fire, int color) {
+  static struct { const uint16 *from; uint16 made[10]; } cache[2 * (kLookCharacters + 2)][kLookColors];
+  if (!color) return from;
+  for (int i = 0; i < countof(cache); i++) {
+    if (!cache[i][color].from) {
+      cache[i][color].from = from;
+      OwLookRecolor(cache[i][color].made, from, character, fire, color);
+    }
+    if (cache[i][color].from == from) return cache[i][color].made;
+  }
+  return from;
+}
+
+const uint16 *SmwLookPalette(int character, int color, bool fire) {
+  // Without the Toads' graphics they are drawn as Mario and Luigi.
+  return Recolored(SmwCharacterPalette(character, fire), CoopCharacterOf(character) ? character : character & 1, fire, color);
+}
+
+static int ColorOfPlayer(int p) {
+  return g_ow.active ? OwLookColor(g_ow.look[OwZonePlayer(p)]) : 0;
+}
+
 // The palette for a player's tiles that are not their character's own: Mario's or Luigi's, or a recolored Mario for
 // the Toads and Toadette (and players 3 and 4 without coop_characters.dat).
 static const uint16 *CoopStockPalette(int p, uint8 power) {
   int c = SmwCharacterOfPlayer(OwZonePlayer(p));
-  return c < 2 ? kPlayerPalettes + c * 10 + (power == 3 ? 20 : 0) : c >= kCharacterRecolored ? SmwCharacterPalette(c, power == 3) : kCoopExtraPalettes[c == 2 ? 0 : 1];
+  const uint16 *stock = c < 2 ? kPlayerPalettes + c * 10 + (power == 3 ? 20 : 0) : c >= kCharacterRecolored ? SmwCharacterPalette(c, power == 3) : kCoopExtraPalettes[c == 2 ? 0 : 1];
+  return Recolored(stock, 0, c < 2 && power == 3, ColorOfPlayer(p));
 }
 
 bool SmwHasCharacter(int character) {
@@ -1718,7 +1742,7 @@ static bool CoopCharacterTile(int p, const uint8 *gfx) {
 
 static const uint16 *CoopCharacterPalette(int p, uint8 power) {
   const CoopCharacter *ch = CoopPlayerCharacter(p);
-  return ch ? ch->palette[power == 3] : NULL;
+  return ch ? SmwPlayerPalette(OwZonePlayer(p), power == 3) : NULL;
 }
 
 static const uint8 *SmwCoopTileGfx(const CoopPlayer *cp, const CoopTile *t) {
@@ -1833,7 +1857,7 @@ static void ArmorDress(ArmorLook *a, int p, const uint16 *palette) {
   }
   bool big = CTX8(p, player_current_power_up) && !g_coop[p].bubbled;
   OwArmorDress(&a->pic, c == 3 ? kArmorToadette : c >= 2 ? kArmorToad : kArmorMario, big, v->helm ? v->helm - 75 : 0,
-               v->vest ? v->vest - 80 : 0, colors);
+               v->vest ? v->vest - 80 : 0, colors, OwLookRgb(ColorOfPlayer(p)));
   a->player = p;
   g_armor_count++;
 }

@@ -12,6 +12,16 @@ int main(void) {
     OwPaneToScreen(view, 256, 128, 112, &x, &y);
     CHECK(x == 128 + dx && y == 112 - dx);
   }
+  // A player who walks while the shared camera stands still sees the sky pass at half his speed, without a jump
+  // when the camera catches up.
+  for (int camera = 990; camera < 1010; camera++) {
+    for (int moved = -40; moved <= 40; moved++) {
+      int seen = (camera >> 1) + OwViewScroll(camera, moved, 2, false) + moved;
+      CHECK(seen == (camera + moved) >> 1);
+      CHECK((camera >> 5) + OwViewScroll(camera, moved, 3, true) + moved == (camera + moved) >> 5);
+      CHECK(OwViewScroll(camera, moved, 1, true) == 0 && OwViewScroll(camera, moved, 0, true) == -moved);
+    }
+  }
   for (int pct = 50; pct <= 100; pct++) {
     OwPane a = OwFollowCrop(256, pct, 600, 128, -100, -100);
     OwPane b = OwFollowCrop(256, pct, 600, 128, 700, 500);

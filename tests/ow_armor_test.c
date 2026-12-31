@@ -17,20 +17,23 @@ static void Run(void) {
 			if (kMan[y][x] != '.') p.ink[20 + y][20 + x] = kMan[y][x] - '0';
 	for (int head = 0; head < 3; head++)
 		for (int tier = 0; tier <= kArmorTiers; tier++) {
-			OwArmorDress(&p, head, true, tier, 0, colors);  // Must stay in bounds for any head.
-			OwArmorDress(&p, head, true, 0, tier, colors);
+			OwArmorDress(&p, head, true, tier, 0, colors, 0);  // Must stay in bounds for any head.
+			OwArmorDress(&p, head, true, 0, tier, colors, 0);
 		}
-	OwArmorDress(&p, kArmorMario, true, 1, 0, colors);
+	OwArmorDress(&p, kArmorMario, true, 1, 0, colors, 0);
 	CHECK(p.rgb[21][23] >> 24 == 0xff && p.rgb[22][20] == 0xff161222);  // The hat and its outline.
 	CHECK(p.rgb[23][23] && !p.rgb[24][23] && !p.rgb[30][23]);           // Brow band; no face, no shirt.
 	CHECK(!p.rgb[20][30] && p.rgb[19][24]);                             // The hand stays; a crest on top.
-	OwArmorDress(&p, kArmorMario, true, 0, 5, colors);
+	OwArmorDress(&p, kArmorMario, true, 0, 5, colors, 0);
 	CHECK(!p.rgb[21][23] && p.rgb[30][23] && p.rgb[31][26]);
+	uint32_t plain = p.rgb[31][26];
+	OwArmorDress(&p, kArmorMario, true, 0, 5, colors, 0x00ff00);
+	CHECK(p.rgb[31][26] != plain && (p.rgb[31][26] >> 8 & 255) > (plain >> 8 & 255));  // A chosen color shows in the metal.
 	// At the picture's edges, and nobody there.
 	memset(p.ink, 9, sizeof(p.ink));
-	OwArmorDress(&p, kArmorMario, true, 3, 3, colors);
+	OwArmorDress(&p, kArmorMario, true, 3, 3, colors, 0);
 	memset(p.ink, 0, sizeof(p.ink));
-	OwArmorDress(&p, kArmorToad, true, 3, 3, colors);
+	OwArmorDress(&p, kArmorToad, true, 3, 3, colors, 0);
 	for (int i = 0; i < kArmorSize * kArmorSize; i++) CHECK(!p.rgb[i / kArmorSize][i % kArmorSize]);
 }
 

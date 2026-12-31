@@ -31,7 +31,7 @@ void ppu_free(Ppu* ppu) {
 void ppu_copy(Ppu *ppu, Ppu *ppu_src) {
   size_t pitch = ppu->renderPitch;
   uint8_t *renderBuffer = ppu->renderBuffer;
-  uint8_t origin = ppu->renderOrigin, extra = ppu->extraLeftRight;
+  uint16_t origin = ppu->renderOrigin, extra = ppu->extraLeftRight;
   bool status_at_edges = ppu->statusBarAtEdges;
   memcpy(ppu, ppu_src, sizeof(*ppu));
   PpuSetViewport(ppu, origin, extra, status_at_edges);
@@ -43,7 +43,7 @@ void ppu_reset(Ppu* ppu) {
   {
     size_t pitch = ppu->renderPitch;
     uint8_t *renderBuffer = ppu->renderBuffer;
-    uint8_t origin = ppu->renderOrigin, extra = ppu->extraLeftRight;
+    uint16_t origin = ppu->renderOrigin, extra = ppu->extraLeftRight;
     bool status_at_edges = ppu->statusBarAtEdges;
     memset(ppu, 0, sizeof(*ppu));
     PpuSetViewport(ppu, origin, extra, status_at_edges);
