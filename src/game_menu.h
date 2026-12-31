@@ -8,7 +8,7 @@ enum { kGameMenuButtons = 12, kGameMenuMaxWidth = 524 };
 
 typedef enum GameMenuAction {
   kMenuNone, kMenuWindowChanged, kMenuHudChanged, kMenuFullscreen, kMenuSave, kMenuLoad,
-  kMenuHost, kMenuJoin, kMenuDisconnect, kMenuCheckpoint, kMenuReturn, kMenuDifficulty,
+  kMenuHost, kMenuJoin, kMenuDisconnect, kMenuCheckpoint, kMenuReturn, kMenuDifficulty, kMenuPvp,
 } GameMenuAction;
 
 typedef struct GameMenu {
@@ -29,6 +29,7 @@ typedef struct GameMenuInfo {
   bool online, can_connect;
   unsigned protocol, saved_frame, saved_turn;
   int difficulty;  // Of the open world being played here, or -1: no such row.
+  int pvp;         // Ticket 260: whether players can hurt each other, or -1: not this machine's to say.
   const char *online_status;
   const char *host_address, *host_tailscale, *host_port;  // Of the game hosted here, else empty.
   const char *found_host;  // A co-op game found on the local network, or NULL.

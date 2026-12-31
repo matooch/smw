@@ -111,6 +111,7 @@ typedef struct OwState {
   OwPlans plans;  // and the blueprints and sites.
   OwFlow flow;  // Ticket 227: water on its way into what was opened.
   uint8_t rules;  // Ticket 229: what the world was made with, see OwWorldSetRules.
+  uint8_t pvp;    // Ticket 260: players hurt each other.
   OwQuestLog quests;  // Ticket 231.
   OwSettle settle;    // Ticket 237. All zero: everybody is there.
   OwWellMenu well_menu[kOwPlayers];

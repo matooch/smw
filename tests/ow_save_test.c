@@ -94,10 +94,12 @@ static void EightPlayers(void) {
 		in.folks.village[0].warned[p] = p + 7, in.folks.village[0].since[p] = p + 9, in.folks.village[0].debt[p] = p;
 		in.dialogue.purse[0].spent[p] = 11 * p, in.dialogue.player[p].npc = p + 3, in.farm.meals[p].wait = 30 + p;
 	}
+	in.rules = kOwRulesNow, in.pvp = 1;
 	size_t n = OwSaveSerialise(&in, whole, sizeof(whole));
 	const char *why = OwSaveParse(whole, n, 1234, &out);
 	if (why) puts(why);
-	CHECK(n && whole[5] == 66 && !why);
+	CHECK(n && whole[5] == 67 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
+	in.rules = in.pvp = 0;
 #define SAME(f) CHECK(!memcmp(&in.f, &out.f, sizeof(in.f)));
 	SAME(player) SAME(inv) SAME(hp) SAME(hp_max) SAME(rewards) SAME(light_day) SAME(beds) SAME(explored) SAME(quests);
 	SAME(plans.slot) SAME(forts.save) SAME(forts.key) SAME(folks.rec) SAME(folks.village) SAME(dialogue) SAME(farm);
@@ -322,7 +324,7 @@ int main(void) {
 		size_t cut = DropHouses(old, n - new_bytes, 4 + a.nregions * 8 + 4 + 5 + work_bytes - new_bytes + kOwTownBytes + kOwLightBytes + pipe_bytes + yoshi_bytes + kMapBytes + 1 + kWellBytes + kSatchelBytes + kFarmBytes);
 		size_t len = DropTiers(old, cut, v.left);
 		SetChecksum(old, len);
-		CHECK(!OwSaveParse(old, len, 1234, &c) && !c.rules && !c.quests.e[2][3].used && !c.folks.rec[0].tier[1] && c.nregions == 2);
+		CHECK(!OwSaveParse(old, len, 1234, &c) && !c.rules && !c.pvp && !c.quests.e[2][3].used && !c.folks.rec[0].tier[1] && c.nregions == 2);
 		OwSaveFree(&c);
 	}
 	CHECK(!memcmp(&a.explored, &b.explored, sizeof(a.explored)));

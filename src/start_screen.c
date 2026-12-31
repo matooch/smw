@@ -17,6 +17,7 @@ static enum Page page;
 static OwWorldInfo *worlds;
 static int count, selected, row, key, pad = -1;
 static char name[27], seed[128], draft[128], *field;
+static char player[27];  // What this machine is called online.
 static const char *notice;
 static const char *const modes[] = {"NORMAL", "EASY", "HARD"};
 static const char *const titles[] = {"SUPER MARIO BIOME", "WORLDS", "NEW WORLD", "WORLD", "RENAME", "MOVE TO TRASH?", "JOIN A FRIEND"};
@@ -46,7 +47,7 @@ static int Rows(void) {
   case New: return 7;
   case Actions: return 6;
   case Rename: case Delete: return 2;
-  case Join: return 3;
+  case Join: return 4;
   }
   return 0;
 }
@@ -79,6 +80,7 @@ static void Label(char *buf, int i, const GameMenu *menu) {
   case Join:
     if (!i) snprintf(buf, 64, "ADDRESS  %.24s", *menu->address ? menu->address : "AUTO");
     else if (i == 1) snprintf(buf, 64, "PORT     %s", menu->port);
+    else if (i == 2) snprintf(buf, 64, "NAME     %s", player);
     else strcpy(buf, "JOIN");
     break;
   case Rename:
@@ -190,7 +192,7 @@ static void Edit(char *s) {
 static void Append(char ch, GameMenu *m) {
   size_t len = strlen(draft);
   if (ch < 32 || ch > 126) return;
-  if (field == name && (len >= sizeof(name) - 1 || (!SDL_isalpha(ch) && !strchr(letters, ch)))) return;
+  if ((field == name || field == player) && (len >= sizeof(name) - 1 || (!SDL_isalpha(ch) && !strchr(letters, ch)))) return;
   if (field == m->port && (len >= 5 || !SDL_isdigit(ch))) return;
   if (len + 1 < sizeof(draft)) draft[len] = ch, draft[len + 1] = 0;
 }
@@ -228,7 +230,7 @@ static StartAction Choose(GameMenu *m) {
       g_start.world_size = kOwSmall;
       Page(New);
       break;
-    case 3: Page(Join); break;
+    case 3: snprintf(player, sizeof(player), "%s", CoopOwnName()), Page(Join); break;
     case 4: return StartSettings;
     case 5: return StartQuit;
     }
@@ -279,6 +281,8 @@ static StartAction Choose(GameMenu *m) {
   case Join:
     if (!row) Edit(m->address);
     else if (row == 1) Edit(m->port);
+    else if (row == 2) Edit(player);
+    else if (!CoopSetOwnName(player)) notice = "CANNOT SAVE YOUR NAME";
     else if (!atoi(m->port) || atoi(m->port) > 65535) notice = "INVALID PORT";
     else return StartJoin;
     break;
