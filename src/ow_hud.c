@@ -1507,6 +1507,40 @@ static void MapMarkAt(const MapView *v, int wx, int wy, int mark) {
     MapDot(v->c, v->centre + dx, v->mid + dy, mark);
 }
 
+// Ticket 262: everyone who plays, by face and number. Whoever is outside the shown part waits at its edge, with an
+// arrow that points to them. The viewer comes last, over the others, who step aside.
+static void MapPlayers(const MapView *v, int viewer) {
+  struct { int x, y, sx, sy, p; } at[kOwPlayers];
+  int n = 0;
+  int w = v->width / 2 - 12, h = v->height / 2 - 17;
+  for (int i = 0; i < kOwPlayers; i++) {
+    int p = (viewer + i) % kOwPlayers, wx, wy;
+    if (!OwZoneMapPosition(p, &wx, &wy)) continue;
+    int64_t dx = ((int64_t)wx - v->x) * v->scale, dy = ((int64_t)wy - v->y) * v->scale;
+    int sx = dx < -w ? -1 : dx > w, sy = dy < -h ? -1 : dy > h;
+    int x = sx ? sx * w : (int)dx, y = sy ? sy * h : (int)dy;
+    int step = x > 0 ? -16 : 16;  // Beside someone who is already there, towards the middle of the map.
+    for (int k = 0; k < n; k++)
+      if (abs(at[k].x - x) < 14 && abs(at[k].y - y) < 20) x += step, k = -1;
+    at[n].x = x, at[n].y = y, at[n].sx = sx, at[n].sy = sy, at[n++].p = p;
+  }
+  while (n--) {
+    int x = v->centre + at[n].x, y = v->mid + at[n].y, sx = at[n].sx, sy = at[n].sy, p = at[n].p;
+    uint32_t face[256], ink = kMapInk[p == viewer ? You : Friend];
+    SmwPlayerFace(p, face);
+    for (int pass = 0; pass < 2; pass++)
+      for (int j = 0; j < 256; j++)
+        if (face[j]) Fill(v->c, x - 8 + j % 16 - !pass, y - 12 + j / 16 - !pass, pass ? 1 : 3, pass ? 1 : 3, pass ? face[j] : 0xff10141c);
+    char tag[] = {'P', '1' + p, 0};
+    Fill(v->c, x - 7, y + 4, 14, 9, 0xff10141c);
+    Text(v->c, x - 5, y + 5, tag, ink);
+    for (int j = 0; j < 4; j++) {
+      if (sx) Fill(v->c, x + sx * (12 - j), y - 4 - j, 1, 2 * j + 1, ink);
+      if (sy) Fill(v->c, x - j, y + (sy > 0 ? 16 - j : j - 16), 2 * j + 1, 1, ink);
+    }
+  }
+}
+
 static uint32_t MapColour(int t) {
   static const uint32_t natural[] = {
     0xff284560, 0xff86bd58, 0xff97643e, 0xff626575, 0xffdfbe70, 0xff86818a, 0xffb16446, 0xff624731,
@@ -1633,17 +1667,6 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
     MapMarkAt(&v, site->stump, site->ground, (house ? OwStoryBossBeaten(OwFortDefAt(i)->number) : g_ow.story.beaten & bit) ? Won : Fort);
   }
   if (g_ow.beds.valid[p]) MapMarkAt(&v, g_ow.beds.x[p], g_ow.beds.y[p] - 1, Bed);
-  int px, py;
-  bool here = OwZoneMapPosition(p, &px, &py);
-  if (here) {
-    for (int i = 0; i < kOwPlayers; i++) {
-      int x, y;
-      if (i == p || !OwZoneMapPosition(i, &x, &y)) continue;
-      if (abs(x - px) * v.scale < 7 && abs(y - py) * v.scale < 7)
-        y = py - 8 / v.scale;
-      MapMarkAt(&v, x, y, Friend);
-    }
-  }
   if (e->pin_y[p]) MapMarkAt(&v, e->pin_x[p], e->pin_y[p] - 1, Pin);
   // Ticket 222: a player's own death bags lie over every mark but their own.
   for (int i = 0; i < g_ow.satchels.used; i++) {
@@ -1652,7 +1675,7 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
     if (b->death && b->owner == p && llabs(dx) <= v.width / 2 - 8 && llabs(dy) <= v.height / 2 - 8)
       SatchelIcon(v.c, v.centre + dx - 8, v.mid + dy - 8, true);
   }
-  if (here) MapMarkAt(&v, px, py, You);
+  MapPlayers(&v, p);
   for (int d = -1; d <= 1; d += 2) {
     Fill(c, v.centre + 5 * d, v.mid - 2, 1, 5, kMapInk[Pin]);
     Fill(c, v.centre - 2, v.mid + 5 * d, 5, 1, kMapInk[Pin]);
@@ -1673,8 +1696,8 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
   }
   MapQuests(&v, p, top);
   if (!compact) {
-    for (int i = 0; i < Marks; i++) {
-      int x = b.x + 13 + i % 5 * 45, y = footer + 6 + i / 5 * 10;
+    for (int i = Bed; i < Marks; i++) {  // The players need no legend.
+      int x = b.x + 13 + (i - Bed) % 5 * 45, y = footer + 6 + (i - Bed) / 5 * 10;
       MapDot(c, x, y, i);
       Text(c, x + 7, y - 3, kMapNames[i], kMapInk[i]);
     }

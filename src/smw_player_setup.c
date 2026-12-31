@@ -307,6 +307,18 @@ static void SetupHead(int x, int y, int character) {
   SetupSprite16(x, y, SetupTile(character, 112), SmwCharacterPalette(character, false));
 }
 
+// The face of player p's character, looking right, as 16x16 ARGB pixels. 0: nothing there.
+void SmwPlayerFace(int p, uint32 *out) {
+  int character = SmwCharacterOfPlayer(p);
+  const uint8 *gfx = SetupTile(character, 112);
+  const uint16 *palette = SmwCharacterPalette(character, false);
+  for (int i = 0; i < 256; ++i) {
+    unsigned ink = SpriteInk(gfx, 15 - i % 16, i / 16);
+    uint16 c = ink >= 6 ? palette[ink - 6] : kPlayerFixedColors[ink];
+    out[i] = !ink ? 0 : 0xff000000u | (c & 31) * 255 / 31 << 16 | (c >> 5 & 31) * 255 / 31 << 8 | (c >> 10 & 31) * 255 / 31;
+  }
+}
+
 // Big Mario standing, from the game's own graphics, as 64x64 ARGB pixels for the window and taskbar icon.
 void SmwWindowIcon(uint32 *out) {
   const uint8 *head = SetupTile(0, kPlayerGFXRt_HeadTilePointerIndex[0x46]);

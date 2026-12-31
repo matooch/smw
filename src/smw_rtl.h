@@ -65,6 +65,7 @@ void SmwAlternatingSetPlayers(int players);
 bool SmwAlternatingActive(void);
 int SmwPlayerCharacter(void);
 int SmwCharacterOfPlayer(int p);
+void SmwPlayerFace(int p, uint32 *out);
 void SmwAlternatingNewGame(void);
 void SmwAlternatingBeforeSwitch(void);
 void SmwAlternatingApplyGfx(void);
