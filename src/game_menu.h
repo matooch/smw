@@ -8,7 +8,7 @@ enum { kGameMenuButtons = 12, kGameMenuMaxWidth = 524 };
 
 typedef enum GameMenuAction {
   kMenuNone, kMenuWindowChanged, kMenuHudChanged, kMenuFullscreen, kMenuSave, kMenuLoad,
-  kMenuHost, kMenuJoin, kMenuDisconnect, kMenuCheckpoint, kMenuReturn, kMenuDifficulty, kMenuGoBack,
+  kMenuHost, kMenuJoin, kMenuDisconnect, kMenuCheckpoint, kMenuReturn, kMenuDifficulty, kMenuPvp, kMenuGoBack,
 } GameMenuAction;
 
 typedef struct GameMenu {
@@ -19,6 +19,8 @@ typedef struct GameMenu {
   int difficulty;  // What the last kMenuDifficulty asks for.
   int framing, scale, scanlines, speed, slot;
   int ow_zoom;  // Open-world zoom percent: 100, 75, 66 or 50 (render only; SMW_OW_ZOOM overrides).
+  uint8 look[4];    // Ticket 264: how the players of this machine look (ow_look.h), 0 until they choose.
+  int look_player;  // Whose look the rows show.
   SDL_Keycode bindings[kGameMenuButtons];
   uint8 pad_bindings[kGameMenuButtons];  // A pad button + 1 for each control, or 0 for smw.ini's.
   char address[128], port[6], campaign[256];
@@ -31,6 +33,9 @@ typedef struct GameMenuInfo {
   int checkpoint_age;   // Online, in seconds: of the checkpoint `slot` chooses, or -1.
   unsigned protocol, saved_frame, saved_turn;
   int difficulty;  // Of the open world being played here, or -1: no such row.
+  int pvp;         // Ticket 260: whether players can hurt each other, or -1: not this machine's to say.
+  int looks;       // Players at this machine who can choose a look, or 0: no such rows.
+  uint8 look[4];   // What they look like now, if they have not chosen.
   const char *online_status;
   const char *host_address, *host_tailscale, *host_port;  // Of the game hosted here, else empty.
   const char *found_host;  // A co-op game found on the local network, or NULL.

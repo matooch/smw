@@ -2,6 +2,7 @@
 #include "config.h"
 #include "ow_input.h"
 #include "ow_mode.h"
+#include "ow_look.h"
 #include "smw_rtl.h"  // SmwOwZoomMinPct: the zoom cap label (ticket 096).
 
 #include <stdio.h>
@@ -31,7 +32,10 @@ static void SaveSettings(const GameMenu *m) {
   fprintf(file, " %d", m->hud_edges);
   for (int i = 0; i < kGameMenuButtons; i++)
     fprintf(file, " %d", m->pad_bindings[i]);
-  fprintf(file, " %d\n", m->ow_zoom);
+  fprintf(file, " %d", m->ow_zoom);
+  for (int i = 0; i < 4; i++)
+    fprintf(file, " %d", m->look[i]);
+  fprintf(file, "\n");
   fclose(file);
 }
 
@@ -62,6 +66,8 @@ void GameMenuInit(GameMenu *m, int default_scale) {
     if (fscanf(file, "%d", &ow_zoom) == 1 &&
         (ow_zoom == 100 || ow_zoom == 75 || ow_zoom == 66 || ow_zoom == 50))
       m->ow_zoom = ow_zoom;
+    for (int i = 0, look; i < 4 && fscanf(file, "%d", &look) == 1; i++)
+      m->look[i] = look > 0 && look <= kLooks ? look : 0;
   }
   fclose(file);
 }
@@ -129,11 +135,35 @@ static int DifficultyRow(const GameMenu *m, const GameMenuInfo *info) {
   return m->from_start ? 2 : 4;
 }
 
+// Ticket 260: after the others.
+static int PvpRow(const GameMenu *m, const GameMenuInfo *info) {
+  if (info->pvp < 0 || m->at_start) return -1;
+  int difficulty = DifficultyRow(m, info);
+  return difficulty >= 0 ? difficulty + 1 : info->online ? 3 : m->from_start ? 2 : 4;
+}
+
+static int PlayRows(const GameMenu *m, const GameMenuInfo *info) {
+  return PvpRow(m, info) >= 0 ? PvpRow(m, info) + 1 : DifficultyRow(m, info) >= 0 ? DifficultyRow(m, info) + 1 : m->from_start ? (m->at_start ? 1 : 2) : info->online ? 3 : 4;
+}
+
+// Ticket 264: the page's last rows, after the others. Whose look (only in split screen), then these.
+enum { kLookNone, kLookWho, kLookCharacter, kLookColor };
+static int LookRow(const GameMenu *m, const GameMenuInfo *info, int row) {
+  int at = row - PlayRows(m, info);
+  if (!info->looks || m->tab != kPlay || at < 0) return kLookNone;
+  return info->looks > 1 ? kLookWho + at : kLookCharacter + at;
+}
+
+static uint8 Look(const GameMenu *m, const GameMenuInfo *info) {
+  int p = m->look_player < info->looks ? m->look_player : 0;
+  return m->look[p] ? m->look[p] : info->look[p];
+}
+
 static int RowCount(const GameMenu *m, const GameMenuInfo *info) {
   switch (m->tab) {
   case kDisplay: return 6;
   case kControls: return kGameMenuButtons;
-  case kPlay: return DifficultyRow(m, info) >= 0 ? DifficultyRow(m, info) + 1 : m->from_start ? (m->at_start ? 1 : 2) : info->online ? 3 : 4;
+  case kPlay: return PlayRows(m, info) + (info->looks ? 2 + (info->looks > 1) : 0);
   case kOnline: return m->from_start && !info->online ? 0 : info->online ? 2 : 5;
   default: return 0;
   }
@@ -188,10 +218,25 @@ static GameMenuAction Select(GameMenu *m, const GameMenuInfo *info, int step, bo
   if (m->tab == kControls && accept) {
     m->edit = m->row;
   } else if (m->tab == kPlay) {
+    int row = LookRow(m, info, m->row);
+    if (row) {
+      if (m->look_player >= info->looks) m->look_player = 0;
+      int character = OwLookCharacter(Look(m, info)), color = OwLookColor(Look(m, info));
+      if (row == kLookWho) {
+        m->look_player = Cycle(m->look_player, step, info->looks);
+        return kMenuNone;
+      }
+      if (row == kLookCharacter) character = Cycle(character, step, SmwHasCharacter(2) ? kLookCharacters : 2);
+      else color = Cycle(color, step, kLookColors);
+      m->look[m->look_player] = OwLookMake(character, color);
+      SaveSettings(m);
+      return kMenuNone;
+    }
     if (m->row == DifficultyRow(m, info)) {
       m->difficulty = Cycle(info->difficulty, step, 3);
       return kMenuDifficulty;
     }
+    if (m->row == PvpRow(m, info)) return kMenuPvp;
     if (m->from_start && m->row == 1) return accept ? kMenuReturn : kMenuNone;
     if (info->online && m->row == 2) {
       if (accept)
@@ -437,7 +482,13 @@ static const char *RowValue(const GameMenu *m, const GameMenuInfo *info, int row
   case kControls:
     return m->edit == row ? "Press a key or button" : SDL_GetKeyName(Binding(m, row));
   case kPlay:
+    switch (LookRow(m, info, row)) {
+    case kLookWho: snprintf(buf, size, "P%d", m->look_player < info->looks ? m->look_player + 1 : 1); return buf;
+    case kLookCharacter: return kLookCharacterNames[OwLookCharacter(Look(m, info))];
+    case kLookColor: return kLookColorNames[OwLookColor(Look(m, info))];
+    }
     if (row == DifficultyRow(m, info)) return (const char *const[]){"Normal", "Easy", "Hard"}[info->difficulty];
+    if (row == PvpRow(m, info)) return info->pvp ? "On" : "Off";
     if (row == 0)
       return info->online ? "1x" : (const char *const[]){"50%", "100%", "200%"}[m->speed];
     if (info->online && row == 2) {
@@ -480,7 +531,8 @@ static const char *RowLabel(const GameMenu *m, const GameMenuInfo *info, int row
   switch (m->tab) {
   case kDisplay: return display[row];
   case kControls: return kButtons[row];
-  case kPlay: return row == DifficultyRow(m, info) ? "Difficulty" : m->from_start && row == 1 ? "Save and quit" : info->online && row == 1 ? "Make checkpoint" :
+  case kPlay: if (LookRow(m, info, row)) return (const char *const[]){"Player", "Character", "Color"}[LookRow(m, info, row) - 1];
+    return row == PvpRow(m, info) ? "PvP" : row == DifficultyRow(m, info) ? "Difficulty" : m->from_start && row == 1 ? "Save and quit" : info->online && row == 1 ? "Make checkpoint" :
       info->online && row == 2 ? "Go back to" : info->local_coop && row ? (const char *const[]){"Checkpoint", "Save checkpoint", "Load checkpoint"}[row - 1] : play[row];
   case kOnline: return info->online ? (row == 0 ? "Status" : "Disconnect") : online[row];
   default: return "";
@@ -523,6 +575,12 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
     if (m->tab == kOnline && !info->online && m->edit == row && len > (size_t)max_chars)
       value += len - max_chars;
     UiText(&c, x, y + 3, value, max_chars, 1, chosen ? Ink : Fog);
+  }
+  if (m->tab == kPlay && info->looks) {
+    uint32 look[512];
+    SmwLookPicture(OwLookCharacter(Look(m, info)), OwLookColor(Look(m, info)), look);
+    for (int i = 0; i < 512; i++)
+      if (look[i]) Fill(&c, 208 + i % 16 * 2, kRowStart + RowCount(m, info) * RowPitch(m) - 70 + i / 16 * 2, 2, 2, look[i]);
   }
   if (m->from_start && m->tab == kOnline && !info->online) {
     UiText(&c, 17, 49, "Host or join from the start screen", 37, 1, Milk);

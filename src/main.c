@@ -1,9 +1,11 @@
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <signal.h>
 #include <SDL.h>
 #ifdef _WIN32
 #include "platform/win32/volume_control.h"
@@ -24,6 +26,7 @@
 #include "common_cpu_infra.h"
 #include "config.h"
 #include "coop.h"
+#include "coop_admin.h"
 #include "frame_dump.h"
 #include "gl_world.h"
 #include "game_menu.h"
@@ -43,6 +46,8 @@
 #include "ow_village.h"
 #include "ow_zones.h"
 #include "ow_panes.h"
+#include "ow_render.h"
+#include "ow_look.h"
 #include "ow_hud.h"
 #include "ow_aim.h"
 #include "ow_input.h"
@@ -137,6 +142,19 @@ static CoopSession *g_coop;
 static bool g_coop_enabled, g_allow_stretched_original;
 static ByteArray g_offline_state, g_start_state;
 
+// Dedicated server (docs/dedicated-server/02-headless-runtime.md): runs the simulation with no window, no renderer,
+// no audio device and no seat. Brief 03 gives it a session; brief 06 gives it a shutdown path.
+static bool g_coop_server;
+static int g_coop_server_port, g_coop_server_players;
+static const char *g_coop_server_admin;  // --admin, or NULL.
+// Brief 06: SIGTERM and SIGINT only raise this flag. The save flush and socket close stay in the main loop, where
+// they are safe, instead of inside the async signal handler.
+static volatile sig_atomic_t g_server_shutdown;
+static void ServerShutdownSignal(int sig) {
+  (void)sig;
+  g_server_shutdown = 1;
+}
+
 static GamepadInfo g_gamepad[kMaxLocalPlayers];
 static int g_last_gamepad = -1;
 
@@ -170,13 +188,16 @@ static void AndroidLogStdio(void) {
 #endif
 
 void NORETURN Die(const char *error) {
-  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
+  // A server has no video subsystem up, and must not force one open to report a problem.
+  if (!g_coop_server)
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, error, NULL);
   fprintf(stderr, "Error: %s\n", error);
   exit(1);
 }
 
 void Warning(const char *error) {
-  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, kWindowTitle, error, NULL);
+  if (!g_coop_server)
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, kWindowTitle, error, NULL);
   fprintf(stderr, "Warning: %s\n", error);
 }
 
@@ -266,6 +287,13 @@ enum { kCanFindGames = 1 };  // Bonjour: see coop_discovery.c.
 enum { kCanFindGames = 0 };
 #endif
 
+// Ticket 264: tells the game how a player of this machine wants to look, until it knows. It takes the hotbar's place in
+// their controls, so it waits while that is used.
+static void SendLook(OwPad *pad, int local, int player) {
+  uint8 look = g_menu.look[local];
+  if (look && player >= 0 && g_ow.look[player] != look && !pad->slot) pad->slot = kOwPadLook | look;
+}
+
 static GameMenuInfo GetGameMenuInfo(void) {
   GameMenuInfo info = {
     .online = g_coop != NULL,
@@ -279,7 +307,16 @@ static GameMenuInfo GetGameMenuInfo(void) {
     .local_coop = g_simultaneous_coop && !g_coop && !g_ow.active,
     .checkpoint_age = g_coop ? CoopCheckpointAge(g_coop, g_menu.slot % (kCoopOlderCheckpoints + 1)) : -1,
     .difficulty = g_ow.active && !g_coop && !g_start.visible ? g_ow.satchels.difficulty : -1,  // Online it is shared state.
+    .pvp = g_ow.active && !g_start.visible && (g_coop ? CoopGetRole(g_coop) == kCoopRoleHost && g_simultaneous_coop : g_simultaneous_coop) ? g_ow.pvp : -1,
   };
+  if (g_ow.active && !g_start.visible) {
+    info.looks = g_coop || !g_simultaneous_coop ? 1 : IntMin(g_simultaneous_players, 4);
+    for (int i = 0; i < info.looks; i++) {
+      int p = g_coop ? IntMax(CoopLocalPlayer(g_coop), 0) : i, c = g_coop || g_simultaneous_coop ? SmwCharacterOfPlayer(p) : 0;
+      static const uint8 kStart[kCharacters][2] = {{0, 0}, {1, 0}, {2, 0}, {3, 0}, {2, 3}, {1, 5}, {1, 7}, {1, 10}};  // The seats' own looks, as near as there are.
+      info.look[i] = OwLookMake(kStart[c][0], kStart[c][1]);
+    }
+  }
 #ifdef __SWITCH__
   info.can_connect = false;
 #endif
@@ -625,15 +662,23 @@ static void ZonesDraw(int panes) {
       // zone being rendered, before topology changes for the next frame.
       for (int s = 0; s < OwZoneSlots(); s++) {
         if (OwZonePlayer(s) != OwZoneLocalPlayer()) continue;
-        int x = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
-        int y = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos) + 16 - (int16)mirror_current_layer1_ypos;
+        // Where he is drawn: player_xpos has already moved on to the next frame.
+        int x = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_current_xpos) + 8 - (int16)mirror_current_layer1_xpos;
+        int y = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_current_ypos) + 16 - (int16)mirror_current_layer1_ypos;
         OwPane view = OwFollowCrop(g_snes_width, SmwOwZoomPct(), kPpuBufferWidth, kLocalCoopExtraRowsMax,
                                    x + kPpuExtraLeftRight, y);
         int extra = kPpuExtraLeftRight - IntMin(view.x, kPpuBufferWidth - view.x - view.w);
         PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, IntMax(1, extra), g_menu.hud_edges);
         view.x -= kPpuExtraLeftRight;
         g_ow_online_crop = view;
+        // The sky follows this view, not the camera the players share.
+        uint16 sky_x = g_ppu->hScroll[1], sky_y = g_ppu->vScroll[1];
+        g_ow_view_dx = view.x + view.w / 2 - 128;
+        g_ow_view_dy = view.y + view.h / 2 - g_snes_height / 2;
+        g_ow_view_margin = (view.h - g_snes_height + 1) / 2;
         SmwDrawPpuFrameRows(IntMax(0, -view.y), IntMax(0, view.y + view.h - g_snes_height));
+        g_ow_view_dx = g_ow_view_dy = g_ow_view_margin = 0;
+        g_ppu->hScroll[1] = sky_x, g_ppu->vScroll[1] = sky_y;
         return;
       }
     }
@@ -656,9 +701,9 @@ static void ZonesDraw(int panes) {
   for (int s = 0; s < slots; s++) {
     dst[s] = OwPaneFor(panes, OwZonePlayer(s), g_snes_width, g_snes_height);
     int x = kPpuBufferWidth / 2, y = g_snes_height / 2;
-    int py = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos) + 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    int py = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_current_ypos) + 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
     if (slots > 1) {
-      x = kPpuExtraLeftRight + (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
+      x = kPpuExtraLeftRight + (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_current_xpos) + 8 - (int16)mirror_current_layer1_xpos;
       y = py;
     } else if (dst[s].w > g_snes_width) {
       y = IntMax(py - 48, IntMin(y, py + 48));
@@ -699,6 +744,9 @@ static void ZonesRestore(void) {
   memcpy(g_pixels, g_zone_pixels[0], sizeof(g_pixels));
   memcpy(g_my_pixels, g_zone_pixels[1], sizeof(g_my_pixels));
 }
+static void ServerDraw(int panes) {}
+static void ServerPixels(void) {}
+static const OwZonesHooks kServerHooks = { ServerDraw, ServerPixels, ServerPixels };
 static const OwZonesHooks kOwZonesHooks = { ZonesDraw, ZonesCapture, ZonesRestore };
 
 static void DrawPpuFrameWithPerf(bool redraw) {
@@ -1085,6 +1133,8 @@ static void BeginWorld(StartAction action) {
   g_ow.active = !joining;
   g_ow.seed = joining ? 0 : g_start.seed;
   g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;
+  g_ow.pvp = 0;
+  memset(g_ow.look, 0, sizeof(g_ow.look));
   g_ow.folks.spare = g_config.spare_villagers;
   OwSaveSetJoiner(joining);
   OwSaveChooseSize(g_start.fresh ? g_start.world_size : kOwRulesNow);
@@ -1126,6 +1176,10 @@ static void ApplyGameMenuAction(GameMenuAction action) {
     break;
   case kMenuDifficulty:
     g_ow.satchels.difficulty = g_menu.difficulty;
+    break;
+  case kMenuPvp:
+    if (!g_coop) g_ow.pvp = !g_ow.pvp;
+    else OwConsoleSend(g_ow.pvp ? "PVP OFF" : "PVP ON");
     break;
   case kMenuHudChanged:
     UpdateNativeViewport();
@@ -3132,6 +3186,61 @@ int main(int argc, char** argv) {
     SmwPlayerSetupDefaults(players, true);
     argc -= 1 + has_count, argv += 1 + has_count;
   }
+  // Dedicated server (docs/dedicated-server/02-headless-runtime.md). Parsed ahead of the co-op flags so a bad server
+  // command line shows usage and exits before SDL is initialized. A server coordinates a session and takes no seat,
+  // so the flags that belong to a machine that plays are refused here.
+  const char *server_rom = NULL;
+  if (argc && strcmp(argv[0], "--coop-server") == 0) {
+    bool usage = g_simultaneous_coop || argc < 2;
+    unsigned long port = 0;
+    if (!usage) {
+      char *end;
+      port = strtoul(argv[1], &end, 10);
+      if (end == argv[1] || *end || port < 1 || port > 65535)
+        usage = true;
+    }
+    int players = kOwPlayers;
+    const char *admin = NULL;
+    for (int i = 2; !usage && i < argc; i++) {
+      if (i + 1 < argc && !strcmp(argv[i], "--open-world")) {
+        g_ow.active = true;
+        char *end;
+        errno = 0;
+        g_ow.seed = strtoull(argv[i + 1], &end, 10);
+        if (errno || *end || argv[i + 1][0] < '0' || argv[i + 1][0] > '9')
+          usage = true;
+        i++;
+      } else if (i + 1 < argc && !strcmp(argv[i], "--players")) {
+        char *end;
+        long count = strtol(argv[i + 1], &end, 10);
+        if (end == argv[i + 1] || *end || count < 1 || count > kOwPlayers)
+          usage = true;
+        else
+          players = (int)count;
+        i++;
+      } else if (i + 1 < argc && !strcmp(argv[i], "--admin")) {
+        admin = argv[++i];
+      } else if (argv[i][0] == '-' && argv[i][1] == '-') {
+        usage = true;  // Unknown, or one that only means something for a machine that plays.
+      } else if (!server_rom) {
+        server_rom = argv[i];
+      } else {
+        usage = true;  // One ROM.
+      }
+    }
+    if (usage || !g_ow.active) {
+      fprintf(stderr,
+              "Usage: smw [--config FILE] --coop-server PORT --open-world SEED [--players 1-%d] [--admin [ADDRESS:]PORT] [ROM]\n"
+              "A dedicated server has no window, no audio and no player seat; --coop-host, --coop-join and"
+              " --simultaneous-coop do not apply to it.\n",
+              kOwPlayers);
+      return 1;
+    }
+    g_coop_server = true;
+    g_coop_server_port = (int)port;
+    g_coop_server_players = players;
+    g_coop_server_admin = admin;
+  }
   bool coop_host = argc && strcmp(argv[0], "--coop-host") == 0;
   bool coop_join = argc && strcmp(argv[0], "--coop-join") == 0;
   g_coop_enabled = coop_host || coop_join;
@@ -3205,6 +3314,74 @@ int main(int argc, char** argv) {
   LoadAssets();
   SmwLoadCoopCharacters();
 #endif
+
+  // Dedicated-server startup: only the timer subsystem comes up, so there is no window, renderer, audio device or
+  // controller to set up and no draw or present call on this path. The session coordinates players without a seat;
+  // the loop advances the shared simulation, and a termination signal flushes the saves before exit (brief 06).
+  if (g_coop_server) {
+    if (SDL_Init(SDL_INIT_TIMER) != 0) {
+      char buf[256];
+      snprintf(buf, sizeof(buf), "Failed to init SDL: %s", SDL_GetError());
+      Die(buf);
+    }
+    if (server_rom) {
+      size_t size = 0;
+      kRom = ReadWholeFile(server_rom, &size);
+      kRom_SIZE = (uint32)size;
+    }
+    if (!kRom || kRom_SIZE != 524288 || !SnesInit(kRom, kRom_SIZE) ||
+        game_id != kGameID_SMW || g_lunar_magic || !RtlUsesOnlyNativeFrames())
+      Die("Dedicated server requires original US SMW ROM data in the assets or a supplied ROM.");
+    g_audio_mutex = SDL_CreateMutex();
+    if (!g_audio_mutex) Die("No mutex");
+    g_spc_player = SmwSpcPlayer_Create();
+    g_spc_player->initialize(g_spc_player);
+    MkDir("saves");
+    g_coop_enabled = g_player_setup_online_session = true;
+    SmwPlayerSetupDefaults(g_coop_server_players, true);
+    if (!OwZonesOn()) Die("Dedicated server requires open-world zones.");
+    fprintf(stderr, "[dedicated-server] mode=dedicated port=%d seed=%llu players=%d window=no audio=no seat=no\n",
+            g_coop_server_port, (unsigned long long)g_ow.seed, g_coop_server_players);
+    signal(SIGTERM, ServerShutdownSignal);
+    signal(SIGINT, ServerShutdownSignal);
+    char port_str[16];
+    snprintf(port_str, sizeof(port_str), "%d", g_coop_server_port);
+    g_coop = CoopOpenServer(port_str, g_coop_server_players);
+    if (!g_coop || CoopFailed(g_coop)) {
+      char buf[256];
+      snprintf(buf, sizeof(buf), "unable to start dedicated server: %s", g_coop ? CoopStatus(g_coop) : "out of memory");
+      Die(buf);
+    }
+    if (g_coop_server_admin && !CoopAdminOpen(g_coop_server_admin)) Die("Cannot take commands (--admin).");
+    uint64 due = 0, step = SDL_GetPerformanceFrequency() / 60;
+    while (!g_server_shutdown && !CoopFailed(g_coop)) {
+      CoopPoll(g_coop);
+      CoopAdminPoll(g_coop);
+      uint64 now = SDL_GetPerformanceCounter();
+      RtlCoopInput input = {0};
+      CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= due);
+      if (mode != kCoopFrameWait && mode != kCoopFrameRollback) {
+        if (now > due + 8 * step) due = now;
+        due += step;
+      }
+      if (mode == kCoopFrameStep || mode == kCoopFrameRollback) {
+        // Zone zero is the view reference only. Membership comes from input.here.
+        OwZonesOnline(input.controllers, input.extra, input.apu_port2, input.ow,
+                      input.here, input.order, input.rollback, 0, &kServerHooks);
+        CoopFinishFrame(g_coop, mode, &input, false);
+      }
+      OwSaveTick();
+      SDL_Delay(1);
+    }
+    bool failed = CoopFailed(g_coop);
+    if (failed) fprintf(stderr, "Server failed: %s\n", CoopStatus(g_coop));
+    if (OwSaveReady() && !OwSaveWrite()) failed = true;
+    CoopAdminClose();
+    CoopClose(g_coop);
+    g_coop = NULL;
+    SDL_Quit();
+    return failed ? 1 : 0;
+  }
 
   for (int i = 0; i < kMaxLocalPlayers; i++)
     g_gamepad[i].joystick_id = -1;
@@ -3518,7 +3695,7 @@ error_reading:;
       }
       if (!was_open) {
         bool prompt = OwConsoleOpen();
-        if (OwConsoleEvent(&event, g_coop != NULL)) {
+        if (OwConsoleEvent(&event, !g_coop ? kPromptAlone : CoopGetRole(g_coop) == kCoopRoleHost ? kPromptHost : kPromptGuest)) {
           if (prompt != OwConsoleOpen()) {
             menu_dirty = true;
             ClearInputState();
@@ -3651,6 +3828,11 @@ error_reading:;
       double net_begin = OwProfileTime();
       CoopPoll(g_coop);
       CoopSetMenuOpen(g_coop, g_menu.open);
+      static bool asked;  // Ticket 260: the host's prompt.
+      const char *command = OwConsoleTake(), *answer = NULL;
+      if (command) answer = CoopCommand(g_coop, command), asked = !answer;
+      else if (asked && (answer = CoopAnswer(g_coop))) asked = false;
+      if (answer) OwConsoleTell(answer);
       int stepped = 0;
       // Replaying buffered inputs faster than real time keeps the watcher close.
       // The active player uses the local clock, regardless of spectator progress.
@@ -3675,6 +3857,7 @@ error_reading:;
             input.ow[0] = OwScriptRecord(pad);
           }
         }
+        if (g_ow.active) SendLook(&input.ow[0], 0, CoopLocalPlayer(g_coop));
         bool zones = OwZonesOn();
         CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= coop_due);
         if (mode == kCoopFrameWait)
@@ -3707,7 +3890,7 @@ error_reading:;
         if (profile) g_ow_stats.net += OwProfileTime() - net_begin;
         bool changed = false;
         if (zones) {
-          OwZonesOnline(input.controllers, input.extra, input.apu_port2, input.ow, input.here, input.rollback, CoopLocalPlayer(g_coop), &kOwZonesHooks);
+          OwZonesOnline(input.controllers, input.extra, input.apu_port2, input.ow, input.here, input.order, input.rollback, CoopLocalPlayer(g_coop), &kOwZonesHooks);
         } else {
           changed = RtlRunCoopFrame(&input, mode != kCoopFrameLocal && mode != kCoopFrameTakeover);
           g_rtl_game_info->draw_ppu_frame();
@@ -3839,6 +4022,8 @@ error_reading:;
       }
     }
     inputs |= GetActiveControllers();
+    for (int i = 0; g_ow.active && i < (g_simultaneous_coop ? IntMin(g_simultaneous_players, kMaxLocalPlayers) : 1); i++)
+      SendLook(&ow[i], i, i);
     OwPad all[kOwPlayers] = {0};
     memcpy(all, ow, sizeof(ow));
     uint16 extra[kOwPlayers - 2] = { (packed >> 24) & 0xfff, (packed >> 36) & 0xfff };

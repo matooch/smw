@@ -16,7 +16,22 @@ typedef enum CoopFrameMode {
   kCoopFrameIdle,
 } CoopFrameMode;
 
+// What this machine is in a co-op session (docs/dedicated-server/ROLE.md). CoopOpen's host flag bundles "listens for
+// peers and coordinates the session" with "plays as player 0"; this enum names the split. kCoopRoleDedicatedServer
+// coordinates and owns the shared world save, but never takes a player seat and never supplies local input; only
+// CoopOpenServer creates it.
+typedef enum CoopRole {
+  kCoopRoleHost,            // The legacy playable host: listens, coordinates, and plays as player 0.
+  kCoopRoleClient,          // A joining client: plays one assigned seat (1..players-1).
+  kCoopRoleDedicatedServer  // Reserved: session coordinator and save owner, with no seat and no local input.
+} CoopRole;
+
+CoopRole CoopGetRole(const CoopSession *session);  // Which of the three this machine is; see ROLE.md.
+
 CoopSession *CoopOpen(bool host, const char *address, const char *port, const char *campaign);
+// A dedicated server session: coordinates a simultaneous open world for clients, holding no seat of its own
+// (docs/dedicated-server/03-server-session-no-seat.md). players is the seat count for clients, 1..kOwPlayers.
+CoopSession *CoopOpenServer(const char *port, int players);
 void CoopClose(CoopSession *session);
 void CoopPoll(CoopSession *session);
 CoopFrameMode CoopNextFrame(CoopSession *session, RtlCoopInput *input, bool local_due);
@@ -34,6 +49,14 @@ bool CoopRequestCheckpoint(CoopSession *session);
 bool CoopGoBack(CoopSession *session, int back);
 int CoopCheckpointAge(const CoopSession *session, int back);  // In seconds of play, or -1: there is none.
 const char *CoopStatus(const CoopSession *session);
+// Ticket 260: a command of whoever runs the world, for everybody's game: PLAYERS, PVP ON, or one of the prompt's with the
+// player's name or number after its first word (GIVE ALICE TORCH 20, TP P2 ALICE). A host may leave out its own.
+// The answer at once, or NULL: CoopAnswer has it once every machine's input for that frame is known. One at a time.
+const char *CoopCommand(CoopSession *session, const char *line);
+const char *CoopAnswer(CoopSession *session);
+// The name this machine goes by online (saves/profile-name).
+const char *CoopOwnName(void);
+bool CoopSetOwnName(const char *name);
 // Before the game starts (and while everybody reconnects): who is in the host's lobby.
 typedef struct CoopLobbyInfo {
   int players, local_player;  // local_player is -1 until the host places this machine.

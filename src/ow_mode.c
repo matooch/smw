@@ -35,6 +35,7 @@
 #include "ow_rebase.h"
 #include "ow_saveio.h"
 #include "ow_zones.h"
+#include "ow_pvp.h"
 #include "ow_enemy.h"
 #include "ow_spawn.h"
 #include "ow_folk_game.h"
@@ -65,7 +66,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(town); X(spawns); X(spr_hp); X(spr_paid); X(ghost); X(raider); X(raid_left); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
-  X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(quests); X(settle);
+  X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(pvp); X(look); X(quests); X(settle);
   OwWorldSetRules(g_ow.rules);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
@@ -88,7 +89,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(town); X(spawns); X(spr_hp); X(spr_paid); X(ghost); X(raider); X(raid_left); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
-  X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(quests); X(settle);
+  X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(pvp); X(look); X(quests); X(settle);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -770,7 +771,13 @@ static void LeavePack(int slot) {
   ClosePack(slot);
 }
 
+// A world that opens for several puts them all beside the first one, maybe inside the ground, before each gets their saved
+// place (RestorePlayers). Nothing may happen to them until then.
+static bool Arriving(void) { return g_ow_zones && g_simultaneous_coop && !OwZonesReady(); }
+
 static void Hurt(int damage, bool lava) {
+  if (Arriving())
+    return;
   if (player_current_state || timer_end_level || timer_star_power || timer_player_hurt)
     return;
   int p = SmwPlayerCtxLoaded();
@@ -913,6 +920,10 @@ static void SettleSatchel(int *x, int *y) {
 }
 
 void OwRespawn(void) {
+  if (Arriving()) {
+    player_yspeed = 0;
+    return;
+  }
   int p = SmwPlayerCtxLoaded();
   if (g_ow.arena && OwArenaFell(p))
     return;
@@ -1759,6 +1770,7 @@ static void OwInputDamage(int p) {
   int blow = OwFolkHitsPlayer(p);
   if (blow)
     OwPlayerHurt(blow);
+  OwPvpStep(p);
   // Lava bypasses armor and burns twice a second.
   if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + (player_riding_yoshi_flag ? 44 : 28)) >> 4) == kOwLava && !timer_player_hurt && !OwWears(&g_ow.inv[p], kOwItemEmberCloak)) {
     OwYoshiScorch(OwZonePlayer(p));
@@ -1780,7 +1792,16 @@ void OwPlayerInput(int p) {
   OwConsoleRun(p);
   // Ticket 145: move and jump are SNES buttons, the rest comes in the player's OwPad.
   OwActs *a = &g_ow.acts[p];
-  const OwPad *in = RtlOwPad(p);
+  OwPad record = *RtlOwPad(p);
+  const OwPad *in = &record;
+  if (record.slot & kOwPadLook) {
+    uint8_t *look = &g_ow.look[OwZonePlayer(p)];
+    if (*look != (record.slot & ~kOwPadLook)) {
+      *look = record.slot & ~kOwPadLook;
+      if (!p) SmwAlternatingApplyGfx();
+    }
+    record.slot = 0;
+  }
   uint8_t held = in->act & kOwActButtons;
   a->used &= held;
   held &= ~a->used;

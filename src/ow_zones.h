@@ -7,6 +7,7 @@
 #include <stddef.h>
 
 #include "ow_pad.h"
+#include "ow_order.h"
 
 struct ByteArray;
 struct OwSaveData;
@@ -28,6 +29,7 @@ void OwZonesReset(void);
 bool OwZonesReady(void);  // Every player has been placed after the boot, so the world can be saved in any game mode.
 extern bool g_ow_hidden_draw;  // Render only, including replay.
 bool OwZoneMapPosition(int player, int *x, int *y);
+bool OwZoneInArena(int player);
 int OwZoneLocalPlayer(void);  // Render only.
 int OwZonePlayer(int slot);
 int OwZoneSlots(void);
@@ -39,7 +41,7 @@ uint32_t OwZonesHash(void);
 // Draw hooks main.c gives: draw runs the PPU for the zone that just ran, capture/restore keep the shown zone's image.
 typedef struct OwZonesHooks { void (*draw)(int panes); void (*capture)(void); void (*restore)(void); } OwZonesHooks;
 // One frame of every zone. inputs: players 1 and 2 in bits 0-23 and the plugged-controller bits as main.c builds them.
-void OwZonesOnline(uint32_t pads, const uint16_t extra[kOwPlayers - 2], uint8_t apu, const OwPad ow[kOwPlayers], uint8_t here, bool replay, int local, const OwZonesHooks *hooks);
+void OwZonesOnline(uint32_t pads, const uint16_t extra[kOwPlayers - 2], uint8_t apu, const OwPad ow[kOwPlayers], uint8_t here, const OwOrder *order, bool replay, int local, const OwZonesHooks *hooks);
 bool OwZonesReadySnapshot(const struct ByteArray *in);
 size_t OwZonesPackWorld(const struct ByteArray *in, uint8_t *out);
 bool OwZonesUnpackWorld(const uint8_t *p, size_t n);

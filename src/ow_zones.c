@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ow_zones.h"
+#include "ow_console.h"
 #include "ow_arena.h"
 #include "coop.h"
 #include "ow_edit.h"
@@ -50,6 +51,7 @@ static bool g_applying;
 bool g_ow_hidden_draw;
 static const OwZonesHooks *g_hooks;
 static Round g_last;
+static const OwOrder *g_order;  // This round's, or NULL.
 static int g_split;            // SMW_OW_SPLIT: 1 forces panes, 0 disables, unset follows occupied zones.
 static int g_local;            // The player this machine shows (SMW_OW_ZONES_LOCAL).
 
@@ -106,6 +108,13 @@ bool OwZoneMapPosition(int player, int *x, int *y) {
         return true;
       }
   }
+  return false;
+}
+
+bool OwZoneInArena(int player) {
+  for (int z = 0; z < kMaxZones; z++)
+    for (int s = 0; M.zone[z].used && s < M.zone[z].nslots; s++)
+      if (M.zone[z].slot_player[s] == player) return M.zone[z].arena != 0;
   return false;
 }
 
@@ -846,6 +855,8 @@ static void Seats(unsigned here) {
   if (!M.restored) return;
   for (int p = 0; p < kOwPlayers; p++) {
     bool on = here >> p & 1;
+    // Unpark a replacement before removing the last runnable slot.
+    if (!on && M.here == (1u << p)) continue;
     if (on == (M.here >> p & 1) || !(on ? Unpark(p) : Park(p))) continue;
     M.here ^= 1u << p;
     if (getenv("SMW_OW_LOG"))
@@ -862,6 +873,17 @@ static void RunRound(const Round *r, bool replay, bool local) {
   double replay_start = replay ? OwProfileTime() : 0;
   double t0 = g_stats ? Now() : 0;
   Initialize();
+  if (g_order) {  // Ticket 260: what is for the whole world, before anyone moves. The rest waits for its player's turn.
+    g_ow.clock = M.clock;
+    OwOrderBegin(g_order);
+    M.clock = g_ow.clock;
+  }
+  // With no connected players, retain the last runnable zone for the next
+  // arrival. Advance network time without moving any offline players.
+  if (!local && M.restored && !r->here) {
+    snes_frame_counter = ++M.frame;
+    return;
+  }
   int shown = ShownZone();
   // Use the same membership for all draws. Transfers at the end of this
   // round first appear in the next round's pictures.
@@ -917,7 +939,7 @@ static void RunRound(const Round *r, bool replay, bool local) {
   M.head = OwStoreHead(&g_ow.edits);
   double t5 = timing ? Now() : 0;
   RestorePlayers();
-  Seats(r->here);
+  if (r->here) Seats(r->here);
   ForceZones();
   for (int p = 0; p < kOwPlayers; p++)
     if (home_mask & (1u << p)) ReturnHome(p);
@@ -991,19 +1013,22 @@ void OwZonesFrame(uint32_t inputs, const OwZonesHooks *hooks) {
 
 // ---- Save, load and hash of the whole multi-zone state (the snapshot of one frame, for rollback and the self-check).
 
-void OwZonesOnline(uint32_t pads, const uint16_t extra[kOwPlayers - 2], uint8_t apu, const OwPad ow[kOwPlayers], uint8_t here, bool replay, int local, const OwZonesHooks *hooks) {
+void OwZonesOnline(uint32_t pads, const uint16_t extra[kOwPlayers - 2], uint8_t apu, const OwPad ow[kOwPlayers], uint8_t here, const OwOrder *order, bool replay, int local, const OwZonesHooks *hooks) {
   g_local = local;
   g_hooks = hooks;
   Round r = { .inputs = pads, .apu = apu, .here = here };
   memcpy(r.extra, extra, sizeof(r.extra));
   memcpy(r.ow, ow, sizeof(r.ow));
+  g_order = order;
   RunRound(&r, replay, false);
+  if (order) OwOrderEnd();
+  g_order = NULL;
   if (!replay) PrefetchTerrain();
 }
 
 static size_t SharedBytes(void) {
   return sizeof(g_parked) + sizeof(g_ow.chests) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) +
-         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.jars) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.satchels) + sizeof(g_ow.wells) + sizeof(g_ow.well_menu) + sizeof(g_ow.map) + sizeof(g_ow.farm) + sizeof(g_ow.folks) + sizeof(g_ow.yoshis) + sizeof(g_ow.towns) + sizeof(g_ow.jobs) + sizeof(g_ow.plans) + sizeof(g_ow.flow) + sizeof(g_ow.rules) + sizeof(g_ow.quests) + sizeof(g_ow.settle);
+         sizeof(g_ow.sleeping) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.jars) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.satchels) + sizeof(g_ow.wells) + sizeof(g_ow.well_menu) + sizeof(g_ow.map) + sizeof(g_ow.farm) + sizeof(g_ow.folks) + sizeof(g_ow.yoshis) + sizeof(g_ow.towns) + sizeof(g_ow.jobs) + sizeof(g_ow.plans) + sizeof(g_ow.flow) + sizeof(g_ow.rules) + sizeof(g_ow.pvp) + sizeof(g_ow.look) + sizeof(g_ow.quests) + sizeof(g_ow.settle);
 }
 
 void OwZonesSave(ByteArray *out) {
@@ -1038,6 +1063,8 @@ void OwZonesSave(ByteArray *out) {
   memcpy(p, &g_ow.plans, sizeof(g_ow.plans)); p += sizeof(g_ow.plans);
   memcpy(p, &g_ow.flow, sizeof(g_ow.flow)); p += sizeof(g_ow.flow);
   memcpy(p, &g_ow.rules, sizeof(g_ow.rules)); p += sizeof(g_ow.rules);
+  *p++ = g_ow.pvp;
+  memcpy(p, g_ow.look, sizeof(g_ow.look)); p += sizeof(g_ow.look);
   memcpy(p, &g_ow.quests, sizeof(g_ow.quests)); p += sizeof(g_ow.quests);
   memcpy(p, &g_ow.settle, sizeof(g_ow.settle)); p += sizeof(g_ow.settle);
   memcpy(p, g_parked, sizeof(g_parked));
@@ -1082,6 +1109,8 @@ void OwZonesLoad(const ByteArray *in) {
   memcpy(&g_ow.plans, p, sizeof(g_ow.plans)); p += sizeof(g_ow.plans);
   memcpy(&g_ow.flow, p, sizeof(g_ow.flow)); p += sizeof(g_ow.flow);
   memcpy(&g_ow.rules, p, sizeof(g_ow.rules)); p += sizeof(g_ow.rules);
+  g_ow.pvp = *p++;
+  memcpy(g_ow.look, p, sizeof(g_ow.look)); p += sizeof(g_ow.look);
   memcpy(&g_ow.quests, p, sizeof(g_ow.quests)); p += sizeof(g_ow.quests);
   memcpy(&g_ow.settle, p, sizeof(g_ow.settle)); p += sizeof(g_ow.settle);
   memcpy(g_parked, p, sizeof(g_parked));
@@ -1089,6 +1118,7 @@ void OwZonesLoad(const ByteArray *in) {
   OwWorldSetRules(g_ow.rules);
   g_live = -1;
   Enter(ShownZone());
+  snes_frame_counter = M.frame;
 }
 
 // ---- For a machine that joins (ticket 248): a snapshot of this machine's, and the edits the world had then.
@@ -1179,12 +1209,15 @@ uint32_t OwZonesHash(void) {
   h = Fnv(h, &g_ow.plans, sizeof(g_ow.plans));
   h = Fnv(h, &g_ow.flow, sizeof(g_ow.flow));
   h = Fnv(h, &g_ow.rules, sizeof(g_ow.rules));
+  h = Fnv(h, &g_ow.pvp, sizeof(g_ow.pvp));
+  h = Fnv(h, g_ow.look, sizeof(g_ow.look));
   h = Fnv(h, &g_ow.quests, sizeof(g_ow.quests));
   h = Fnv(h, &g_ow.settle, sizeof(g_ow.settle));
   h = Fnv(h, g_parked, sizeof(g_parked));
   uint64_t store = OwStoreHash(&g_ow.edits);
   h = Fnv(h, &store, sizeof(store));
   Enter(ShownZone());
+  snes_frame_counter = M.frame;  // A server nobody plays on counts on while its zones stand still.
   return h;
 }
 

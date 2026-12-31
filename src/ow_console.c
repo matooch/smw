@@ -22,7 +22,10 @@
 
 enum { kLines = 10, kWide = 39 };
 static bool g_open, g_done;  // g_done: the command shows in the world, so the prompt makes way for it.
-static char g_line[kLines][kWide + 1], g_input[kWide], g_last[kWide], g_queued[kWide];
+static char g_line[kLines][kWide + 1], g_input[kWide], g_last[kWide], g_queued[kWide], g_sent[kWide];
+static const OwOrder *g_order;  // Being run.
+static bool g_ordered;          // It has been.
+static char g_answer[700];
 
 bool OwConsoleOpen(void) { return g_open; }
 bool OwConsolePending(void) { return g_queued[0] != 0; }
@@ -34,6 +37,11 @@ static void Say(const char *format, ...) {
   va_start(args, format);
   vsnprintf(text, sizeof(text), format, args);
   va_end(args);
+  if (g_order) {
+    size_t n = strlen(g_answer);
+    snprintf(g_answer + n, sizeof(g_answer) - n, "%s%s", n ? ". " : "", text);
+    return;
+  }
   if (getenv("SMW_OW_CONSOLE")) printf("ow console f%d: %s\n", snes_frame_counter, text), fflush(stdout);
   for (const char *s = text; *s;) {
     int n = (int)strlen(s);
@@ -235,7 +243,18 @@ static void Teleport(int player, char *to) {
     {"DEEP", kBiomeIdDeepCaverns}, {"LAVA", kBiomeIdLavaLayer}, {"MAZE", kBiomeIdFloodedMaze}, {"LAVA CAVE", kBiomeIdLavaCave},
     {"CELLAR", kBiomeIdGhostCellar}, {"RUINS", kBiomeIdCastleRuins}, {"GROTTO", kBiomeIdMushroomGrotto}, {"ROOTS", kBiomeIdRootHollow},
   };
-  int x, y, n = sscanf(to, "%d %d", &x, &y), here = Column();
+  int x, y, who, n = sscanf(to, "%d %d", &x, &y), here = Column();
+  if (sscanf(to, "P%d", &who) == 1) {  // To another player: beside them, on the ground under them.
+    if (who < 1 || who > kOwPlayers || who - 1 == player || !OwZoneMapPosition(who - 1, &x, &y)) {
+      Say("NO SUCH PLAYER HERE");
+      return;
+    }
+    if (OwZoneInArena(who - 1)) {
+      Say("THEY ARE IN A BOSS ROOM");
+      return;
+    }
+    n = 2, y++;
+  }
   if (n >= 1) {
     x = g_ow.rules >= kOwBounded ? IntMax(OwWorldLeft(), IntMin(x, OwWorldRight())) : IntMax(-990000, IntMin(x, 990000));
     if (n == 1) y = OwSurface2(g_ow.seed, x);  // Under a ghost house the ground is another.
@@ -310,8 +329,27 @@ static void Teleport(int player, char *to) {
   Say("%s", list);
 }
 
+static void Pvp(const char *rest) {
+  if (!strcmp(rest, "ON") || !strcmp(rest, "OFF")) g_ow.pvp = rest[1] == 'N';
+  else if (*rest) {
+    Say("PVP ON OR OFF");
+    return;
+  }
+  Say(g_ow.pvp ? "PVP IS ON" : "PVP IS OFF");
+}
+
+static void Difficulty(const char *rest) {
+  static const char *const kModes[] = {"NORMAL", "EASY", "HARD"};
+  for (int i = 0; i < 3; i++)
+    if (!strcmp(rest, kModes[i])) g_ow.satchels.difficulty = i, rest = "";
+  Say(*rest ? "DIFFICULTY EASY, NORMAL OR HARD" : "DIFFICULTY %s", kModes[g_ow.satchels.difficulty]);
+}
+
 // Always forward: crops, chests and wounds count in clock frames.
-static void SkipTo(uint32_t frame) { g_ow.clock += (frame + kOwDayFrames - g_ow.clock % kOwDayFrames) % kOwDayFrames; }
+static void SkipTo(uint32_t frame) {
+  OwZonesRested();
+  g_ow.clock += (frame + kOwDayFrames - g_ow.clock % kOwDayFrames) % kOwDayFrames;
+}
 
 static void Time(const char *when) {
   static const struct { const char *name; int frame; } kTimes[] = {{"DAY", 9000}, {"DUSK", 19600}, {"NIGHT", 23000}, {"DAWN", 35400}};
@@ -366,6 +404,7 @@ static void Help(void) {
   Say("SPAWN GOOMBA 3, SPAWN YOSHI, BOSS LEMMY, RAID, HAUNT");
   Say("TP HOME, VILLAGE, TOWN, FORT 3, CASTLE, GHOST 1, DESERT, 500");
   Say("TIME DAY, DUSK, NIGHT, DAWN. SPAWN OR TP ALONE LISTS ALL");
+  Say("PVP ON, PVP OFF, DIFFICULTY HARD, TP P2 (A PLAYER)");
 }
 
 static void Execute(int slot, char *text) {
@@ -392,6 +431,10 @@ static void Execute(int slot, char *text) {
     GiveKit(slot, rest);
   } else if (!strcmp(text, "TIME")) {
     Time(rest);
+  } else if (!strcmp(text, "PVP")) {
+    Pvp(rest);
+  } else if (!strcmp(text, "DIFFICULTY")) {
+    Difficulty(rest);
   } else if (!strcmp(text, "RAID")) {
     Raid();
   } else if (!strcmp(text, "SPIKES")) {  // Ticket 239: a row of spikes ahead, for tests.
@@ -445,7 +488,33 @@ static void Start(int slot, const char *command) {
   Execute(slot, text);
 }
 
+void OwOrderBegin(const OwOrder *order) {
+  char text[kOwOrderText], *rest;
+  snprintf(text, sizeof(text), "%s", order->text);
+  g_answer[0] = 0;
+  g_ordered = true;
+  g_order = order;
+  rest = strchr(text, ' ');
+  if (rest) *rest++ = 0;
+  else rest = text + strlen(text);
+  if (!strcmp(text, "PVP")) Pvp(rest);
+  else if (!strcmp(text, "DIFFICULTY")) Difficulty(rest);
+  else if (!strcmp(text, "TIME")) Time(rest);
+  else g_ordered = false;
+}
+
+void OwOrderEnd(void) {
+  if (!g_ordered) Say("NOT NOW: THAT PLAYER IS NOT THERE");
+  g_order = NULL;
+}
+
+const char *OwOrderAnswer(void) { return g_answer; }
+
 void OwConsoleRun(int slot) {
+  if (g_order && !g_ordered && OwZonePlayer(slot) == g_order->player) {
+    g_ordered = true;
+    Start(slot, g_order->text);
+  }
   if (OwZonePlayer(slot)) return;
   for (const char *s = getenv("SMW_OW_CONSOLE"); s; s = strchr(s, ';') ? strchr(s, ';') + 1 : NULL) {
     int frame, n = 0;
@@ -462,12 +531,24 @@ void OwConsoleRun(int slot) {
 
 // ---- The prompt.
 
-bool OwConsoleEvent(const SDL_Event *event, bool online) {
+const char *OwConsoleTake(void) {
+  static char line[kWide];
+  if (!g_sent[0]) return NULL;
+  strcpy(line, g_sent);
+  g_sent[0] = 0;
+  return line;
+}
+
+void OwConsoleSend(const char *command) { snprintf(g_sent, sizeof(g_sent), "%s", command); }
+
+void OwConsoleTell(const char *answer) { Say("%s", answer); }
+
+bool OwConsoleEvent(const SDL_Event *event, int online) {
   SDL_Keycode key = event->type == SDL_KEYDOWN ? event->key.keysym.sym : SDLK_UNKNOWN;
   bool tilde = event->type == SDL_KEYDOWN && (key == SDLK_BACKQUOTE || event->key.keysym.scancode == SDL_SCANCODE_GRAVE);
   if (!g_open) {
     if (!tilde || event->key.repeat || !g_ow.active || !g_ow.booted) return false;
-    if (online) return true;
+    if (online == kPromptGuest) return true;
     g_open = true;
     g_input[0] = 0;
     if (!g_line[kLines - 1][0]) Help();
@@ -492,7 +573,7 @@ bool OwConsoleEvent(const SDL_Event *event, bool online) {
     if (*command) {
       Say("> %s", command);
       strcpy(g_last, g_input);
-      memmove(g_queued, command, strlen(command) + 1);
+      strcpy(online == kPromptHost ? g_sent : g_queued, command);
       g_input[0] = 0;
     }
   }

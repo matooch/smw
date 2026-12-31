@@ -22,11 +22,11 @@ static inline OwHudRect OwPackCell(OwHudRect b, int i) {
 
 static inline OwHudRect OwChestCell(OwHudRect b, int i) {
   bool small = b.w == 128;
-  int pitch = small ? 12 : 26;
+  int pitch = small ? 8 : 17;
   int row = i / kChestCols;
   int x = b.x + (b.w - kChestCols * pitch) / 2 + i % kChestCols * pitch;
-  int y = b.y + (small ? 13 : 19) + row * pitch;
-  if (i >= kChestSlots) y += small ? 22 : 38;
+  int y = b.y + (small ? 10 : 15) + row * pitch;
+  if (i >= kChestSlots) y += small ? 10 : 15;
   return (OwHudRect){x, y, pitch - 1, pitch - 1};
 }
 

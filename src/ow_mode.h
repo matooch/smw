@@ -111,6 +111,8 @@ typedef struct OwState {
   OwPlans plans;  // and the blueprints and sites.
   OwFlow flow;  // Ticket 227: water on its way into what was opened.
   uint8_t rules;  // Ticket 229: what the world was made with, see OwWorldSetRules.
+  uint8_t pvp;    // Ticket 260: players hurt each other.
+  uint8_t look[kOwPlayers];  // Ticket 264: what each player chose, see ow_look.h. Their machine says it again when they come back.
   OwQuestLog quests;  // Ticket 231.
   OwSettle settle;    // Ticket 237. All zero: everybody is there.
   OwWellMenu well_menu[kOwPlayers];
@@ -186,7 +188,7 @@ static inline bool OwStoryCastleOpen(void) {
 static inline bool OwStoryGiveKey(int player, int n) {
   uint8_t bit = OwStoryBit(n);
   if (n == kOwBowser && g_ow.story.gate_open && !g_ow.story.bowser_beaten)  // No key either.
-    return g_ow.story.bowser_beaten = 1;
+    return (g_ow.story.bowser_beaten = 1);
   if (n == kOwCastle && OwStoryCastleOpen() && !g_ow.story.gate_open) {  // Larry has no key: the gate stays open, for everyone.
     g_ow.story.gate_open = 1;
     g_ow.story.last_key = n, g_ow.story.key_clock = g_ow.clock + 1;

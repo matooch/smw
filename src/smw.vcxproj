@@ -163,6 +163,7 @@
     <ClCompile Include="common_cpu_infra.c" />
     <ClCompile Include="common_rtl.c" />
     <ClCompile Include="coop.c" />
+    <ClCompile Include="coop_profile.c" />
     <ClCompile Include="game_menu.c" />
     <ClCompile Include="config.c" />
     <ClCompile Include="glsl_shader.c" />

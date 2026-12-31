@@ -14,7 +14,8 @@ typedef struct OwArmorPic {
   uint32_t rgb[kArmorSize][kArmorSize];  // Out: 0xff...... where armor covers him, else 0.
 } OwArmorPic;
 
+// tint: the color the player chose, mixed into the metal's darker shades, or 0.
 // helm, vest: 1 to kArmorTiers, 0 for none. colors: his 16 colors, as 0xRRGGBB.
-void OwArmorDress(OwArmorPic *pic, int head, bool big, int helm, int vest, const uint32_t colors[16]);
+void OwArmorDress(OwArmorPic *pic, int head, bool big, int helm, int vest, const uint32_t colors[16], uint32_t tint);
 
 #endif
