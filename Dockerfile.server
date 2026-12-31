@@ -1,0 +1,54 @@
+# syntax=docker/dockerfile:1
+# Multi-stage build for the SMW dedicated server.
+# The build stage compiles the smw binary; the runtime stage is minimal.
+# No ROM or private assets are included — operators mount them at runtime.
+
+# ── Builder ──────────────────────────────────────────────────────────────────
+FROM debian:bookworm-slim AS builder
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    make \
+    libsdl2-dev \
+    python3 \
+    ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY . .
+
+# Build only the binary; smw_assets.dat requires a ROM and is supplied at runtime.
+RUN make smw
+
+# ── Runtime ──────────────────────────────────────────────────────────────────
+FROM debian:bookworm-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libsdl2-2.0-0 \
+    netcat-openbsd \
+    ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+# Non-root user with a writable home for the save volume.
+RUN groupadd --system --gid 1001 smw \
+ && useradd  --system --uid 1001 --gid smw --home-dir /data --no-create-home smw
+
+WORKDIR /data
+ENV SMW_DATA_DIR=/data
+COPY --from=builder --chmod=0755 /src/smw /usr/local/bin/smw
+
+# Operator supplies the ROM and smw_assets.dat at /data/.
+# Saves are written to /data/saves/.
+VOLUME ["/data"]
+
+USER smw
+
+EXPOSE 47861/tcp
+
+# Health check: the server opens its listening socket only after the ROM and
+# assets load, so an accepted TCP connection means it is ready to take clients.
+# 127.0.0.1, not "localhost": the listener is IPv4-only (AF_INET).
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD nc -z 127.0.0.1 47861 || exit 1
+
+ENTRYPOINT ["smw"]

@@ -64,6 +64,16 @@ With a shared campaign, every game window automatically tries to reconnect when 
 
 In online simultaneous play (`--simultaneous` with `--coop-host` from the terminal), everyone plays the level together, each machine controlling its own player. Your own input takes effect at once. Every machine runs the whole game; another player's input is guessed until it arrives, and when a guess was wrong the game goes back to that frame and runs again with the real input (rollback), so a remote player can jump a little on screen. The host saves the shared campaign about every ten seconds. Opening the game menu does not pause simultaneous play. Add `--open-world SEED` to the host's command line to play the generated open world together: a plain `--coop-join` receives the mode and seed from the host.
 
+### Dedicated server
+
+A headless server can coordinate an online Biome open world without a window, audio, or a player seat. It owns the shared world save and up to eight player profiles, and each player reconnects with a persistent credential instead of an address book entry:
+
+```sh
+./smw --coop-server 47861 --open-world 1234 --players 4
+```
+
+Use a trusted network or VPN. Profile credentials travel over unencrypted TCP. The example uses a ROM-inclusive asset pack. A container image, the mount points for your ROM and asset file, and the persistent save volume are documented in [docs/dedicated-server/DOCKER.md](docs/dedicated-server/DOCKER.md).
+
 ### Local open-world co-op
 
 In ordinary offline SMW, choose **BIOME (ALPHA)** below **ERASE DATA** on the file menu to open the same screen as `./smw --open-world`.
