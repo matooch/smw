@@ -66,7 +66,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 117,
+  kProtocolVersion = 119,  // 119: 32 chest slots and sized worlds. 118 is the dedicated-server branch.
   kMaxLinks = kOwPlayers - 1,  // The host's connections.
   kNoPlayer = 0xff,
   kBufferSize = 8 * 1024 * 1024,  // The most a joiner is sent at once: eight zones and every edit of the world.

@@ -250,7 +250,8 @@ static bool RegionListFits(const uint8_t *in, size_t n, size_t pos) {
   return count <= 1u << 24 && n == pos + 8 + (size_t)count * 8;
 }
 
-static const char *GetBody(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out) {
+static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out, int chest_slots) {
+  const size_t chest_bytes = 8 + 2 * chest_slots;
   if (n < 5 + 1 || memcmp(in, kMagic, 5))  // The size check below rejects anything shorter than the header.
     return "not an open-world save (or truncated)";
   if (in[5] >= 1 && in[5] < 4)  // Ticket 102: versions 1-3 describe the old generator's world; their edits mean nothing now.
@@ -283,12 +284,12 @@ static const char *GetBody(const uint8_t *in, size_t n, uint64_t seed, OwSaveDat
     if (n < offset + 4) return "truncated tables";
     used = Get(in + offset, 4);
     // Prefer installed v12 when both layouts fit. Ticket 133 wrote beds instead of chests.
-    if (in[5] == 12 && (used > kChestMax || !RegionListFits(in, n, offset + 4 + used * kChestBytes))) {
+    if (in[5] == 12 && (used > kChestMax || !RegionListFits(in, n, offset + 4 + used * chest_bytes))) {
       used = 0;
       has_beds = true;
     } else {
       if (used > kChestMax) return "too many chests";
-      regions += 4 + used * kChestBytes;
+      regions += 4 + used * chest_bytes;
     }
   }
   if (in[5] >= 16) {
@@ -477,7 +478,7 @@ static const char *GetBody(const uint8_t *in, size_t n, uint64_t seed, OwSaveDat
   }
   out->chests.used = used;
   for (uint32_t i = 0; i < used; i++) {
-    const uint8_t *q = in + offset + 4 + i * kChestBytes;
+    const uint8_t *q = in + offset + 4 + i * chest_bytes;
     OwChest *c = &out->chests.entries[i];
     c->x = (int32_t)Get(q, 4);
     c->y = (int32_t)Get(q + 4, 4);
@@ -485,8 +486,8 @@ static const char *GetBody(const uint8_t *in, size_t n, uint64_t seed, OwSaveDat
     for (uint32_t j = 0; j < i; j++)
       if (out->chests.entries[j].x == c->x && out->chests.entries[j].y == c->y)
         return "duplicate chest";
-    memcpy(c->item, q + 8, kChestSlots);
-    memcpy(c->count, q + 8 + kChestSlots, kChestSlots);
+    memcpy(c->item, q + 8, chest_slots);
+    memcpy(c->count, q + 8 + chest_slots, chest_slots);
     for (int j = 0; j < kChestSlots; j++) {
       int id = c->item[j], amount = c->count[j];
       if (OwItem(id)->kind == kKindKey || (!id != !amount) || amount > (id == kChestCoins ? kOwMaxStack : OwItem(id)->max_stack))
@@ -782,6 +783,14 @@ static const char *GetBody(const uint8_t *in, size_t n, uint64_t seed, OwSaveDat
     }
   }
   return NULL;
+}
+
+// Chests had 8 slots through version 65, then 32 in a build that still wrote 65. The wrong width fails the size check.
+static const char *GetBody(const uint8_t *in, size_t n, uint64_t seed, OwSaveData *out) {
+  bool narrow = n > 5 && in[5] <= 65;
+  const char *why = GetSized(in, n, seed, out, narrow ? 8 : kChestSlots);
+  if (why && narrow && in[5] == 65 && !GetSized(in, n, seed, out, kChestSlots)) why = NULL;
+  return why;
 }
 
 // Ticket 247. Four seats of everything that is kept for each player: f and the three after it, to t and the three after it.
