@@ -58,3 +58,23 @@ services:
     depends_on: [smw]
     restart: unless-stopped
 ```
+
+### Updates
+
+With `SMW_UPDATE_DIR` set, the agent also gets `update_server` and `update_status`. The MCP server can't update anything itself and must not get the Docker socket, which is as good as root on the host. It only leaves an empty file, and the host does the rest:
+
+| In `SMW_UPDATE_DIR` | Written by | What it is |
+| --- | --- | --- |
+| `request/update`, `request/force` | the MCP server | "Update now". `force`: even while people play |
+| `status/status` | the host | Text for the agent. First line: `RUNNING`, `UPDATED`, `UP TO DATE`, `REFUSED` or `FAILED`, then details |
+
+```yaml
+  smw-mcp:
+    environment:
+      SMW_UPDATE_DIR: /update
+    volumes:
+      - ./update/request:/update/request
+      - ./update/status:/update/status:ro
+```
+
+`request` belongs to the container's user, `status` to root. On the host a systemd path unit with `PathExistsGlob=…/update/request/*` starts the update script. The script writes `RUNNING` first, then empties `request`, so that an old result is never taken for the new one. It must go by the names of the files alone, never by what is in them.

@@ -6,6 +6,7 @@
 
 SMW_ADMIN_HOST (127.0.0.1) and SMW_ADMIN_PORT (47862): the game server. SMW_ADMIN_TOKEN, or SMW_ADMIN_TOKEN_FILE
 (saves/admin-token): its token. SMW_MCP_TOKEN: another one for the agent, over HTTP; without it, the same.
+SMW_UPDATE_DIR: a folder shared with the host, to let the agent update the server (docs/dedicated-server/COMMANDS.md).
 
 It speaks the 2026-07-28 protocol, which has no handshake, and the older ones, which have.
 """
@@ -58,6 +59,35 @@ TOOLS = {
     'haunt_house': ('Let ghosts move into an empty house near a player, in a village or a town.', 'HAUNT {player}', {'player': WHO}),
 }
 
+UPDATES = os.environ.get('SMW_UPDATE_DIR')
+if UPDATES:  # These two have no command: the host does the work.
+    TOOLS['update_server'] = (
+        'Update the game server to the newest version of the game and restart it. Returns at once; the update takes minutes, and '
+        'this connection drops for a moment near its end. Call update_status until it has finished. It does nothing if there is '
+        'no newer version, and refuses while people play. Players may have to update their game too before they can join again.',
+        None, {'force': {'type': 'boolean', 'default': False, 'description':
+                         'Update even while people play, which disconnects them. Only if the user asked for that.'}})
+    TOOLS['update_status'] = ('How the last update went, or how far it is.', None, {})
+
+
+def update(name, given):
+    command(name, given)
+    asked = os.path.join(UPDATES, 'request')
+    if name == 'update_server':
+        # Only the file's name says anything, so the host never has to read what this side wrote.
+        try:
+            open(os.path.join(asked, 'force' if given.get('force') else 'update'), 'x').close()
+        except FileExistsError:
+            return 'An update is already waiting to start'
+        return 'Update requested. Call update_status to follow it.'
+    if os.listdir(asked):
+        return 'WAITING: the host has not started the update yet. If this stays, its smw-update.path unit is not running.'
+    try:
+        with open(os.path.join(UPDATES, 'status', 'status'), encoding='utf-8', errors='replace') as f:
+            return f.read()[-4000:].strip() or 'No update has run yet'
+    except FileNotFoundError:
+        return 'No update has run yet'
+
 
 def listing():
     return [{'name': name, 'description': about, 'inputSchema': {
@@ -91,7 +121,7 @@ def command(name, given):
         elif arg == 'player':
             value = '"' + value.strip().strip('"') + '"'
         values[arg] = value
-    return line.format(**values)
+    return line and line.format(**values)
 
 
 def token():
@@ -121,8 +151,15 @@ REFUSED = ('WHICH PLAYER', 'TWO PLAYERS', 'BUSY', 'TOO LONG', 'PLAIN LETTERS', '
 
 
 def call(params):
+    name, given = params['name'], params.get('arguments') or {}
+    if TOOLS[name][1] is None:
+        try:
+            answer, failed = update(name, given), False
+        except (Bad, OSError) as e:
+            answer, failed = str(e), True
+        return {'content': [{'type': 'text', 'text': answer}], 'isError': failed}
     try:
-        answer = ask(command(params['name'], params.get('arguments') or {}))
+        answer = ask(command(name, given))
         failed = answer.split('": ')[-1].startswith(REFUSED)
     except Bad as e:
         answer, failed = str(e), True
