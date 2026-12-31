@@ -260,11 +260,10 @@ void SmwOwSetZoomWidth(int width) {
     g_ow_zoom_width = width;
 }
 
-// The smallest zoom percent that fits the PPU buffer at this output width (ticket 096): the view needs
-// (width * 100 / pct - kPpuXPixels) / 2 columns each side and the buffer holds kPpuExtraLeftRight of them,
-// so pct must be at least width * 100 / kPpuBufferWidth. Integer ceil; render only.
+// The smallest zoom percent that fits the PPU buffer at this output width (ticket 096): a view is at most
+// kPpuViewWidth wide, so pct must be at least width * 100 / kPpuViewWidth. Integer ceil; render only.
 int SmwOwZoomMinPct(int width) {
-  return (width * 100 + kPpuBufferWidth - 1) / kPpuBufferWidth;
+  return (width * 100 + kPpuViewWidth - 1) / kPpuViewWidth;
 }
 
 // The zoom in percent, eased toward the target by a fixed step per frame (integer Q8): a full change, 100 to 50,

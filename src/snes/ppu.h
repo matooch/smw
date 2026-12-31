@@ -26,7 +26,9 @@ typedef struct BgLayer {
 
 enum {
   kPpuXPixels = 256,
-  kPpuExtraLeftRight = 172,
+  kPpuViewWidth = 600,  // The widest picture shown.
+  // Room for that picture to follow a player who is up to 128 pixels from the camera's middle.
+  kPpuExtraLeftRight = (kPpuViewWidth - kPpuXPixels) / 2 + 128,
   kPpuBufferWidth = kPpuXPixels + 2 * kPpuExtraLeftRight,
   kPpuHudLines = 38,
 };
@@ -132,8 +134,8 @@ struct Ppu {
   // pixel buffer (xbgr)
   // times 2 for even and odd frame
 
-  uint8_t renderOrigin, extraLeftRight;
-  uint8_t wideLeft[5], wideRight[5];
+  uint16_t renderOrigin, extraLeftRight;
+  uint16_t wideLeft[5], wideRight[5];
   bool (*wideForegroundTile)(int screen_x, int scroll, int y, uint16 *tile);
   bool statusBarAtEdges, drawStatusBar, overworldBackdrop, wideCandleFlames, extendedWorldRow;
   bool fullWorldForeground;

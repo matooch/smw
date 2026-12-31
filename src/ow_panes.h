@@ -26,6 +26,12 @@ static inline OwPane OwFollowCrop(int width, int pct, int buffer, int rows, int 
   return (OwPane){x, y, w, h};
 }
 
+// What a layer that scrolls with the camera must add so that it goes with the view instead.
+static inline int OwViewScroll(int camera, int moved, int setting, bool vertical) {
+  int shift = setting == 1 ? 0 : setting == 2 || !vertical ? 1 : 5;  // As HandleStandardLevelCameraScroll does.
+  return setting ? ((camera + moved) >> shift) - (camera >> shift) - moved : -moved;
+}
+
 // Crop in PPU pixels. A half uses the widest picture that fits, with at
 // least ten tiles vertically. A quarter keeps native resolution.
 static inline OwPane OwPaneCrop(OwPane dst, int buffer, int rows, int cx, int cy) {

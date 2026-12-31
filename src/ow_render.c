@@ -1,5 +1,6 @@
 // Open-world BG1 extension. Clear per-draw lookup tables and revalidate composed cells even on rollback replays.
 #include "ow_render.h"
+#include "ow_panes.h"
 #include "ow_level.h"
 #include "ow_mode.h"
 #include "ow_haunt_game.h"
@@ -213,6 +214,8 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   return true;
 }
 
+int g_ow_view_dx, g_ow_view_dy, g_ow_view_margin;
+
 // The night sky of Star World: nearly black, with small coloured stars that twinkle. It moves at an eighth of the
 // camera's speed. The stars hang on the world, so they never repeat.
 static void SkyRun(int left, int right, int y, uint32_t *rgb) {
@@ -220,7 +223,8 @@ static void SkyRun(int left, int right, int y, uint32_t *rgb) {
   enum { kCell = 16 };
   int camera_x = (int16_t)mirror_current_layer1_xpos, camera_y = (int16_t)mirror_current_layer1_ypos;
   int row = ((y - camera_y + 256) & 511) - 256;  // From the top of the view; the margins too.
-  int wx = left + ((camera_x + 16 * g_ow.window_x0) >> 3), wy = row + ((camera_y + 16 * g_ow.window_y0) >> 3);
+  int wx = left - g_ow_view_dx + ((camera_x + g_ow_view_dx + 16 * g_ow.window_x0) >> 3);
+  int wy = row - g_ow_view_dy + ((camera_y + g_ow_view_dy + 16 * g_ow.window_y0) >> 3);
   int n = right - left;
   for (int i = 0; i < n; i++) rgb[i] = 0x080818;
   int cy = wy >> 4;
@@ -259,8 +263,11 @@ bool OwRenderConfigure(Ppu *ppu) {
     plot_next[i] = plot_head[bucket];
     plot_head[bucket] = i;
   }
-  if (ppu->vScroll[1] & 0x200)  // So high up that the backdrop would come round to its blank rows: it stays at its top.
-    ppu->vScroll[1] = 0;
+  ppu->hScroll[1] = (ppu->hScroll[1] + OwViewScroll((int16_t)mirror_current_layer1_xpos, g_ow_view_dx, flag_layer2_horiz_scroll_level_setting, false)) & 0x3ff;
+  int top = (ppu->vScroll[1] ^ 0x200) - 0x200 + g_ow_view_dy + OwViewScroll((int16_t)mirror_current_layer1_ypos, g_ow_view_dy, flag_layer2_vert_scroll_level_setting, true);
+  if (top < g_ow_view_margin)  // So high up that the backdrop would come round to its blank rows: it stays at its top.
+    top = g_ow_view_margin;
+  ppu->vScroll[1] = (top - g_ow_view_dy) & 0x3ff;
   ppu->extTerrainRun = TerrainRun;
   ppu->skyWeight = OwStarlight(g_ow.clock);
   if (ppu->skyWeight) ppu->extSky = SkyRun;

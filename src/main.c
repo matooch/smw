@@ -46,6 +46,7 @@
 #include "ow_village.h"
 #include "ow_zones.h"
 #include "ow_panes.h"
+#include "ow_render.h"
 #include "ow_hud.h"
 #include "ow_aim.h"
 #include "ow_input.h"
@@ -643,15 +644,23 @@ static void ZonesDraw(int panes) {
       // zone being rendered, before topology changes for the next frame.
       for (int s = 0; s < OwZoneSlots(); s++) {
         if (OwZonePlayer(s) != OwZoneLocalPlayer()) continue;
-        int x = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
-        int y = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos) + 16 - (int16)mirror_current_layer1_ypos;
+        // Where he is drawn: player_xpos has already moved on to the next frame.
+        int x = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_current_xpos) + 8 - (int16)mirror_current_layer1_xpos;
+        int y = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_current_ypos) + 16 - (int16)mirror_current_layer1_ypos;
         OwPane view = OwFollowCrop(g_snes_width, SmwOwZoomPct(), kPpuBufferWidth, kLocalCoopExtraRowsMax,
                                    x + kPpuExtraLeftRight, y);
         int extra = kPpuExtraLeftRight - IntMin(view.x, kPpuBufferWidth - view.x - view.w);
         PpuSetViewport(g_my_ppu, kPpuExtraLeftRight, IntMax(1, extra), g_menu.hud_edges);
         view.x -= kPpuExtraLeftRight;
         g_ow_online_crop = view;
+        // The sky follows this view, not the camera the players share.
+        uint16 sky_x = g_ppu->hScroll[1], sky_y = g_ppu->vScroll[1];
+        g_ow_view_dx = view.x + view.w / 2 - 128;
+        g_ow_view_dy = view.y + view.h / 2 - g_snes_height / 2;
+        g_ow_view_margin = (view.h - g_snes_height + 1) / 2;
         SmwDrawPpuFrameRows(IntMax(0, -view.y), IntMax(0, view.y + view.h - g_snes_height));
+        g_ow_view_dx = g_ow_view_dy = g_ow_view_margin = 0;
+        g_ppu->hScroll[1] = sky_x, g_ppu->vScroll[1] = sky_y;
         return;
       }
     }
@@ -674,9 +683,9 @@ static void ZonesDraw(int panes) {
   for (int s = 0; s < slots; s++) {
     dst[s] = OwPaneFor(panes, OwZonePlayer(s), g_snes_width, g_snes_height);
     int x = kPpuBufferWidth / 2, y = g_snes_height / 2;
-    int py = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_ypos) + 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    int py = (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_current_ypos) + 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
     if (slots > 1) {
-      x = kPpuExtraLeftRight + (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
+      x = kPpuExtraLeftRight + (int16)*(uint16 *)SmwPlayerCtxByte(s, &player_current_xpos) + 8 - (int16)mirror_current_layer1_xpos;
       y = py;
     } else if (dst[s].w > g_snes_width) {
       y = IntMax(py - 48, IntMin(y, py + 48));
