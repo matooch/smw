@@ -1,0 +1,15 @@
+# Only source inputs for make smw. Operators supply runtime data separately.
+**
+!Makefile
+!src/**/*.c
+!src/**/*.h
+!src/**/*.inc
+!smb1/**/*.c
+!smb1/**/*.h
+!smbll/**/*.c
+!smbll/**/*.h
+!third_party/**/*.c
+!third_party/**/*.h
+!third_party/**/*.inc
+!assets/**/*.h
+!assets/**/*.inc
