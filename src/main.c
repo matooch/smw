@@ -2776,11 +2776,11 @@ static bool OwScriptPad(uint32 *pad) {
       *pad = act >= '1' && act <= '9' ? (act - '0') * kPadSlot : act == 'b' ? kPadBreak : act == 'p' ? kPadPlace : 0;
     return true;
   }
-  if (script == 27) {  // Fresh world: open during the rollback check, empty four possible rows, close and reload.
+  if (script == 27) {  // Fresh world: open during the rollback check, empty the five slots loot may fill, close and reload.
     *pad = 0;
     if (tick == 310) *pad = kPadPlace;
-    if (tick >= 390 && tick <= 450 && tick % 10 == 0) *pad = tick % 20 ? 1 : 0x20;
-    if (tick == 470) *pad = 0x100;
+    if (tick >= 390 && tick <= 470 && tick % 10 == 0) *pad = tick % 20 ? 1 : 0x80;  // B takes, then Right: the chest is a grid.
+    if (tick == 480) *pad = 0x100;
     if (tick == 350 || tick == 490) {
       int units = 0;  // In the chest and all packs: none may appear or go.
       for (int i = 0; i < kChestSlots; i++) units += g_ow.chests.table.entries[0].count[i];

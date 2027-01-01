@@ -70,7 +70,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 127,  // 127: enemies leave more, everyone must sleep (tickets 276, 277), the lookout (272), scattered chests and wild power-ups (278), what guests ask and are told, emotes (274), rematches and frost on bosses (269). 126: the whole rules byte, landmarks (271). 125: lessons, Yoshi traits and rescue (tickets 268, 270). 123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
+  kProtocolVersion = 128,  // 128: no floating plants where a chamber dug (ticket 280). 127: enemies leave more, everyone must sleep (tickets 276, 277), the lookout (272), scattered chests and wild power-ups (278), what guests ask and are told, emotes (274), rematches and frost on bosses (269). 126: the whole rules byte, landmarks (271). 125: lessons, Yoshi traits and rescue (tickets 268, 270). 123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
   kMaxLinks = kOwPlayers,  // The host's or server's connections: a server serves every seat, and a host serves the rest.
   kNoPlayer = 0xff,
   kBufferSize = 8 * 1024 * 1024,  // The most a joiner is sent at once: eight zones and every edit of the world.
@@ -1468,7 +1468,7 @@ static void Tell(CoopSession *s, CoopLink *l, uint8 what, const char *text) {
 
 static void SayToAll(CoopSession *s, const char *name, const char *text) {
   char line[kSayLine];
-  snprintf(line, sizeof(line), "%.16s: %s", name, text);
+  OwSayLine(line, name, text);
   OwSayAdd(line, SDL_GetTicks());
   fprintf(stderr, "Co-op: message from %s\n", line);
   for (int i = 0; i < kMaxLinks; i++)
@@ -2595,7 +2595,7 @@ const char *CoopCommand(CoopSession *s, const char *line) {
     if (!*rest) return "SAY WHAT?";
     if (strlen(rest) >= kSayText) return "TOO LONG: 60 LETTERS AT MOST";
     if (!s->host) return Ask(s, kAskSay, rest);
-    SayToAll(s, HasLocalPlayer(s) ? CoopOwnName() : "SERVER", rest);
+    SayToAll(s, HasLocalPlayer(s) ? CoopOwnName() : NULL, rest);
     return "SAID";
   }
   if (!s->host) return !strcmp(word, "SPAWN") && !*rest ? Ask(s, kAskHome, NULL) : !strcmp(word, "PLAYERS") ? Ask(s, kAskPlayers, NULL) : "THAT IS THE HOST'S. HELP LISTS YOURS";

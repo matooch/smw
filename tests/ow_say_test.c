@@ -31,6 +31,16 @@ static void Run(void) {
   CHECK(!OwSayShown(3, 6000 + kSayMs) && OwSayShown(0, 9000 + kSayMs - 1) && !OwSayShown(0, 9000 + kSayMs));
 
   CHECK(OwSayBreak("one two three", 40) == 13 && OwSayBreak("one two three", 9) == 7 && OwSayBreak("onetwothree", 5) == 5);
+
+  char said[kSayLine];
+  OwSayLine(said, NULL, "BED TIME");
+  CHECK(!strcmp(said, "*SERVER* BED TIME"));
+  OwSayLine(said, "SERVER", "HI");
+  CHECK(!strcmp(said, "SERVER: HI"));
+  OwSayLine(said, "* *SERVER*", "HI");  // A player's name cannot start the line as the server does.
+  CHECK(!strcmp(said, "SERVER*: HI"));
+  OwSayLine(said, "**", "HI");
+  CHECK(!strcmp(said, "?: HI"));
 }
 
 TEST_MAIN(Run())

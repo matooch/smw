@@ -348,6 +348,8 @@ static void Settle(bool plants, uint64_t seed, int cx, int cy, uint8_t out[kOwCh
 	}
 }
 
+static bool Holds(int t) { return !OwPassable(t) || OwOneWay(t); }
+
 // The chunk without its scattered chests. False outside the world.
 static bool Plain(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 {
@@ -380,6 +382,15 @@ static bool Plain(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 				for (int r = 0; r < kOwChunk; r++) {
 					int t = OwChamberTile(&room, seed, x0, cy * kOwChunk + r);
 					if (t >= 0) out[r][c] = (uint8_t)t;
+				}
+				// Ticket 280: a plant whose ground or roof the chamber dug away goes with it. Past the chunk's floor, what
+				// was not dug is taken to be there. Past its ceiling, nothing is: a hung plant there is rare.
+				for (int r = 0; r < kOwChunk && OwWorldRules() & kOwTroves; r++) {
+					if (!OwFoliage(out[r][c])) continue;
+					int y = cy * kOwChunk + r;
+					bool below = OwChamberTile(&room, seed, x0, y + 1) == kMatAir, above = OwChamberTile(&room, seed, x0, y - 1) == kMatAir;
+					bool held = (r < kOwChunk - 1 ? Holds(out[r + 1][c]) : !below) || (r && Holds(out[r - 1][c]));
+					if ((below || above) && !held) out[r][c] = kMatAir;
 				}
 			}
 		}

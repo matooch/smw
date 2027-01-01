@@ -1,4 +1,4 @@
-# Only source inputs for make smw. Operators supply runtime data separately.
+# Source inputs for make smw, and the two data files of our own. Operators supply the ROM's.
 **
 !Makefile
 !src/**/*.c
@@ -13,3 +13,5 @@
 !third_party/**/*.inc
 !assets/**/*.h
 !assets/**/*.inc
+!assets/ow_terrain.dat
+!assets/coop_characters.dat

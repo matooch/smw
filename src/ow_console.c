@@ -22,6 +22,7 @@
 #include "ui_canvas.h"
 #include "smw_rtl.h"
 #include "variables.h"
+#include "common_rtl.h"
 #include <ctype.h>
 #include <stdarg.h>
 
@@ -469,7 +470,7 @@ static void Help(void) {
   Say("SPAWN GOOMBA 3, SPAWN YOSHI, BOSS LEMMY, RAID, HAUNT");
   Say("TP HOME, VILLAGE, TOWN, FORT 3, CASTLE, GHOST 1, LOOKOUT, DESERT, 500");
   Say("TIME DAY, NIGHT. SPAWN LIST, TP: LISTS");
-  Say("SPAWN ALONE: STUCK? BACK TO YOUR BED");
+  Say("SPAWN, SPAWN P2: STUCK? BACK TO BED");
   Say("PVP ON, DIFFICULTY HARD, TP P2 (PLAYER)");
   Say("EMOTE HI. ONLINE: SAY HELLO, PLAYERS");
 }
@@ -553,6 +554,15 @@ static void Execute(int slot, char *text) {
   }
 }
 
+// The way home: the player (from 0) that "SPAWN", "SPAWN P2" or "STUCK P2" means, or -1 for any other command.
+static int HomeFor(const char *command) {
+  char word[8] = "", who[4] = "", more[2];
+  int n = sscanf(command, "%7s %3s %1s", word, who, more);
+  if (SDL_strcasecmp(word, "SPAWN") && SDL_strcasecmp(word, "STUCK") && SDL_strcasecmp(word, "UNSTUCK")) return -1;
+  if (n == 1) return 0;
+  return n == 2 && (who[0] | 32) == 'p' && who[1] >= '1' && who[1] < '1' + kOwPlayers && !who[2] ? who[1] - '1' : -1;
+}
+
 static void Start(int slot, const char *command) {
   char text[kWide];
   snprintf(text, sizeof(text), "%s", command);
@@ -588,6 +598,13 @@ void OwConsoleRun(int slot) {
     g_ordered = true;
     Start(slot, g_order->text);
   }
+  // Couch: "SPAWN P2" waits for that player's own frame.
+  int home = HomeFor(g_queued);
+  if (OwZonePlayer(slot) == (home > 0 ? home : 0) && home >= 0) {
+    Start(slot, "SPAWN");
+    g_queued[0] = 0;
+    if (g_done && g_open) g_open = false, SDL_StopTextInput();
+  }
   if (OwZonePlayer(slot)) return;
   for (const char *s = getenv("SMW_OW_CONSOLE"); s; s = strchr(s, ';') ? strchr(s, ';') + 1 : NULL) {
     int frame, n = 0;
@@ -619,7 +636,7 @@ static bool Is(const char *command, const char *word) {
 
 // A line someone typed.
 static void Enter(const char *command, int online) {
-  static uint32_t home, said;
+  static uint32_t home[kOwPlayers], said;
   char say[kTyped];
   while (*command == ' ') command++;
   if (online && *command == '/') {
@@ -647,12 +664,17 @@ static void Enter(const char *command, int online) {
     if (emote && g_open) g_open = false, SDL_StopTextInput();  // To see it.
     return;
   }
-  if (!SDL_strcasecmp(command, "SPAWN") || Is(command, "STUCK") || Is(command, "UNSTUCK")) {
-    if (home && SDL_GetTicks() - home < kHomeWaitMs) {
+  int who = HomeFor(command);  // The host's "SPAWN P2" is CoopCommand's to check.
+  if (online == kPromptAlone && who >= (g_simultaneous_coop ? g_simultaneous_players : 1)) {
+    Say("P%d IS NOT PLAYING", who + 1);
+    return;
+  }
+  if (who == 0 || (who > 0 && online == kPromptAlone)) {
+    if (home[who] && SDL_GetTicks() - home[who] < kHomeWaitMs) {
       Say("ONLY ONCE IN 10 SECONDS");
       return;
     }
-    home = SDL_GetTicks();
+    home[who] = SDL_GetTicks();
   }
   if (online == kPromptGuest && Is(command, "HELP")) GuestHelp();
   else snprintf(online ? g_sent : g_queued, sizeof(g_sent), "%s", command);
@@ -747,13 +769,14 @@ void OwSayDraw(uint8_t *pixels, int pitch, int width, int pixel_scale) {
   for (int back = 0; back < kSayShown; back++) {
     const char *line = OwSayShown(back, SDL_GetTicks());
     if (!line) break;
-    int first = OwSayBreak(line, kRow), rows = line[first] ? 2 : 1, name = (int)strcspn(line, ":") + 1;
+    bool server = line[0] == '*';
+    int first = OwSayBreak(line, kRow), rows = line[first] ? 2 : 1, name = server ? 0 : (int)strcspn(line, ":") + 1;
     const char *rest = line + first + (line[first] == ' ');
     int w = 6 * IntMax(first, IntMin((int)strlen(rest), kRow)) + 5, x = 3 - c.offset;
     y -= 9 * rows + 2;
     Fill(&c, x, y, w, 9 * rows + 1, Ink);
-    UiText(&c, x + 3, y + 1, line, first, 1, Milk);
+    UiText(&c, x + 3, y + 1, line, first, 1, server ? Gold : Milk);
     UiText(&c, x + 3, y + 1, line, IntMin(name, first), 1, Mint);
-    UiText(&c, x + 3, y + 10, rest, kRow, 1, Milk);
+    UiText(&c, x + 3, y + 10, rest, kRow, 1, server ? Gold : Milk);
   }
 }
