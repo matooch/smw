@@ -769,13 +769,14 @@ void OwSayDraw(uint8_t *pixels, int pitch, int width, int pixel_scale) {
   for (int back = 0; back < kSayShown; back++) {
     const char *line = OwSayShown(back, SDL_GetTicks());
     if (!line) break;
-    int first = OwSayBreak(line, kRow), rows = line[first] ? 2 : 1, name = (int)strcspn(line, ":") + 1;
+    bool server = line[0] == '*';
+    int first = OwSayBreak(line, kRow), rows = line[first] ? 2 : 1, name = server ? 0 : (int)strcspn(line, ":") + 1;
     const char *rest = line + first + (line[first] == ' ');
     int w = 6 * IntMax(first, IntMin((int)strlen(rest), kRow)) + 5, x = 3 - c.offset;
     y -= 9 * rows + 2;
     Fill(&c, x, y, w, 9 * rows + 1, Ink);
-    UiText(&c, x + 3, y + 1, line, first, 1, Milk);
+    UiText(&c, x + 3, y + 1, line, first, 1, server ? Gold : Milk);
     UiText(&c, x + 3, y + 1, line, IntMin(name, first), 1, Mint);
-    UiText(&c, x + 3, y + 10, rest, kRow, 1, Milk);
+    UiText(&c, x + 3, y + 10, rest, kRow, 1, server ? Gold : Milk);
   }
 }

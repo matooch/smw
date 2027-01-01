@@ -17,6 +17,15 @@ bool OwSayRead(char out[kSayText], const uint8_t *data, size_t size) {
   return !blank;
 }
 
+void OwSayLine(char out[kSayLine], const char *name, const char *text) {
+  if (!name) {
+    snprintf(out, kSayLine, "*SERVER* %s", text);
+    return;
+  }
+  name += strspn(name, "* ");  // No player's line begins as the server's do.
+  snprintf(out, kSayLine, "%.16s: %s", *name ? name : "?", text);
+}
+
 void OwSayAdd(const char *line, uint32_t now) {
   snprintf(g_line[g_count % kSayKept], kSayLine, "%s", line);
   g_since[g_count++ % kSayKept] = now;

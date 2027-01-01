@@ -1468,7 +1468,7 @@ static void Tell(CoopSession *s, CoopLink *l, uint8 what, const char *text) {
 
 static void SayToAll(CoopSession *s, const char *name, const char *text) {
   char line[kSayLine];
-  snprintf(line, sizeof(line), "%.16s: %s", name, text);
+  OwSayLine(line, name, text);
   OwSayAdd(line, SDL_GetTicks());
   fprintf(stderr, "Co-op: message from %s\n", line);
   for (int i = 0; i < kMaxLinks; i++)
@@ -2595,7 +2595,7 @@ const char *CoopCommand(CoopSession *s, const char *line) {
     if (!*rest) return "SAY WHAT?";
     if (strlen(rest) >= kSayText) return "TOO LONG: 60 LETTERS AT MOST";
     if (!s->host) return Ask(s, kAskSay, rest);
-    SayToAll(s, HasLocalPlayer(s) ? CoopOwnName() : "SERVER", rest);
+    SayToAll(s, HasLocalPlayer(s) ? CoopOwnName() : NULL, rest);
     return "SAID";
   }
   if (!s->host) return !strcmp(word, "SPAWN") && !*rest ? Ask(s, kAskHome, NULL) : !strcmp(word, "PLAYERS") ? Ask(s, kAskPlayers, NULL) : "THAT IS THE HOST'S. HELP LISTS YOURS";
