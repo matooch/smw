@@ -88,7 +88,7 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
   Put(p, talk->next, 4), p += 4;
   for (int i = 0; i < 4; i++, p += 5)
     Put(p, (uint32_t)d->claims.left[i], 4), p[4] = d->claims.house[i];
-  for (int i = 0; i < kRaidSites; i++, p += 12) {
+  for (int i = 0; i < kOwSavedSeats; i++, p += 12) {
     const OwRaid *r = &d->raids.sites[i];
     Put(p, (uint32_t)r->left, 4), Put(p + 4, r->night, 4), Put(p + 8, r->survivors, 2);
     p[10] = r->keys;
@@ -461,7 +461,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   }
   if (in[5] >= 10) {
     const uint8_t *q = in + kHead + records + 4 * kInvBytes - kOwRaidBytes;
-    for (int i = 0; i < kRaidSites; i++, q += 12) {
+    for (int i = 0; i < kOwSavedSeats; i++, q += 12) {
       OwRaid *r = &out->raids.sites[i];
       r->left = (int32_t)Get(q, 4);
       r->night = Get(q + 4, 4);
@@ -808,8 +808,13 @@ static const char *GetBody(const uint8_t *in, size_t n, uint64_t seed, OwSaveDat
 }
 
 // Ticket 247. Four seats of everything that is kept for each player: f and the three after it, to t and the three after it.
-static void CopySeats(OwSaveData *to, int t, const OwSaveData *from, int f) {
+_Static_assert(kRaidSites == 2 * kOwSavedSeats && kSiteMax == 2 * kOwSavedSeats, "sites must fit two save halves");
+static void CopySeats(OwSaveData *to, int t, const OwSaveData *from, int f, bool split_sites) {
 #define SEATS(field) memcpy(&to->field[t], &from->field[f], kOwSavedSeats * sizeof(from->field[0]))
+  // Before v72 both halves carried the same four shared sites and raids.
+  if (split_sites) {
+    SEATS(raids.sites), SEATS(plans.site);
+  }
   SEATS(player), SEATS(inv), SEATS(hp), SEATS(hp_max), SEATS(rewards), SEATS(light_day), SEATS(lesson);
   SEATS(dialogue.player), SEATS(claims.left), SEATS(claims.house), SEATS(beds.x), SEATS(beds.y), SEATS(beds.valid);
   SEATS(farm.meals), SEATS(explored.pin_x), SEATS(explored.pin_y), SEATS(quests.e), SEATS(plans.slot), SEATS(forts.key);
@@ -831,7 +836,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   OwSaveData *rest = n ? malloc(sizeof(*rest)) : NULL;
   if (!rest) return 0;
   *rest = *d;
-  CopySeats(rest, 0, d, kOwSavedSeats);
+  CopySeats(rest, 0, d, kOwSavedSeats, true);
   rest->regions = NULL, rest->nregions = 0;
   size_t m = PutBody(rest, out + n, cap - n);
   free(rest);
@@ -855,7 +860,7 @@ static const char *ParseWorld(const uint8_t *in, size_t n, uint64_t seed, OwSave
   const char *why = GetBody(in + n - 4 - m, m, seed, rest);
   if (!why && (rest->nregions || in[n - 4 - m + 5] != in[5])) why = "bad second half";
   if (!why && !(why = GetBody(in, n - 4 - m, seed, out))) {
-    CopySeats(out, kOwSavedSeats, rest, 0);
+    CopySeats(out, kOwSavedSeats, rest, 0, in[5] >= 72);
     for (int p = kOwSavedSeats; !why && p < kOwPlayers; p++) {
       if (out->player[p].keys != out->beaten || (out->rewards[p] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8 |
           (out->minis & kOwMiniCaptain ? OwStoryReward(kOwLookout) : 0) | (out->minis / kOwMiniBigBoo & ((1 << kOwHouses) - 1)) << (kOwHouse - 1)))) why = "halves of different worlds";

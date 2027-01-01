@@ -170,7 +170,7 @@ static inline bool OwIsNoBuild(int x, int y) {
          OwFortBeanstalk(g_ow.seed, x, y) || OwCastlePipeAt(x, y);
 }
 
-// Public story API. Players are global 0..3, strongholds and keys are 1..7.
+// Public story API. Players are global 0..7, strongholds and keys are 1..7.
 static inline void OwStoryFind(int n) {
   g_ow.story.found |= OwStoryBit(n);
   if (n == kOwLookout) g_ow.story.minis |= kOwMiniLookout;

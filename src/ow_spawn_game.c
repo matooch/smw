@@ -524,15 +524,13 @@ void OwRaidStep(void) {
       g_ow.raids.forced = 1;
     else if (!OwRaidDue(g_ow.seed, left, day) || (g_ow.story.bowser_beaten && OwHash3(g_ow.seed, left, day) % 10))
       return;
-    for (int i = 0; i < kRaidSites; i++) {
-      if (g_ow.raids.sites[i].night == night) continue;
-      r = &g_ow.raids.sites[i];
+    r = OwRaidFreeSlot(&g_ow.raids, night);
+    if (r) {
       unsigned roll = OwHash3(g_ow.seed + 115, left, day);
       int total = own < 0 ? 5 + roll % 5 : 2 * g_ow.towns.site[own].level + roll % 3;
       total = OwRaidCount(total, players);
       *r = (OwRaid){left, night, (1u << total) - 1, __builtin_popcount(g_ow.story.beaten), 0};
       if (g_ow.story.bowser_beaten) r->survivors &= ~1u;
-      break;
     }
   }
   if (!r || !r->survivors) return;

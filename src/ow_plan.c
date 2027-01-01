@@ -136,10 +136,19 @@ static size_t GetPlan(OwPlan *plan, const uint8_t *p, size_t n) {
   return 3 + 2 * cells;
 }
 
+int OwSiteAdd(OwPlans *plans, const OwPlan *plan, int x, int y) {
+  for (int i = 0; i < kSiteMax; i++) {
+    if (plans->site[i].plan.w) continue;
+    plans->site[i] = (OwSite){x, y, *plan};
+    return i;
+  }
+  return -1;
+}
+
 size_t OwPlansPut(uint8_t *p, const OwPlans *plans) {
   uint8_t *start = p;
-  for (int i = 0; i < 4 * kPlanSlots; i++) p += PutPlan(p, &plans->slot[i / kPlanSlots][i % kPlanSlots]);
-  for (int i = 0; i < kSiteMax; i++) {
+  for (int i = 0; i < kOwSavedSeats * kPlanSlots; i++) p += PutPlan(p, &plans->slot[i / kPlanSlots][i % kPlanSlots]);
+  for (int i = 0; i < kOwSavedSeats; i++) {
     const OwSite *s = &plans->site[i];
     p += PutPlan(p, &s->plan);
     if (!s->plan.w) continue;
@@ -152,8 +161,8 @@ size_t OwPlansPut(uint8_t *p, const OwPlans *plans) {
 size_t OwPlansGet(OwPlans *plans, const uint8_t *p, size_t n) {
   const uint8_t *q = p, *end = p + n;
   *plans = (OwPlans){0};
-  for (int i = 0; i < 4 * kPlanSlots + kSiteMax; i++) {
-    OwSite *s = i < 4 * kPlanSlots ? NULL : &plans->site[i - 4 * kPlanSlots];
+  for (int i = 0; i < kOwSavedSeats * kPlanSlots + kOwSavedSeats; i++) {
+    OwSite *s = i < kOwSavedSeats * kPlanSlots ? NULL : &plans->site[i - kOwSavedSeats * kPlanSlots];
     OwSite read = {0};
     size_t got = GetPlan(&read.plan, q, end - q);
     if (!got) return 0;
