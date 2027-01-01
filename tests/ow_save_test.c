@@ -98,7 +98,7 @@ static void EightPlayers(void) {
 	size_t n = OwSaveSerialise(&in, whole, sizeof(whole));
 	const char *why = OwSaveParse(whole, n, 1234, &out);
 	if (why) puts(why);
-	CHECK(n && whole[5] == 67 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
+	CHECK(n && whole[5] == 69 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
 	in.rules = in.pvp = 0;
 #define SAME(f) CHECK(!memcmp(&in.f, &out.f, sizeof(in.f)));
 	SAME(player) SAME(inv) SAME(hp) SAME(hp_max) SAME(rewards) SAME(light_day) SAME(beds) SAME(explored) SAME(quests);

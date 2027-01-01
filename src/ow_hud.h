@@ -7,6 +7,7 @@
 #include "ow_panes.h"
 
 struct OwInv;
+void OwHudLandmark(int player, int kind, int x, int y, int number);
 void OwHudCraft(int player, int recipe);
 void OwHudLoss(int player, uint32_t coins, const struct OwInv *before, const struct OwInv *after);
 extern OwPane g_ow_online_crop;  // Relative to the native screen.

@@ -5,7 +5,7 @@
 
 // World tile rectangles, top left first. Never stored in the world.
 enum { kUseNone, kUseDoor, kUseStation, kUseChest, kUseBed, kUseBanner, kUsePipe, kUseWell,
-       kUsePlan, kUseYoshi, kUseNest, kUseFort, kUseTravel, kUseReturn, kUseTalk };
+       kUsePlan, kUseYoshi, kUseNest, kUseFort, kUseTravel, kUseReturn, kUseTalk, kUseLandmark };
 typedef struct {
   int kind, x, y, w, h, index;
   bool locked;

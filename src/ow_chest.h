@@ -27,6 +27,7 @@ typedef struct {
 bool OwChestAccess(const OwClaims *claims, int player, uint64_t seed, int x, int y);
 bool OwChestPlace(OwChestTable *table, int x, int y);
 OwChest *OwChestOpen(OwChestTable *table, uint64_t seed, int x, int y);
+OwChest *OwChestOpenFor(OwChestTable *table, uint64_t seed, int x, int y, const OwInv *inv);
 void OwChestMove(OwChest *chest, OwInv *inv, uint32_t *coins, int side, int row);
 // Grid index 0..7 is the chest, followed by four rows of pack slots.
 void OwChestNavigate(OwChestMenu *menu, int dx, int dy);

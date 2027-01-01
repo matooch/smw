@@ -30,7 +30,7 @@ static uint32_t g_nprev;
 
 void OwSaveSetJoiner(bool joiner) { g_joiner = joiner; }
 static int g_choice = -1, g_new_rules = kOwRulesNow;
-void OwSaveChooseSize(int rules) { g_new_rules = rules; }
+void OwSaveChooseSize(int rules) { g_new_rules = rules | kOwLandmarks; }
 void OwSaveChooseDifficulty(int difficulty) { g_choice = difficulty; }
 int OwSaveChosenDifficulty(void) { return g_choice; }
 
@@ -147,7 +147,7 @@ int OwSaveRules(void) {
   // SMW_OW_RULES=n (debug) sets a new world's number. Old scripts keep 0, so that they stay as they were.
   const char *rules = getenv("SMW_OW_RULES"), *start = getenv("SMW_OW_START");
   if (rules)
-    return atoi(rules) & 15;
+    return atoi(rules) & 31;
   return getenv("SMW_OW_SCRIPT") && !(start && atoi(start)) ? 0 : g_new_rules;
 }
 

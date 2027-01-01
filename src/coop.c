@@ -69,14 +69,14 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 123,  // 123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
+  kProtocolVersion = 126,  // 126: whole world rules byte.  123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
   kMaxLinks = kOwPlayers,  // The host's or server's connections: a server serves every seat, and a host serves the rest.
   kNoPlayer = 0xff,
   kBufferSize = 8 * 1024 * 1024,  // The most a joiner is sent at once: eight zones and every edit of the world.
   kIoChunk = 64 * 1024,
   kHeaderSize = 5,
   kHelloSize = 24 + COOP_PROFILE_CREDENTIAL_SIZE + COOP_PROFILE_USERNAME_MAX + 1,  // Profile fields follow the 24 legacy bytes.
-  kWelcomeSize = 16 + 8,  // The profile id follows the 16 legacy bytes.
+  kWelcomeSize = 16 + 8 + 1,  // The profile id follows the 16 legacy bytes.
   kFramePacketSize = 14,
   kHashInterval = 120,
   kCatchupFrames = 12,
@@ -1518,7 +1518,8 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       welcome[6] = s->simultaneous;
       if (g_ow.active && !g_ow.booted)
         g_ow.rules = (uint8)OwSaveRules(), OwWorldSetRules(g_ow.rules);  // Ticket 229: the joiner needs it before it generates.
-      welcome[7] = g_ow.active | g_ow.folks.spare << 1 | g_ow.satchels.difficulty << 2 | (g_ow.rules & 7) << 4 | (OwSaveChosenDifficulty() >= 0) << 7;  // Open-world mode, its seed and its rules come from the host.
+      welcome[24] = g_ow.rules;
+      welcome[7] = g_ow.active | g_ow.folks.spare << 1 | g_ow.satchels.difficulty << 2 | (OwSaveChosenDifficulty() >= 0) << 7;  // Open-world mode, its seed and its rules come from the host.
       for (int i = 0; i < 8; i++)
         welcome[8 + i] = (uint8)(g_ow.seed >> (8 * i));
       for (int i = 0; i < 8; i++)
@@ -1573,7 +1574,7 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     g_ow.folks.spare = data[7] >> 1 & 1;
     g_ow.satchels.difficulty = data[7] >> 2 & 3;
     OwSaveChooseDifficulty(data[7] >> 7 ? g_ow.satchels.difficulty : -1);
-    g_ow.rules = data[7] >> 4 & 7;
+    g_ow.rules = data[24];
     OwWorldSetRules(g_ow.rules);
     g_ow.active = data[7] & 1;  // Before any checkpoint loads: its layout depends on it.
     g_ow.seed = 0;
