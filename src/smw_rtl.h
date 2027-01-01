@@ -45,7 +45,7 @@ const uint8 *SmwCharacterGfx(int character);
 const uint16 *SmwCharacterPalette(int character, bool fire);
 const uint16 *SmwLookPalette(int character, int color, bool fire);  // Ticket 264; color as in ow_look.h.
 const uint16 *SmwPlayerPalette(int p, bool fire);
-void SmwLookPicture(int character, int color, uint32 *out);
+void SmwLookPicture(int character, int color, int extra, uint32 *out);  // 24x40 ARGB, including room for accessories.
 void SmwWindowIcon(uint32 *out);
 
 // Player setup after file select (smw_player_setup.c). The step returns one of these or the stock result (0 or 1).

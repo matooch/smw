@@ -2027,6 +2027,9 @@ static void ArmorDress(ArmorLook *a, int p, const uint16 *palette) {
     colors[i] = (bgr & 31) << 19 | (bgr >> 5 & 31) << 11 | (bgr >> 10 & 31) << 3;
   }
   bool big = CTX8(p, player_current_power_up) && !g_coop[p].bubbled;
+  a->pic.extra = g_ow.extra[OwZonePlayer(p)];
+  a->pic.pose = CTX8(p, player_current_pose);
+  a->pic.right = CTX8(p, player_facing_direction) != 0;
   OwArmorDress(&a->pic, c == 3 ? kArmorToadette : c >= 2 ? kArmorToad : kArmorMario, big, v->helm ? v->helm - 75 : 0,
                v->vest ? v->vest - 80 : 0, colors, OwLookRgb(ColorOfPlayer(p)));
   a->player = p;
@@ -2037,7 +2040,7 @@ static void SmwPrepareArmor(const CoopSprite *sprites, int count) {
   g_armor_count = 0;
   if (g_ppu_skip_draw || !g_ow.active || misc_game_mode != 20)
     return;
-  if ((g_ow.inv[0].helm || g_ow.inv[0].vest) && !g_coop[0].bubbled) {
+  if ((g_ow.inv[0].helm || g_ow.inv[0].vest || g_ow.extra[OwZonePlayer(0)]) && !g_coop[0].bubbled) {
     // The native player, from the PPU's own sprite list: its dynamic tiles in palette row 0.
     const Ppu *ppu = g_ppu;
     ArmorLook *a = &g_armor_looks[g_armor_count];
@@ -2065,7 +2068,7 @@ static void SmwPrepareArmor(const CoopSprite *sprites, int count) {
   }
   for (int i = 0; i < count; i++) {
     const CoopSprite *s = &sprites[i];
-    if (!g_ow.inv[s->player].helm && !g_ow.inv[s->player].vest)
+    if (!g_ow.inv[s->player].helm && !g_ow.inv[s->player].vest && !g_ow.extra[OwZonePlayer(s->player)])
       continue;
     ArmorLook *a = &g_armor_looks[g_armor_count];
     bool found = false;

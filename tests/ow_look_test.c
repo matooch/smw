@@ -17,6 +17,10 @@ static void Run(void) {
 	CHECK(OwPadRead(bad).slot == 0);
 	bad[1] = kOwPadLook | (kLooks + 1);
 	CHECK(OwPadRead(bad).slot == 0);
+	for (int i = 0; i <= kExtras; i++) {
+		bad[1] = kOwPadExtra + i;
+		CHECK(OwPadRead(bad).slot == (i == kExtras ? 0 : bad[1]));
+	}
 	// Mario's hat turns blue, light stays lighter than dark, and his skin and the yellow stay.
 	const uint16_t mario[10] = {0x635f, 0x581d, 0x000a, 0x391f, 0x44c4, 0x4e08, 0x6770, 0x30b6, 0x35df, 0x03ff};
 	uint16_t out[10];

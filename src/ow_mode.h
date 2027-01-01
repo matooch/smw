@@ -114,6 +114,7 @@ typedef struct OwState {
   uint8_t rules;  // Ticket 229: what the world was made with, see OwWorldSetRules.
   uint8_t pvp;    // Ticket 260: players hurt each other.
   uint8_t look[kOwPlayers];  // Ticket 264: what each player chose, see ow_look.h. Their machine says it again when they come back.
+  uint8_t extra[kOwPlayers];  // Accessory ID, like look, independent of world saves.
   uint16_t emote[kOwPlayers];  // Ticket 274: what each player shows over their head, see ow_emote.h.
   OwQuestLog quests;  // Ticket 231.
   OwSettle settle;    // Ticket 237. All zero: everybody is there.

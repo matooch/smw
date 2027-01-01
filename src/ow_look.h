@@ -7,6 +7,8 @@
 #include <stdbool.h>
 
 enum { kLookCharacters = 4, kLookColors = 12, kLooks = kLookCharacters * kLookColors };  // Mario, Luigi, Toad, Toadette; color 0 is their own.
+enum { kExtraNone, kExtraStraw, kExtraTop, kExtraBeanie, kExtraCrown, kExtraGlasses, kExtraShades, kExtraPack, kExtras };
+extern const char *const kExtraNames[kExtras];
 extern const char *const kLookCharacterNames[kLookCharacters], *const kLookColorNames[kLookColors];
 
 static inline uint8_t OwLookMake(int character, int color) { return 1 + character * kLookColors + color; }

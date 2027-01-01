@@ -10,6 +10,8 @@ enum { kArmorSize = 64, kArmorTiers = 5 };  // Copper, iron, silver, gold, nova.
 enum { kArmorMario, kArmorToad, kArmorToadette };  // How the head is drawn; Luigi's is Mario's.
 
 typedef struct OwArmorPic {
+  uint8_t extra, pose;  // Accessory ID and player pose for front/back views.
+  bool right;
   uint8_t ink[kArmorSize][kArmorSize];   // In: the player's color numbers, 0 where he is not.
   uint32_t rgb[kArmorSize][kArmorSize];  // Out: 0xff...... where armor covers him, else 0.
 } OwArmorPic;

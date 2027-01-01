@@ -1,6 +1,7 @@
 #include <string.h>
 #include "test.h"
 #include "ow_armor.h"
+#include "ow_look.h"
 
 // A made-up head: hat (9) with outline (8), a visor (2), a face (6), a shirt (9) and a raised hand (1).
 static const char *const kMan[] = {
@@ -29,6 +30,43 @@ static void Run(void) {
 	uint32_t plain = p.rgb[31][26];
 	OwArmorDress(&p, kArmorMario, true, 0, 5, colors, 0x00ff00);
 	CHECK(p.rgb[31][26] != plain && (p.rgb[31][26] >> 8 & 255) > (plain >> 8 & 255));  // A chosen color shows in the metal.
+	// Compare with the same armor alone, including back views and both directions.
+	static OwArmorPic base;
+	for (int head = 0; head < 3; head++)
+		for (int helm = 0; helm <= 1; helm++)
+			for (int back = 0; back <= 1; back++) {
+				base = p;
+				base.extra = 0;
+				OwArmorDress(&base, head, head != 0, helm, 1, colors, 0);
+				p.pose = back ? 21 : 0;
+				p.right = head != 0;
+				for (int id = 0; id <= kExtras; id++) {
+					p.extra = id;
+					OwArmorDress(&p, head, head != 0, helm, 1, colors, 0);
+					bool visible = id > 0 && id < kExtras && !(helm && id <= kExtraCrown) &&
+					               !(back && (id == kExtraGlasses || id == kExtraShades));
+					CHECK((memcmp(p.rgb, base.rgb, sizeof(p.rgb)) != 0) == visible);
+				}
+			}
+	// A second silhouette near the left edge, with paired eyes and a cape in front.
+	memset(&p, 0, sizeof(p));
+	for (int y = 1; y < 20; y++)
+		for (int x = 0; x < 12; x++)
+			p.ink[y][x] = y < 6 ? 8 : y < 14 ? 6 : 9;
+	p.ink[8][3] = p.ink[8][6] = 2;
+	p.ink[8][4] = 16;
+	for (int id = 1; id < kExtras; id++) {
+		p.extra = id;
+		OwArmorDress(&p, kArmorMario, true, 0, 0, colors, 0);
+		CHECK(!p.rgb[8][4]);
+		if (id <= kExtraCrown) CHECK(p.rgb[3][5]);
+		else if (id == kExtraPack) CHECK(p.rgb[15][11]);
+		else CHECK(p.rgb[8][3] && p.rgb[8][6]);
+	}
+	p.extra = 255;
+	OwArmorDress(&p, kArmorMario, true, 0, 0, colors, 0);
+	for (int y = 0; y < kArmorSize; y++)
+		for (int x = 0; x < kArmorSize; x++) CHECK(!p.rgb[y][x]);
 	// At the picture's edges, and nobody there.
 	memset(p.ink, 9, sizeof(p.ink));
 	OwArmorDress(&p, kArmorMario, true, 3, 3, colors, 0);
