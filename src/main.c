@@ -2433,7 +2433,7 @@ static uint32 OwBellScript(void) {
 }
 
 // 214 to 217 (ticket 089d), with SMW_OW_FINDFORT=8.16 SMW_OW_KEYS=0xff SMW_OW_GIVE=6: from the last lantern to Bowser and home. 215 skips the
-// ending, 216 first loses, 217 leaves the castle and stays outside.
+// ending, 216 first loses, 217 leaves the castle and stays outside. 250 (ticket 273), with SMW_OW_KEYS=0x1ff: knocks until he is back, beats him again, and knocks on.
 static uint32 OwRoofScript(int script) {
   static unsigned t, came;
   static int last = -1, tries;
@@ -2453,7 +2453,7 @@ static uint32 OwRoofScript(int script) {
     if (now == 100) OwArenaScript(script == 216 && tries == 1 ? 164 : 160, t - came + 400 + (tries - 1) * 11, &pad);
     return now == 100 ? pad : script == 215;
   }
-  if (now != 17 || g_ow.story.bowser_beaten) return 0;
+  if (now != 17 || (g_ow.story.bowser_beaten && script != 250)) return 0;
   int goal = OwFortGateOf(kFortCastle, 16)->x * 16;
   if (script == 217)
     for (const OwFortPart *p = OwFortDefAt(kFortCastle)->parts; ; p++)
@@ -2629,7 +2629,7 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = OwBellScript();
     return true;
   }
-  if (script >= 214 && script <= 217) {
+  if ((script >= 214 && script <= 217) || script == 250) {
     *pad = OwRoofScript(script);
     return true;
   }

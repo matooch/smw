@@ -568,7 +568,7 @@ void OwBoot(void) {
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);
-    for (int n = 1; n <= kOwCastle; n++)  // 0xff: the gate too.
+    for (int n = 1; n <= kOwBowser; n++)  // 0xff: the gate too. 0x1ff: and Bowser.
       if (mask >> (n - 1) & 1)
         OwStoryGiveKey(0, n);
   }

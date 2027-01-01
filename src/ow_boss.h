@@ -105,9 +105,9 @@ static inline bool OwBossFighting(const OwBoss *b) { return b->kind && b->state 
 static inline bool OwBossSlowed(const OwBoss *b) { return b->frost > kBossFrostWait - kBossFrostFrames; }
 // He misses this frame: every other one while he is slowed.
 static inline bool OwBossHolds(const OwBoss *b) { return OwBossSlowed(b) && b->frost & 1 && OwBossFighting(b) && b->state != kBossBeaten; }
-// Frames into the ending of the world's story, from 1; 0 = none. A fight from the command prompt has no such end.
+// Frames into the ending of the world's story, from 1; 0 = none. A fight from the command prompt, or a rematch, has no such end.
 static inline int OwBossEnding(const OwBoss *b) {
-  return b->kind == kOwBossBowser && b->stronghold == kOwBowser && b->state == kBossBeaten && b->timer >= kEndFrom ? b->timer - kEndFrom + 1 : 0;
+  return b->kind == kOwBossBowser && b->stronghold == kOwBowser && b->state == kBossBeaten && !b->again && b->timer >= kEndFrom ? b->timer - kEndFrom + 1 : 0;
 }
 static inline bool OwBossHalves(const OwBoss *b) { return b->body[1].alive; }
 

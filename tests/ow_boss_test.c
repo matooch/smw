@@ -221,9 +221,11 @@ static void Roof(void) {  // Ticket 084i: his bar counts throws, two or three a 
 		b.hp = 1, b.hit_wait[0] = 0;
 		CHECK(OwBossHit(&b, 0, 0, 1, false) == 1 && b.state == kBossBeaten);
 	}
-	for (int real = 0; real < 2; real++) {  // Ticket 089d: the ending, once, only after the castle's own fight.
+	for (int run = 0; run < 3; run++) {  // Ticket 089d: the ending, once, only after the castle's own fight. 273: and not after a rematch.
 		OwBoss b;
-		OwBossBegin(&b, kOwBossBowser, real ? kOwBowser : 0, &kArena);
+		bool real = run == 1;
+		OwBossBegin(&b, kOwBossBowser, run ? kOwBowser : 0, &kArena);
+		b.again = run == 2;
 		b.players = 1, b.state = kBossBeaten, b.timer = 0;
 		int frames = 0, seen = 0;
 		for (; b.kind && frames < 5000; frames++) {

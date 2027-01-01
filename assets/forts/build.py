@@ -24,7 +24,7 @@ KINDS = {'switch': 'Switch', 'block': 'Block', 'door': 'Door', 'lock': 'Lock', '
          'chest': 'Chest', 'lantern': 'Lantern', 'exit': 'Exit', 'pipe': 'Pipe', 'gate': 'Gate', 'boss': 'Boss',
          'enemy': 'Enemy', 'cap': 'Cap', 'raft': 'Raft', 'beat': 'Beat', 'lift': 'Lift',
          'lamp': 'Lamp', 'shy': 'Shy', 'ghost': 'Ghost', 'hatch': 'Hatch', 'order': 'Order', 'start': 'Start', 'portrait': 'Portrait', 'ring': 'Ring',
-         'crusher': 'Crusher', 'plate': 'Plate', 'guard': 'Guard', 'bigboo': 'BigBoo', 'bell': 'Bell'}
+         'crusher': 'Crusher', 'plate': 'Plate', 'guard': 'Guard', 'bigboo': 'BigBoo', 'bell': 'Bell', 'note': 'Note'}
 ALIASES = {'valve': 'switch', 'passage': 'hatch', 'false': 'hatch', 'torch': 'lamp'}
 RAFT = 3  # Cells wide, lifts too.
 CLOCK = 65520  # The room's clock starts over here (ow_fort.c).
@@ -273,6 +273,18 @@ def wet(fort, room, where):
                 raise Bad(where + 'the raft at %d,%d would crush its rider at row %d' % (p.x - room.x, p.y - room.y, y - room.y))
 
 
+def roams(fort, room, enemy):
+    """Every cell of its room an enemy could get to, with all doors open."""
+    seen, todo = set(), [(enemy.x, enemy.y)]
+    while todo:
+        x, y = todo.pop()
+        if (x, y) in seen or not (room.x <= x < room.x + room.w and room.y <= y < room.y + room.h) or fort.grid[y][x] == '#':
+            continue
+        seen.add((x, y))
+        todo += [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+    return seen
+
+
 def basin(fort, room, where):
     """Where the lava is: every hollow below its last row but shafts that lead out of the room. The way in and out stays over it."""
     channel, rate, first, top, start = room.lava
@@ -415,8 +427,8 @@ def presses(fort, room, where):
             raise Bad(where + 'crusher: the period must divide %d and leave 60 frames to pass' % CLOCK)
         if p.b == p.y or all({(x, p.b), (x, p.b - 1)} & solid for x in (p.x - 1, p.x + 2)):
             raise Bad(where + 'the crusher at %d,%d leaves nobody a way out' % (p.x - room.x, p.y - room.y))
-        if any(q.kind in ('enemy', 'raft') for q in room.parts):
-            raise Bad(where + 'crushers do not mix with enemies and rafts')
+        if any(q.kind == 'raft' or q.kind == 'enemy' and (p.x, p.y) in roams(fort, room, q) for q in room.parts):
+            raise Bad(where + 'crushers do not mix with rafts, or with enemies that can walk under them')
         # Nor does one ever meet a lift, or whoever rides it, half off it too.
         if any(q.kind == 'lift' and x - 1 <= p.x + 1 and p.x <= x + RAFT and y - 2 <= p.b and p.y - 1 <= y for q in room.parts for x, y in (track(q) if q.kind == 'lift' else ())):
             raise Bad(where + 'the crusher at %d,%d comes down on a lift' % (p.x - room.x, p.y - room.y))

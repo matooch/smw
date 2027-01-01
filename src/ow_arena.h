@@ -55,6 +55,8 @@ bool OwArenaChilled(int *x, int *feet, int *color);  // Drawing only: the middle
 // Bowser's roof (084i). The stock battle, k is the car's slot.
 bool OwArenaRoof(void);
 int OwArenaCarHits(void);       // The Mechakoopas that end a phase.
+int OwArenaCarQuick(void);      // Ticket 273: a rematch's last phase has shorter bounces, as high as ever.
+unsigned OwArenaFriend(unsigned players, int *role, int *level);  // The closest friend of these players, or the guide: face and name.
 int OwArenaCarWait(void);       // Until the next pair, in steps of 4 frames.
 void OwArenaCar(uint8_t k);     // Contact with every player.
 bool OwArenaCarHit(uint8_t j);  // Sprite j came down on his head. False: nobody threw it.

@@ -112,17 +112,14 @@ static void LoadRoom(int level, int music) {
 }
 
 // Their face and name both come from this number (ow_npc.c, ow_villager.h).
-static void ChooseFriend(void) {
-  OwBoss *b = Fight();
-  int level;
-  const OwFolk *f = OwFolkBest(&g_ow.folks, b->players, &level);
+unsigned OwArenaFriend(unsigned players, int *role, int *level) {
+  const OwFolk *f = OwFolkBest(&g_ow.folks, players, level);
   int32_t left = f ? f->left : OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
   int home = f ? f->home : kNpcGuide;
   if (!f) f = OwFolkFind(&g_ow.folks, left, home);
   OwPersona who;
-  b->spot[kFriendWho] = OwWhoLives(&g_ow.towns, g_ow.seed, left, home, 5, f ? f->gen : 0, &who) % 480;
-  b->spot[kFriendRole] = OwTownOf(&g_ow.towns, left) < 0 ? home % kNpcRoles : kNpcGuide;
-  b->spot[kFriendLevel] = level;
+  *role = OwTownOf(&g_ow.towns, left) < 0 ? home % kNpcRoles : kNpcGuide;
+  return OwWhoLives(&g_ow.towns, g_ow.seed, left, home, 5, f ? f->gen : 0, &who) % 480;
 }
 
 void OwArenaEnter(int fight, int zone) {
@@ -144,7 +141,10 @@ void OwArenaEnter(int fight, int zone) {
   }
   g_ow.arena_px = player_xpos, g_ow.arena_py = player_ypos;
   if (Bowser()) {
-    ChooseFriend();
+    OwBoss *f = Fight();
+    int role, level;
+    f->spot[kFriendWho] = OwArenaFriend(f->players, &role, &level);
+    f->spot[kFriendRole] = role, f->spot[kFriendLevel] = level;
     g_ow.arena_px = 120, g_ow.arena_py = 160;  // The room itself puts them there later.
   }
 }
@@ -893,6 +893,7 @@ void OwArenaHallDraw(void) {
 
 bool OwArenaRoof(void) { return Bowser(); }
 int OwArenaCarHits(void) { return Fight()->hp_max / 3; }
+int OwArenaCarQuick(void) { return Fight()->again; }
 int OwArenaCarWait(void) { return Fight()->hp_max > 6 ? 60 : 84; }
 
 static int Car(void) {  // Or -1.
@@ -954,7 +955,7 @@ static void HomeFromRoof(void) {
 }
 
 static void RoofStep(OwBoss *b) {
-  if (b->stronghold == kOwBowser && b->state == kBossBeaten && g_ow.arena_x == b->arena.lantern) HomeFromRoof();
+  if (b->stronghold == kOwBowser && b->state == kBossBeaten && !b->again && g_ow.arena_x == b->arena.lantern) HomeFromRoof();
   int ending = OwBossEnding(b);
   for (int k = 0; k < 12 && ending; k++)
     if (k != Car()) spr_current_status[k] = 0;  // The car is nearly gone, and draws the floor too.

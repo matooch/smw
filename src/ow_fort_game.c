@@ -447,6 +447,20 @@ bool OwFortBoss(int player, int f) {
   return false;
 }
 
+unsigned OwLastLantern(int *x, int *feet) {
+  const OwFortDef *d = OwFortDefAt(kFortCastle);
+  unsigned players = 0;
+  for (int s = 0; s < (g_simultaneous_coop ? OwZoneSlots() : 1) && !g_ow.arena; s++) {
+    const OwFortMan *m = &g_ow.forts.man[OwZonePlayer(s)];
+    players |= (m->alive && m->fort == kFortCastle + 1 && m->room == d->rooms) << OwZonePlayer(s);
+  }
+  if (!players) return 0;
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, kFortCastle);
+  const OwFortPart *gate = OwFortGateOf(kFortCastle, d->rooms);
+  *x = (s->x + gate->x - 3 - g_ow.window_x0) * 16 + 8, *feet = (s->y + gate->y + 1 - g_ow.window_y0) * 16;
+  return players;
+}
+
 // Ticket 269: once a day the boss of a beaten stronghold comes when he is called from its vault. All who are there go with the caller.
 int OwFortRematch(int f) {  // 0: not now. 1: he would come. 2: he was beaten again today.
   int n = OwFortDefAt(f)->number;
@@ -700,7 +714,7 @@ bool OwFortInteract(int slot, uint8_t press, int part) {
     if (p->kind == kFortGate && f == kFortCastle) {  // From section to section.
       if (m->room < OwFortDefAt(f)->rooms && WarpToRoom(player, f, m->room + 1, kFortStart))
         Go(player);
-      else if (m->room < OwFortDefAt(f)->rooms || !g_ow.story.gate_open || g_ow.story.bowser_beaten || !StartBoss(f, r, kOwBowser))  // The last one, to the roof.
+      else if (m->room < OwFortDefAt(f)->rooms || !g_ow.story.gate_open || (g_ow.story.bowser_beaten && OwBowserAway()) || !StartBoss(f, r, kOwBowser))  // The last one, to the roof.
         io_sound_ch3 = 42;
       return true;
     }

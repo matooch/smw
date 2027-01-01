@@ -1344,8 +1344,10 @@ void OwHudLandmark(int player, int kind, int x, int y, int number) {
     snprintf(direction, 48, "%s, %s.", names[b - kBiomeIdFloodedMaze], dx < 0 ? "to the left" : dx ? "to the right" : "here");
 }
 
-void OwHudSpoils(int player, int count, int item, int coins) {
-  snprintf(landmark[player].line, sizeof(landmark[player].line), "Won again: %d %s%s,\n%d coins.", count, OwItem(item)->name, count == 1 ? "" : "s", coins);
+void OwHudSpoils(int player, int count, int item, int gems, int coins) {
+  char more[16] = "";
+  if (gems) snprintf(more, sizeof(more), "%d gems, ", gems);
+  snprintf(landmark[player].line, sizeof(landmark[player].line), "Won again: %d %s%s,\n%s%d coins.", count, OwItem(item)->name, count == 1 ? "" : "s", more, coins);
   *landmark[player].direction = 0;
   landmark[player].frames = 480;
 }
@@ -1409,9 +1411,29 @@ static void FortHud(const Canvas *c, int player) {
       Banner(c, 150, text, 0xffffffff);
     }
   }
+  int friend_x, friend_y, role, level;
+  unsigned there = OwLastLantern(&friend_x, &friend_y);
+  if (there >> player & 1 && door && !seen[player].gift) {  // Ticket 273: who waits under the roof (SCRIPT 8.5), and whether he is up there.
+    if (!s->bowser_beaten) {
+      unsigned who = OwArenaFriend(there, &role, &level);
+      bool later = g_ow.clock % 480 >= 240;
+      if (level < kLevelFriend) snprintf(text, sizeof(text), "%s: No friends came? I did.\nSo that's one.", kNpcNames[who % 32]);
+      else snprintf(text, sizeof(text), later ? "%s: I've got food and a good\narm. You do the jumping." : "%s: Did you think we'd let you\ndo this part alone?", kNpcNames[who % 32]);
+      if (abs(m->x - (door->x - 3) * 16) < 5 * 16) Banner(c, 150, text, 0xffffffff);
+    } else if (abs(m->x - door->x * 16) < 3 * 16) {
+      int days = OwBowserAway();
+      if (days) snprintf(text, sizeof(text), "It is quiet up there.\nFor %d more day%s.", days, days == 1 ? "" : "s");
+      else snprintf(text, sizeof(text), "He is back on his roof!\nFor materials. The world is safe.");
+      Banner(c, 150, text, 0xffffffff);
+    }
+  }
   const OwFortDef *home = m->fort && m->room ? OwFortDefAt(m->fort - 1) : NULL;
   for (int i = 0; m->alive && home && m->room == home->rooms && !g_ow.arena && i < home->room[m->room - 1].count; i++) {  // Ticket 269: what the bell does.
     const OwFortPart *p = &home->parts[home->room[m->room - 1].first + i];
+    static const char *const notes[kOwKeyCount + 1] = {NULL,  // Three are SCRIPT 10's.
+      "ME GONE. ME LEAVE CHEST.\nCHEST WAS EMPTY JOKE. IS NOT.", "Gone home. The floor there\nstays flat. Mostly. Iggy", "To whom it concerns, and\nit concerns everyone. Morton",
+      "Left my ball outside.\nIf it moves, it's me! Lemmy", "The last movement was\nmy own, downstairs. Ludwig", "Fell up. Came down.\nThe roof still owes me. Roy", "Moved to a warmer place.\nDon't write. Wendy"};
+    if (p->kind == kFortNote && abs(m->x - p->x * 16) <= 12 && home->number <= kOwKeyCount) Banner(c, 150, notes[home->number], Fog);
     int when = OwFortRematch(m->fort - 1);
     if (p->kind != kFortBell || abs(m->x - p->x * 16) > 24 || !when) continue;
     if (when == 2) snprintf(text, sizeof(text), "%s needs a rest.\nThe bell works again tomorrow.", kOwBossDefs[home->number].name);

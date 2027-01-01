@@ -27,7 +27,7 @@
 
 enum { kArtNone, kArtSwitch, kArtDoor, kArtLock, kArtBlock, kArtTimed, kArtCrate, kArtChest, kArtLantern, kArtWayOut, kArtPipe, kArtGate,
        kArtCap, kArtStalk, kArtCoin, kArtWall, kArtValve, kArtRoom, kArtBeat, kArtBean,
-       kArtLamp, kArtShy, kArtGhost, kArtHatch, kArtPortrait, kArtPlate, kArtGreat, kArtTravel, kArtBell };
+       kArtLamp, kArtShy, kArtGhost, kArtHatch, kArtPortrait, kArtPlate, kArtGreat, kArtTravel, kArtBell, kArtNote };
 
 #define RGB(r, g, b) (uint16_t)(0x8000 | (r) | (g) << 5 | (b) << 10)
 
@@ -203,6 +203,13 @@ static const char *const kBell[16] = {  // In a wooden frame.
   ".kOk..kYYk..kOk.", ".kOk.kYLYyk.kOk.", ".kOk.kYLYyk.kOk.", ".kOkkYLYYYykkOk.",
   ".kOkkYLYYYykkOk.", ".kOkkYLYYYykkOk.", ".kOkYYLYYYyykOk.", ".kOkkkkkkkkkkOk.",
   ".kOk...ky.k.kOk.", ".kOk...kk...kOk.", "kTOok......kTOok", "kkkkk......kkkkk",
+};
+
+static const char *const kNote[16] = {  // Pinned to the wall.
+  "................", "................", "...kkkkkkkkkk...", "...kWWWRRWWWk...",
+  "...kWWWrrWWSk...", "...kWWWWWWWSk...", "...kWkkWkkWSk...", "...kWWWWWWWSk...",
+  "...kWkkkWkWSk...", "...kWWWWWWWSk...", "...kWkWkkkWSk...", "...kWWWWWWkkk...",
+  "...kWWWWWWkSk...", "...kSSSSSSkk....", "...kkkkkkkk.....", "................",
 };
 
 // ---- Stronghold 2.
@@ -948,7 +955,7 @@ static uint16_t RoofWindow(int x, int y, uint32_t clock) {
   if (wall >= 0)
     return !wall ? RGB(20, 11, 11) : (y & 7) == 7 || ((x + (y >> 3 & 1) * 6) % 12) == 0 ? RGB(5, 2, 4) : RGB(9, 4, 6);
   int sway = clock >> 4 & 31, cx = x - 28 - (sway < 16 ? sway : 31 - sway), cy = y - 30 - (clock >> 5 & 1);
-  if (!g_ow.story.bowser_beaten && cx * cx + cy * cy * 2 < 90)  // Two eyes and a grin.
+  if (!(g_ow.story.bowser_beaten && OwBowserAway()) && cx * cx + cy * cy * 2 < 90)  // Two eyes and a grin.
     return cy < 0 && cy > -4 && (abs(cx) == 3 || abs(cx) == 4) ? RGB(31, 29, 20) : cy == 3 && abs(cx) < 6 ? RGB(28, 25, 18) : cy < -4 ? RGB(13, 13, 17) : RGB(6, 5, 9);
   int star = OwHash3(122, x >> 2, y >> 2) % 23 == 0 && !(x & 3) && !(y & 3);
   return star && y < 40 ? RGB(28, 20, 18) : y < 16 ? RGB(8, 3, 9) : y < 30 ? (((x ^ y) & 1) && y > 26 ? RGB(18, 7, 8) : RGB(13, 4, 9)) : y < 44 ? RGB(20, 8, 7) : RGB(27, 14, 6);
@@ -1250,6 +1257,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   case kFortLantern: look->art = kArtLantern, look->state = s->save[f].checkpoint == room; break;
   case kFortExit: look->art = kArtWayOut, look->state = 0; break;
   case kFortPipe: look->art = kArtPipe; break;
+  case kFortNote: look->art = kArtNote; break;
   case kFortBell: look->art = kArtBell, look->state = OwFortRematch(f) == 1; break;
   case kFortGate: look->art = kArtGate; break;
   case kFortPlate: look->art = kArtPlate, look->state = OwFortOn(s, f, room, p->channel); break;
@@ -1322,6 +1330,7 @@ static uint16_t Shape(OwFortLook look, int x, int y, uint32_t clock) {
     }
     break;
   case kArtPipe: c = kPipe[v][u]; break;
+  case kArtNote: c = kNote[v][u]; break;
   case kArtBell:
     c = kBell[v][u];
     if (!look.state) c = c == 'Y' || c == 'L' ? 'S' : c == 'y' ? 's' : c;  // It has rung today.

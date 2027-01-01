@@ -12,6 +12,7 @@
 #include "ow_enemy.h"
 #include "ow_fort.h"
 #include "ow_fort_draw.h"
+#include "ow_fort_game.h"
 #include "ow_hud.h"
 #include "ow_items.h"
 #include "ow_level.h"
@@ -57,7 +58,7 @@ bool OwBossStart(int kind, int stronghold, const OwArena *arena) {
   if (!slot || kind <= kOwBossNone || kind >= kOwBossKinds || !kOwBossDefs[kind].hp || (kOwBossDefs[kind].level && !g_ow_zones))
     return false;
   OwBossBegin(slot, kind, stronghold, arena);
-  slot->again = stronghold > 0 && stronghold <= kOwKeyCount && OwStoryBossBeaten(stronghold);
+  slot->again = stronghold > 0 && stronghold != kOwCastle && OwStoryBossBeaten(stronghold);
   if (Log())
     printf("ow boss f%u countdown at %d,%d\n", g_ow.clock, arena->x0, arena->floor), fflush(stdout);
   return true;
@@ -334,14 +335,16 @@ static void ZoneMinions(OwBoss *b) {
 // A rematch pays everyone who was in the fight, in their own zone. shortcut: what a full bag has no room for is lost, as with all drops.
 static void PaySpoils(OwBoss *b) {
   for (int s = 0; s < (g_simultaneous_coop ? OwZoneSlots() : 1); s++) {
-    int player = OwZonePlayer(s), tier = OwBossTier(b->stronghold), bar = 31 + tier, got = 0;  // Copper, iron, silver, gold.
+    bool bowser = b->stronghold == kOwBowser;
+    int player = OwZonePlayer(s), tier = bowser ? 8 : OwBossTier(b->stronghold), bar = bowser ? 71 : 31 + tier, got = 0, gems = 0;  // Nova; or copper, iron, silver, gold.
     if (!(b->spoils >> player & 1)) continue;
     b->spoils &= ~(1 << player);
     for (int n = 3 + OwHash3(g_ow.seed + b->stronghold, OwStoryToday(g_ow.clock), player) % 3; n; n--) got += OwInvAdd(&g_ow.inv[s], bar);
+    for (int n = 0; bowser && n < 3; n++) gems += OwInvAdd(&g_ow.inv[s], 14);
     g_ow.coins[s] += 25 * tier;
-    OwHudSpoils(player, got, bar, 25 * tier);
+    OwHudSpoils(player, got, bar, gems, 25 * tier);
     if (Log())
-      printf("ow boss f%u p%d spoils: %d of item %d, %d coins\n", g_ow.clock, player, got, bar, 25 * tier), fflush(stdout);
+      printf("ow boss f%u p%d spoils: %d of item %d, %d gems, %d coins\n", g_ow.clock, player, got, bar, gems, 25 * tier), fflush(stdout);
   }
 }
 
@@ -433,7 +436,7 @@ static void Won(OwBoss *b, int player) {
     return;
   }
   b->spoils = b->players;
-  g_ow.story.won_day[b->stronghold] = OwStoryToday(g_ow.clock);
+  g_ow.story.won_day[b->stronghold % kOwBowser] = OwStoryToday(g_ow.clock);
 }
 
 static int Hit(OwBoss *b, int player, int body, int damage, bool bomb) {
@@ -446,7 +449,7 @@ static int Hit(OwBoss *b, int player, int body, int damage, bool bomb) {
       if (OwZonePlayer(s) == player) OwInvAdd(&g_ow.inv[s], 124);
   if (Log())
     printf("ow boss f%u hit by p%d in %s: hp %d -> %d%s\n", g_ow.clock, player, kOwBossDefs[b->kind].states[state].name,
-           before, b->hp, b->hp || b->kind == kOwBossBowser ? "" : b->again ? ", beaten again" : ", key given"), fflush(stdout);
+           before, b->hp, b->hp || (b->kind == kOwBossBowser && !b->again) ? "" : b->again ? ", beaten again" : ", key given"), fflush(stdout);
   return before - b->hp;
 }
 
@@ -607,7 +610,7 @@ bool OwBossGateTile(int i, int *x, int *y) {
 
 bool OwBossSavedPlace(int player, int *x, int *y) {
   const OwBoss *b = FightOf(player);
-  if (!b || (b->stronghold == kOwBowser && b->state == kBossBeaten)) return false;  // They are saved where the ending sets them down: OwArenaHome.
+  if (!b || (b->stronghold == kOwBowser && b->state == kBossBeaten && !b->again)) return false;  // They are saved where the ending sets them down: OwArenaHome.
   *x = b->arena.lantern * 16, *y = b->arena.floor * 16 - 32;
   return true;
 }
@@ -911,6 +914,19 @@ static void RoofLine(const Line *l) {
   if (spark->life) Art(l, spark->x - 5, spark->pad - 5, kStar, 5, 5, 2, false);
 }
 
+// Ticket 273: who will stand in the roof's door waits in the last lantern room. shortcut: one friend a zone, the closest of those who are there.
+static void FriendLine(const Line *l, int cam) {
+  int x, feet, role, level;
+  unsigned players = OwLastLantern(&x, &feet), row = l->y - feet + 32;
+  if (!players || row >= 32) return;
+  unsigned who = OwArenaFriend(players, &role, &level);
+  OwVillagerLook look = {6 * role + who % 6, who / 6 % 5, who / 30 % 8};
+  for (int c = 0; c < 16; c++) {
+    unsigned i = kVillagerRow[kVillagerFrame[look.design][0][row]][15 - c];
+    if (i) Dot(l, x - cam - 8 + c, OwVillagerColor(look, i));
+  }
+}
+
 // ---- Reznor's room: the bridge, the wheel and who sits on it.
 
 static const char *const kReznor[2][kReznorHigh + 2] = {
@@ -1179,7 +1195,7 @@ bool OwBossDrawn(void) {
   for (int i = 0; i < kOwBossSlots; i++)
     if (g_ow.bosses[i].kind == kOwBossBigBoo && !g_ow.arena) return true;
   if (ReznorNear(unused, unused + 1, unused + 2, unused + 3)) return true;
-  if (OwArenaChilled(unused, unused + 1, unused + 2)) return true;
+  if (OwArenaChilled(unused, unused + 1, unused + 2) || OwLastLantern(unused, unused + 1)) return true;
   if (g_ow.arena && (OwArenaRoof() || OwArenaLava() || OwArenaBridge())) return true;
   for (int i = 0; i < kOwBossSlots; i++)
     if (g_ow.bosses[i].kind && g_ow.bosses[i].state != kBossCountdown && !OwBossOpenRoom(&g_ow.bosses[i]) && !kOwBossDefs[g_ow.bosses[i].kind].level) return true;
@@ -1193,6 +1209,7 @@ void OwBossDrawLine(Ppu *ppu, uint32_t *line, int y) {
   if (g_ow.arena && OwArenaBridge()) BridgeLine(&l);
   if (OwArenaRoof()) RoofLine(&l);
   ChillLine(&l, cam);
+  FriendLine(&l, cam);
   ReznorLine(&l, cam);
   BigBooLines(&l, cam);
   for (int i = 0; i < kOwBossSlots; i++) {

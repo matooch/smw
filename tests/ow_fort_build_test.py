@@ -53,6 +53,7 @@ BROKEN_CASTLE = [
     ('a guard post nobody leaves', '  a switch 0               # away', '  a switch 1               # away', 'cannot get into room 7'),
     ('a ceiling over the step', '####..########', '#..###########', 'cannot get into room 7'),
     ('a hole beside a great door', DOORS, DOORS.replace('Z.........#', 'Z..........', 1).replace('\n###########..', '\n.##########..', 1), 'open past the great door'),
+    ('an enemy under the crushers', '#######..#U.......U#pUC', '#######..#U..m....U#pUC', 'enemies that can walk under them'),
     ('a crusher over a lift', '#...#XX##...............#YY#....##\n#...#XX##', '#...###XX...............#YY#....##\n#...###XX', 'comes down on a lift'),
     ('works without lifts', '#########LLL............#####MMM##', '#########LLL#################MMM##', 'crush its rider'),
     ('a gallery that stays dark', '  O push 14,6              # its trench has the plate at both ends, so that no push can be a wrong one\n  p plate 0', '  O push 14,6\n  p plate 1', 'cannot get into room 10'),

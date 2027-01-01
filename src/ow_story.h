@@ -25,8 +25,10 @@ typedef struct OwStory {
   int32_t pipe_x;       // Left column of the travel pipe beside the first village, 0 = not risen yet.
   uint32_t light_day[kOwPlayers];  // Per player: the day + 1 on which a last light saved them last.
   uint32_t home_at[kOwPlayers];    // Per player: world clock + 1 when the ending set them down in the first village. Not saved.
-  uint32_t won_day[kOwKeyCount + 1];  // Ticket 269: the day + 1 on which strongholds 1-7 last lost a rematch; [0]: Bowser's last defeat.
+  uint32_t won_day[kOwKeyCount + 1];  // Ticket 269: the day + 1 on which strongholds 1-7 last lost a rematch; [0]: Bowser's last defeat, the first one too.
 } OwStory;
+
+enum { kOwBowserDays = 7 };  // Ticket 273: so long after each defeat he is back on his roof.
 
 static inline uint8_t OwStoryBit(int n) {
   return n >= 1 && n <= kOwKeyCount ? 1u << (n - 1) : 0;
