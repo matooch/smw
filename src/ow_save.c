@@ -860,7 +860,7 @@ static const char *ParseWorld(const uint8_t *in, size_t n, uint64_t seed, OwSave
   if (in[5] > kOwSaveVersion) return "unknown save version";
   size_t m = n >= 16 ? Get(in + n - 4, 4) : 0;
   if (!m || m > n - 10) return "wrong size (truncated or damaged)";
-  OwSaveData *rest = malloc(sizeof(*rest));
+  OwSaveData *rest = calloc(1, sizeof(*rest));  // Freed below even if nothing was read into it.
   if (!rest) return "out of memory";
   const char *why = GetBody(in + n - 4 - m, m, seed, rest);
   if (!why && (rest->nregions || in[n - 4 - m + 5] != in[5])) why = "bad second half";
