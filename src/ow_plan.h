@@ -7,7 +7,7 @@
 #include "ow_store.h"
 
 // Blueprints and the sites where they are built (ticket 191). Pure, unit-tested in tests/ow_plan_test.c.
-enum { kPlanW = 24, kPlanH = 16, kPlanCells = kPlanW * kPlanH, kPlanSlots = 4, kReadyPlans = 3, kSiteMax = 4 };
+enum { kPlanW = 24, kPlanH = 16, kPlanCells = kPlanW * kPlanH, kPlanSlots = 4, kReadyPlans = 3, kSiteMax = 8 };
 enum { kPlanLeave, kPlanClear = 255 };  // Cells that are not blocks: anything goes, and to be empty.
 
 typedef struct {
@@ -32,11 +32,13 @@ enum { kCellDone, kCellFree, kCellDig, kCellBlocked };  // Dig: natural ground i
 int OwPlanCell(const OwPlan *plan, int i, const OwWorldEdits *edits, uint64_t seed, int x, int y);  // The cell i of a plan at world cell (x, y),
 int OwPlanNext(const OwPlan *plan, int i, const OwWorldEdits *edits, uint64_t seed, int x, int y);  // and the item that is missing there, walls first. 0: none.
 bool OwPlanFits(const OwPlans *plans, const OwPlan *plan, int i, const OwWorldEdits *edits, const OwFarm *farm, uint64_t seed, int x, int y);
+int OwSiteAdd(OwPlans *plans, const OwPlan *plan, int x, int y);  // First unused index, or -1 if full.
 OwSite *OwSiteAt(const OwPlans *plans, int x, int y);
 int OwSiteLeft(const OwSite *s, const OwWorldEdits *edits, uint64_t seed, uint16_t need[256]);  // Blocks and walls still to come, by item; need may be NULL.
 void OwSitesClean(OwPlans *plans, const OwWorldEdits *edits, uint64_t seed);  // Drops the finished ones.
 
-enum { kOwPlansBytes = 4 * kPlanSlots * (3 + 2 * kPlanCells) + kSiteMax * (11 + 2 * kPlanCells) };  // At most.
+// One save half holds four players' plans and four shared building sites.
+enum { kOwPlansBytes = kOwSavedSeats * kPlanSlots * (3 + 2 * kPlanCells) + kOwSavedSeats * (11 + 2 * kPlanCells) };  // At most.
 size_t OwPlansPut(uint8_t *p, const OwPlans *plans);              // As OwJobsPut and OwJobsGet.
 size_t OwPlansGet(OwPlans *plans, const uint8_t *p, size_t n);
 #endif

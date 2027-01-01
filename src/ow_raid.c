@@ -39,6 +39,12 @@ bool OwRaidTarget(const OwVillage *v, int x, int y, uint8_t current, uint8_t gen
          y <= v->floor + 2 && current != generated && OwItemIsBlock(current);
 }
 
+OwRaid *OwRaidFreeSlot(OwRaids *raids, uint32_t night) {
+  for (int i = 0; i < kRaidSites; i++)
+    if (raids->sites[i].night != night) return &raids->sites[i];
+  return NULL;
+}
+
 OwRaid *OwRaidFind(OwRaids *raids, int32_t left, uint32_t night) {
   for (int i = 0; i < kRaidSites; i++) {
     OwRaid *r = &raids->sites[i];

@@ -115,6 +115,40 @@ static void ChestWidths(void) {
 	CHECK(!OwSaveParse(whole, n, 1234, &out) && !memcmp(&in.chests, &out.chests, sizeof(in.chests)));
 }
 
+// v70 and v71 wrote the same four raids and sites twice. Use identical seats and no regions
+// so the first half, with its version and checksum adjusted, is also a valid second half.
+static void EightSites(void) {
+	static OwSaveData in, out;
+	in.seed = 1234;
+	in.window_y0 = 105;
+	for (int i = 0; i < 4; i++) {
+		in.raids.sites[i] = (OwRaid){320 * i, 3, 7, 1, 2};
+		in.plans.site[i] = (OwSite){320 * i, 100, *OwReadyPlan(i % 3)};
+	}
+	for (int v = 70; v <= 71; v++) {
+		size_t n = OwSaveSerialise(&in, buf, sizeof(buf));
+		uint32_t second;
+		memcpy(&second, buf + n - 4, 4);
+		uint32_t first = n - 4 - second;
+		buf[5] = v;
+		SetChecksum(buf, first);
+		memcpy(buf + first, buf, first);
+		memcpy(buf + 2 * first, &first, 4);
+		CHECK(!OwSaveParse(buf, 2 * first + 4, in.seed, &out));
+		CHECK(!memcmp(&in.raids, &out.raids, sizeof(in.raids)) && !memcmp(&in.plans, &out.plans, sizeof(in.plans)));
+		n = OwSaveSerialise(&out, buf, sizeof(buf));
+		CHECK(n && buf[5] == 72 && !OwSaveParse(buf, n, in.seed, &out));
+		CHECK(!memcmp(&in.raids, &out.raids, sizeof(in.raids)) && !memcmp(&in.plans, &out.plans, sizeof(in.plans)));
+	}
+	for (int i = 4; i < 8; i++) {
+		in.raids.sites[i] = (OwRaid){320 * i, 3, 5, 2, 1};
+		in.plans.site[i] = (OwSite){320 * i, 100, *OwReadyPlan(i % 3)};
+	}
+	size_t n = OwSaveSerialise(&in, buf, sizeof(buf));
+	CHECK(n && !OwSaveParse(buf, n, in.seed, &out));
+	CHECK(!memcmp(&in.raids, &out.raids, sizeof(in.raids)) && !memcmp(&in.plans, &out.plans, sizeof(in.plans)));
+}
+
 // Everybody's things come back, for all eight; a damaged file does not load.
 static void EightPlayers(void) {
 	static OwSaveData in, out, none;
@@ -142,7 +176,7 @@ static void EightPlayers(void) {
 	size_t n = OwSaveSerialise(&in, whole, sizeof(whole));
 	const char *why = OwSaveParse(whole, n, 1234, &out);
 	if (why) puts(why);
-	CHECK(n && whole[5] == 70 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
+	CHECK(n && whole[5] == 72 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
 	in.yoshis.last_id = 1;
 	in.yoshis.rec[0] = (OwYoshi){.id = 1, .owner = 7, .stage = kYoshiGrown, .meals = 3, .place = kYoshiOut, .flee = 982, .cooldown = 455};
 	n = OwSaveSerialise(&in, whole, sizeof(whole));
@@ -943,6 +977,7 @@ int main(void) {
 		CHECK(OwSaveParseV4(v4, sizeof(v4), 1234, &b, e, &c) == NULL && c == 2 && b.window_x0 == 256 && e[1].y == 11 && e[1].tile == 3);
 		CHECK(OwSaveParse(v4, sizeof(v4), 1234, &b) != NULL);
 	}
+	EightSites();
 	EightPlayers();
 	ChestWidths();
 	if (g_fail) { printf("%d failed\n", g_fail); return 1; }

@@ -49,7 +49,7 @@ bool OwPlanSpot(int slot, const OwPlan *plan, int i, int x, int y) {
 
 static bool PlaceSite(int slot) {
   const OwPlan *plan;
-  int x, y, at = 0;
+  int x, y;
   if (!OwPlanHeld(slot, &plan, &x, &y)) return false;
   Flush();
   for (int i = 0; i < plan->w * plan->h; i++)
@@ -58,9 +58,8 @@ static bool PlaceSite(int slot) {
                         OwWorldTile(&g_ow.edits, g_ow.seed, x + i % plan->w, y + i / plan->w)), fflush(stdout);
       return false;
     }
-  while (at < kSiteMax && g_ow.plans.site[at].plan.w) at++;
-  if (at == kSiteMax) return false;
-  g_ow.plans.site[at] = (OwSite){x, y, *plan};
+  int at = OwSiteAdd(&g_ow.plans, plan, x, y);
+  if (at < 0) return false;
   if (Log()) printf("ow site %d f%u: %s at %d,%d, %d to go\n", at, g_ow.clock, OwPlanName(plan), x, y, OwSiteLeft(&g_ow.plans.site[at], &g_ow.edits, g_ow.seed, NULL)), fflush(stdout);
   OwSitesClean(&g_ow.plans, &g_ow.edits, g_ow.seed);  // It may stand there already.
   return true;

@@ -447,7 +447,9 @@ int OwFolkInviteTo(int player, const OwNpc *a) {
 bool OwFolkInvite(int player, const OwNpc *a) {
   int to = OwFolkInviteTo(player, a);
   if (to < 0) return false;
-  OwInvite(&g_ow.towns.site[to], g_ow.town.left, a->home, g_ow.town.count, OwFolkGet(&g_ow.folks, g_ow.town.left, a->home)->gen);
+  const OwFolk *folk = OwFolkGet(&g_ow.folks, g_ow.town.left, a->home);
+  if (!folk) return false;
+  OwInvite(&g_ow.towns.site[to], g_ow.town.left, a->home, g_ow.town.count, folk->gen);
   if (Log()) printf("ow invite f%u p%d home %d of %d to town %d\n", g_ow.clock, player, a->home, g_ow.town.left, to), fflush(stdout);
   return true;
 }
