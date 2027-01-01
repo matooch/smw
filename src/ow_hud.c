@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ow_tint.h"
+#include "ow_landmark.h"
 #include "ow_hud.h"
 #include "ow_edit.h"
 #include "ow_enemy.h"
@@ -1314,9 +1315,43 @@ static void GoalArrow(const Canvas *c, int lesson) {
 
 static struct { int fort, frames, gift, gift_of, news; unsigned rewards, free; } seen[kOwPlayers] = {{-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}};
 
+static struct { int frames; char line[96], direction[48]; } landmark[kOwPlayers];
+
+void OwHudLandmark(int player, int kind, int x, int y, int number) {
+  char *line = landmark[player].line, *direction = landmark[player].direction;
+  landmark[player].frames = 300;
+  *direction = 0;
+  if (kind == kTower) {
+    if (!number) { strcpy(line, "Spyglass: All seven towers found."); return; }
+    int f = 0;
+    while (f < kFortCastle && OwFortDefAt(f)->number != number) f++;
+    snprintf(line, 96, "Spyglass: Far off, a dark tower.\n%s, to the %s.", OwFortName(number),
+             OwFortSiteAt(g_ow.seed, f)->stump < x ? "left" : "right");
+    return;
+  }
+  static const char *const names[] = {"Flooded maze", "Lava cave", "Ghost cellar", "Castle ruins", "Mushroom grotto", "Root hollow"};
+  static const char *const diary[] = {
+    "Diary: Day 9. Found glowing caps.\nThey throw rocks back at me.",
+    "Diary: Day 12. The walls down here\nare wet. I can hear bells.",
+    "Diary: Day 15. A door I opened\nopened me back. Leaving.",
+    "Diary: Day 20. So hot my lunch\ncooked itself. No complaint."
+  };
+  int dx, b = OwDiaryPocket(g_ow.seed, x, y, &dx);
+  int page = b == kBiomeIdFloodedMaze ? 1 : b == kBiomeIdLavaCave ? 3 :
+             b == kBiomeIdGhostCellar || b == kBiomeIdCastleRuins ? 2 : 0;
+  strcpy(line, diary[page]);
+  if (b != kBiomeIdCount)
+    snprintf(direction, 48, "%s, %s.", names[b - kBiomeIdFloodedMaze], dx < 0 ? "to the left" : dx ? "to the right" : "here");
+}
+
 // Ticket 085. A new key, for everyone wherever they are, once the boss has had his last word; the name of the stronghold
 // this player walked into; and what was in the reward chest. The last two are kept here and are only a picture.
 static void FortHud(const Canvas *c, int player) {
+  if (landmark[player].frames) {
+    landmark[player].frames--;
+    Banner(c, 30, landmark[player].line, Gold);
+    if (*landmark[player].direction) Banner(c, 56, landmark[player].direction, Milk);
+  }
   const OwStory *s = &g_ow.story;
   const OwFortMan *m = &g_ow.forts.man[player];
   uint32_t since = g_ow.clock + 1 - s->key_clock;
@@ -1455,6 +1490,7 @@ void OwHudLoss(int player, uint32_t coins, const OwInv *before, const OwInv *aft
 
 // Another world starts: what these pictures remember of the last one would show as news.
 void OwHudReset(void) {
+  memset(landmark, 0, sizeof(landmark));
   g_ow_online_crop = mouse_crop = (OwPane){0};
   g_hud_width = 256;
   menu_badge = (OwHudRect){0};
@@ -1546,10 +1582,10 @@ static void KitHeader(const Canvas *c, int player, OwHudRect b, int page, int st
             small ? "X" : Prompt(back, player, kGamepadBtn_A, "", OwPromptOnPad(player) ? "BACK" : "CLOSE"), false);
 }
 
-enum MapMark { You, Friend, Bed, Town, Well, Fort, Won, Bag, Pin, Pipes, Marks };
-static const char *const kMapNames[Marks] = {"YOU","PAL","BED","TOWN","WELL","FORT","WON","BAG","PIN","PIPE"};
+enum MapMark { You, Friend, Bed, Town, Well, Fort, Won, Bag, Pin, Pipes, Landmark, Marks };
+static const char *const kMapNames[Marks] = {"YOU","PAL","BED","TOWN","WELL","FORT","WON","BAG","PIN","PIPE","LAND"};
 static const uint32_t kMapInk[Marks] = {
-  0xffffffff, 0xff70ecff, 0xffff99db, 0xff93ef69, 0xffac94ff, 0xffff5544, 0xffffae53, 0xffcd9054, Gold, 0xffff7f8f
+  0xffffffff, 0xff70ecff, 0xffff99db, 0xff93ef69, 0xffac94ff, 0xffff5544, 0xffffae53, 0xffcd9054, Gold, 0xffff7f8f, Mint
 };
 
 typedef struct {
@@ -1708,6 +1744,16 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
                b.x + b.w / 2, b.w - (compact ? 8 : 16)};
   Fill(c, v.centre - v.width / 2, top, v.width, v.height, Ink);
   MapTerrain(&v, budget);
+  if (g_ow.rules & kOwLandmarks) {
+    for (int k = 1; k < kLandmarkKinds; k++) {
+      int pitch = OwLandmarkPitch(k);
+      for (int i = OwWorldLeft() / pitch - 1; i <= OwWorldRight() / pitch; i++) {
+        OwLandmark a = OwLandmarkIn(g_ow.seed, k, i);
+        if (a.kind && OwMapSeen(&g_ow.map.explored, a.x >> 5, (a.y - 1) >> 5))
+          MapMarkAt(&v, a.x, a.y - 1, Landmark);
+      }
+    }
+  }
   for (unsigned i = 0; i < e->towns; i++) {
     int x = e->town_x[i], y = e->town_y[i];
     MapMarkAt(&v, x, y, Town);
@@ -1762,7 +1808,7 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
   }
   MapQuests(&v, p, top);
   if (!compact) {
-    for (int i = Bed; i < Marks; i++) {  // The players need no legend.
+    for (int i = Bed; i < Marks - !(g_ow.rules & kOwLandmarks); i++) {  // The players need no legend.
       int x = b.x + 13 + (i - Bed) % 5 * 45, y = footer + 6 + (i - Bed) / 5 * 10;
       MapDot(c, x, y, i);
       Text(c, x + 7, y - 3, kMapNames[i], kMapInk[i]);
@@ -2040,7 +2086,7 @@ static void UseBadge(const Canvas *c, int width, int slot) {
     Fill(c, right - 3, yy, 3, 1, color);
   }
   bool shift = !a->aimed && (t.kind == kUseDoor || t.kind == kUseStation);
-  bool hint = mouse && (t.kind == kUseStation || t.kind == kUseBed || t.kind == kUseChest);
+  bool hint = mouse && (t.kind == kUseStation || t.kind == kUseBed || t.kind == kUseChest || t.kind == kUseLandmark);
   int w = shift ? 35 : t.locked ? 28 : hint ? 24 : 13;
   int bx = (x + right - w + 1) / 2, by = y - 16;
   Plate(c, bx, by, w, 13, false);

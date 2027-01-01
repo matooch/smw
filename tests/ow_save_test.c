@@ -118,7 +118,7 @@ static void EightPlayers(void) {
 	size_t n = OwSaveSerialise(&in, whole, sizeof(whole));
 	const char *why = OwSaveParse(whole, n, 1234, &out);
 	if (why) puts(why);
-	CHECK(n && whole[5] == 68 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
+	CHECK(n && whole[5] == 69 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
 	in.yoshis.last_id = 1;
 	in.yoshis.rec[0] = (OwYoshi){.id = 1, .owner = 7, .stage = kYoshiGrown, .meals = 3, .place = kYoshiOut, .flee = 982, .cooldown = 455};
 	n = OwSaveSerialise(&in, whole, sizeof(whole));
@@ -130,6 +130,7 @@ static void EightPlayers(void) {
 	for (size_t i = 0; i < n; i += 7) CHECK(OwSaveParse(whole, i, 1234, &out));
 	for (size_t i = 0; i < n; i += 7) { whole[i] ^= 0x40; CHECK(OwSaveParse(whole, n, 1234, &out)); whole[i] ^= 0x40; }
 	CHECK(OwSaveSerialise(&in, whole, n - 1) == 0 && OwSaveSerialise(&in, whole, n) == n);
+	in.rules = kOwSmall;  // No landmarks then.
 	memset(in.lesson, 0, sizeof(in.lesson));  // Ticket 268 put these into the bed byte of 68.
 	n = OwSaveSerialise(&in, whole, sizeof(whole));
 	// Both halves of a v67 world have the shorter records, and keep the PvP bit.

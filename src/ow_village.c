@@ -1,4 +1,5 @@
 #include "ow_village.h"
+#include "ow_landmark.h"
 #include "ow_chasm.h"
 #include "ow_decor.h"
 #include "ow_plants.h"
@@ -380,6 +381,7 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 				}
 			}
 		}
+	if (OwWorldRules() & kOwLandmarks) OwLandmarkChunk(seed, cx, cy, out);
 	OwFortChunk(seed, cx, cy, true, out);  // Over caves, outposts and trees (ticket 082).
 	// Clip after all structures, including in the partial edge chunk.
 	if (!OwInWorld(first) || !OwInWorld(first + kOwChunk - 1))

@@ -367,7 +367,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   }
   size_t rules = regions;
   if (in[5] >= 60) {
-    if (n < rules + 1 || (in[rules] & (in[5] >= 67 ? 127 : 255)) > 15) return "bad rules number";
+    if (n < rules + 1 || (in[rules] & (in[5] >= 67 ? 127 : 255)) > (in[5] >= 69 ? 31 : 15)) return "bad rules number";
     regions++;
   }
   size_t quests = regions;

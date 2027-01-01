@@ -1,4 +1,5 @@
 #include "ow_console.h"
+#include "ow_landmark.h"
 #include "ow_mode.h"
 #include "ow_boss.h"
 #include "ow_clock.h"
@@ -244,6 +245,21 @@ static void Teleport(int player, char *to) {
     {"CELLAR", kBiomeIdGhostCellar}, {"RUINS", kBiomeIdCastleRuins}, {"GROTTO", kBiomeIdMushroomGrotto}, {"ROOTS", kBiomeIdRootHollow},
   };
   int x, y, who, n = sscanf(to, "%d %d", &x, &y), here = Column();
+  if (sscanf(to, "LANDMARK %d", &who) == 1) {
+    if (who < 1 || who >= kLandmarkKinds) { Say("1 TOWER 2 CAMP 3 CARAVAN 4 GEODE 5 TREE"); return; }
+    OwLandmark best = {0};
+    int pitch = OwLandmarkPitch(who);
+    for (int i = OwWorldLeft() / pitch - 1; i <= OwWorldRight() / pitch; i++) {
+      OwLandmark a = OwLandmarkIn(g_ow.seed, who, i);
+      if (a.kind && (!best.kind || abs(a.x - here) < abs(best.x - here))) best = a;
+    }
+    if (!best.kind) { Say("NO SUCH LANDMARK HERE"); return; }
+    // Stand on a landing, the wagon roof, or inside the geode.
+    static const int floor[] = {0, -7, 0, -2, 2, -7};
+    x = best.x + (who != kCaravan && who != kGeode);
+    y = best.y + floor[who];
+    n = 2;
+  }
   if (sscanf(to, "P%d", &who) == 1) {  // To another player: beside them, on the ground under them.
     if (who < 1 || who > kOwPlayers || who - 1 == player || !OwZoneMapPosition(who - 1, &x, &y)) {
       Say("NO SUCH PLAYER HERE");
@@ -323,7 +339,7 @@ static void Teleport(int player, char *to) {
       else Say("NONE NEAR HERE");
       return;
     }
-  Say("YOU ARE AT COLUMN %d ROW %d. TP HOME, VILLAGE, TOWN, OUTPOST, FORT 1-7, CASTLE, GHOST 1-3, X, X Y, OR A PLACE:", here, Floor());
+  Say("YOU ARE AT COLUMN %d ROW %d. TP HOME, VILLAGE, TOWN, OUTPOST, FORT 1-7, CASTLE, GHOST 1-3, LANDMARK 1-5, X, X Y, OR A PLACE:", here, Floor());
   char list[200] = "";
   for (int i = 0; i < countof(kBiomes); i++) Append(list, sizeof(list), kBiomes[i].name);
   Say("%s", list);

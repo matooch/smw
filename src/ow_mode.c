@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "ow_landmark.h"
 #include "ow_chasm.h"
 #include "ow_use.h"
 #include "ow_haunt_game.h"
@@ -1443,6 +1444,10 @@ static bool BedAvailable(int player, int x, int y) {
 
 static OwUse FurnitureAt(int player, int x, int y) {
   int tile = OwTileAt(x, y - g_ow.window_y0), station = OwStationIndex(tile);
+  if (tile == kMatSign) {
+    OwLandmark a = OwLandmarkAt(g_ow.seed, x, y, tile);
+    if (a.kind) return (OwUse){kUseLandmark, x, y, 1, 1, a.kind};
+  }
   if (station) return (OwUse){kUseStation, x, y, 1, 1, station};
   if (tile == kOwBed && BedAvailable(player, x, y)) return (OwUse){kUseBed, x, y, 1, 1};
   if (tile == kOwChest && OwChestAccess(&g_ow.claims, player, g_ow.seed, x, y))
@@ -1565,7 +1570,7 @@ static bool ChestInput(int player, int slot, bool open, const OwUse *target, uin
         int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
         if (OwTileAt(wx, y) != kOwChest || !OwChestAccess(&g_ow.claims, player, g_ow.seed, wx, wy))
           continue;
-        OwChest *c = OwChestOpen(&s->table, g_ow.seed, wx, wy);
+        OwChest *c = OwChestOpenFor(&s->table, g_ow.seed, wx, wy, &g_ow.inv[slot]);
         if (c) m->index = c - s->table.entries + 1;
         return true;
       }
@@ -1925,7 +1930,8 @@ void OwPlayerInput(int p) {
   if (interact) cell = 0;
   bool request = interact || (pad ? run_press : use || (!aimed && run_press));
   OwUse target = !hail && request ? OwUseTarget(p) : (OwUse){0};
-  if (!aimed && !interact && !(run_press && target.kind == kUseStation) && !(use && target.kind == kUseBed))
+  if (!aimed && !interact && !(run_press && target.kind == kUseStation) &&
+      !(use && target.kind == kUseBed) && !(target.kind == kUseLandmark && (use || (pad && run_press))))
     target = (OwUse){0};
   if (pad || interact) use = target.kind != 0;
   bool rest = false;
@@ -1954,6 +1960,14 @@ void OwPlayerInput(int p) {
   }
   bool idle = !screen && !talk->line && !v->quiet && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open &&
               !player_current_state && misc_game_mode == 20 && !g_ow.arena;
+  if (use && target.kind == kUseLandmark) {
+    int number = OwLandmarkFort(g_ow.seed, target.x, g_ow.story.found);
+    if (number) OwStoryFind(number);
+    OwHudLandmark(player, target.index, target.x, target.y, number);
+    OwMineCancel(p);
+    OwTakeInput(p);
+    return;
+  }
   if (target.kind == kUseStation) {
     OwMineCancel(p);
     OwPackCancel(&a->pack);
