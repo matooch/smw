@@ -1277,7 +1277,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   case kFortPlate: look->art = kArtPlate, look->state = OwFortOn(s, f, room, p->channel); break;
   case kFortCap:
     look->art = kArtCap, look->row = p->a, look->state = OwFortCapAwake(s, f, room, p);
-    for (int i = 0; i < 4 && look->state == 1; i++) {  // Pressed down under the feet that touch it.
+    for (int i = 0; i < kOwPlayers && look->state == 1; i++) {  // Pressed down under the feet that touch it.
       const OwFortMan *m = &s->man[i];
       if (m->alive && m->fort == f + 1 && abs(m->x + 8 - (p->x - p->a + 1) * 16) < 20 && abs(m->y + 32 - p->y * 16) < 9)
         look->state = 3;

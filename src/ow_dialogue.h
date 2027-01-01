@@ -37,6 +37,7 @@ typedef struct {
   uint32_t npc;
   uint16_t line, cursor;  // Zero line means closed. NPC ids can themselves be zero. Cursor: the row in a shop, the page (kPage) to come in a talk.
   uint8_t voice;          // Ticket 212: the 6-frame step of the open line, counted by OwVoiceStep; the blips follow the line, not the clock.
+  uint8_t pad[3];         // Snapshots and hashes take the bytes: no hidden padding.
 } OwTalk;
 typedef struct {
   // One entry per trader visited today. Cave traders share a sentinel

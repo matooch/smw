@@ -1,3 +1,12 @@
+#include <stddef.h>
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wpadded"  // Ticket 281: whoever is added to, snapshots and hashes take the bytes.
+#include "ow_npc.h"
+#include "ow_dialogue.h"
+#include "ow_jobs.h"
+#include "ow_haunt.h"
+#include "ow_yoshi.h"
+#pragma GCC diagnostic pop
 #include "test.h"
 #include "ow_clock.h"
 #include "ow_npc.h"
