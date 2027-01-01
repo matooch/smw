@@ -59,6 +59,7 @@ typedef struct OwActs {
   uint8_t carry;       // Sprite slot + 1 of what they hold in a boss room, and kOwCarry* in the frame they let go (ow_arena.c).
   int32_t wx, wy;       // World tile under the pointer, set before anything moves in the frame. Stepped: as OwAimStepped takes it.
   int32_t fall_from;    // Ticket 213: the world pixel row + 1 where the fast fall began, 0 when not falling.
+  uint16_t breath, pad2;  // Ticket 266: frames with the head under water.
 } OwActs;
 // The target is the block in front, wx, wy or a controller's selector (ticket 192). Beds, chests and people are used
 // by a pointer on them, or else from beside them.
@@ -125,6 +126,7 @@ typedef struct OwState {
   uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.
   uint16_t spr_paid;       // One reward per spawn, retained through shell and carry states.
   uint16_t ghost[12];       // The ghost of a haunted home in this sprite slot: 1 + 4 * its record + its number (ticket 088c).
+  uint8_t frozen[12];       // Ticket 265: frames each of them stays in ice.
   uint8_t spr_hp[12];       // Enemy HP per normal sprite slot (ticket 053): set from OwEnemyBySprite when a slot becomes alive.
   uint8_t arena;            // This zone is a boss room of the original game: its fight's slot in bosses + 1. 0 = the world (ticket 084b).
   uint16_t arena_floor;     // Where its players came from and go back to: the lantern's column and floor row in the world,
@@ -225,7 +227,7 @@ int OwWellList(int origin, int start, int *out, int capacity);
 void OwReturnHome(int player);
 bool OwFindBiome(int biome, int from, int want, int *spawn_x, int *row);  // The nearest one to the right of `from`; `want` rows into a pocket.
 bool OwLastLight(int slot);       // HP of this player has just run out: true if a last light keeps them alive.
-void OwPlayerBurnt(int damage);   // Lava: armor doesn't help, frost food halves it.
+void OwPlayerBurnt(int damage);   // Lava: armor doesn't help, frost food or a frost charm halves it.
 void OwPlayerHurt(int damage);    // Open-world hit (ticket 026): with the hit player loaded, takes damage HP or calls the stock kill.
 void OwRespawn(void);       // Open-world death (ticket 027): with the dying player loaded, puts it back at the spawn point, full HP and invulnerable.
 void OwSelfCheckFrame(uint32_t inputs);  // SMW_OW_SELFCHECK=1: after each plain frame; see ow_mode.c.

@@ -28,3 +28,11 @@ int OwFallDamage(int pixels) {
     return 0;
   return 2 + 2 * ((pixels - 192) / 64);
 }
+
+bool OwBreathStep(uint16_t *breath, bool under, bool mask) {
+  int limit = mask ? kBreathMask : kBreath;
+  if (!under) *breath = 0;
+  else if (++*breath >= limit + 60) *breath = limit;
+  else return *breath == limit;
+  return under;
+}

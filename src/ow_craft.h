@@ -28,7 +28,6 @@ typedef struct OwRecipe {
 
 extern const OwRecipe kOwRecipes[];
 extern const int kOwRecipeCount;
-bool OwRecipeVisible(uint8_t out);
 
 // Total of `item` over all 32 slots (hotbar and bag).
 int OwInvCount(const OwInv *v, uint8_t item);

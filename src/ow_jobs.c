@@ -49,7 +49,7 @@ bool OwJobMakes(const OwRecipe *r) {
     int kind = OwItem(r->in[k])->kind;
     if (kind == kKindTool || kind == kKindKey || kind == kKindHelm || kind == kKindVest || kind == kKindAccessory) return false;
   }
-  return OwRecipeVisible(r->out);
+  return true;
 }
 
 OwJob *OwJobOf(const OwJobs *jobs, int32_t left, int home) {

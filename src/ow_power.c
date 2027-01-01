@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include "ow_power.h"
 #include "ow_edit.h"
+#include "ow_enemy.h"
 #include "ow_level.h"
 #include "ow_mode.h"
 #include "ow_world.h"
@@ -78,11 +79,13 @@ bool OwFireballWorld(uint8_t k) {
   int col = cx >> 4, row = cy >> 4;
   int dir = (int8)ext_spr_xspeed[k] < 0 ? -1 : 1;
   int slot = SmwCoopFireballOwner(k);
-  if (OwBossToolHit(slot, kOwItemFlower, cx - 4, cy - 4, 8, 8)) {
+  if (OwBossToolHit(slot, OwIceBall(k) ? kOwItemIceFlower : kOwItemFlower, cx - 4, cy - 4, 8, 8)) {
     ExtSpr05_MarioFireball_02A02C(k);
     ExtSpr05_MarioFireball_02A045(k);
     return true;
   }
+  if (OwIceBall(k))
+    return false;
   int t = OwMeltTile(col, row);
   t |= OwMeltTile(col + dir, row);
   t |= OwMeltTile(col, row + 1);

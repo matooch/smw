@@ -40,6 +40,10 @@ static int Blow(int q, OwToolRect body, int *from) {
     t->hammer = (OwFlight){0};
     return kPvpBase + OwItem(kOwItemHammer)->tool.damage;
   }
+  if (FlightHits(&t->stone, body)) {
+    t->stone = (OwFlight){0};
+    return kPvpBase + OwItem(kOwItemSlingshot)->tool.damage;
+  }
   if (FlightHits(&t->boomerang, body)) return kPvpBase + OwItem(kOwItemBoomerang)->tool.damage;
   for (int k = 0; k < 10; k++) {
     if (ext_spr_spriteid[k] != 5 || SmwCoopFireballOwner(k) != q) continue;

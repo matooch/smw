@@ -140,17 +140,6 @@ const OwRecipe kOwRecipes[] = {
   { 131, 1, kStationCharm, { 34, 9, 94 }, { 3, 12, 3 } },  // FROST CHARM
 };
 
-// Remove an output here when its gameplay is available.
-bool OwRecipeVisible(uint8_t out) {
-  static const uint8_t pending[] = {
-    88, 89,                     // ranged weapons
-    126, 130, 131,              // ice flower and accessories
-  };
-  for (unsigned i = 0; i < sizeof(pending); i++)
-    if (out == pending[i]) return false;
-  return true;
-}
-
 const int kOwRecipeCount = (int)(sizeof(kOwRecipes) / sizeof(kOwRecipes[0]));
 
 int OwInvCount(const OwInv *v, uint8_t item) {

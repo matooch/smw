@@ -788,7 +788,11 @@ void ProcessNormalSprites() {  // 01808c
   sprites_yoshi_slot_index = 0;
   for (int8 i = 11; i >= 0; --i) {
     spr_current_slotid = i;
+    uint8 locked = flag_sprites_locked;
+    bool ice = g_ow.active && g_ow.frozen[i];  // Ticket 265: drawn, but it does nothing.
+    if (ice) flag_sprites_locked = 1;
     ProcessNormalSprites_GetNormalSpriteOAMIndexAndDecrementTimers(i);
+    if (ice) flag_sprites_locked = locked;
     if (SmwCoopBeginSprite(i)) {
       // Draw routines can use non-contiguous entries and change their OAM
       // index. Track the pieces actually written, including slot reuse.
@@ -797,7 +801,9 @@ void ProcessNormalSprites() {  // 01808c
       uint8 id = spr_spriteid[i];
       if (track)
         memcpy(before, oam_buf, sizeof(before));
+      if (ice) flag_sprites_locked = 1;
       ProcessNormalSprites_HandleSprite(i);
+      if (ice) flag_sprites_locked = locked;
       if (track) {
         for (int j = 0; j < 128; j++) {
           const OamEnt *o = &oam_buf[j];

@@ -678,8 +678,16 @@ static bool HammerImpact(int player, OwFlight *f, OwToolRect box) {
   return false;
 }
 
+static bool StoneImpact(int player, OwFlight *f) {
+  OwToolRect box = FlightBox(f);
+  return OwToolAttack(player, kOwItemSlingshot, &f->hits, box) || ThrowHitsVillager(player, kOwItemSlingshot, f) ||
+         !OwPassable(OwTileAt(g_ow.window_x0 + ((box.x + 5) >> 4), (box.y + 5) >> 4));
+}
+
 static void StepThrows(int player) {
   OwThrows *t = &g_ow.throws[player];
+  if (t->sling)
+    t->sling--;
   if (t->cooldown)
     t->cooldown--;
   uint32_t x = (uint32_t)g_ow.window_x0 * 16 + player_xpos + 8;
@@ -693,6 +701,14 @@ static void StepThrows(int player) {
       t->cooldown = kHammerCooldown;
     } else if (item == kOwItemBoomerang && !t->boomerang.dir) {
       t->boomerang = (OwFlight){x, y, meant, dir, 0};
+    } else if (item == kOwItemSlingshot && !t->sling) {
+      if (OwInvCount(&g_ow.inv[player], kMatGravel)) {
+        OwInvRemove(&g_ow.inv[player], kMatGravel, 1);
+        t->stone = (OwFlight){x, y, meant, dir, 0};
+        t->sling = kSlingCooldown;
+        io_sound_ch3 = 6;
+        if (OwMineLog()) printf("ow sling f%u p%d gravel %d\n", g_ow.clock, player, OwInvCount(&g_ow.inv[player], kMatGravel));
+      } else io_sound_ch3 = 42;
     }
   }
   t->pending = 0;
@@ -702,6 +718,8 @@ static void StepThrows(int player) {
     if (h->age >= 64 || HammerImpact(player, h, FlightBox(h)))
       *h = (OwFlight){0};
   }
+  if (t->stone.dir && (OwStoneStep(&t->stone) | StoneImpact(player, &t->stone)))
+    t->stone = (OwFlight){0};
   if (b->dir) {
     bool caught = OwBoomerangStep(b, x, y);
     OwToolAttack(player, kOwItemBoomerang, &b->hits, FlightBox(b));
@@ -724,8 +742,29 @@ static bool OwBlastProtected(int slot, int x, int y) {
          OwBlastProtectedTile(OwTileAt(x, y - g_ow.window_y0));
 }
 
+// Water to ice and lava to stone, outside strongholds and protected ground, and never around somebody's body.
+static void Frost(int slot, const OwBomb *b) {
+  int x = b->x - g_ow.window_x0, y = b->y - g_ow.window_y0, sx, sy, cells = 0;
+  io_sound_ch1 = 1;
+  OwFreezeBlast((OwToolRect){x * 16 - 24, y * 16 - 24, 65, 65});
+  for (int dy = -2; dy <= 2; dy++)
+    for (int dx = -2; dx <= 2; dx++) {
+      int wx = b->x + dx, wy = b->y + dy, tile;
+      if (!OwInBlast(dx * 16, dy * 16) || (unsigned)wy >= kOwWorldRows || !OwLiquid(tile = OwTileAt(wx, y + dy)) ||
+          !OwEditAllowed(slot, x + dx, y + dy) || OwIsNoBuild(wx, wy) || OwFortAt(g_ow.seed, wx, wy, &sx, &sy) ||
+          BodyInTile(x + dx, y + dy, -1))
+        continue;
+      cells += OwSetTile(x + dx, y + dy, OwTileToMap16(tile == kOwLava ? kMatStone : kMatIce));
+    }
+  if (OwMineLog()) printf("ow frost f%u at %d,%d: %d tiles\n", g_ow.clock, b->x, b->y, cells), fflush(stdout);
+}
+
 static void Detonate(int slot, const OwBomb *b) {
   int x = b->x - g_ow.window_x0, y = b->y - g_ow.window_y0;
+  if (b->frost) {
+    Frost(slot, b);
+    return;
+  }
   uint16_t hits = 0;
   OwToolAttack(slot, kOwItemBomb, &hits, (OwToolRect){x * 16 - 24, y * 16 - 24, 65, 65});
   OwFolkBlast(slot, x, y, OwItem(kOwItemBomb)->tool.damage);
@@ -775,7 +814,7 @@ bool OwBlastHitsPlayer(void) {
   for (int p = 0; p < BombPlayers(); p++)
     for (int i = 0; i < kBombSlots; i++) {
       const OwBomb *b = &g_ow.bombs[p].lit[i];
-      if (b->fuse == 1 && OwInBlast(player_xpos - (b->x - g_ow.window_x0) * 16,
+      if (b->fuse == 1 && !b->frost && OwInBlast(player_xpos - (b->x - g_ow.window_x0) * 16,
                                      player_ypos + (player_current_power_up ? 8 : 16) - (b->y - g_ow.window_y0) * 16))
         return true;
     }
@@ -789,7 +828,7 @@ static void PlaceBomb(int p, int x, int y) {
   for (int i = 0; i < kBombSlots; i++) {
     OwBomb *b = &g_ow.bombs[p].lit[i];
     if (!b->fuse) {
-      *b = (OwBomb){g_ow.window_x0 + x, g_ow.window_y0 + y, kBombFuse + 1};
+      *b = (OwBomb){g_ow.window_x0 + x, g_ow.window_y0 + y, kBombFuse + 1, OwInvSelectedItem(&g_ow.inv[p]) == kOwItemFrostBomb};
       OwInvTakeSelected(&g_ow.inv[p]);
       g_ow.dig_cooldown[p] = kOwDigCooldownFrames;
       if (OwMineLog())

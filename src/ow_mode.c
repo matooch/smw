@@ -64,7 +64,7 @@ bool OwIsResident(int player, int32_t village) {
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(town); X(spawns); X(spr_hp); X(spr_paid); X(ghost); X(raider); X(raid_left); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(town); X(spawns); X(spr_hp); X(frozen); X(spr_paid); X(ghost); X(raider); X(raid_left); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
   X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(pvp); X(look); X(quests); X(settle);
   OwWorldSetRules(g_ow.rules);
@@ -87,7 +87,7 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(town); X(spawns); X(spr_hp); X(spr_paid); X(ghost); X(raider); X(raid_left); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(town); X(spawns); X(spr_hp); X(frozen); X(spr_paid); X(ghost); X(raider); X(raid_left); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
   X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(pvp); X(look); X(quests); X(settle);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
@@ -739,7 +739,7 @@ void OwPlayerHurt(int damage) {
   Hurt(damage, false);
 }
 void OwPlayerBurnt(int damage) {
-  Hurt(g_ow.farm.meals[OwZonePlayer(SmwPlayerCtxLoaded())].frost ? damage / 2 : damage, true);
+  Hurt(g_ow.farm.meals[OwZonePlayer(SmwPlayerCtxLoaded())].frost || OwWears(&g_ow.inv[SmwPlayerCtxLoaded()], kOwItemFrostCharm) ? damage / 2 : damage, true);
 }
 
 // Ticket 089a: once a day a deadly hit leaves whoever wears a last light at 6 HP. The day is the player's, not the item's:
@@ -1763,6 +1763,15 @@ static void OwFallStep(int p) {
   }
 }
 
+static void Breathe(int p) {
+  int head = (int16)player_ypos + (player_current_power_up && !player_ducking_flag ? 10 : 20);
+  bool under = !player_current_state && !g_ow.arena && !OwWears(&g_ow.inv[p], kOwItemTideCharm) &&
+               OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), head >> 4) == kMatWater;
+  if (!OwBreathStep(&g_ow.acts[p].breath, under, OwWears(&g_ow.inv[p], kOwItemReedMask)) || timer_player_hurt) return;
+  Hurt(kDrownDamage, true);  // Armor doesn't help.
+  if (timer_player_hurt) timer_player_hurt = 30;
+}
+
 static void OwInputDamage(int p) {
   g_ow.bombs[p].pending = 0;
   if (OwBlastHitsPlayer())
@@ -1778,6 +1787,7 @@ static void OwInputDamage(int p) {
     if (timer_player_hurt)
       timer_player_hurt = 30;
   }
+  Breathe(p);
   OwFallStep(p);  // First: the spikes' moment of safety must not take a long fall away.
   if (!player_riding_yoshi_flag && !timer_player_hurt && !g_ow.acts[p].fall_from) {  // Ticket 239: spikes at the body or the feet.
     int col = g_ow.window_x0 + (((int16)player_xpos + 8) >> 4);

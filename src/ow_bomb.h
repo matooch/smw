@@ -7,7 +7,8 @@
 enum { kBombFuse = 180, kBombSlots = 16 };  // One placement per 12 frames.
 typedef struct OwBomb {
   int32_t x;  // World tiles, independent of the scrolling window.
-  uint16_t y, fuse;
+  uint16_t y;
+  uint8_t fuse, frost;
 } OwBomb;
 
 typedef struct OwBombRack {
