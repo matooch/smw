@@ -114,6 +114,7 @@ typedef struct OwState {
   uint8_t rules;  // Ticket 229: what the world was made with, see OwWorldSetRules.
   uint8_t pvp;    // Ticket 260: players hurt each other.
   uint8_t look[kOwPlayers];  // Ticket 264: what each player chose, see ow_look.h. Their machine says it again when they come back.
+  uint16_t emote[kOwPlayers];  // Ticket 274: what each player shows over their head, see ow_emote.h.
   OwQuestLog quests;  // Ticket 231.
   OwSettle settle;    // Ticket 237. All zero: everybody is there.
   uint8_t lesson[kOwPlayers];  // Ticket 268, see ow_lesson.h.
@@ -230,6 +231,7 @@ int OwPipeNth(const OwWellMenu *m, int n);     // The nth destination from there
 int OwWellList(int origin, int start, int *out, int capacity);
 void OwGive(int p, uint8_t item, int n);  // Into the pack of slot p; what does not fit lies at their feet in a satchel.
 void OwReturnHome(int player);
+void OwLetGo(int slot);
 bool OwFindBiome(int biome, int from, int want, int *spawn_x, int *row);  // The nearest one to the right of `from`; `want` rows into a pocket.
 bool OwLastLight(int slot);       // HP of this player has just run out: true if a last light keeps them alive.
 void OwPlayerBurnt(int damage);   // Lava: armor doesn't help, frost food or a frost charm halves it.

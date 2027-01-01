@@ -16,13 +16,14 @@ enum {
 // All zero is "nothing pressed, aim in front". Bytes only: no padding, so it is copied and compared as it is.
 typedef struct OwPad {
   uint8_t act;     // Held kOwAct* bits.
-  uint8_t slot;    // Hotbar 1-8, map zoom in/out 1/2, or 0. Or a look, see kOwPadLook.
+  uint8_t slot;    // Hotbar 1-8, map zoom in/out 1/2, or 0. Or a look or an emote, see kOwPadLook.
   uint8_t cell;    // Pointer on an open screen: the row or slot under it + 1, or 0 (see OwHudCell).
   int8_t ax, ay;   // Target relative to OwAimAnchor, or a drag in pixels while on the map. kOwPadStepped: for OwAimStepped.
   uint8_t half_lo, half_hi, half_height;  // Visible half extents in world pixels. The top bit of half_hi: kOwPadStepped.
 } OwPad;
 
 enum { kOwPadBytes = 8, kOwPadStepped = 128, kOwPadLook = 128 };  // kOwPadLook in slot: the rest is how the player wants to look (ow_look.h).
+enum { kOwPadEmote = 112 };  // Or, from here on, what they show over their head (ow_emote.h).
 void OwPadWrite(uint8_t *bytes, const OwPad *pad);
 OwPad OwPadRead(const uint8_t *bytes);  // Any bytes give a valid record.
 
