@@ -6045,7 +6045,7 @@ void RunPlayerBlockCode_CheckIfPlayerTouchingHurtBlock(uint8 a, uint8 j, bool ig
 void CheckIfBlockWasHit(uint8 a, uint8 j) {  // 00f160
   a = a - 17;
   if (a >= 0x1D) {
-    if ((kInitializeLevelRAM_DATA_00A625[misc_level_tileset_setting] & 3) == 0 && (uint8)(a - 89) < 2)
+    if (misc_level_tileset_setting < 16 && (kInitializeLevelRAM_DATA_00A625[misc_level_tileset_setting] & 3) == 0 && (uint8)(a - 89) < 2)
       CheckIfBlockWasHit_Entry3(a - 89 + 34, j);
   } else {
     CheckIfBlockWasHit_Entry3(a, j);
