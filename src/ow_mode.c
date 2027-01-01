@@ -1096,12 +1096,11 @@ static void OwRefillStep(void) {
   OwRefillEntry due[kOwRefillN];
   uint32_t n = OwRefillDue(&g_ow.refill, day, due, kOwRefillN);
   for (uint32_t i = 0; i < n; i++) {
-    int x = due[i].x, y = due[i].y;
-    if (OwTileAt(x, y - (int)g_ow.window_y0) != kOwUsedBlock)
+    int x = due[i].x, y = due[i].y, wx = x - g_ow.window_x0, wy = y - g_ow.window_y0;
+    if (OwTileAt(x, wy) != kOwUsedBlock)
       continue;  // Dug up or replaced: gone for good.
-    int wx = x - g_ow.window_x0;
-    if ((unsigned)wx < kOwWindowW && (unsigned)y < kOwWindowH)
-      OwSetTile(wx, y, OwTileToMap16(kOwCoinBlock));  // Journalled through OwZonesNoteEdit.
+    if ((unsigned)wx < kOwWindowW && (unsigned)wy < kOwWindowH)
+      OwSetTile(wx, wy, OwTileToMap16(kOwCoinBlock));  // Journalled through OwZonesNoteEdit.
     else
       OwStoreSet(&g_ow.edits, x, y, kOwNoEdit);  // The entry was a generated coin block: back to generation.
     if (OwHurtLog())
