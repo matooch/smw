@@ -86,8 +86,8 @@ static void Traits(void) {
   CHECK(OwYoshiWound(&lost, 3, 700) && !lost.flee && !OwYoshiTick(&lost));
   CHECK(OwYoshiFeed(&saved, 110, 700) == kFeedYes && !saved.flee);
   for (int i = 1; i < 1200; i++) CHECK(!OwYoshiTick(&a));
-  CHECK(OwYoshiTick(&a) && a.place == kYoshiAtHome && a.x == -24 && !a.wound);
-  a.place = kYoshiOut;
+  CHECK(OwYoshiTick(&a) && a.place == kYoshiAtHome && a.x == -24 && a.wound);
+  a.place = kYoshiOut, a.wound = 0;
   CHECK(!OwYoshiWound(&a, 10, 1900) && a.flee);
   CHECK(OwYoshiFeed(&a, kYoshiHatchFeed, 1900) == kFeedYes && !a.flee);
   a.place = kYoshiRidden;

@@ -135,7 +135,7 @@ bool OwYoshiTick(OwYoshi *a) {
   if (a->cooldown) a->cooldown--;
   if (!a->flee || --a->flee) return false;
   OwYoshiHome(a);
-  a->wound = a->walking = a->emote_left = 0;
+  a->walking = a->emote_left = 0;  // Its wounds stay: letting it run is no cure.
   return true;
 }
 

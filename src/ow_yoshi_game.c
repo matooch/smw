@@ -126,7 +126,17 @@ static void Strolls(OwYoshi *a) {
   if (g_ow.clock & 1) a->x += dir;
 }
 
-// Only walk onto clear ground. A blocked or airborne runaway waits for rescue.
+// Thrown off in the air, it drops when there is dry ground under it; else it stays where it is.
+static bool DryBelow(const OwYoshi *a) {
+  for (int r = OwTileOf(a->y) - g_ow.window_y0; r < kOwWindowH; r++) {
+    int t = OwTileAt(OwTileOf(a->x), r);
+    if (OwLiquid(t)) return false;
+    if (!OwPassable(t) || OwOneWay(t)) return true;
+  }
+  return false;
+}
+
+// Only walk onto clear ground. A blocked runaway waits for rescue.
 static bool ClearStep(int x, int feet) {
   if (!Stands(x, feet) || At(x, feet) == kOwLava) return false;
   for (int h = 1; h <= 32; h += 15) {
@@ -137,6 +147,7 @@ static bool ClearStep(int x, int feet) {
 }
 
 static void RunHome(OwYoshi *a) {
+  if (!Stands(a->x, a->y) && DryBelow(a)) Falls(a);
   int home = a->home_x * 16 + 8, dir = (home > a->x) - (home < a->x);
   if (dir) a->facing_left = dir < 0;
   if (dir && (!ClearStep(a->x + dir, a->y) || !ClearStep(a->x + 7 * dir, a->y))) dir = 0;
@@ -515,7 +526,10 @@ bool OwYoshiUse(int p, const OwUse *target) {
       if (score < best_score) best = a, best_score = score;
     }
     if (best) {
-      if (!item && !player_carrying_something_flag1 && !player_carrying_something_flag2 &&
+      // The first press shows whose card it is, another while the card is up gives the next name.
+      const OwYoshiNote *card = &g_ow.yoshis.note[player];
+      bool shown = card->code == kNoteCard && card->rec == best - g_ow.yoshis.rec && g_ow.clock - card->clock < kNoteFrames;
+      if (shown && !item && !player_carrying_something_flag1 && !player_carrying_something_flag2 &&
           OwYoshiRename(best, player, px, player_facing_direction & 1) && Log())
         printf("ow yoshi f%u id %u name %s - %s\n", g_ow.clock, best->id, OwYoshiName(best), OwYoshiTrait(best));
       int fed = OwYoshiFeed(best, item, g_ow.clock);
