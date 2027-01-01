@@ -1843,7 +1843,7 @@ void HandleCapeLevelColl_029540(uint8 r15) {  // 029540
 LABEL_17:
         blocks_currently_processed_map16_tile_lo = g_ram[r5];
         uint8 v8 = g_ram[r5 + 0x10000];
-        if (LmHook_ModifyMap16IDForSpecialBlocks(v8)) {
+        if (LmHook_ModifyMap16IDForSpecialBlocks(v8, r5)) {
           LOBYTE(misc_current_layer_being_processed) = r15;
           CheckIfBlockWasHit(blocks_currently_processed_map16_tile_lo, 0);
         }
@@ -2963,7 +2963,7 @@ uint8 HandleExtendedSpriteLevelColl_02A611(uint8 k, uint8 r15, ExtCollOut *out) 
     }
     k = spr_current_slotid;
     blocks_currently_processed_map16_tile_lo = g_ram[r5];
-    if (!LmHook_ModifyMap16IDForSpecialBlocks(g_ram[r5 + 0x10000]))
+    if (!LmHook_ModifyMap16IDForSpecialBlocks(g_ram[r5 + 0x10000], r5))
       return 0;
     if (blocks_currently_processed_map16_tile_lo < 0x11)
       return (blocks_ypos & 0xF) < 6;

@@ -2105,7 +2105,7 @@ LABEL_9:
 
 uint8 HandleNormalSpriteLevelColl_019523(uint16 r5) {  // 019523
   blocks_currently_processed_map16_tile_lo = g_ram[r5];
-  return LmHook_ModifyMap16IDForSpecialBlocks(g_ram[r5 + 0x10000]);
+  return LmHook_ModifyMap16IDForSpecialBlocks(g_ram[r5 + 0x10000], r5);
 }
 
 void SprStatus09_Stunned(uint8 k) {  // 01953c

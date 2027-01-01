@@ -200,7 +200,7 @@ uint8 LmFunc18_GetFF200(uint8 a, uint8 k) {
   return (i < kLmGraphicsRemapped_SIZE) ? kLmGraphicsRemapped[i] : 0;
 }
 
-uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a) {
+uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a, uint16 addr) {
   // Ticket 046: in the open world the ground pieces look like SMW's ground but collide as the solid cement block,
   // as in the stock level's tileset where 100 is only a ledge and 03F is not solid (S6 note).
   if (OwWorldOn()) {
@@ -208,6 +208,31 @@ uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a) {
     int fam;
     uint16 piece;
     uint8 tile = OwMap16ToTile(t);
+    // Look up the exact probe (normal sprites need not set blocks_xpos).
+    // Page 1 AA/AF index the dry 1:1 profiles in both steepness tables.
+    if ((tile == kMatGrass || tile == kMatSand || tile == kMatDirt) && OwSlopesEnabled()) {
+      unsigned o = addr - (blocks_map16_table_lo - g_ram);
+      if (o < kOwWindowW * kOwWindowH) {
+        int x = g_ow.window_x0 + (int)(o / 0x1b0) * 16 + (int)(o & 15);
+        int y = g_ow.window_y0 + (int)(o % 0x1b0) / 16;
+        int slope = OwSlopeAt(x, y);
+        // The feet probe lands just below the ramp at its foot. D8
+        // retries one row up. At the crest the side probe gets there
+        // before the feet, so use a ledge instead of a wall.
+        if (!slope && (OwSlopeAt(x - 1, y) == -1 || OwSlopeAt(x + 1, y) == 1)) {
+          blocks_currently_processed_map16_tile_lo = 0;
+          return 1;
+        }
+        if (!slope && OwSlopeAt(x, y - 1)) {
+          blocks_currently_processed_map16_tile_lo = 0xd8;
+          return 1;
+        }
+        if (slope) {
+          blocks_currently_processed_map16_tile_lo = slope < 0 ? 0xaa : 0xaf;
+          return 1;
+        }
+      }
+    }
     if (OwLiquid(tile))  // Ticket 144: the game's own water, and lava that is swum in (ow_mode.c does the harm).
       return 0;
     if (OwOneWay(tile)) {  // Solid from above only.

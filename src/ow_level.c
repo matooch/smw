@@ -3,6 +3,7 @@
 //   blocks_map16_table_lo (low bytes) / blocks_map16_table_hi (high bytes). 0x1B0 = 27 rows * 16 columns per screen.
 //   The stock (non-Lunar-Magic) game uses this fixed layout; L1_Screen_Lo/Hi are only filled for LM ROMs.
 #include "ow_level.h"
+#include "ow_slope.h"
 #include "ow_arena.h"
 #include "ow_family.h"
 #include "ow_family_gfx.h"
@@ -420,6 +421,32 @@ uint8_t OwTileAt(int wx, int y) {
     return OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8);
   }
   return OwWorldTile(&g_ow.edits, g_ow.seed, wx, y + g_ow.window_y0);
+}
+
+// Probe the live material grid, including unflushed edits. Nothing to invalidate
+// on a dig, a window shift or a rollback. Only cut an exposed high corner.
+bool OwSlopesEnabled(void) {
+  static int enabled = -1;
+  if (enabled < 0) {
+    const char *s = getenv("SMW_OW_SLOPES");
+    enabled = s && !strcmp(s, "1");
+  }
+  return enabled && OwWorldOn();
+}
+
+int OwSlopeAt(int x, int y) {
+  if (!OwSlopesEnabled()) return 0;
+  int row = y - g_ow.window_y0;
+  int t = OwTileAt(x, row);
+  if ((t != kMatGrass && t != kMatSand) || OwTileAt(x, row - 1) != kMatAir) return 0;
+  int d = OwSlopeShape(t, kMatAir, OwTileAt(x, row + 1), OwTileAt(x - 1, row), OwTileAt(x + 1, row),
+                       OwTileAt(x - 1, row + 1), OwTileAt(x + 1, row + 1));
+  if (!d || OwSurface2(g_ow.seed, x) != y || OwSurface2(g_ow.seed, x - d) != y ||
+      OwSurface2(g_ow.seed, x + d) != y + 1 || OwPlotAt(&g_ow.farm, x, y)) return 0;
+  for (int j = -1; j <= 1; j++)
+    for (int i = -1; i <= 1; i++)
+      if (OwTileAt(x + i, row + j) != OwGenTile(g_ow.seed, x + i, y + j)) return 0;
+  return d;
 }
 
 // Ticket 104 (draws the world beyond the window): the tile id at a world position, for the render side. Above world

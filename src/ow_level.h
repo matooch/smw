@@ -25,6 +25,10 @@ enum {
   kMap16PieceSingle = kMap16PieceTop,  // An isolated block looks like a top.
 };
 
+// Prototype: +1 descends to the right, -1 to the left. World tile coordinates.
+bool OwSlopesEnabled(void);
+int OwSlopeAt(int x, int y);
+
 void OwLevelCheck(void);  // Map16 and back, for every tile.
 uint16_t OwTileToMap16(uint8_t t);    // Our OwTile id -> default Map16 number (tileset-dependent; no ROM data here).
 uint8_t OwMap16ToTile(uint16_t m);    // Level table Map16 -> OwTile (the ground pieces read as their kind; anything else not a solid reads as air).

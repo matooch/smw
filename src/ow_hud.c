@@ -2384,7 +2384,7 @@ static void OwNpcTagsDraw(uint8_t *pixels, int pitch, int width, int pixel_scale
       if ((a->state == kNpcInside && a != speaker) || a->state == kNpcGone) continue;
       // The sprite's left and the floor line in window pixels, as SmwDrawTownLine draws them.
       int nx = (town->left - g_ow.window_x0) * 16 + a->x;
-      int ny = (a->floor - g_ow.window_y0) * 16;
+      int ny = OwFolkFloor(a);
       bool near = a == speaker && !(tagged & (1u << k));
       // Ticket 235: "!" what they asked for is there, "?" they have a wish this player has not heard.
       const OwQuestEntry *wish = OwQuestFind(&g_ow.quests, player, town->left, a->home);

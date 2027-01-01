@@ -7,6 +7,7 @@
 #include "ow_render.h"
 #include "ow_edit.h"
 #include "ow_level.h"
+#include "ow_folk_game.h"
 #include "variables.h"
 #include <limits.h>
 #include "ow_arena.h"
@@ -2115,9 +2116,10 @@ static void SmwDrawTownLine(Ppu *ppu, uint32 *line, int y) {
   for (int i = 0; i < town->count; i++) {
     const OwNpc *a = &town->actors[i];
     int row = y + mirror_current_layer1_ypos - (a->floor - g_ow.window_y0) * 16 + 32;
-    if (row < 0 || row >= 32) continue;
+    if (a->graves) row = y + mirror_current_layer1_ypos - (OwFolkDoorFloor(a) - g_ow.window_y0) * 16 + 32;
+    else if (row < 0 || row >= 48) continue;
     int origin = (town->left - g_ow.window_x0) * 16 - mirror_current_layer1_xpos;
-    if (a->graves && row >= 20) {  // Ticket 160: a stone by the door for whoever lived here.
+    if (a->graves && row >= 20 && row < 32) {  // Ticket 160: a stone by the door for whoever lived here.
       static const uint16 stone[12] = {0x078, 0x0fc, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x1fe, 0x3ff, 0x3ff};
       static const uint16 light[12] = {0, 0x030, 0x030, 0x0fc, 0x0fc, 0x030, 0x030, 0x030, 0x030, 0, 0, 0x155};
       for (int c = 0; c < 10; c++) {
@@ -2130,6 +2132,8 @@ static void SmwDrawTownLine(Ppu *ppu, uint32 *line, int y) {
       }
     }
     if (a->state == kNpcInside || a->state == kNpcGone) continue;
+    row = y + mirror_current_layer1_ypos - OwFolkFloor(a) + 32;
+    if ((unsigned)row >= 32) continue;
     int left = origin + a->x;
     OwVillagerLook look = OwVillagerAppearance(town, i);
     unsigned step = a->x / 4;
