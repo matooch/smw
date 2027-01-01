@@ -3630,6 +3630,11 @@ error_reading:;
   bool running = true;
   uint32 lastTick = SDL_GetTicks();
   uint32 curTick = 0;
+  // Long offline fort scripts still draw and self-check every frame. Skip only the wait for display.
+  if (!g_coop_enabled && getenv("SMW_OW_SCRIPT") && getenv("SMW_OW_FAST")) {
+    SetCoopPacing(true);
+    g_config.disable_frame_delay = true;
+  }
   bool time_zones = getenv("SMW_OW_ZOOM_TIME") != NULL;
   uint32 frameCtr = 0;
   uint8 audiopaused = true;
