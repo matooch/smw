@@ -8,3 +8,4 @@ test-server: smw smw_assets.dat
 	$(PYTHON) tests/server_commands.py
 	$(PYTHON) tests/server_chat.py
 	$(PYTHON) tests/mcp_update_test.py
+	$(PYTHON) tests/server_access.py

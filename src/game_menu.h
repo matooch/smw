@@ -24,6 +24,7 @@ typedef struct GameMenu {
   int look_player;  // Whose look the rows show.
   SDL_Keycode bindings[kGameMenuButtons];
   uint8 pad_bindings[kGameMenuButtons];  // A pad button + 1 for each control, or 0 for smw.ini's.
+  char password[33];
   char address[128], port[6], campaign[256];
   char notice[40];
 } GameMenu;
@@ -42,6 +43,7 @@ typedef struct GameMenuInfo {
   const char *found_host;  // A co-op game found on the local network, or NULL.
 } GameMenuInfo;
 
+void GameMenuSavePassword(GameMenu *m, const char *password);
 void GameMenuInit(GameMenu *menu, int default_scale);
 void GameMenuClose(GameMenu *menu);
 void GameMenuOpenOnline(GameMenu *menu);
