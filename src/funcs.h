@@ -1989,7 +1989,7 @@ const uint8 *LmHook_UploadGFXFile(uint8 a, uint8 index);
 
 uint8 LmFunc18_GetFF200(uint8 a, uint8 k);
 
-uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a);
+uint8 LmHook_ModifyMap16IDForSpecialBlocks(uint8 a, uint16 addr);
 uint8 LmFunc20_ModifyMap16IDForSpecialBlocks(uint8 a);
 
 uint8 *LmHook_GraphicsDecompress(uint8 a);

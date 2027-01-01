@@ -6371,7 +6371,7 @@ PairU16 GetPlayerLevelCollisionMap16ID_Entry2(uint8 k) {  // 00f465
     }
   }
   blocks_currently_processed_map16_tile_lo = g_ram[r0w];
-  uint8 v7 = LmHook_ModifyMap16IDForSpecialBlocks(g_ram[0x10000 + r0w]);
+  uint8 v7 = LmHook_ModifyMap16IDForSpecialBlocks(g_ram[0x10000 + r0w], r0w);
   return MakePairU16_AY(v7, blocks_currently_processed_map16_tile_lo);
 
 default_return:

@@ -345,6 +345,8 @@ void OwBoot(void) {
       g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     }
   }
+  // Slope exercise: seed 1234 has a meadow rising east at (118,119).
+  if (script == 294 && OwSlopesEnabled()) g_ow.spawn_x = g_ow.window_x0 == -896 ? -515 : 115;
   // Ticket 268. SMW_OW_LESSON=n (debug) starts everybody at that step.
   memset(g_ow.lesson, getenv("SMW_OW_LESSON") ? atoi(getenv("SMW_OW_LESSON")) % kLessons : g_ow.rules && !script, sizeof(g_ow.lesson));
   // Ticket 237: in a new world the first village starts with two people. A loaded world brings its own.
@@ -1201,6 +1203,7 @@ void OwBootStep(void) {
       OwNpcStep(&g_ow.town, &g_ow.folks, &g_ow.towns, g_ow.seed, g_ow.window_x0, g_ow.window_y0,
                 g_ow.window_x0 + OwTileOf((int16)*(uint16 *)SmwPlayerCtxByte(0, &player_xpos)), g_ow.clock, &g_ow.jobs, &g_ow.settle);
       Homecoming(&g_ow.town);
+      OwFolkFollowSlopes();
     }
     if ((g_ow.clock == kRaidDusk || g_ow.clock == kRaidDusk + 20) && getenv("SMW_OW_SCRIPT")) {
       int script = atoi(getenv("SMW_OW_SCRIPT"));

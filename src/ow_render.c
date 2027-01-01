@@ -65,7 +65,7 @@ static bool FarmRun(bool passable, int wx, int wy, int n, uint16_t *colors) {
 }
 
 // The blend field samples the same few cells many times per pixel. Memoize material reads for this draw only.
-static struct { int x, y, id, biome, plant, wall, rim, rock, sides; bool wood, passable; OwFortLook fort; const OwHaunt *haunt; } cells[32][64];
+static struct { int x, y, id, biome, plant, wall, rim, rock, sides, slope; bool wood, passable; OwFortLook fort; const OwHaunt *haunt; } cells[32][64];
 static const OwHaunt *haunts[kHauntSeen];
 static int nhaunts;
 
@@ -94,6 +94,7 @@ static int DrawTile(int x, int y) {
     cells[i][j].x = x;
     cells[i][j].y = y;
     int tile = OwTileAt(x, y - g_ow.window_y0);
+    cells[i][j].slope = tile == kMatGrass || tile == kMatSand ? OwSlopeAt(x, y) : 0;
     cells[i][j].plant = OwFoliage(tile) ? OwPlantAt(g_ow.seed, x, y, tile) : -1;
     cells[i][j].passable = OwPassable(tile);
     cells[i][j].wall = OwWallAt(&g_ow.edits, x, y);
@@ -202,6 +203,9 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   bool drawn = (!torch && (OwSceneDrawRun(Material, wx, wy, n, colors, wild) || wild ||
                            OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors))) ||
                OwTerrainRenderRun(wall && cells[(wy >> 4) & 31][(wx >> 4) & 63].passable ? Unboarded : DrawTile, wx, wy, n, g_ow.clock, colors);
+  int slope = cells[(wy >> 4) & 31][(wx >> 4) & 63].slope;
+  if (drawn && slope && (id == kMatGrass || id == kMatSand))
+    OwTerrainSlopeRun(id, slope, wx, wy, n, colors);
   bool cave = (drawn || !id) && (cells[(wy >> 4) & 31][(wx >> 4) & 63].wood || part.art || Cave(wx >> 4, wy >> 4));
   if (!drawn)
     memset(colors, 0, n * sizeof(*colors));  // Air beyond the table must not wrap to a native tile.
