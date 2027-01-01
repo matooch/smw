@@ -2583,6 +2583,7 @@ void CheckPlayerFireballToNormalSpriteCollision(uint8 k) {  // 02a0ac
         if (StandardSpriteToSpriteCollisionChecks_CheckContact(&ci)) {
           if (ext_spr_spriteid[v1] != 17)
             ExtSpr05_MarioFireball_02A045(v1);
+          if (ext_spr_spriteid[v1] != 17 && OwIceBall(v1)) OwFreeze(i, kIceBallFrames);
           if ((spr_property_bits166e[i] & 0x10) == 0) {
             int hp = OwEnemyHit(i, 1, SmwCoopFireballOwner(v1));
             if (hp > 0)

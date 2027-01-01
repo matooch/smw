@@ -69,7 +69,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 123,  // 123: co-op fixes in the original game. 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
+  kProtocolVersion = 124,  // 124: co-op fixes in the original game. 123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
   kMaxLinks = kOwPlayers,  // The host's or server's connections: a server serves every seat, and a host serves the rest.
   kNoPlayer = 0xff,
   kBufferSize = 8 * 1024 * 1024,  // The most a joiner is sent at once: eight zones and every edit of the world.

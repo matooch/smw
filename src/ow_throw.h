@@ -15,17 +15,24 @@ typedef struct OwFlight {
 } OwFlight;
 
 typedef struct OwThrows {
-  OwFlight hammer, boomerang;
+  OwFlight hammer, boomerang, stone;
   uint16_t cooldown, pending;
+  uint16_t sling, pad;  // Frames until the slingshot is ready.
 } OwThrows;
 
-enum { kHammerCooldown = 120, kTurnAge = 24, kOwThrowMeant = 1 << 15 };  // In hits and pending: thrown with Down held, so it may hit villagers (160).
+enum { kSlingCooldown = 30, kStoneAge = 27, kHammerCooldown = 120, kTurnAge = 24, kOwThrowMeant = 1 << 15 };  // In hits and pending: thrown with Down held, so it may hit villagers (160).
 
 // Differences of successive heights t*(t-24)/4 give a symmetric 36px arc.
 static inline void OwHammerStep(OwFlight *f) {
   int t = ++f->age;
   f->x += 3 * f->dir;
   f->y += t * (t - 24) / 4 - (t - 1) * (t - 25) / 4;
+}
+
+// Straight for 10 tiles. True at the end, before the slingshot is ready again.
+static inline bool OwStoneStep(OwFlight *f) {
+  f->x += 6 * f->dir;
+  return ++f->age >= kStoneAge;
 }
 
 static inline int OwReturnStep(int d) {

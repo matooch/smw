@@ -15,6 +15,11 @@ void OwSpriteContact(uint8_t k);
 int OwEnemyHit(uint8_t k, int damage, int player);
 int OwEnemyMaxHp(uint8_t k);  // What slot k started with; 0: not one of the registered enemies.
 int OwStompDamage(void);  // Of the loaded player.
+enum { kFrostBombFrames = 180, kIceBallFrames = 60 };
+// Ticket 265: for so many frames it stands still and harms nobody; blows still count.
+void OwFreeze(uint8_t k, int frames);
+bool OwIceBall(uint8_t ball);  // Ticket 267: whether this fireball is one of ice.
+void OwFreezeBlast(OwToolRect box);  // A frost bomb. box as the bomb's own in OwToolAttack.
 void OwEnemyVillagerHit(uint8_t k, int damage);  // Ticket 160.
 
 #endif

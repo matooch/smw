@@ -2,6 +2,18 @@
 #include "ow_hp.h"
 #include <string.h>
 
+static void Breath(void) {
+	// Ticket 266: breath lasts 20 seconds, 40 with the mask, then it hurts once a second. Air gives all of it back.
+	for (int mask = 0; mask < 2; mask++) {
+		uint16_t breath = 0;
+		int limit = mask ? kBreathMask : kBreath, hurt = 0;
+		for (int i = 1; i < limit; i++) CHECK(!OwBreathStep(&breath, true, mask));
+		for (int i = 0; i <= 180; i++) hurt += OwBreathStep(&breath, true, mask);
+		CHECK(hurt == 4);
+		CHECK(!OwBreathStep(&breath, false, mask) && !breath);
+	}
+}
+
 TEST_MAIN(
 	OwHp h; memset(&h, 0, sizeof(h));
 	// Ticket 216: a new player gets 5 hearts, one with 10 keeps them.
@@ -38,4 +50,5 @@ TEST_MAIN(
 	CHECK(OwFallDamage(255) == 2);
 	CHECK(OwFallDamage(256) == 4);
 	CHECK(OwFallDamage(320) == 6);
+	Breath();
 )

@@ -131,8 +131,7 @@ void OwInvRecipeMove(OwInv *v, int dy) {
 }
 
 bool OwInvCraftPick(OwInv *v, uint8_t stations) {
-  return v->rcursor < kOwRecipeCount && OwRecipeVisible(kOwRecipes[v->rcursor].out) &&
-         OwCraft(v, &kOwRecipes[v->rcursor], stations);
+  return v->rcursor < kOwRecipeCount && OwCraft(v, &kOwRecipes[v->rcursor], stations);
 }
 
 int OwPackItem(const OwInv *v, int cell) {

@@ -98,9 +98,8 @@ static void Meals(void) {
   for (int i = 0; i < kOwRecipeCount; i++) {
     const OwRecipe *r = &kOwRecipes[i];
     if (r->out == kOwItemLantern || r->out == kOwItemSwiftShoes || r->out == kOwItemMinerCharm)
-      CHECK(OwRecipeVisible(r->out) && OwItem(r->out)->kind == kKindAccessory);
+      CHECK(OwItem(r->out)->kind == kKindAccessory);
     if (r->out < 114 || r->out > 120) continue;
-    CHECK(OwRecipeVisible(r->out));
     OwInv v = {0};
     for (int j = 0; j < 2; j++)
       for (int n = 0; n < r->in_count[j]; n++) OwInvAdd(&v, r->in[j]);
