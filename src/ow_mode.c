@@ -1572,6 +1572,7 @@ static bool ChestInput(int player, int slot, bool open, const OwUse *target, uin
           continue;
         OwChest *c = OwChestOpenFor(&s->table, g_ow.seed, wx, wy, &g_ow.inv[slot]);
         if (c) m->index = c - s->table.entries + 1;
+        else io_sound_ch3 = 42;
         return true;
       }
     return false;

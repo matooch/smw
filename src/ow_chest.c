@@ -4,6 +4,7 @@
 #include "ow_egg.h"
 #include "ow_items.h"
 #include "ow_rng.h"
+#include "ow_trove.h"
 #include "ow_yoshi.h"
 
 bool OwChestAccess(const OwClaims *claims, int player, uint64_t seed, int x, int y) {
@@ -35,6 +36,7 @@ static OwChest Roll(uint64_t seed, int x, int y, const OwInv *inv) {
       return (OwChest){x, y, {pick}, {1}};
     }
   }
+  if (OwTroveAt(seed, x, y)) return OwTroveLoot(seed, x, y);
   OwRng rng;
   OwRngSeed(&rng, OwHash3(seed + 131, x, y));
   int n = 2 + OwRngRange(&rng, 3);
@@ -68,6 +70,8 @@ OwChest *OwChestOpenFor(OwChestTable *t, uint64_t seed, int x, int y, const OwIn
   for (uint32_t i = 0; i < t->used; i++)
     if (t->entries[i].x == x && t->entries[i].y == y) return &t->entries[i];
   if (t->used == kChestMax) return NULL;  // Never evict emptied chests.
+  // Nearly full: a scattered chest must be broken open, which needs no entry, so that players can still place theirs.
+  if (t->used >= kChestMax - kTroveSpare && OwTroveAt(seed, x, y)) return NULL;
   OwChest *c = &t->entries[t->used++];
   *c = Roll(seed, x, y, inv);
   return c;

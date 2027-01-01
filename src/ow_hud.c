@@ -43,6 +43,10 @@
 #include "variables.h"
 
 #include "assets/art/items.inc"
+uint16_t OwItemIconColor(int item, int x, int y) {
+  uint32_t c = kIconColors[kItemIcons[item][y][x]];
+  return c ? 0x8000 | (c >> 19 & 31) | (c >> 11 & 31) << 5 | (c >> 3 & 31) << 10 : 0;
+}
 
 #include "ui_canvas.h"
 

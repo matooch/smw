@@ -118,7 +118,7 @@ static void EightPlayers(void) {
 	size_t n = OwSaveSerialise(&in, whole, sizeof(whole));
 	const char *why = OwSaveParse(whole, n, 1234, &out);
 	if (why) puts(why);
-	CHECK(n && whole[5] == 69 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
+	CHECK(n && whole[5] == 70 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
 	in.yoshis.last_id = 1;
 	in.yoshis.rec[0] = (OwYoshi){.id = 1, .owner = 7, .stage = kYoshiGrown, .meals = 3, .place = kYoshiOut, .flee = 982, .cooldown = 455};
 	n = OwSaveSerialise(&in, whole, sizeof(whole));

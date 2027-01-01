@@ -1,5 +1,6 @@
 #include "ow_village.h"
 #include "ow_landmark.h"
+#include "ow_trove.h"
 #include "ow_chasm.h"
 #include "ow_decor.h"
 #include "ow_plants.h"
@@ -347,12 +348,13 @@ static void Settle(bool plants, uint64_t seed, int cx, int cy, uint8_t out[kOwCh
 	}
 }
 
-void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
+// The chunk without its scattered chests. False outside the world.
+static bool Plain(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 {
 	int first = cx * kOwChunk;
 	if (!OwInWorld(first) && !OwInWorld(first + kOwChunk - 1)) {
 		memset(out, kMatBedrock, kOwChunk * kOwChunk);
-		return;
+		return false;
 	}
 	Settle(true, seed, cx, cy, out);
 	int x, y;
@@ -388,6 +390,19 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 		for (int c = 0; c < kOwChunk; c++)
 			if (!OwInWorld(first + c))
 				for (int r = 0; r < kOwChunk; r++) out[r][c] = kMatBedrock;
+	return true;
+}
+
+void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
+{
+	if (Plain(seed, cx, cy, out) && OwWorldRules() & kOwTroves) OwTroveChunk(seed, cx, cy, out);
+}
+
+bool OwTroveAt(uint64_t seed, int x, int y)
+{
+	uint8_t tiles[kOwChunk][kOwChunk];
+	return OwWorldRules() & kOwTroves && OwGenTile(seed, x, y) == kMatChest &&
+	       Plain(seed, x >> 5, y >> 5, tiles) && tiles[y & 31][x & 31] != kMatChest;
 }
 
 // Wells must keep their pre-150 sites, even in an older save. Query the original

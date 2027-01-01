@@ -10,7 +10,9 @@ typedef enum OwPlant {
   kWildDry, kWildThorn, kWildBare, kWildStump, kWildVine, kWildTrail, kWildPaleVine,
   kWildIvy, kWildKelp, kWildRoots, kWildWeb, kWildMoss0, kWildMoss1, kWildBloom,
   kWildAir, kWildMoon, kWildFire, kWildBed, kWildRoot, kWildGrain0, kWildGrain1,
-  kWildGlow0, kWildGlow1, kWildBounce, kWildPuff, kWildShell, kWildPaleFern, kWildBush, kWildCount
+  kWildGlow0, kWildGlow1, kWildBounce, kWildPuff, kWildShell, kWildPaleFern, kWildBush,
+  kWildMushroom, kWildFlower, kWildIceFlower,  // Ticket 278: power-ups, only in worlds with kOwTroves. Drawn as the ripe crops.
+  kWildCount
 } OwPlant;
 
 OwPlant OwPlantAt(uint64_t seed, int x, int y, int tile);
