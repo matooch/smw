@@ -699,8 +699,10 @@ static void StepThrows(int player) {
     } else if (item == kOwItemHammer && !t->cooldown) {
       t->hammer = (OwFlight){x, y, meant, dir, 0};
       t->cooldown = kHammerCooldown;
+      io_sound_ch3 = 4;  // A swish: the spin jump's.
     } else if (item == kOwItemBoomerang && !t->boomerang.dir) {
       t->boomerang = (OwFlight){x, y, meant, dir, 0};
+      io_sound_ch3 = 4;
     } else if (item == kOwItemSlingshot && !t->sling) {
       if (OwInvCount(&g_ow.inv[player], kMatGravel)) {
         OwInvRemove(&g_ow.inv[player], kMatGravel, 1);
@@ -907,15 +909,21 @@ static void FarmAction(int slot, int tx, int ty) {
     if (OpenAir(OwTileAt(x, ty))) ty++;
     int y = g_ow.window_y0 + ty;
     if (item == 86 || OwPlotAt(&g_ow.farm, x, y)) {
+      const OwPlot *plot = OwPlotAt(&g_ow.farm, x, y);
+      bool ripe = plot && OwCropStage(plot, g_ow.clock) == 3;
       if (ty > 0 && AimTile(tx, ty) >= 0 && OpenAir(OwTileAt(x, ty - 1)) &&
           OwEditAllowed(slot, tx, ty) && !OwIsNoBuild(x, y) &&
-          OwFarmUse(&g_ow.farm, v, g_ow.seed, x, y, OwTileAt(x, ty), g_ow.clock) && OwMineLog())
-        printf("ow farm p%d at %d,%d item %d stage %d\n", slot, x, y, item,
-               OwCropStage(OwPlotAt(&g_ow.farm, x, y), g_ow.clock)), fflush(stdout);
+          OwFarmUse(&g_ow.farm, v, g_ow.seed, x, y, OwTileAt(x, ty), g_ow.clock)) {
+        if (ripe) io_sound_ch3 = 11;  // Put away, as into the item box.
+        else io_sound_ch1 = 1;
+        if (OwMineLog())
+          printf("ow farm p%d at %d,%d item %d stage %d\n", slot, x, y, item,
+                 OwCropStage(OwPlotAt(&g_ow.farm, x, y), g_ow.clock)), fflush(stdout);
+      }
       return;
     }
   }
-  OwEat(&g_ow.farm.meals[OwZonePlayer(slot)], v);
+  if (OwEat(&g_ow.farm.meals[OwZonePlayer(slot)], v)) io_sound_ch1 = 6;  // Yoshi's gulp.
 }
 
 // The bounce cap (ticket 084d) goes on the ground under the tile aimed at, for 10 seconds; using it again moves it.

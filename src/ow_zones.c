@@ -889,6 +889,7 @@ static void SleepStep(void) {
       OwHpFill(g_ow.hp + s);
       g_ow.sleeping[M.zone[z].slot_player[s]] = 0;
     }
+    io_sound_ch3 = 0x29;  // Good morning.
     SaveLive(z);
   }
   if (getenv("SMW_OW_LOG"))
