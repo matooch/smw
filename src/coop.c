@@ -70,7 +70,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 131,  // 131: eight raids and building sites (ticket 283). 130: nest and wreck, bit 7 of welcome[24] (ticket 279). 129: players bounce off each other (ticket 282). 128: no floating plants where a chamber dug (ticket 280), players 5-8 count everywhere (281). 127: enemies leave more, everyone must sleep (tickets 276, 277), the lookout (272), scattered chests and wild power-ups (278), what guests ask and are told, emotes (274), rematches and frost on bosses (269). 126: the whole rules byte, landmarks (271). 125: lessons, Yoshi traits and rescue (tickets 268, 270). 123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
+  kProtocolVersion = 133,  // 133: all of these together. 132: co-op fixes in the original game. 131: eight raids and building sites (ticket 283). 130: nest and wreck, bit 7 of welcome[24] (ticket 279). 129: players bounce off each other (ticket 282). 128: no floating plants where a chamber dug (ticket 280), players 5-8 count everywhere (281). 127: enemies leave more, everyone must sleep (tickets 276, 277), the lookout (272), scattered chests and wild power-ups (278), what guests ask and are told, emotes (274), rematches and frost on bosses (269). 126: the whole rules byte, landmarks (271). 125: lessons, Yoshi traits and rescue (tickets 268, 270). 123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
   kMaxLinks = kOwPlayers,  // The host's or server's connections: a server serves every seat, and a host serves the rest.
   kNoPlayer = 0xff,
   kBufferSize = 8 * 1024 * 1024,  // The most a joiner is sent at once: eight zones and every edit of the world.
@@ -197,7 +197,10 @@ struct CoopSession {
   uint32 next_catchup_frame;
   uint32 asset_hash;
   uint32 retry_since;
-  uint32 saved_frame, saved_turn, level_checkpoint_frame, level_checkpoint_turn;
+  uint32 saved_frame, saved_turn;
+  uint32 older_frame[kCoopOlderCheckpoints];  // The older checkpoints of this campaign, or 0.
+  uint32 progress, progress_frame;  // SmwCoopProgress at the last checkpoint, and when it was last compared.
+  uint32 level_checkpoint_frame, level_checkpoint_turn;
   SocketBuffer incoming;  // Game messages from every link, in the order they arrived.
   ByteArray pending;      // The game message being written, sent to every link by Flush.
   ByteArray checkpoint;
@@ -515,6 +518,22 @@ static bool ReplaceCampaign(const char *temporary, const char *path) {
 #endif
 }
 
+// Which older checkpoints of this campaign are on disk.
+static void FindOlderCampaigns(CoopSession *s) {
+  for (int i = 0; i < kCoopOlderCheckpoints; i++) {
+    uint8 header[kCampaignHeaderSize];
+    char *path = StrFmt("%s.%d", s->campaign, i + 1);
+    FILE *file = fopen(path, "rb");
+    free(path);
+    bool ok = file && fread(header, 1, sizeof(header), file) == sizeof(header) && !memcmp(header, "SMC3", 4) &&
+              Read32(header + 4) == s->asset_hash &&
+              (Read32(header + 24) | (uint64)Read32(header + 28) << 32) == s->campaign_id;
+    if (file)
+      fclose(file);
+    s->older_frame[i] = ok ? Read32(header + 12) : 0;
+  }
+}
+
 static bool SaveCampaignAt(CoopSession *s, uint32 frame, uint32 turn,
                            const uint8 *checkpoint, size_t size) {
   if (!s->campaign)
@@ -544,6 +563,10 @@ static bool SaveCampaignAt(CoopSession *s, uint32 frame, uint32 turn,
     }
     ok = (fclose(file) == 0) && ok;
   }
+  FindOlderCampaigns(s);
+  if (ok && s->saved_frame && frame > s->saved_frame && s->saved_frame >= s->older_frame[0] + kCoopOlderFrames &&
+      RtlKeepOlderCheckpoint(s->campaign))
+    FindOlderCampaigns(s);
   ok = ok && ReplaceCampaign(temporary, s->campaign);
   if (!ok)
     remove(temporary);
@@ -2333,7 +2356,7 @@ static void SendLocalInput(CoopSession *s, uint32 frame, uint16 pad, const OwPad
   uint32 slot = frame % kRing;
   int p = s->local_player;
   s->pad[slot][p] = pad;
-  if (s->host)
+  if (Open(s) ? s->host : p == 0)  // Everybody takes player 1's, and a resumed campaign's host can be another player.
     s->apu[slot] = RtlApuPort2();
   s->received[p] = frame + 1;
   uint8 *message = Queue(s, kInputPacket, SimInputSize());
@@ -2472,20 +2495,30 @@ static void SimCheckHashes(CoopSession *s) {
 }
 
 // The host saves the campaign now and then, at the latest frame that has every input, and sends it to the others.
+// Unless a player asks, it does so only when the game got somewhere since the last one.
 static void SimCheckpoint(CoopSession *s) {
   uint32 frame = SimConfirmed(s);
   if (frame > s->frame)
     frame = s->frame;
   if (!s->host || !s->campaign || s->level_checkpoint.size || s->frame < s->target || frame <= s->saved_frame ||
-      (!s->checkpoint_requested && frame - s->saved_frame < kCheckpointIntervalFrames))
+      (!s->checkpoint_requested && (frame - s->saved_frame < kCheckpointIntervalFrames ||
+                                    frame - s->progress_frame < kCheckpointIntervalFrames)))
     return;
   if (frame < s->frame) {
     RtlSaveRollbackState(&s->scratch);
     RtlLoadRollbackState(&s->snapshot[frame % kRing]);
   }
-  RtlSaveCoopCheckpoint(&s->level_checkpoint);
+  uint32 progress = SmwCoopProgress();
+  bool save = s->checkpoint_requested || (progress && progress != s->progress);
+  if (save)
+    RtlSaveCoopCheckpoint(&s->level_checkpoint);
   if (frame < s->frame)
     RtlLoadRollbackState(&s->scratch);
+  if (progress)  // Not between levels, where the next frames ask again.
+    s->progress_frame = frame;
+  if (!save)
+    return;
+  s->progress = progress;
   uint8 *message = Queue(s, kLevelCheckpointPacket, 8 + s->level_checkpoint.size);
   if (!message)
     return;
@@ -2824,6 +2857,38 @@ bool CoopRequestCheckpoint(CoopSession *s) {
     return false;
   s->checkpoint_requested = true;
   return true;
+}
+
+// The chosen checkpoint is published as the newest one, and then every machine reconnects to it.
+bool CoopGoBack(CoopSession *s, int back) {
+  if (s->phase != kSimultaneous || !s->host || !s->campaign || CoopCheckpointAge(s, back) < 0)
+    return false;
+  if (back) {
+    char *path = StrFmt("%s.%d", s->campaign, back);
+    size_t size;
+    uint8 *data = ReadWholeFile(path, &size);
+    free(path);
+    CampaignRecord record;
+    bool ok = data && DecodeCampaign(s, data, size, &record) && record.size && record.id == s->campaign_id &&
+              record.simultaneous && record.players == s->players &&
+              RtlValidateCoopCheckpoint(record.checkpoint, record.size, record.frame);
+    if (ok) {
+      uint8 *checkpoint = data + kCampaignHeaderSize;
+      RtlSetCoopCheckpointFrame(checkpoint, s->frame + 1);
+      ok = SaveCampaignAt(s, s->frame + 1, s->turn, checkpoint, record.size);
+    }
+    free(data);
+    if (!ok)
+      return false;
+  }
+  s->progress = 0;
+  ConnectionLost(s, "Going back to a checkpoint");
+  return true;
+}
+
+int CoopCheckpointAge(const CoopSession *s, int back) {
+  uint32 frame = !s->campaign || back < 0 || back > kCoopOlderCheckpoints ? 0 : back ? s->older_frame[back - 1] : s->saved_frame;
+  return frame && frame <= s->frame ? (int)((s->frame - frame) / 60) : -1;
 }
 
 int CoopLocalPlayer(const CoopSession *s) {

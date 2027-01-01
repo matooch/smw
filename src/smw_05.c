@@ -1058,7 +1058,8 @@ void DisplayMessage() {  // 05b10c
     }
     if ((io_controller_hold1 & 0xF0) != 0 &&
         (((io_controller_press1 ^ io_controller_hold1 & 0xF0) & 0xF0) == 0 ||
-         (io_controller_hold2 & 0xC0) != 0 && ((io_controller_press2 ^ io_controller_hold2 & 0xC0) & 0xC0) == 0)) {
+         (io_controller_hold2 & 0xC0) != 0 && ((io_controller_press2 ^ io_controller_hold2 & 0xC0) & 0xC0) == 0) ||
+        SmwCoopAnyPressed(0x30f)) {
       if (misc_intro_level_flag) {
         if (!HAS_LM_FEATURE(kLmFeature_DontSetYposForIntroMarch))
           LOBYTE(get_PointU16(ow_players_pos, 0)->y) = -114;
