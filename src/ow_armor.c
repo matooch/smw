@@ -1,4 +1,5 @@
 #include "ow_armor.h"
+#include "ow_look.h"
 #include <string.h>
 
 #define INKS(a, b, c, d, e, f, g, h, i) (1 << a | 1 << b | 1 << c | 1 << d | 1 << e | 1 << f | 1 << g | 1 << h | 1 << i)
@@ -129,6 +130,122 @@ static void Tinted(uint32_t out[5], int tier, uint32_t tint) {
   }
 }
 
+// Original pixel maps. Zero in the palette is the contour, dots leave the player visible.
+typedef struct ExtraArt {
+  uint32_t color[5];
+  const char *row[11];
+} ExtraArt;
+static const ExtraArt kArt[kExtras] = {
+  [kExtraStraw] = {{0x38182a, 0xad5424, 0xf0a038, 0xffe888, 0xc42838},
+    {".....0000000.....", "....033332220....", "...03323232210...", "...04444444440...",
+     ".000111111111000.", "03332323232222210", ".000000000000000."}},
+  [kExtraTop] = {{0x100c20, 0x292440, 0x514878, 0x9898cc, 0xe03858},
+    {"...000000000...", "..03222222210..", "..02321111110..", "..02321111110..",
+     "..02221111110..", "..04444444440..", ".0000000000000.", "032222211111110", ".0000000000000."}},
+  [kExtraBeanie] = {{0x121838, 0x2050a0, 0x1898c8, 0x60e8e8, 0xfff8d8},
+    {".....000.....", "....04430....", "....03320....", "...0000000...", "..033322210..",
+     ".03232222110.", ".02222211110.", "0033333222200", "0323232221210", ".00000000000."}},
+  [kExtraCrown] = {{0x40182a, 0xc06818, 0xffc820, 0xfff898, 0xf02058},
+    {"......0......", ".0...030...0.", "030.03220.020", "0320322220210", ".03222422210.",
+     ".02324142210.", ".01111111110.", "..000000000.."}},
+  [kExtraGlasses] = {{0x201430, 0x2868a8, 0x70c8e8, 0xf0ffff},
+    {".000.000.", "032203220", "021202120", ".000.000."}},
+  [kExtraShades] = {{0x100c20, 0x201838, 0x484880, 0xa0e8ff},
+    {"000000000", "032103210", "021102110", ".000.000."}},
+  [kExtraPack] = {{0x281428, 0x783030, 0xc86030, 0xffb058, 0xffe898},
+    {"..00000..", ".00...00.", "033322210", "032222110", "012141110", "020040020",
+     "030000010", "023332210", "022222110", "011111110", ".0000000."}},
+};
+static const ExtraArt kSidePack = {{0x281428, 0x783030, 0xc86030, 0xffb058, 0xffe898},
+  {".0000.", "033220", "032210", "014110", "020010", "032210", "022110", "011110", ".0000."}};
+
+static const ExtraArt kStraps = {{0x281428, 0x783030, 0xc86030, 0xffb058, 0xffe898},
+  {"03.....02", "02.....02", "04.....04", "01.....01", ".0.....0."}};
+
+static void Stamp(OwArmorPic *pic, const ExtraArt *art, int cx, int bottom) {
+  int rows = 0;
+  while (rows < 11 && art->row[rows]) rows++;
+  int left = cx - (int)strlen(art->row[0]) / 2;
+  for (int i = 0; i < rows; i++)
+    for (int j = 0; art->row[i][j]; j++) {
+      int x = left + j, y = bottom - rows + 1 + i, ch = art->row[i][j];
+      if (ch != '.' && In(x, y) && pic->ink[y][x] < 16)
+        pic->rgb[y][x] = 0xff000000 | art->color[ch - '0'];
+    }
+}
+
+static void Accessory(OwArmorPic *pic, Mask hat, int top, int head, bool big, int helm) {
+  bool mushroom = head != kArmorMario;
+  int id = pic->extra, pose = pic->pose, side = pic->right ? 1 : -1;
+  if (!id || id >= kExtras || (helm && id <= kExtraCrown)) return;
+  // In the horizontal slide the top of the head points away from the facing direction.
+  // Read the ink upright and rotate only the new pixels back onto the armor.
+  if (pose >= 17 && pose <= 19) {
+    OwArmorPic upright = {.extra = id, .right = true};
+    for (int y = 0; y < kArmorSize; y++)
+      for (int x = 0; x < kArmorSize; x++)
+        upright.ink[y][x] = pic->ink[kArmorSize - 1 - x][side > 0 ? y : kArmorSize - 1 - y];
+    OwArmorDress(&upright, head, big, 0, 0, NULL, 0);
+    for (int y = 0; y < kArmorSize; y++)
+      for (int x = 0; x < kArmorSize; x++)
+        if (upright.rgb[y][x]) pic->rgb[kArmorSize - 1 - x][side > 0 ? y : kArmorSize - 1 - y] = upright.rgb[y][x];
+    return;
+  }
+  int left = kArmorSize, right = -1;
+  for (int y = top; y < Min(top + 3, kArmorSize); y++)
+    for (int x = 0; x < kArmorSize; x++)
+      if (hat[y][x]) left = Min(left, x), right = Max(right, x);
+  // The diving cape shares the dark outline of the cap. Locate the cap fill below it.
+  if (!mushroom && pose >= 42 && pose <= 47) {
+    for (int y = top; y < kArmorSize; y++) {
+      const uint8_t *fill = memchr(pic->ink[y], 9, kArmorSize);
+      if (!fill) continue;
+      left = right = fill - pic->ink[y];
+      while (right + 1 < kArmorSize && pic->ink[y][right + 1] == 9) right++;
+      top = Max(0, y - 1);
+      break;
+    }
+  }
+  if (right < 0) return;
+  int cx = (left + right) / 2;
+  if (id <= kExtraCrown) {
+    Stamp(pic, &kArt[id], cx, top + (mushroom ? 3 : 2));
+    return;
+  }
+  bool back = pose == 21 || pose == 30 || pose == 37 || pose == 47 || pose == 52 || pose == 56 || pose == 57 || pose == 68;
+  bool front = pose == 15 || pose == 20 || pose == 34 || pose == 35 || pose == 38 || pose == 62 || pose == 66 || pose == 67 || pose == 69;
+  if (id == kExtraPack) {
+    // At shoulder height follow the trailing edge, even when leaning forward or crouched.
+    int low = top;
+    for (int y = top; y < kArmorSize; y++)
+      for (int x = 0; x < kArmorSize; x++)
+        if (pic->ink[y][x] && pic->ink[y][x] < 16) low = y;
+    int bottom = Min(low - 2, top + (big ? 22 : 17)), edge = 0;
+    if (front) {
+      Stamp(pic, &kStraps, cx, bottom);
+      return;
+    }
+    for (int y = Max(top, bottom - 6); y <= bottom - 2; y++)
+      for (int x = 0; x < kArmorSize; x++)
+        if (pic->ink[y][x] && pic->ink[y][x] < 16) edge = Max(edge, (cx - x) * side);
+    Stamp(pic, back ? &kArt[id] : &kSidePack, back ? cx : cx - side * Min(edge, 10), bottom);
+    return;
+  }
+  if (back) return;
+  // Paired dark pupils, spaced two to four pixels apart. Closed eyes use the cap as a fallback.
+  int eye = top + (mushroom ? (big ? 10 : 8) : (big ? 7 : 6));
+  int center = cx + (front ? 0 : side * (mushroom ? 1 : 2)), score = 25, best_x = center, best_y = eye;
+  for (int y = Max(top, eye - 2); y <= Min(eye + 2, kArmorSize - 1); y++)
+    for (int x = 1; x < kArmorSize - 1; x++)
+      for (int d = 2; d <= 4 && x + d + 1 < kArmorSize; d++) {
+        const uint8_t *p = &pic->ink[y][x];
+        if (*p != 2 || p[d] != 2 || !p[1] || p[1] == 2 || p[-1] == 2 || p[d + 1] == 2) continue;
+        int dx = x + d / 2 - center, dy = y - eye, cost = dx * dx + dy * dy;
+        if (cost < score) score = cost, best_x = x + d / 2, best_y = y;
+      }
+  Stamp(pic, &kArt[id], best_x, best_y + 2);
+}
+
 void OwArmorDress(OwArmorPic *pic, int head, bool big, int helm, int vest, const uint32_t colors[16], uint32_t tint) {
   const Head *h = &kHeads[head];
   Mask hat = {{0}};
@@ -140,4 +257,5 @@ void OwArmorDress(OwArmorPic *pic, int head, bool big, int helm, int vest, const
   uint32_t metal[5];
   if (helm) Tinted(metal, helm - 1, tint), Helm(pic, h, hat, top, helm - 1, metal, colors);
   if (vest) Tinted(metal, vest - 1, tint), Vest(pic, h, hat, metal);
+  Accessory(pic, hat, top, head, big, helm);
 }

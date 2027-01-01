@@ -297,6 +297,8 @@ static int PromptKind(void) {
 static void SendLook(OwPad *pad, int local, int player) {
   uint8 look = g_menu.look[local];
   if (look && player >= 0 && g_ow.look[player] != look && !pad->slot) pad->slot = kOwPadLook | look;
+  else if (player >= 0 && g_ow.extra[player] != g_menu.extra[local] && !pad->slot)
+    pad->slot = kOwPadExtra + g_menu.extra[local];
 }
 
 static GameMenuInfo GetGameMenuInfo(void) {
@@ -1141,6 +1143,7 @@ static void BeginWorld(StartAction action) {
   g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;
   g_ow.pvp = 0;
   memset(g_ow.look, 0, sizeof(g_ow.look));
+  memset(g_ow.extra, 0, sizeof(g_ow.extra));
   memset(g_ow.emote, 0, sizeof(g_ow.emote));
   g_ow.folks.spare = g_config.spare_villagers;
   OwSaveSetJoiner(joining);
@@ -2954,6 +2957,9 @@ static bool OwScriptPad(uint32 *pad) {
     const OwTalk *talk = &g_ow.dialogue.player[0];
     int x = (int16)*(uint16 *)(g_ram + 0x94), y = (int16)*(uint16 *)(g_ram + 0x96);
     *pad = 0;
+    // The walk no longer finds them: open the talk (17), the shop (18) or the upgrade (26) itself.
+    if (tick == 405 && !talk->line && g_ow.town.count > (script == 26 ? 1 : 0))
+      g_ow.dialogue.player[0] = (OwTalk){g_ow.town.actors[script == 26 ? 1 : 0].who, script == 17 ? kOwTradeLine : script == 18 ? kOwBuy : kOwUpgrade};
     // Script 26 starts by the smith with a copper pick, three iron bars and 40 coins.
     int target = script == 26 ? 1 : 0;
     if (tick >= 100 && tick < 400 && g_ow.town.count > target) {

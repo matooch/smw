@@ -883,6 +883,16 @@ void OwArenaHall(uint8_t k) {
   for (int q = SmwCoopNextSolidPlayer(-1); q >= 0; q = SmwCoopNextSolidPlayer(q)) TouchHall(k);
 }
 
+bool OwArenaHallWarning(int *x, int *y) {
+  if (!g_ow.arena || !Hall() || Fight()->state != kBossWalk || !Fight()->step) return false;
+  int k = Koopaling();
+  // The drop and Ludwig's spin both use attack 1. Exclude Roy's feint (walking) and wall kick.
+  if (k < 0 || spr_table1528[k] != 1) return false;
+  *x = GetSprXPos(k);
+  *y = GetSprYPos(k) + 16;
+  return true;
+}
+
 void OwArenaHallDraw(void) {
   const OwBoss *b = Fight();
   if (b->step) mirror_m7_xpos += (b->step & 2) - 1;

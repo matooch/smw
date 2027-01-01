@@ -77,8 +77,19 @@ static void Thunder(const Line *l, int cx, int ground, int timer, bool strikes) 
       Dot(l, cx + x, y > 5 ? 0x282838 : y < -6 ? 0x787890 : 0x484860);
   }
   if (!strikes) {
-    if (l->y >= ground - 3 && l->y < ground && timer & 4)
-      for (int x = -34; x <= 34; x++) if ((x + 64) % 8 < 4) Dot(l, cx + x, 0xffe860);
+    // Keep both ends of the strike visible between flashes, even on pale platforms.
+    static const char *const spark[] = {
+      "...##..", "..#w#..", ".#wY#..", ".#wY##.", "#wYYYr#",
+      ".##Yr#.", "..#Y#..", "..#r#..", "..##...",
+    };
+    int v = l->y - ground + 10;
+    if ((unsigned)v < 9)
+      for (int i = -2; i <= 2; i++)
+        for (int u = 0; u < 7; u++) {
+          char c = spark[v][u];
+          if (c != '.') Dot(l, cx + i * 16 + u - 3, c == '#' ? 0x281838 : c == 'w' ? 0xffffff :
+                            c == 'r' ? 0xec6028 : timer & 4 ? 0xfff078 : 0xffb028);
+        }
     return;
   }
   if (y < 6 || l->y >= ground) return;
@@ -132,6 +143,11 @@ static void CloudGuyLine(const Line *l, const OwBoss *b, int left) {
 
 void OwSideLine(const Line *l, const OwBoss *b, int left) {
   if (b->kind == kOwBossSwarm) {
+    if (b->state == kBossCrouch) {
+      int x, y, dir = b->body[0].dir;
+      OwSwarmFish(b, 0, &x, &y);
+      OwBossRushLine(l, left + x + dir * 8, y, dir, b->timer);
+    }
     for (int i = 0, x, y; i < OwSwarmSize(b); i++) {
       OwSwarmFish(b, i, &x, &y);
       bool flash = b->flash & 2 || (b->state == kBossCrouch && b->timer > 26 && (b->timer & 4));

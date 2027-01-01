@@ -1,5 +1,6 @@
 #include "ow_look.h"
 
+const char *const kExtraNames[kExtras] = {"NONE", "STRAW HAT", "TOP HAT", "BEANIE", "CROWN", "GLASSES", "SHADES", "BACKPACK"};
 const char *const kLookCharacterNames[kLookCharacters] = {"Mario", "Luigi", "Toad", "Toadette"};
 const char *const kLookColorNames[kLookColors] = {"Original", "Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink", "Brown", "White", "Black"};
 static const uint8_t kRgb[kLookColors][3] = {

@@ -20,6 +20,7 @@ typedef struct GameMenu {
   int framing, scale, scanlines, speed, slot;
   int ow_zoom;  // Open-world zoom percent: 100, 75, 66 or 50 (render only; SMW_OW_ZOOM overrides).
   uint8 look[4];    // Ticket 264: how the players of this machine look (ow_look.h), 0 until they choose.
+  uint8 extra[4];
   int look_player;  // Whose look the rows show.
   SDL_Keycode bindings[kGameMenuButtons];
   uint8 pad_bindings[kGameMenuButtons];  // A pad button + 1 for each control, or 0 for smw.ini's.
