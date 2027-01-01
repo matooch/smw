@@ -46,7 +46,7 @@ bool OwFortArenaGate(int f, int room) {
 
 bool OwFortHoused(int f) { return !OwFortArenaGate(f, kOwForts[f].rooms); }
 
-int OwFortCount(void) { return kFortCount; }
+int OwFortCount(void) { return OwWorldRules() & kOwLookouts ? kFortCount : kFortLookout; }
 const OwFortDef *OwFortDefAt(int f) { return &kOwForts[f]; }
 
 // ---- Placement. One row per stronghold number: STRONGHOLDS.md section 3.1. Add the row with the room file.
@@ -59,6 +59,7 @@ static const struct { OwBiomeId biome; int min, max, top, side; bool stump, well
   [6] = {kBiomeIdCastleRuins, 1100, 1700, 385, -1, false, false, false, "Old fortress", "Stone key: walls stand firm."},
   [7] = {kBiomeIdLavaCave, 1500, 2200, 388, 1, false, false, false, "Magma citadel", "Ember key: the hearths burn."},  // Right over the lava layer.
   [kOwCastle] = {kBiomeIdCount, 0, 0, 468, 0, false, false, false, "Bowser's castle", NULL},  // In the lava layer, whose looks it keeps.
+  [kOwLookout] = {kBiomeIdCount, 700, 1800, 0, 1, false, false, false, "Lookout", NULL},
   [kOwHouse] = {kBiomeIdCount, 400, 700, 0, 1, false, false, false, "Crooked house", NULL},  // Ghost houses, on the surface.
   [kOwHouse + 1] = {kBiomeIdCount, 1200, 2000, 0, -1, false, false, false, "Whisper hall", NULL},
   [kOwHouse + 2] = {kBiomeIdCount, 2500, 4000, 0, 1, false, false, false, "Hollow manor", NULL},
@@ -121,7 +122,7 @@ const char *OwFortNews(int number) { return Known(number) ? kPlace[number].news 
 // and the like, and those must not ask for houses in turn.
 static OW_THREAD_LOCAL struct { OwFortSite site[kFortCount]; uint16_t place[kFortMax]; uint64_t seed; int known, width; bool busy; } g_sites;
 
-static int Count(void) { return g_sites.busy ? kFortStory : kFortCount; }  // For loops over what stands in the world.
+static int Count(void) { return g_sites.busy ? kFortStory : OwFortCount(); }  // For loops over what stands in the world.
 
 // ---- Ghost houses (ticket 088a).
 
@@ -130,14 +131,20 @@ static OwFortSite HouseCandidate(uint64_t seed, int f, int i, int start) {
   const OwFortDef *d = &kOwForts[f];
   static const int ranges[kOwHouses][2] = {{300, 650}, {400, 900}, {800, 1270}, {1100, 1820}, {1390, 1910}};
   int n = d->number;
-  int min = OwWorldRules() >= kOwBounded ? ranges[n - kOwHouse][0] : kPlace[n].min;
-  int max = OwWorldRules() >= kOwBounded ? ranges[n - kOwHouse][1] : kPlace[n].max;
-  if (OwWorldRules() >= kOwBounded) {
+  bool scaled = OwIsHouse(n) && OwWorldRules() >= kOwBounded;
+  int min = scaled ? ranges[n - kOwHouse][0] : kPlace[n].min;
+  int max = scaled ? ranges[n - kOwHouse][1] : kPlace[n].max;
+  if (scaled) {
     int width = OwWorldWidth(OwWorldRules());
     min = min * width / 4200;
     max = max * width / 4200;
   }
   int range = max - min + 1, side = (OwHash3(seed + 88, 0, 0) & 1 ? 1 : -1) * kPlace[n].side;
+  // Search both sides for forest or plains, including the outer regions of small maps.
+  if (n == kOwLookout) {
+    if (i & 1) side = -side;
+    i /= 2;
+  }
   int far = min + (int)((OwHash3(seed + 88, n, 0) % (uint32_t)range + 5 * i) % range), high = kOwWorld2H, low = 0;
   OwFortSite s = {.x = start + side * far - d->w / 2, .biome = kBiomeIdCount};
   for (int x = s.x - kLotYard; x < s.x + d->w + kLotYard; x++) {
@@ -154,6 +161,12 @@ static OwFortSite HouseCandidate(uint64_t seed, int f, int i, int start) {
 static bool HouseFits(uint64_t seed, int f, const OwFortSite *s, bool picky) {
   const OwFortDef *d = &kOwForts[f];
   int x0 = s->x - kLotYard, x1 = s->x + d->w + kLotYard - 1, left, x, y;
+  if (f == kFortLookout) {
+    OwSurfaceFamily family = OwSurfaceBiome(seed, s->x + d->w / 2);
+    if (family != kSurfacePlains && family != kSurfaceForest) return false;
+    for (int j = kFortHouse; j < f; j++)
+      if (abs(g_sites.site[j].x - s->x) < 2 * (kLotYard + kLotRamp) + 60) return false;
+  }
   if (x0 < kOwGen2MinCx * kOwChunk + 64 || x1 > kOwGen2MaxCx * kOwChunk - 64 || OwShaftNear(seed, (x0 + x1) / 2, (x1 - x0) / 2 + kLotRamp + 2))
     return false;
   for (int k = picky ? 4 : kLotRamp + 1; k <= kLotRamp + 1; k++)
@@ -483,7 +496,7 @@ static bool SolidGate(int f, int room) { return ShutGate(f, room) && !Castle(&kO
 
 void OwFortChunk(uint64_t seed, int cx, int cy, bool houses, uint8_t out[kOwChunk][kOwChunk]) {
   int x0 = cx * kOwChunk, y0 = cy * kOwChunk;
-  for (int f = 0; f < (houses ? kFortCount : kFortStory); f++) {
+  for (int f = 0; f < (houses ? OwFortCount() : kFortStory); f++) {
     const OwFortSite *s = OwFortSiteAt(seed, f);
     const OwFortDef *d = &kOwForts[f];
     bool stump = kPlace[d->number].stump;
@@ -574,7 +587,7 @@ const OwFortPart *OwFortPartAt(const OwForts *s, int f, int sx, int sy, int *pus
   for (int i = r->first; i < r->first + r->count; i++) {
     const OwFortPart *p = &kOwForts[f].parts[i];
     int x = p->x, y = p->y;
-    if (p->kind == kFortEnemy || p->kind == kFortBoss || p->kind == kFortLift || p->kind == kFortStart || p->kind == kFortRing || p->kind == kFortCrusher || p->kind == kFortGuard || p->kind == kFortBigBoo)
+    if (p->kind == kFortEnemy || p->kind == kFortBoss || p->kind == kFortLift || p->kind == kFortStart || p->kind == kFortRing || p->kind == kFortCrusher || p->kind == kFortGuard || p->kind == kFortBigBoo || p->kind == kFortCaptain)
       continue;
     if (p->kind == kFortChest && p->c == 1) {
       if (sx == (u && !u->closing ? u->push[0][0] : x) && sy == (u && !u->closing ? u->push[0][1] : y))

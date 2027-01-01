@@ -48,7 +48,9 @@ OwFolk *OwFolkFind(const OwFolks *f, int32_t left, int home) {
 }
 
 static int Sum(const OwFolk *a) {  // Trust that was earned by a quest outweighs any liking.
-  return a->points[0] + a->points[1] + a->points[2] + a->points[3] + 1000 * (a->tier[0] + a->tier[1] + a->tier[2] + a->tier[3]);
+  int sum = 0;
+  for (int p = 0; p < kOwPlayers; p++) sum += a->points[p] + 1000 * a->tier[p];
+  return sum;
 }
 
 static bool Kept(const OwFolk *a) { return a->died || a->gen || a->grudge; }
@@ -261,8 +263,9 @@ static OwStanding *StandingGet(OwFolks *f, int32_t left) {
   if (f->villages == kStandingMax) {
     int old = 0;
     for (int i = kStandingMax - 1; i >= 0; i--) {
-      const uint8_t *d = f->village[i].debt;
-      if (!(d[0] | d[1] | d[2] | d[3])) old = i;
+      int debt = 0;
+      for (int p = 0; p < kOwPlayers; p++) debt |= f->village[i].debt[p];
+      if (!debt) old = i;
     }
     memmove(&f->village[old], &f->village[old + 1], (kStandingMax - 1 - old) * sizeof(*s));
     f->villages--;

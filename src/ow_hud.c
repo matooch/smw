@@ -6,7 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ow_tint.h"
+#include "ow_landmark.h"
 #include "ow_hud.h"
+#include "ow_emote.h"
 #include "ow_edit.h"
 #include "ow_enemy.h"
 #include "ow_cam.h"
@@ -26,6 +28,9 @@
 #include "ow_trade.h"
 #include "ow_egg.h"
 #include "ow_items.h"
+#include "ow_console.h"
+#include "ow_tally.h"
+#include "ow_lesson.h"
 #include "ow_rng.h"
 #include "ow_level.h"
 #include "ow_mode.h"
@@ -41,6 +46,10 @@
 #include "variables.h"
 
 #include "assets/art/items.inc"
+uint16_t OwItemIconColor(int item, int x, int y) {
+  uint32_t c = kIconColors[kItemIcons[item][y][x]];
+  return c ? 0x8000 | (c >> 19 & 31) | (c >> 11 & 31) << 5 | (c >> 3 & 31) << 10 : 0;
+}
 
 #include "ui_canvas.h"
 
@@ -1176,7 +1185,7 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
   Fill(c, left, y, w, 6, 0xff4a2430);
   if (fill) Fill(c, left, y, fill, 6, b->flash ? 0xffffffff : Rose);
   if (fill) Fill(c, left, y, fill, 1, 0xffff98a0);
-  bool ticks = b->kind == kOwBossBowser || OwBossOpenRoom(b);
+  bool ticks = b->kind == kOwBossBowser || (OwBossOpenRoom(b) && b->kind != kOwBossCaptain);
   for (int i = 1; i < 3 && !falls && !ticks; i++) Fill(c, left + w * i / 3, y, 1, 6, 0xffffffff);
   for (int i = 1; i < b->hp_max && ticks; i++) Fill(c, left + w * i / b->hp_max, y + 4, 1, 2, 0xffffffff);  // Their bars count throws, and Reznors.
   for (int i = 0; i < falls; i++)  // One lamp for each time he must still go over.
@@ -1267,11 +1276,97 @@ static void HomeHud(const Canvas *c, int player) {
   Text(c, 128 - Measure(sign + split + 1) / 2, 52, sign + split + 1, Milk);
 }
 
+// The one thing to do next: a lesson, then the strongholds in order (SCRIPT 2).
+static void GoalText(char *out, size_t size, int player) {
+  const OwStory *s = &g_ow.story;
+  const char *lesson = OwLessonGoal(g_ow.lesson[player]), *place = OwFortName(OwStoryNextFort(s->beaten));
+  if (lesson) snprintf(out, size, "%s", lesson);
+  else if (place) snprintf(out, size, "%s %s", s->found & OwStoryBit(OwStoryNextFort(s->beaten)) ? "CLEAR" : "FIND", place);
+  else snprintf(out, size, "%s", s->bowser_beaten ? "LIVE WELL" : s->gate_open ? "FACE BOWSER" : "OPEN THE GREAT GATE");
+  for (char *p = out; *p; p++) *p = toupper((unsigned char)*p);
+}
+
+// A mark at the edge of the picture towards the guide or the stronghold, and over them when they are in it. A stronghold
+// nobody has found keeps its secret, but for the first, which the guide has told.
+static void GoalArrow(const Canvas *c, int lesson) {
+  int next = OwStoryNextFort(g_ow.story.beaten);
+  int64_t tx;
+  int ty;
+  if (lesson == kLessonTalk) {
+    const OwTown *t = &g_ow.town;
+    const OwNpc *guide = NULL;
+    for (int i = 0; i < t->count; i++)
+      if (t->actors[i].role == kNpcGuide && t->actors[i].state != kNpcGone && !guide) guide = &t->actors[i];
+    if (!guide) return;
+    tx = (int64_t)t->left * 16 + guide->x, ty = t->floor * 16 - 58;  // Over the sign that says somebody has a wish.
+  } else if (lesson ? lesson == kLessonFort : next && g_ow.story.found & OwStoryBit(next)) {
+    int f = 0;
+    while (f < OwFortCount() && OwFortDefAt(f)->number != next) f++;
+    if (f == OwFortCount()) return;
+    const OwFortSite *site = OwFortSiteAt(g_ow.seed, f);
+    tx = (int64_t)site->stump * 16 + 8, ty = site->ground * 16 - 56;
+  } else return;
+  int64_t dx = tx - (int64_t)g_ow.window_x0 * 16 - (int16)mirror_current_layer1_xpos;
+  int dy = ty - g_ow.window_y0 * 16 - (int16)mirror_current_layer1_ypos, x, y;
+  HudPosition(c->width, dx < -2000 ? -2000 : dx > 2000 ? 2000 : (int)dx, dy < -2000 ? -2000 : dy > 2000 ? 2000 : dy, &x, &y);
+  int left = 10 - c->offset, right = 246 + c->offset, side = x < left ? -1 : x > right, up = side ? 0 : y < 46 ? -1 : 1;
+  x = side ? (side < 0 ? left : right) : x, y = side ? 104 : y < 46 ? 46 : y > 176 ? 176 : y;
+  int bob = (g_ow.clock >> 3 & 3) == 3 ? 1 : 0;
+  for (int pass = 0; pass < 2; pass++)
+    for (int j = 0; j < 5; j++) {  // A triangle, point first.
+      int out = 1 - pass, half = j + out;
+      if (side) Fill(c, x + side * (4 - j + bob) - out, y - half, 1 + 2 * out, 2 * half + 1, pass ? Mint : 0xff10141c);
+      else Fill(c, x - half, y + up * (4 - j + bob) - out, 2 * half + 1, 1 + 2 * out, pass ? Mint : 0xff10141c);
+    }
+}
+
 static struct { int fort, frames, gift, gift_of, news; unsigned rewards, free; } seen[kOwPlayers] = {{-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}};
+
+static struct { int frames; char line[96], direction[48]; } landmark[kOwPlayers];
+
+void OwHudLandmark(int player, int kind, int x, int y, int number) {
+  char *line = landmark[player].line, *direction = landmark[player].direction;
+  landmark[player].frames = 300;
+  *direction = 0;
+  if (kind == kTower) {
+    if (!number) { strcpy(line, "Spyglass: All seven towers found."); return; }
+    int f = 0;
+    while (f < kFortCastle && OwFortDefAt(f)->number != number) f++;
+    snprintf(line, 96, "Spyglass: Far off, a dark tower.\n%s, to the %s.", OwFortName(number),
+             OwFortSiteAt(g_ow.seed, f)->stump < x ? "left" : "right");
+    return;
+  }
+  static const char *const names[] = {"Flooded maze", "Lava cave", "Ghost cellar", "Castle ruins", "Mushroom grotto", "Root hollow"};
+  static const char *const diary[] = {
+    "Diary: Day 9. Found glowing caps.\nThey throw rocks back at me.",
+    "Diary: Day 12. The walls down here\nare wet. I can hear bells.",
+    "Diary: Day 15. A door I opened\nopened me back. Leaving.",
+    "Diary: Day 20. So hot my lunch\ncooked itself. No complaint."
+  };
+  int dx, b = OwDiaryPocket(g_ow.seed, x, y, &dx);
+  int page = b == kBiomeIdFloodedMaze ? 1 : b == kBiomeIdLavaCave ? 3 :
+             b == kBiomeIdGhostCellar || b == kBiomeIdCastleRuins ? 2 : 0;
+  strcpy(line, diary[page]);
+  if (b != kBiomeIdCount)
+    snprintf(direction, 48, "%s, %s.", names[b - kBiomeIdFloodedMaze], dx < 0 ? "to the left" : dx ? "to the right" : "here");
+}
+
+void OwHudSpoils(int player, int count, int item, int gems, int coins) {
+  char more[16] = "";
+  if (gems) snprintf(more, sizeof(more), "%d gems, ", gems);
+  snprintf(landmark[player].line, sizeof(landmark[player].line), "Won again: %d %s%s,\n%s%d coins.", count, OwItem(item)->name, count == 1 ? "" : "s", more, coins);
+  *landmark[player].direction = 0;
+  landmark[player].frames = 480;
+}
 
 // Ticket 085. A new key, for everyone wherever they are, once the boss has had his last word; the name of the stronghold
 // this player walked into; and what was in the reward chest. The last two are kept here and are only a picture.
 static void FortHud(const Canvas *c, int player) {
+  if (landmark[player].frames) {
+    landmark[player].frames--;
+    Banner(c, 30, landmark[player].line, Gold);
+    if (*landmark[player].direction) Banner(c, 56, landmark[player].direction, Milk);
+  }
   const OwStory *s = &g_ow.story;
   const OwFortMan *m = &g_ow.forts.man[player];
   uint32_t since = g_ow.clock + 1 - s->key_clock;
@@ -1323,6 +1418,35 @@ static void FortHud(const Canvas *c, int player) {
       Banner(c, 150, text, 0xffffffff);
     }
   }
+  int friend_x, friend_y, role, level;
+  unsigned there = OwLastLantern(&friend_x, &friend_y);
+  if (there >> player & 1 && door && !seen[player].gift) {  // Ticket 273: who waits under the roof (SCRIPT 8.5), and whether he is up there.
+    if (!s->bowser_beaten) {
+      unsigned who = OwArenaFriend(there, &role, &level);
+      bool later = g_ow.clock % 480 >= 240;
+      if (level < kLevelFriend) snprintf(text, sizeof(text), "%s: No friends came? I did.\nSo that's one.", kNpcNames[who % 32]);
+      else snprintf(text, sizeof(text), later ? "%s: I've got food and a good\narm. You do the jumping." : "%s: Did you think we'd let you\ndo this part alone?", kNpcNames[who % 32]);
+      if (abs(m->x - (door->x - 3) * 16) < 5 * 16) Banner(c, 150, text, 0xffffffff);
+    } else if (abs(m->x - door->x * 16) < 3 * 16) {
+      int days = OwBowserAway();
+      if (days) snprintf(text, sizeof(text), "It is quiet up there.\nFor %d more day%s.", days, days == 1 ? "" : "s");
+      else snprintf(text, sizeof(text), "He is back on his roof!\nFor materials. The world is safe.");
+      Banner(c, 150, text, 0xffffffff);
+    }
+  }
+  const OwFortDef *home = m->fort && m->room ? OwFortDefAt(m->fort - 1) : NULL;
+  for (int i = 0; m->alive && home && m->room == home->rooms && !g_ow.arena && i < home->room[m->room - 1].count; i++) {  // Ticket 269: what the bell does.
+    const OwFortPart *p = &home->parts[home->room[m->room - 1].first + i];
+    static const char *const notes[kOwKeyCount + 1] = {NULL,  // Three are SCRIPT 10's.
+      "ME GONE. ME LEAVE CHEST.\nCHEST WAS EMPTY JOKE. IS NOT.", "Gone home. The floor there\nstays flat. Mostly. Iggy", "To whom it concerns, and\nit concerns everyone. Morton",
+      "Left my ball outside.\nIf it moves, it's me! Lemmy", "The last movement was\nmy own, downstairs. Ludwig", "Fell up. Came down.\nThe roof still owes me. Roy", "Moved to a warmer place.\nDon't write. Wendy"};
+    if (p->kind == kFortNote && abs(m->x - p->x * 16) <= 12 && home->number <= kOwKeyCount) Banner(c, 150, notes[home->number], Fog);
+    int when = OwFortRematch(m->fort - 1);
+    if (p->kind != kFortBell || abs(m->x - p->x * 16) > 24 || !when) continue;
+    if (when == 2) snprintf(text, sizeof(text), "%s needs a rest.\nThe bell works again tomorrow.", kOwBossDefs[home->number].name);
+    else snprintf(text, sizeof(text), "Ring for a rematch: %s\ncomes back, for materials.", kOwBossDefs[home->number].name);
+    Banner(c, 150, text, 0xffffffff);
+  }
   static struct { unsigned lit; int frames, of; } torch[kOwPlayers];  // Room "Seven doors": a line for each torch (SCRIPT 8).
   static const char *const lines[kOwKeyCount] = {"Root. It pushes up through\nanything, given time.", "Spore. It lands anywhere and\nmakes a home of it.", "Tide. It goes out.\nIt comes back.",
                                                  "Sky. Nobody owns it.\nMany have tried.", "Lantern. Small light,\nlong night, good trade.", "Stone. It remembers\neveryone who built it.",
@@ -1332,18 +1456,21 @@ static void FortHud(const Canvas *c, int player) {
   torch[player].lit = lit;
   if (torch[player].frames && torch[player].frames--) Banner(c, 30, lines[torch[player].of], 0xffffffff);
   static struct { unsigned beaten, frames; } goal[kOwPlayers];
-  unsigned won = s->beaten | s->gate_open << 8 | s->bowser_beaten << 9;
+  int lesson = g_ow.lesson[player] & kLessonStep;
+  unsigned won = s->beaten | s->gate_open << 8 | s->bowser_beaten << 9 | lesson << 10;
   if (goal[player].beaten != won || g_ow.clock == 1) {
     goal[player].beaten = won;
     goal[player].frames = 300;
   }
-  if (goal[player].frames && goal[player].frames-- && !fort && !g_ow.arena) {
-    int next = OwStoryNextFort(s->beaten);
-    const char *place = OwFortName(next);
-    snprintf(text, sizeof(text), s->bowser_beaten ? "GOAL: LIVE WELL" : !next ? s->gate_open ? "GOAL: FACE BOWSER" : "GOAL: OPEN THE GREAT GATE" : "GOAL: FIND %s", place ? place : "A STRONGHOLD");
-    for (char *p = text; *p; p++)
-      if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
-    Banner(c, 18, text, Mint);
+  if (!fort && !g_ow.arena && !g_ow.dialogue.player[player].line) {
+    if (lesson == kLessonTalk || lesson == kLessonFort || goal[player].frames) GoalArrow(c, lesson);
+    if (goal[player].frames) {
+      goal[player].frames--;
+      GoalText(text, sizeof(text), player);
+      char line[64];
+      snprintf(line, sizeof(line), "GOAL: %s", text);
+      Banner(c, 18, line, Mint);
+    }
   }
   if (fort != seen[player].fort) seen[player].fort = fort, seen[player].frames = fort ? 180 : 0;
   if (seen[player].frames && seen[player].frames--) Banner(c, 8, OwFortName(OwFortDefAt(fort - 1)->number), 0xffffffff);
@@ -1405,14 +1532,48 @@ void OwHudLoss(int player, uint32_t coins, const OwInv *before, const OwInv *aft
     if (was[i] && !is[i]) n->item[n->stacks] = was[i], n->count[n->stacks++] = 1;
 }
 
+static OwTally tallies[kOwPlayers];
+
+// Ticket 275: what was just picked up, above this player's hotbar: at the right, but on the left for the left-hand
+// player of a shared screen, and under the hotbar when that one is at the top.
+static void Pickups(const Canvas *c, int slot, int n, int seat) {
+  const OwInv *v = &g_ow.inv[slot];
+  int player = OwZonePlayer(slot);
+  const OwTalk *talk = &g_ow.dialogue.player[player];
+  bool panel = v->open || g_ow.map.cursor[player].open || g_ow.chests.menu[player].index ||
+               g_ow.well_menu[player].open || talk->line || g_ow.acts[slot].bed_question;
+  OwTally *t = &tallies[player];
+  OwTallyUpdate(t, g_ow.clock, v, g_ow.coins[slot], v->open || g_ow.well_menu[player].open || OwShopOpen(talk->line), panel);
+  if (panel) return;
+  bool top = n > 2 && seat < 2, left = n > 1 && !(seat & 1);
+  OwBelt b = OwBeltLayout(256 + 2 * c->offset, n, seat, v->selected);
+  int y = top ? b.y + b.size + 31 : b.y - (n > 2 ? 47 : 32), step = top ? 15 : -15;
+  if (!top && y > OwSayTop() - 15) y = OwSayTop() - 15;  // Over what the others say.
+  for (int i = 0; i < t->lines; i++) {
+    const OwTallyLine *line = &t->line[top ? i : t->lines - 1 - i];  // The newest is lowest.
+    char text[32];
+    snprintf(text, sizeof(text), "%s +%d", line->item ? OwItem(line->item)->name : "COINS", line->n);
+    int w = Measure(text) + 21, x = left ? 3 - c->offset : 253 + c->offset - w;
+    while (y >= 18 && y <= 208 && !Claim((OwHudRect){x, y, w, 14})) y += step;
+    if (y < 18 || y > 208) break;
+    Plate(c, x, y, w, 14, false);
+    if (line->item) SizedIcon(c, x + 3, y + 1, line->item, 12, false);
+    else CoinIcon(c, x + 6, y + 3);
+    Text(c, x + 17, y + 4, text, line->item ? Milk : Gold);
+    y += step;
+  }
+}
+
 // Another world starts: what these pictures remember of the last one would show as news.
 void OwHudReset(void) {
+  memset(landmark, 0, sizeof(landmark));
   g_ow_online_crop = mouse_crop = (OwPane){0};
   g_hud_width = 256;
   menu_badge = (OwHudRect){0};
   memset(light_seen, 0, sizeof(light_seen));
   memset(notices, 0, sizeof(notices));
   memset(crafts, 0, sizeof(crafts));
+  memset(tallies, 0, sizeof(tallies));
   memset(seen, 0, sizeof(seen));
   for (int p = 0; p < kOwPlayers; p++) seen[p].fort = -1;
 }
@@ -1498,10 +1659,10 @@ static void KitHeader(const Canvas *c, int player, OwHudRect b, int page, int st
             small ? "X" : Prompt(back, player, kGamepadBtn_A, "", OwPromptOnPad(player) ? "BACK" : "CLOSE"), false);
 }
 
-enum MapMark { You, Friend, Bed, Town, Well, Fort, Won, Bag, Pin, Pipes, Marks };
-static const char *const kMapNames[Marks] = {"YOU","PAL","BED","TOWN","WELL","FORT","WON","BAG","PIN","PIPE"};
+enum MapMark { You, Friend, Bed, Town, Well, Fort, Won, Bag, Pin, Pipes, Landmark, Marks };
+static const char *const kMapNames[Marks] = {"YOU","PAL","BED","TOWN","WELL","FORT","WON","BAG","PIN","PIPE","LAND"};
 static const uint32_t kMapInk[Marks] = {
-  0xffffffff, 0xff70ecff, 0xffff99db, 0xff93ef69, 0xffac94ff, 0xffff5544, 0xffffae53, 0xffcd9054, Gold, 0xffff7f8f
+  0xffffffff, 0xff70ecff, 0xffff99db, 0xff93ef69, 0xffac94ff, 0xffff5544, 0xffffae53, 0xffcd9054, Gold, 0xffff7f8f, Mint
 };
 
 typedef struct {
@@ -1660,6 +1821,16 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
                b.x + b.w / 2, b.w - (compact ? 8 : 16)};
   Fill(c, v.centre - v.width / 2, top, v.width, v.height, Ink);
   MapTerrain(&v, budget);
+  if (g_ow.rules & kOwLandmarks) {
+    for (int k = 1; k < kLandmarkKinds; k++) {
+      int pitch = OwLandmarkPitch(k);
+      for (int i = OwWorldLeft() / pitch - 1; i <= OwWorldRight() / pitch; i++) {
+        OwLandmark a = OwLandmarkIn(g_ow.seed, k, i);
+        if (a.kind && OwMapSeen(&g_ow.map.explored, a.x >> 5, (a.y - 1) >> 5))
+          MapMarkAt(&v, a.x, a.y - 1, Landmark);
+      }
+    }
+  }
   for (unsigned i = 0; i < e->towns; i++) {
     int x = e->town_x[i], y = e->town_y[i];
     MapMarkAt(&v, x, y, Town);
@@ -1680,7 +1851,7 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
     bool house = i >= kFortHouse;
     if (i == kFortCastle && g_ow.story.pipe_x)
       MapMarkAt(&v, g_ow.story.pipe_x, OwSurface2(g_ow.seed, g_ow.story.pipe_x), g_ow.story.gate_open ? Won : Fort);
-    if (!(house ? g_ow.story.minis >> (i - kFortHouse) & kOwMiniHouse : g_ow.story.found & bit)) continue;
+    if (!(i == kFortLookout ? g_ow.story.minis & kOwMiniLookout : house ? g_ow.story.minis >> (i - kFortHouse) & kOwMiniHouse : g_ow.story.found & bit)) continue;
     const OwFortSite *site = OwFortSiteAt(g_ow.seed, i);
     MapMarkAt(&v, site->stump, site->ground, (house ? OwStoryBossBeaten(OwFortDefAt(i)->number) : g_ow.story.beaten & bit) ? Won : Fort);
   }
@@ -1714,7 +1885,7 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
   }
   MapQuests(&v, p, top);
   if (!compact) {
-    for (int i = Bed; i < Marks; i++) {  // The players need no legend.
+    for (int i = Bed; i < Marks - !(g_ow.rules & kOwLandmarks); i++) {  // The players need no legend.
       int x = b.x + 13 + (i - Bed) % 5 * 45, y = footer + 6 + (i - Bed) / 5 * 10;
       MapDot(c, x, y, i);
       Text(c, x + 7, y - 3, kMapNames[i], kMapInk[i]);
@@ -1758,6 +1929,47 @@ void OwMapDraw(uint8_t *pixels, int pitch, int width, int scale, int local, int 
 }
 
 // Ticket 171a: what a Yoshi feels, and the berry a hungry one thinks of while someone is near.
+// Ticket 274: what the players show over their heads.
+static void EmoteBubble(const Canvas *c, int x, int y, int emote, bool tail) {
+  Fill(c, x + 1, y, 13, 13, Ink), Fill(c, x, y + 1, 15, 11, Ink);
+  if (tail) Fill(c, x + 5, y + 13, 5, 1, Ink), Fill(c, x + 6, y + 14, 3, 1, Ink);
+  Fill(c, x + 1, y + 1, 13, 11, Milk);
+  if (tail) Fill(c, x + 6, y + 12, 3, 2, Milk);
+  for (int j = 0; j < kEmoteHigh; j++)
+    for (int i = 0; i < kEmoteWide; i++) {
+      uint32_t color = OwEmotePixel(emote, i, j);
+      if (color) Fill(c, x + 2 + i, y + 2 + j, 1, 1, color);
+    }
+}
+
+static void DrawEmotes(const Canvas *c) {
+  if (misc_game_mode != 20) return;
+  for (int p = 0; p < OwZoneSlots() && p < kOwPlayers; p++) {
+    uint16_t e = g_ow.emote[OwZonePlayer(p)];
+    if (!e) continue;
+    int x = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
+    int y = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    if (x < -200 || x > 456 || y < -32 || y > 256) continue;
+    EmoteBubble(c, x - 7, y - 11 - (e >> 3 & 1), e >> 8, true);
+  }
+}
+
+static void EmoteWheel(const Canvas *c, int width, int slot) {  // Around the player, who stays in sight.
+  int at = OwInputWheel(OwZonePlayer(slot)), x, y;
+  if (at < 0) return;
+  HudPosition(width, (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos,
+              (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), &x, &y);
+  x = IntMax(54 - c->offset, IntMin(202 + c->offset, x)), y = IntMax(44, IntMin(168, y));
+  for (int i = 1; i <= kOwEmotes; i++) {
+    int right, down;
+    OwEmoteAt(i, &right, &down);
+    int bx = x + 34 * right - 15, by = y + 32 * down - 10;
+    Plate(c, bx, by, 30, 19, at == i);
+    Text(c, bx + 4, by + 6, (char[]){'0' + i, 0}, Gold);
+    EmoteBubble(c, bx + 12, by + 3, i, false);
+  }
+}
+
 static void DrawYoshiMoods(const Canvas *c) {
   if (g_ow.arena || misc_game_mode != 20) return;
   for (int i = 0; i < kYoshiMax; i++) {
@@ -1831,7 +2043,7 @@ static void DrawEnemyHealth(const Canvas *c, int viewer) {
 
 // What a friend has thrown onto Bowser's roof.
 static void DrawFood(const Canvas *c) {
-  for (int i = 0; OwArenaRoof() && i < 4; i++) {
+  for (int i = 0; OwArenaRoof() && i < kFoods; i++) {
     int x, y, item = OwArenaFood(i, &x, &y), left = g_ow.bosses[g_ow.arena - 1].shot[i].life;
     if (item && (left > 40 || left & 4))
       Icon(c, x - 8 - (int16)mirror_current_layer1_xpos, y - 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), item, false);
@@ -1992,7 +2204,7 @@ static void UseBadge(const Canvas *c, int width, int slot) {
     Fill(c, right - 3, yy, 3, 1, color);
   }
   bool shift = !a->aimed && (t.kind == kUseDoor || t.kind == kUseStation);
-  bool hint = mouse && (t.kind == kUseStation || t.kind == kUseBed || t.kind == kUseChest);
+  bool hint = mouse && (t.kind == kUseStation || t.kind == kUseBed || t.kind == kUseChest || t.kind == kUseLandmark);
   int w = shift ? 35 : t.locked ? 28 : hint ? 24 : 13;
   int bx = (x + right - w + 1) / 2, by = y - 16;
   Plate(c, bx, by, w, 13, false);
@@ -2031,6 +2243,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   DrawIceBalls(&world);
   DrawSumoFire(&world);
   DrawYoshiMoods(&world);
+  DrawEmotes(&world);
   DrawEnemyHealth(&world, OwZonePlayer(first));
   DrawLastLight(&world, first, count);
   DrawFood(&world);
@@ -2079,6 +2292,14 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     DrawLoss(&c, player, p - first);
   }
   if (!g_ow.arena && (!reading || compact)) ClockPlate(&c, locals);
+  int asleep, total;
+  if (OwZonesAsleep(&asleep, &total)) {
+    char line[32];
+    // Ticket 276: the last one awake is told so (split screen shares one line).
+    if (total - asleep == 1 && (local < 0 || !g_ow.sleeping[local])) snprintf(line, sizeof(line), "EVERYONE ELSE IS ASLEEP");
+    else snprintf(line, sizeof(line), "%d OF %d ASLEEP", asleep, total);
+    Banner(&c, 18, line, Gold);
+  }
   DrawPlans(NULL, &c, first, count, local);
   for (int i = first; i < first + count && i < kOwPlayers; i++)
     if (pane_crop.w || !g_ow_zones || OwZonePlayer(i) == OwZoneLocalPlayer()) {
@@ -2095,6 +2316,8 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
       break;
     }
   if (!g_ow.arena) OwVillageBannerDraw(pixels, pitch, width, pixel_scale, first, count);
+  for (int p = first; p < first + count && p < kOwPlayers; p++)  // After the words in the middle, which keep their places.
+    if (local < 0 || OwZonePlayer(p) == local) Pickups(&c, p, locals, local < 0 ? OwZonePlayer(p) : 0);
   fixed = 0;
   OwNpcTagsDraw(pixels, pitch, width, pixel_scale, first, count, local);
   for (int k = 0; k < 12; k++) {
@@ -2120,6 +2343,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     PeoplePanel(&c, i, player, OwPackBounds(width, player, compact));
   }
   EndingPictures(&c, viewer);
+  for (int p = first; p < first + count && p < kOwPlayers; p++) EmoteWheel(&c, width, p);
   const char *cam = OwCamText();
   if (cam) {  // SMW_OW_CAMTUNE: the live camera values, with lines showing the up/down thresholds.
     Fill(&c, 0, g_ow_cam.up, 6, 1, 0xff40ff40), Fill(&c, 0, g_ow_cam.down, 6, 1, 0xffff4040);
@@ -2463,9 +2687,7 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int scale, int p) {
     else if (item->tool.damage) snprintf(text, sizeof(text), "DMG %d RANGE %d", item->tool.damage, item->tool.reach);
     else snprintf(text, sizeof(text), "STACK %d  DEF %d", item->max_stack, OwArmor(v));
     Text(c, x + 118, y, text, Milk);
-    int fort = OwStoryNextFort(g_ow.story.beaten);
-    if (fort) snprintf(text, sizeof(text), "%s FORT %d", g_ow.story.found & OwStoryBit(fort) ? "CLEAR" : "FIND", fort);
-    else snprintf(text, sizeof(text), "%s", g_ow.story.bowser_beaten ? "LIVE WELL" : g_ow.story.gate_open ? "FACE BOWSER" : "OPEN THE GREAT GATE");
+    GoalText(text, sizeof(text), player);
     Text(c, x, y + 18, text, Mint);
     for (int i = 0; i < kOwKeyCount; i++)
       Icon(c, x + 118 + i * 16, y + 14, kOwItemKey1 + i, !OwStoryHasKey(player, i + 1));

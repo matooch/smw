@@ -10,6 +10,7 @@
 #include "ow_haunt_game.h"
 #include "ow_house.h"
 #include "ow_items.h"
+#include "ow_lesson.h"
 #include "ow_level.h"
 #include "ow_rng.h"
 #include "ow_spawn.h"
@@ -424,6 +425,18 @@ void OwFolkTalk(int slot, const OwNpc *a, bool give) {
   if (friend >= 0 && g_ow.town.actors[friend].state == kNpcGone && g_ow.town.actors[friend].graves && mood.page != kPageGift) mood.page = kPageLost;
   OwTalkStart(&g_ow.dialogue, player, left, a, clock, &mood);
   if (first && !mood.news && OwHauntSpeaks(a)) talk->line = kOwHauntLine + a->who % 3;
+  // Ticket 268: the guide speaks about each lesson once, then as ever.
+  uint8_t *lesson = &g_ow.lesson[player];
+  if (*lesson && !(*lesson & kLessonTold) && a->role == kNpcGuide && !asleep && !mood.news && mood.page != kPageGift) {
+    int step = *lesson;
+    *talk = (OwTalk){a->id, OwLessonLine(step), 0};
+    *lesson = step == kLessonTalk ? kLessonDig | kLessonTold : step | kLessonTold;  // The first talk ends with what to dig.
+    OwInv *v = &g_ow.inv[slot];
+    if (step == kLessonTorch && !OwInvCount(v, kMatCoal) && OwInvAdd(v, kOwItemTorch)) {
+      for (int i = 0; i < 3; i++) OwInvAdd(v, kOwItemTorch);
+      talk->line = kOwLessonLine + 15;
+    }
+  }
 }
 
 int OwFolkInviteTo(int player, const OwNpc *a) {

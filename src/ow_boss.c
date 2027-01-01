@@ -3,6 +3,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const OwBossState kCaptainStates[kBossStates] = {
+  [kBossWalk] = {"shield", {100}, kBossOpen},
+  [kBossCrouch] = {"withdraw", {40}, kBossOpen},
+  [kBossCharge] = {"rush", {0}, kBossHeavy},
+  [kBossDizzy] = {"dizzy", {80}, kBossOpen},
+  [kBossCall] = {"horn", {45}, kBossOpen},
+  [kBossBeaten] = {"beaten", {90}, kBossSafe},
+};
+
 static const OwBossState kBrambleStates[kBossStates] = {
   [kBossCountdown] = {"countdown", {kBossCountdownFrames, kBossCountdownFrames, kBossCountdownFrames}, kBossSafe},
   [kBossWipe] = {"wipe", {kBossWipeFrames, kBossWipeFrames, kBossWipeFrames}, kBossSafe},
@@ -57,6 +66,7 @@ const OwBossDef kOwBossDefs[kOwBossKinds] = {
     "Nobody crosses my bridge!\nI counted. Nobody. Ever.", "Okay. One.\nOne person crossed.", 0x96, 3},
   [kOwBossReznor] = {"REZNOR", 4, 10, 13, NULL, kRoomStates,
     "Four of us, one bridge.\nGuess what breaks first!", "The wheel! Not the wheel!\nWe just had it oiled!"},
+  [kOwBossCaptain] = {"KOOPA CAPTAIN", 24, 6, 8, NULL, kCaptainStates, "Face my shield!", "Stand down!"},
   [kOwBossBigBoo] = {"BIG BOO", 3, 8, 11, NULL, kRoomStates,
     "Don't look at me!\nI mean it! Eyes down!", "Everyone is staring...\nI'll be in the attic."},
   [kOwBossBowser] = {"BOWSER", 6, 12, 16, NULL, kRoofStates,
@@ -92,6 +102,12 @@ int OwBossFlags(const OwBoss *b, int body) {
 void OwBossBox(const OwBoss *b, int body, int *x0, int *y0, int *x1, int *y1) {
   const OwBossBody *o = &b->body[body];
   int size = 2 * HalfWidth(b), h = size;
+  if (b->kind == kOwBossCaptain) {
+    *x0 = (o->x >> 4) - 14, *x1 = *x0 + 28;
+    *y0 = b->state == kBossCrouch || b->state == kBossCharge ? -26 : -38;
+    *y1 = 0;
+    return;
+  }
   if (b->state == kBossCrouch && !(OwBossHalves(b) && body != (b->step & 1)))
     h = h * 2 / 3;
   *x0 = (o->x >> 4) - size / 2 + 4, *x1 = (o->x >> 4) + size / 2 - 4;
@@ -261,16 +277,69 @@ static void StepRoom(OwBoss *b) {
   else if (b->state == kBossBeaten && b->timer >= (OwBossEnding(b) ? kEndLeaves : kRoomStates[kBossBeaten].frames[0])) b->kind = kOwBossNone;
 }
 
+// The two escorts use arena coordinates like the captain. A split zone never spawns a second pair.
+static void CaptainStep(OwBoss *b) {
+  OwBossBody *o = b->body;
+  int width = OwBossWidth(b);
+  bool done = ++b->timer >= kCaptainStates[b->state].frames[0];
+  if (b->state == kBossBeaten) {
+    if (done) b->kind = kOwBossNone;
+    return;
+  }
+  if (!b->players) {
+    if (++b->minions >= kBooEmpty) b->kind = kOwBossNone;
+    return;
+  }
+  b->minions = 0;
+  for (int i = 0; i < 2; i++) {
+    OwBossShot *s = &b->shot[i];
+    if (!s->life) continue;
+    s->x += s->vx;
+    if (s->x <= 24 || s->x >= width - 24) s->vx = -s->vx;
+  }
+  if (b->state == kBossWalk || b->state == kBossCharge) {
+    int lo = 32 * 16, hi = (width - 32) * 16;
+    o->x += o->dir * (b->state == kBossCharge ? 40 : 10);
+    if (o->x <= lo || o->x >= hi) {
+      o->x = Clamp(o->x, lo, hi);
+      o->dir = -o->dir;
+      if (b->state == kBossCharge) {
+        b->events |= kBossEvThud;
+        if (++b->step == 2) Enter(b, kBossDizzy);
+      }
+    }
+    if (b->state == kBossWalk && done) Enter(b, kBossCrouch);
+  } else if (done && b->state == kBossCrouch) {
+    b->step = 0;
+    Enter(b, kBossCharge);
+  } else if (done && b->state == kBossDizzy && 2 * b->hp < b->hp_max) {
+    Enter(b, kBossCall);
+    b->events |= kBossEvGrowl;
+  } else if (done) {
+    if (b->state == kBossCall) {
+      b->shot[0] = (OwBossShot){32, 1, 1, 0, 0};
+      b->shot[1] = (OwBossShot){width - 32, -1, 1, 0, 0};
+    }
+    b->attacks++;
+    Enter(b, kBossWalk);
+  }
+}
+
 void OwBossStep(OwBoss *b) {
   const OwBossDef *def = &kOwBossDefs[b->kind];
   b->events = 0;
   if (!b->kind) return;
   if (b->bomb_wait) b->bomb_wait--;
+  if (b->frost) b->frost--;
   if (b->flash) b->flash--;
   for (int p = 0; p < kOwPlayers; p++) {
     if (b->away[p] < 255) b->away[p]++;
     if (b->hit_wait[p]) b->hit_wait[p]--;
     if (b->calm[p]) b->calm[p]--;
+  }
+  if (b->kind == kOwBossCaptain) {
+    CaptainStep(b);
+    return;
   }
   for (int i = 0; i < kOwBossShots && !def->level; i++) {
     OwBossShot *s = &b->shot[i];
@@ -290,6 +359,7 @@ void OwBossStep(OwBoss *b) {
       b->target = OwBossNextPlayer(OwBossAlive(b), b->target);
     }
   }
+  if (OwBossHolds(b)) return;
   if (def->level && b->state >= kBossIntro) {
     StepRoom(b);
     return;
@@ -398,6 +468,13 @@ void OwBossStep(OwBoss *b) {
   }
 }
 
+bool OwBossFrost(OwBoss *b) {
+  if (b->frost || !OwBossFighting(b) || kOwBossDefs[b->kind].states[b->state].flags & kBossSafe || b->kind == kOwBossBowser || OwBossOpenRoom(b))
+    return false;
+  b->frost = kBossFrostWait;
+  return true;
+}
+
 int OwBossHit(OwBoss *b, int player, int body, int damage, bool bomb) {
   if (!OwBossFighting(b) || !(OwBossAlive(b) >> player & 1) || !b->body[body].alive || b->hit_wait[player] ||
       (bomb && b->bomb_wait) || damage <= 0)
@@ -414,6 +491,7 @@ int OwBossHit(OwBoss *b, int player, int body, int damage, bool bomb) {
   if (open) b->open_hits[player]++;
   if (bomb) b->bomb_wait = kBossBombWait;
   b->flash = 8;
-  if (!b->hp) Finish(b);
+  if (!b->hp && b->kind == kOwBossCaptain) Enter(b, kBossBeaten);
+  else if (!b->hp) Finish(b);
   return damage;
 }

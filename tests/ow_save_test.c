@@ -18,6 +18,19 @@ static void SetChecksum(uint8_t *data, size_t len) {
 
 // Ticket 258: up to version 65 a chest had 8 slots. Narrows the only chest of the test world.
 enum { kOldChestBytes = 8 + 2 * 8 };
+// Strip the v70 lookout progress and place from one half before constructing older fixtures.
+static size_t WithoutLookout(const OwSaveData *d, uint8_t *p, size_t n) {
+	size_t at = 28 + 4 * (2 * kOwSlots + 3 + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes +
+		kOwRefillHeadBytes + d->refill.count * kOwRefillEntryBytes + 4 + d->chests.used * kChestBytes +
+		6 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
+		8 + d->folks.villages * kOwStandingBytes + 13 * 8;
+	for (int i = 0; i < kFolkMax; i++) if (d->folks.rec[i].used) at += kOwFolkBytes;
+	memmove(p + at, p + at + 8, n - at - 8);
+	at += kFortUses * 32 + 4 + kOwAccBytes + 13 * 2;
+	memmove(p + at, p + at + 2, n - 8 - at - 2);
+	return n - 10;
+}
+
 static size_t Narrow(const OwSaveData *d, uint8_t *p, size_t n) {
 	if (d->chests.used != 1) return n;
 	uint8_t key[12] = {1};
@@ -31,13 +44,40 @@ static size_t Narrow(const OwSaveData *d, uint8_t *p, size_t n) {
 	return n - 2 * (kChestSlots - 8);
 }
 
+// Ticket 269: up to v69 the days of the last rematches, before the region list, were missing.
+static size_t WithoutDays(uint8_t *p, size_t n, uint32_t regions) {
+	size_t behind = 4 + 8 * regions + 4;
+	memmove(p + n - behind - kOwWonBytes, p + n - behind, behind);
+	return n - kOwWonBytes;
+}
+
+static size_t WithoutTimers(const OwSaveData *d, uint8_t *whole, size_t n) {
+	// v67 and earlier have no rescue or tongue timers. Locate the first occupied record.
+	for (int j = 0; j < kYoshiMax; j++) {
+		const OwYoshi *y = &d->yoshis.rec[j];
+		if (!y->stage) continue;
+		size_t i = 5;
+		while (i + kYoshiBytes <= n && memcmp(whole + i, y, kYoshiOldBytes)) i++;
+		if (i + kYoshiBytes > n || whole[i - 1] > (n - i) / kYoshiBytes) return 0;
+		int count = whole[i - 1];
+		for (int k = 0; k < count; k++, i += kYoshiOldBytes) {
+			memmove(whole + i + kYoshiOldBytes, whole + i + kYoshiBytes, n - i - kYoshiBytes);
+			n -= kYoshiBytes - kYoshiOldBytes;
+		}
+		break;
+	}
+	return n;
+}
+
 // Ticket 247: version 65 put a second half behind what 64 wrote. The checks of the older formats take the first half, as a v64 file.
 static size_t V64(const OwSaveData *d, uint8_t *out, size_t cap) {
 	static uint8_t whole[kOwWorldFileMax + 64];
 	size_t n = OwSaveSerialise(d, whole, sizeof(whole));
 	n -= 4 + (whole[n - 4] | whole[n - 3] << 8 | whole[n - 2] << 16);
-	n = Narrow(d, whole, n);
-	if (n > cap) return 0;
+	n = WithoutDays(whole, n, d->nregions);
+	n = Narrow(d, whole, WithoutLookout(d, whole, n));
+	n = WithoutTimers(d, whole, n);
+	if (!n || n > cap) return 0;
 	memcpy(out, whole, n), out[5] = 64;
 	SetChecksum(out, n);
 	return n;
@@ -58,9 +98,11 @@ static void ChestWidths(void) {
 		static uint8_t old[kOwWorldFileMax];
 		uint32_t a = first, b = half;
 		memcpy(old, whole, first);
+		a = WithoutLookout(&in, old, WithoutDays(old, a, 0));
 		if (!wide) a = Narrow(&in, old, a);
 		old[5] = 65, SetChecksum(old, a);
 		memcpy(old + a, whole + first, half);
+		b = WithoutLookout(&in, old + a, WithoutDays(old + a, b, 0));
 		if (!wide) b = Narrow(&in, old + a, b);
 		old[a + 5] = 65, SetChecksum(old + a, b);
 		memcpy(old + a + b, &b, 4);
@@ -95,18 +137,40 @@ static void EightPlayers(void) {
 		in.dialogue.purse[0].spent[p] = 11 * p, in.dialogue.player[p].npc = p + 3, in.farm.meals[p].wait = 30 + p;
 	}
 	in.rules = kOwRulesNow, in.pvp = 1;
+	for (int i = 0; i <= kOwKeyCount; i++) in.won_day[i] = 70000 + i;
+	for (int p = 0; p < kOwPlayers; p++) in.lesson[p] = p + 1 + 16 * (p & 1);
 	size_t n = OwSaveSerialise(&in, whole, sizeof(whole));
 	const char *why = OwSaveParse(whole, n, 1234, &out);
 	if (why) puts(why);
-	CHECK(n && whole[5] == 67 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
-	in.rules = in.pvp = 0;
+	CHECK(n && whole[5] == 70 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
+	in.yoshis.last_id = 1;
+	in.yoshis.rec[0] = (OwYoshi){.id = 1, .owner = 7, .stage = kYoshiGrown, .meals = 3, .place = kYoshiOut, .flee = 982, .cooldown = 455};
+	n = OwSaveSerialise(&in, whole, sizeof(whole));
+	CHECK(!OwSaveParse(whole, n, 1234, &out) && !memcmp(&in.yoshis, &out.yoshis, sizeof(in.yoshis)));
 #define SAME(f) CHECK(!memcmp(&in.f, &out.f, sizeof(in.f)));
-	SAME(player) SAME(inv) SAME(hp) SAME(hp_max) SAME(rewards) SAME(light_day) SAME(beds) SAME(explored) SAME(quests);
+	SAME(player) SAME(inv) SAME(hp) SAME(hp_max) SAME(rewards) SAME(light_day) SAME(beds) SAME(explored) SAME(quests) SAME(lesson) SAME(won_day);
 	SAME(plans.slot) SAME(forts.save) SAME(forts.key) SAME(folks.rec) SAME(folks.village) SAME(dialogue) SAME(farm);
 #undef SAME
 	for (size_t i = 0; i < n; i += 7) CHECK(OwSaveParse(whole, i, 1234, &out));
 	for (size_t i = 0; i < n; i += 7) { whole[i] ^= 0x40; CHECK(OwSaveParse(whole, n, 1234, &out)); whole[i] ^= 0x40; }
 	CHECK(OwSaveSerialise(&in, whole, n - 1) == 0 && OwSaveSerialise(&in, whole, n) == n);
+	in.rules = kOwSmall;  // No landmarks then.
+	memset(in.lesson, 0, sizeof(in.lesson));  // Ticket 268 put these into the bed byte of 68.
+	n = OwSaveSerialise(&in, whole, sizeof(whole));
+	// Both halves of a v67 world have the shorter records, and keep the PvP bit.
+	uint32_t second;
+	memcpy(&second, whole + n - 4, 4);
+	size_t first = n - 4 - second;
+	size_t left = WithoutTimers(&in, whole, WithoutLookout(&in, whole, WithoutDays(whole, first, 0)));
+	second = WithoutTimers(&in, whole + first, WithoutLookout(&in, whole + first, WithoutDays(whole + first, second, 0)));
+	memmove(whole + left, whole + first, second);
+	whole[5] = whole[left + 5] = 67;
+	SetChecksum(whole, left);
+	SetChecksum(whole + left, second);
+	memcpy(whole + left + second, &second, 4);
+	CHECK(!OwSaveParse(whole, left + second + 4, 1234, &out));
+	CHECK(out.yoshis.rec[0].owner == 7 && !out.yoshis.rec[0].flee && !out.yoshis.rec[0].cooldown && out.pvp && !out.won_day[7]);
+	in.rules = in.pvp = 0;
 	// Version 64: players 5-8 are new.
 	n = V64(&in, whole, sizeof(whole));
 	CHECK(!OwSaveParse(whole, n, 1234, &out) && !memcmp(out.player, in.player, 4 * sizeof(in.player[0])) && !memcmp(out.inv, in.inv, 4 * sizeof(in.inv[0])));
@@ -122,7 +186,7 @@ static void EightPlayers(void) {
 // Takes out what v64 added for two more ghost houses: their places, and their progress. behind: the bytes after the places.
 static size_t DropHouses(uint8_t *p, size_t n, size_t behind) {
 	memmove(p + n - behind - 4, p + n - behind, behind);
-	n -= 4, behind += 2 * (kFortMax - 2) + kOwAccBytes + kFortUses * 32 + 4;
+	n -= 4, behind += 2 * (13 - 2) + kOwAccBytes + kFortUses * 32 + 4;
 	memmove(p + n - behind - 16, p + n - behind, behind);
 	return n - 16;
 }
@@ -252,7 +316,7 @@ int main(void) {
 	// Ticket 171a: an egg, one that is ridden and one that died.
 	a.yoshis.last_id = 9;
 	a.yoshis.rec[0] = (OwYoshi){.id = 4, .born = 7, .home_x = -88, .home_y = 104, .x = -1400, .y = 1680, .stage = kYoshiEgg, .color = 1, .name = 31};
-	a.yoshis.rec[2] = (OwYoshi){.id = 7, .born = 3, .fed = 6, .hurt = 29990, .home_x = -84, .home_y = 104, .x = 999, .y = 8000, .stage = kYoshiGrown, .place = kYoshiRidden, .owner = 2, .color = 3, .trait = 2, .name = 4, .meals = 3, .wound = 5};
+	a.yoshis.rec[2] = (OwYoshi){.id = 7, .born = 3, .fed = 2, .hurt = 29990, .home_x = -84, .home_y = 104, .x = 999, .y = 8000, .stage = kYoshiGrown, .place = kYoshiRidden, .owner = 2, .color = 3, .trait = 2, .name = 4, .meals = 3, .wound = 5};
 	a.yoshis.rec[3] = (OwYoshi){.id = 9, .home_x = -84, .home_y = 104, .stage = kYoshiDead, .wound = kYoshiHp};
 	OwYoshis yoshis = {.rec = {a.yoshis.rec[0], a.yoshis.rec[2], a.yoshis.rec[3]}, .last_id = 9};
 	a.yoshis.rec[2].emote = 3, a.yoshis.rec[2].stepped = 77;  // The moment is not saved.
@@ -302,10 +366,10 @@ int main(void) {
 			const char *why = OwRegionParse(region, size, 1234, &rx, &at, got, &count);
 			if (ry >= 2 || (id >= kOwItemStoneWall && id <= kOwItemWindow)) CHECK(!why == ((ry == 2 || ry == 3) && OwItemWall(id)));
 		}
-	size_t yoshi_bytes = 5 + 3 * kYoshiBytes;
+	size_t yoshi_bytes = 5 + 3 * kYoshiOldBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
 	CHECK(buf[5] == 64);
-	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kOldChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
+	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kOldChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + OwFortSaveBytes(13) + kOwAccBytes + 26 + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(b.rules == 1);
@@ -541,7 +605,7 @@ int main(void) {
 		memcpy(again, buf, n);
 		uint8_t *y = again + n - tail - yoshi_bytes + 5;
 		if (!bad) y[0] = 7;
-		else y[2 * kYoshiBytes + 32] = bad == 1 ? 9 : kYoshiBaby;
+		else y[2 * kYoshiOldBytes + 32] = bad == 1 ? 9 : kYoshiBaby;
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}

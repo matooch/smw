@@ -29,7 +29,10 @@ enum {
   kFortCrusher,  // Two cells wide and high, no tile: solid to players on all sides. x, y: its lower left cell when it is up.
   kFortPlate,    // Its channel is on while something rests in its cell.
   kFortGuard,    // Ticket 089c: Reznor's wheel, its hub in the cell's upper left corner. Its channel goes on once he is beaten.
-  kFortBigBoo    // Ticket 088a: Big Boo's hall. Its channel goes on once he is beaten.
+  kFortCaptain,
+  kFortBigBoo,   // Ticket 088a: Big Boo's hall. Its channel goes on once he is beaten.
+  kFortBell,     // Ticket 269: in a vault. It calls the beaten boss back.
+  kFortNote      // Ticket 273: on a vault's wall, from who lived there.
 };
 enum { kFortChestKey, kFortChestSupply, kFortChestReward };
 
@@ -65,7 +68,7 @@ typedef struct OwFortDef {
 enum { kFortCastle = 7, kFortCastlePipe = -7 };  // Bowser's castle: its index, and the left column of the travel pipe on its apron.
 // Whatever counts, gives keys, or was placed before the houses came, stops at kFortStory.
 enum { kFortStory = kFortCastle + 1, kFortHouse = kFortStory };  // The first of the ghost houses (ticket 088a), which stand on the surface.
-enum { kFortMax = 13, kFortUses = 8, kFortPushes = 8, kFortChannels = 4, kFortApron = 8, kFortTorch = 4, kFortEmptyFrames = 60, kFortBlink = 90 };
+enum { kFortLookout = 13, kFortMax = 14, kFortUses = 8, kFortPushes = 8, kFortChannels = 4, kFortApron = 8, kFortTorch = 4, kFortEmptyFrames = 60, kFortBlink = 90 };
 
 // Rooms are numbered from 1 here, as in the room files. Room 0 is the apron.
 typedef struct OwFortSave {

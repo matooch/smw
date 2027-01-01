@@ -1,4 +1,6 @@
 #include "ow_village.h"
+#include "ow_landmark.h"
+#include "ow_trove.h"
 #include "ow_chasm.h"
 #include "ow_decor.h"
 #include "ow_plants.h"
@@ -346,12 +348,15 @@ static void Settle(bool plants, uint64_t seed, int cx, int cy, uint8_t out[kOwCh
 	}
 }
 
-void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
+static bool Holds(int t) { return !OwPassable(t) || OwOneWay(t); }
+
+// The chunk without its scattered chests. False outside the world.
+static bool Plain(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
 {
 	int first = cx * kOwChunk;
 	if (!OwInWorld(first) && !OwInWorld(first + kOwChunk - 1)) {
 		memset(out, kMatBedrock, kOwChunk * kOwChunk);
-		return;
+		return false;
 	}
 	Settle(true, seed, cx, cy, out);
 	int x, y;
@@ -378,14 +383,37 @@ void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]
 					int t = OwChamberTile(&room, seed, x0, cy * kOwChunk + r);
 					if (t >= 0) out[r][c] = (uint8_t)t;
 				}
+				// Ticket 280: a plant whose ground or roof the chamber dug away goes with it. Past the chunk's floor, what
+				// was not dug is taken to be there. Past its ceiling, nothing is: a hung plant there is rare.
+				for (int r = 0; r < kOwChunk && OwWorldRules() & kOwTroves; r++) {
+					if (!OwFoliage(out[r][c])) continue;
+					int y = cy * kOwChunk + r;
+					bool below = OwChamberTile(&room, seed, x0, y + 1) == kMatAir, above = OwChamberTile(&room, seed, x0, y - 1) == kMatAir;
+					bool held = (r < kOwChunk - 1 ? Holds(out[r + 1][c]) : !below) || (r && Holds(out[r - 1][c]));
+					if ((below || above) && !held) out[r][c] = kMatAir;
+				}
 			}
 		}
+	if (OwWorldRules() & kOwLandmarks) OwLandmarkChunk(seed, cx, cy, out);
 	OwFortChunk(seed, cx, cy, true, out);  // Over caves, outposts and trees (ticket 082).
 	// Clip after all structures, including in the partial edge chunk.
 	if (!OwInWorld(first) || !OwInWorld(first + kOwChunk - 1))
 		for (int c = 0; c < kOwChunk; c++)
 			if (!OwInWorld(first + c))
 				for (int r = 0; r < kOwChunk; r++) out[r][c] = kMatBedrock;
+	return true;
+}
+
+void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk])
+{
+	if (Plain(seed, cx, cy, out) && OwWorldRules() & kOwTroves) OwTroveChunk(seed, cx, cy, out);
+}
+
+bool OwTroveAt(uint64_t seed, int x, int y)
+{
+	uint8_t tiles[kOwChunk][kOwChunk];
+	return OwWorldRules() & kOwTroves && OwGenTile(seed, x, y) == kMatChest &&
+	       Plain(seed, x >> 5, y >> 5, tiles) && tiles[y & 31][x & 31] != kMatChest;
 }
 
 // Wells must keep their pre-150 sites, even in an older save. Query the original

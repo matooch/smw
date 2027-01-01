@@ -114,8 +114,10 @@ typedef struct OwState {
   uint8_t rules;  // Ticket 229: what the world was made with, see OwWorldSetRules.
   uint8_t pvp;    // Ticket 260: players hurt each other.
   uint8_t look[kOwPlayers];  // Ticket 264: what each player chose, see ow_look.h. Their machine says it again when they come back.
+  uint16_t emote[kOwPlayers];  // Ticket 274: what each player shows over their head, see ow_emote.h.
   OwQuestLog quests;  // Ticket 231.
   OwSettle settle;    // Ticket 237. All zero: everybody is there.
+  uint8_t lesson[kOwPlayers];  // Ticket 268, see ow_lesson.h.
   OwWellMenu well_menu[kOwPlayers];
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).
@@ -125,6 +127,7 @@ typedef struct OwState {
   OwTown town;              // Residents of the village intersecting this zone.
   uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.
   uint16_t spr_paid;       // One reward per spawn, retained through shell and carry states.
+  uint16_t spr_wild;       // Ticket 277: came by itself (land or raid), so its kill can leave more than its own drop.
   uint16_t ghost[12];       // The ghost of a haunted home in this sprite slot: 1 + 4 * its record + its number (ticket 088c).
   uint8_t frozen[12];       // Ticket 265: frames each of them stays in ice.
   uint8_t spr_hp[12];       // Enemy HP per normal sprite slot (ticket 053): set from OwEnemyBySprite when a slot becomes alive.
@@ -170,10 +173,12 @@ static inline bool OwIsNoBuild(int x, int y) {
 // Public story API. Players are global 0..3, strongholds and keys are 1..7.
 static inline void OwStoryFind(int n) {
   g_ow.story.found |= OwStoryBit(n);
+  if (n == kOwLookout) g_ow.story.minis |= kOwMiniLookout;
   if (OwIsHouse(n)) g_ow.story.minis |= kOwMiniHouse << (n - kOwHouse);
 }
 
 static inline bool OwStoryBossBeaten(int n) {
+  if (n == kOwLookout) return g_ow.story.minis & kOwMiniCaptain;
   if (OwIsHouse(n)) return g_ow.story.minis >> (n - kOwHouse) & kOwMiniBigBoo;
   return n == kOwBowser ? g_ow.story.bowser_beaten : n == kOwCastle ? g_ow.story.gate_open : (g_ow.story.beaten & OwStoryBit(n)) != 0;
 }
@@ -186,11 +191,17 @@ static inline bool OwStoryCastleOpen(void) {
   return g_ow.story.castle_open != 0;
 }
 
+// Days until Bowser is back for a rematch, which changes nothing in the world. 0: he is there. Worlds saved before v70: from day 7 on.
+static inline int OwBowserAway(void) {
+  uint32_t today = OwStoryToday(g_ow.clock), back = g_ow.story.won_day[0] + kOwBowserDays;
+  return back > today ? back - today : 0;
+}
+
 // A boss awards its key once, even when revisited by a different player.
 static inline bool OwStoryGiveKey(int player, int n) {
   uint8_t bit = OwStoryBit(n);
   if (n == kOwBowser && g_ow.story.gate_open && !g_ow.story.bowser_beaten)  // No key either.
-    return (g_ow.story.bowser_beaten = 1);
+    return g_ow.story.won_day[0] = OwStoryToday(g_ow.clock), (g_ow.story.bowser_beaten = 1);
   if (n == kOwCastle && OwStoryCastleOpen() && !g_ow.story.gate_open) {  // Larry has no key: the gate stays open, for everyone.
     g_ow.story.gate_open = 1;
     g_ow.story.last_key = n, g_ow.story.key_clock = g_ow.clock + 1;
@@ -224,7 +235,9 @@ bool OwWellClear(int x);  // The ground and the two cells over it are as the gen
 bool OwPipeOpen(const OwPipe *at, int rows);  // Room for a player to stand on it.
 int OwPipeNth(const OwWellMenu *m, int n);     // The nth destination from there, or -1.
 int OwWellList(int origin, int start, int *out, int capacity);
+void OwGive(int p, uint8_t item, int n);  // Into the pack of slot p; what does not fit lies at their feet in a satchel.
 void OwReturnHome(int player);
+void OwLetGo(int slot);
 bool OwFindBiome(int biome, int from, int want, int *spawn_x, int *row);  // The nearest one to the right of `from`; `want` rows into a pocket.
 bool OwLastLight(int slot);       // HP of this player has just run out: true if a last light keeps them alive.
 void OwPlayerBurnt(int damage);   // Lava: armor doesn't help, frost food or a frost charm halves it.

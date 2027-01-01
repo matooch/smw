@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # Multi-stage build for the SMW dedicated server.
 # The build stage compiles the smw binary; the runtime stage is minimal.
-# No ROM or private assets are included — operators mount them at runtime.
+# No ROM or private assets are included — operators mount them at runtime. The two data files in the
+# repository that are not from the ROM come with the image.
 
 # ── Builder ──────────────────────────────────────────────────────────────────
 FROM debian:bookworm-slim AS builder
@@ -37,7 +38,11 @@ WORKDIR /data
 ENV SMW_DATA_DIR=/data
 COPY --from=builder --chmod=0755 /src/smw /usr/local/bin/smw
 
-# Operator supplies the ROM and smw_assets.dat at /data/.
+# The open world's terrain art and the extra characters, which the game looks for under its data folder.
+# Before VOLUME, so that they are in it.
+COPY assets/ow_terrain.dat assets/coop_characters.dat /data/assets/
+
+# Operator supplies smw_assets.dat, made from their own ROM, at /data/.
 # Saves are written to /data/saves/.
 VOLUME ["/data"]
 

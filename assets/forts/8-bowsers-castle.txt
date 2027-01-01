@@ -385,6 +385,8 @@ room 15 at 136,15 44x15 "Seven doors, the last four"
   v valve 1
   X crusher 180 0          # like the old fortress
   Y crusher 180 90
+  m enemy drybones         # the last stretch, behind the torches: nothing that moves has its crushers in reach
+  n enemy bonybeetle
 map
 #######..####################...############
 #######..#..XX.YY..#..#..#..#...#..........#
@@ -394,7 +396,7 @@ map
 #.....#..#####################..#..........#
 #.U...#...........#.............#..........#
 #rU...#...w.x.y.z.A.............#..........#
-###...#s..w.x.y.z.A............##Ucc.......#
+###...#s..w.x.y.z.A...m..n.....##Ucc.......#
 ###...###########################U.........#
 ###...######################################
 ###...######################################

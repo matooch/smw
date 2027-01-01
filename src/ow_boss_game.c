@@ -12,9 +12,12 @@
 #include "ow_enemy.h"
 #include "ow_fort.h"
 #include "ow_fort_draw.h"
+#include "ow_fort_game.h"
+#include "ow_hud.h"
 #include "ow_items.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_rng.h"
 #include "ow_spawn.h"
 #include "ow_villager.h"
 #include "ow_zones.h"
@@ -55,6 +58,7 @@ bool OwBossStart(int kind, int stronghold, const OwArena *arena) {
   if (!slot || kind <= kOwBossNone || kind >= kOwBossKinds || !kOwBossDefs[kind].hp || (kOwBossDefs[kind].level && !g_ow_zones))
     return false;
   OwBossBegin(slot, kind, stronghold, arena);
+  slot->again = stronghold > 0 && stronghold != kOwCastle && OwStoryBossBeaten(stronghold);
   if (Log())
     printf("ow boss f%u countdown at %d,%d\n", g_ow.clock, arena->x0, arena->floor), fflush(stdout);
   return true;
@@ -185,24 +189,39 @@ static bool StrikeReznor(OwBoss *b, int player, uint8_t item, int x, int y, int 
   return false;
 }
 
-// ---- Big Boo, the same way, in the halls of the ghost houses.
+// ---- Optional surface fights. Each runs once per world tick, even across zones.
 
-static OwBoss *BigBoo(int house) {
+static OwBoss *SideBoss(int number) {
   for (int i = 0; i < kOwBossSlots; i++)
-    if (g_ow.bosses[i].kind == kOwBossBigBoo && g_ow.bosses[i].stronghold == house) return &g_ow.bosses[i];
+    if (g_ow.bosses[i].kind && g_ow.bosses[i].stronghold == number) return &g_ow.bosses[i];
   return NULL;
 }
 
-static void WatchBigBoo(int f) {
+static void WatchSideBoss(int f) {
   const OwFortDef *d = OwFortDefAt(f);
   int room = d->rooms - 1;  // The last is the vault (build.py).
-  OwBoss *b = BigBoo(d->number);
+  OwBoss *b = SideBoss(d->number);
   unsigned inside = 0;
   for (int p = 0; p < kOwPlayers; p++) {
     const OwFortMan *m = &g_ow.forts.man[p];
     if (m->alive && m->fort == f + 1 && m->room == room) inside |= 1 << p;
   }
   if (b) {
+    if (b->kind == kOwBossCaptain) {
+      // Count arrivals together until the first blow or the end of the opening walk.
+      if (b->state == kBossWalk && !b->attacks && b->hp == b->hp_max) {
+        b->spots |= inside;
+        int n = 0;
+        for (int p = 0; p < kOwPlayers; p++) n += b->spots >> p & 1;
+        b->hp = b->hp_max = OwBossHp(kOwBossDefs[b->kind].hp, n);
+      }
+      b->players = inside;
+      int state = b->state;
+      OwBossStep(b);
+      if (Log() && (state != b->state || !b->kind))
+        printf("ow captain f%u %s hp %d players %x\n", g_ow.clock, b->kind ? kOwBossDefs[b->kind].states[b->state].name : "reset", b->hp, inside), fflush(stdout);
+      return;
+    }
     int hp = b->hp;
     OwBigBooStep(b, inside);
     if (hp && !b->hp) g_ow.story.minis |= kOwMiniBigBoo << (d->number - kOwHouse);  // For everyone, and for good.
@@ -220,6 +239,17 @@ static void WatchBigBoo(int f) {
   for (int i = before->first; i < before->first + before->count; i++)
     if (d->parts[i].kind == kFortLantern) lantern = s->x + d->parts[i].x;
   OwArena arena = {s->x + r->x, s->x + r->x + r->w - 1, lantern, lantern, lantern, lantern, lantern, s->y + r->y + r->h - 1, r->h - 1};
+  if (d->number == kOwLookout) {
+    int count = 0;
+    for (int p = 0; p < kOwPlayers; p++)
+      if (inside >> p & 1) count++;
+    OwBossBegin(b, kOwBossCaptain, d->number, &arena);
+    b->state = kBossWalk, b->players = b->spots = inside;
+    b->hp = b->hp_max = OwBossHp(kOwBossDefs[b->kind].hp, count);
+    b->body[0] = (OwBossBody){.x = OwBossWidth(b) * 8, .dir = 1, .alive = 1};
+    if (Log()) printf("ow captain f%u shield hp %d players %x\n", g_ow.clock, b->hp, inside), fflush(stdout);
+    return;
+  }
   OwBigBooBegin(b, &arena, d->number);
   if (Log())
     printf("ow bigboo f%u house %d starts, players %x\n", g_ow.clock, d->number - kOwHouse + 1, inside), fflush(stdout);
@@ -259,6 +289,8 @@ static void MeetBigBoo(OwBoss *b, int slot, int player, int x, int feet) {
 
 static void StepFight(OwBoss *b) {
   int state = b->state, hp = b->hp, ending = OwBossEnding(b), alive = OwBossAlive(b);
+  if (Log() && b->frost == kBossFrostWait)
+    printf("ow boss f%u %s slowed by frost\n", g_ow.clock, kOwBossDefs[b->kind].name), fflush(stdout);
   b->minions = b->minion_count;
   b->minion_count = 0;
   OwBossStep(b);
@@ -266,8 +298,12 @@ static void StepFight(OwBoss *b) {
   for (int p = 0; p < kOwPlayers && ending && !b->kind; p++)
     if (alive >> p & 1) g_ow.story.home_at[p] = g_ow.clock + 1;
   if (state >= kBossWipe && !b->kind) Gate(&b->arena, b->arena.gate_in, false);
+  if (b->again && state >= kBossWipe && !b->kind) Gate(&b->arena, b->arena.gate_out, false);  // His vault was open before.
   // Not on frame 0: the first player's pad is read a frame late, and the stone would crush them in the gateway.
-  if (b->kind && b->state == kBossIntro && b->timer == 4) Gate(&b->arena, b->arena.gate_in, true);
+  if (b->kind && b->state == kBossIntro && b->timer == 4) {
+    Gate(&b->arena, b->arena.gate_in, true);
+    if (b->again) Gate(&b->arena, b->arena.gate_out, true);
+  }
   if (b->state == kBossBeaten && b->timer == kBossExitFrame) {
     Gate(&b->arena, b->arena.gate_in, false);
     Gate(&b->arena, b->arena.gate_out, false);
@@ -303,7 +339,7 @@ static void SpawnMinion(const OwBoss *b, int x) {
 
 // Goombas belong to the zone of the player nearest to where they land.
 static void ZoneMinions(OwBoss *b) {
-  if (b->state == kBossCall && b->timer == 1)
+  if (b->state == kBossCall && b->timer == 1 && !OwBossHolds(b))
     for (int i = 0; i < b->spots; i++) {
       int near = -1;
       for (int p = 0; p < kOwPlayers; p++)
@@ -322,12 +358,28 @@ static void ZoneMinions(OwBoss *b) {
   }
 }
 
+// A rematch pays everyone who was in the fight, in their own zone. shortcut: what a full bag has no room for is lost, as with all drops.
+static void PaySpoils(OwBoss *b) {
+  for (int s = 0; s < (g_simultaneous_coop ? OwZoneSlots() : 1); s++) {
+    bool bowser = b->stronghold == kOwBowser;
+    int player = OwZonePlayer(s), tier = bowser ? 8 : OwBossTier(b->stronghold), bar = bowser ? 71 : 31 + tier, got = 0, gems = 0;  // Nova; or copper, iron, silver, gold.
+    if (!(b->spoils >> player & 1)) continue;
+    b->spoils &= ~(1 << player);
+    for (int n = 3 + OwHash3(g_ow.seed + b->stronghold, OwStoryToday(g_ow.clock), player) % 3; n; n--) got += OwInvAdd(&g_ow.inv[s], bar);
+    for (int n = 0; bowser && n < 3; n++) gems += OwInvAdd(&g_ow.inv[s], 14);
+    g_ow.coins[s] += 25 * tier;
+    OwHudSpoils(player, got, bar, gems, 25 * tier);
+    if (Log())
+      printf("ow boss f%u p%d spoils: %d of item %d, %d gems, %d coins\n", g_ow.clock, player, got, bar, gems, 25 * tier), fflush(stdout);
+  }
+}
+
 void OwBossGameStep(void) {
   // Offline, Start stops the fight too.
   if (flag_pause && !g_simultaneous_coop) return;
   if (OwPrimaryZone()) {
     WatchReznor();
-    for (int f = kFortHouse; f < OwFortCount(); f++) WatchBigBoo(f);
+    for (int f = kFortHouse; f < OwFortCount(); f++) WatchSideBoss(f);
   }
   for (int i = 0; i < kOwBossSlots; i++) {
     OwBoss *b = &g_ow.bosses[i];
@@ -336,13 +388,14 @@ void OwBossGameStep(void) {
       if (b->events && ZoneNear(b)) *(b->events & kBossEvThud ? &io_sound_ch3 : &io_sound_ch1) = b->events & kBossEvThud ? 7 : 16;
       continue;
     }
-    if (b->kind == kOwBossBigBoo) {
+    if (b->kind == kOwBossBigBoo || b->kind == kOwBossCaptain) {
       if (!b->events || !ZoneNear(b)) continue;
       if (b->events & kBossEvGrowl) io_sound_ch1 = b->hp ? 40 : 35;
       else if (b->events & kBossEvScrape) io_sound_ch1 = 16;
       if (b->events & kBossEvThud) io_sound_ch3 = 7;
       continue;
     }
+    if (b->spoils) PaySpoils(b);
     if (OwPrimaryZone()) StepFight(b);
     if (flag_pause)
       for (int s = 0; s < OwZoneSlots(); s++) b->away[OwZonePlayer(s)] = 0;
@@ -402,18 +455,28 @@ bool OwBossShield(int slot) {
   return (b && (b->state == kBossIntro || b->state == kBossBeaten)) || (home && g_ow.clock + 1 - home < kEndPage * kEndPages);  // Reading.
 }
 
+// On this very frame: nothing that happens later can take the key away. A rematch gives no key, only its spoils.
+static void Won(OwBoss *b, int player) {
+  if (!b->again) {
+    OwStoryGiveKey(player, b->stronghold);
+    return;
+  }
+  b->spoils = b->players;
+  g_ow.story.won_day[b->stronghold % kOwBowser] = OwStoryToday(g_ow.clock);
+}
+
 static int Hit(OwBoss *b, int player, int body, int damage, bool bomb) {
   int before = b->hp, state = b->state;
   if (!OwBossHit(b, player, body, damage, bomb)) return 0;
   io_sound_ch3 = 40;
-  if (!b->hp)  // On this very frame: nothing that happens later can take the key away.
-    OwStoryGiveKey(player, b->stronghold);
-  if (!b->hp && b->stronghold == 7)
+  if (!b->hp && b->kind == kOwBossCaptain) g_ow.story.minis |= kOwMiniCaptain;
+  else if (!b->hp) Won(b, player);
+  if (!b->hp && b->stronghold == 7 && !b->again)
     for (int s = 0; s < OwZoneSlots(); s++)
       if (OwZonePlayer(s) == player) OwInvAdd(&g_ow.inv[s], 124);
   if (Log())
     printf("ow boss f%u hit by p%d in %s: hp %d -> %d%s\n", g_ow.clock, player, kOwBossDefs[b->kind].states[state].name,
-           before, b->hp, b->hp || b->kind == kOwBossBowser ? "" : ", key given"), fflush(stdout);
+           before, b->hp, b->hp || b->kind == kOwBossCaptain || (b->kind == kOwBossBowser && !b->again) ? "" : b->again ? ", beaten again" : ", key given"), fflush(stdout);
   return before - b->hp;
 }
 
@@ -422,7 +485,7 @@ int OwBossRoomHit(OwBoss *b, int player, int damage, bool bomb) { return Hit(b, 
 void OwBossRoomWon(OwBoss *b, int player) {
   if (b->state == kBossBeaten) return;
   b->hp = 0;
-  OwStoryGiveKey(player, b->stronghold);
+  Won(b, player);
   b->state = kBossBeaten;
   b->timer = 0;
 }
@@ -459,6 +522,17 @@ void OwBossPlayer(int slot) {
     const OwBossDef *def = &kOwBossDefs[b->kind];
     for (int j = 0; j < kOwBossShots; j++) {
       OwBossShot *s = &b->shot[j];
+      if (b->kind == kOwBossCaptain) {
+        if (!s->life || abs(x - s->x) >= 12 || y <= -22 || b->calm[player]) continue;
+        if ((int8)player_yspeed > 0 && y <= -8) {
+          s->life = 0;
+          BoostMarioSpeed();
+        } else {
+          OwPlayerHurt(4);
+          if (!(OwBossAlive(b) >> player & 1)) return;
+        }
+        continue;
+      }
       if (!s->life || (s->hit >> player & 1) || abs(s->x - x) >= 12 || y <= -10) continue;
       s->hit |= 1 << player;
       OwPlayerHurt(def->touch);
@@ -471,12 +545,14 @@ void OwBossPlayer(int slot) {
       if (x + 5 <= x0 || x - 5 >= x1 || y <= y0 || head >= y1) continue;
       if (player_in_air_flag && (int8)player_yspeed > 0 && y <= y0 + 16) {
         bool open = OwBossFlags(b, j) & kBossOpen;
-        Hit(b, player, j, 2 * OwStompDamage(), false);  // BALANCE: doubled for bosses.
+        if (b->kind != kOwBossCaptain || b->state != kBossCharge)
+          Hit(b, player, j, 2 * OwStompDamage(), false);  // BALANCE: doubled for bosses.
         b->calm[player] = 12;
         io_sound_ch1 = 2;
         BoostMarioSpeed();
         if (!open) player_xspeed = x < (x0 + x1) / 2 ? -32 : 32;  // His thorns throw the player off.
       } else if (!player_in_air_flag || (int8)player_yspeed >= 0 || y > y0 + 16) {  // Rising past his head is no touch.
+        if (b->kind == kOwBossCaptain && b->state == kBossDizzy) continue;
         OwPlayerHurt(OwBossFlags(b, j) & kBossHeavy ? def->heavy : def->touch);
         if (!(OwBossAlive(b) >> player & 1)) return;
       }
@@ -512,13 +588,28 @@ bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h) {
   if (g_ow.arena) return OwArenaToolHit(slot, item, ToolDamage(item), x, y, w, h);
   x -= OriginX(b), y -= OriginY(b);
   bool touched = false;
+  if (b->kind == kOwBossCaptain && ToolDamage(item)) {
+    for (int i = 0; i < 2; i++) {
+      OwBossShot *s = &b->shot[i];
+      if (s->life && x < s->x + 8 && x + w > s->x - 8 && y < 0 && y + h > -22)
+        s->life = 0, touched = true;
+    }
+  }
   for (int j = 0; j < 2 && !(touched && !b->hp); j++) {
     int x0, y0, x1, y1;
     if (!b->body[j].alive) continue;
     OwBossBox(b, j, &x0, &y0, &x1, &y1);
     if (x >= x1 || x + w <= x0 || y >= y1 || y + h <= y0) continue;
     touched = true;
-    Hit(b, player, j, ToolDamage(item), item == kOwItemBomb);
+    if (item == kOwItemIceFlower || item == kOwItemFrostBomb) OwBossFrost(b);
+    if (b->kind == kOwBossCaptain) {
+      // The returning boomerang can approach from the side opposite its owner.
+      int from = OwItem(item)->tool.kind == kToolMelee ? (int16)player_xpos + 8 - OriginX(b) : x + w / 2;
+      bool behind = (from - (b->body[0].x >> 4)) * b->body[0].dir < 0;
+      if (b->state == kBossCharge || (b->state == kBossWalk && !behind && y + h / 2 > y0 + 5)) continue;
+      if (Hit(b, player, j, ToolDamage(item), item == kOwItemBomb) && behind && b->state == kBossCall)
+        b->state = kBossWalk, b->timer = 0;
+    } else Hit(b, player, j, ToolDamage(item), item == kOwItemBomb);
   }
   return touched;
 }
@@ -527,6 +618,11 @@ bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h) {
 bool OwBossRespawn(int slot) {
   int player = OwZonePlayer(slot);
   OwBoss *b = FightOf(player);
+  if (b && b->kind == kOwBossCaptain && b->hp) {
+    b->players &= ~(1 << player);
+    if (!b->players) b->kind = kOwBossNone;
+    return false;
+  }
   if (!b || OwBossOpenRoom(b)) return false;  // Back to the lantern, and free to come again.
   b->dead |= 1 << player;
   if (g_ow.arena) {  // ow_zones.c takes the player out after this frame.
@@ -560,7 +656,7 @@ bool OwBossQuiet(void) {
 bool OwBossGateTile(int i, int *x, int *y) {
   for (int j = 0; j < kOwBossSlots; j++) {
     const OwBoss *b = &g_ow.bosses[j];
-    int n = !b->kind || OwBossOpenRoom(b) || b->state == kBossCountdown ? 0 : b->state == kBossBeaten ? 4 : 2;
+    int n = !b->kind || OwBossOpenRoom(b) || b->state == kBossCountdown ? 0 : b->state == kBossBeaten || b->again ? 4 : 2;
     if (i >= n) {
       i -= n;
       continue;
@@ -573,7 +669,7 @@ bool OwBossGateTile(int i, int *x, int *y) {
 
 bool OwBossSavedPlace(int player, int *x, int *y) {
   const OwBoss *b = FightOf(player);
-  if (!b || (b->stronghold == kOwBowser && b->state == kBossBeaten)) return false;  // They are saved where the ending sets them down: OwArenaHome.
+  if (!b || (b->stronghold == kOwBowser && b->state == kBossBeaten && !b->again)) return false;  // They are saved where the ending sets them down: OwArenaHome.
   *x = b->arena.lantern * 16, *y = b->arena.floor * 16 - 32;
   return true;
 }
@@ -654,19 +750,23 @@ static const char *const kKey[] = {
   "..####..", ".#YYYY#.", "#Yg##gY#", "#Y#..#Y#", "#Yg##gY#", ".#YYYY#.", "..#YY#..", "...#Y#..", "...#Y##.", "...#YYY#", "...#Y##.", "...#YYY#", "...#YG#.", "....##..",
 };
 
-static uint32_t GoombaRgb(Ppu *ppu, int frame, int x, int y, bool closed) {
-  if (closed && y >= 6 && y <= 8 && x >= 2 && x <= 8 && x != 5) {  // Shut lids: the cap's color and a line.
-    if (y == 7) return 1u << 24 | ArtColor('#');
-    x = 11, y = 8;
-  }
-  int tile = 0xa8 + 2 * frame + (x >> 3) + (y >> 3) * 16;
+static uint32_t SpriteRgb(Ppu *ppu, int tile, int palette, int x, int y) {
+  tile += (x >> 3) + (y >> 3) * 16;
   const uint16_t *t = &ppu->vram[(PPU_objTileAdr1(ppu) + tile * 16 + (y & 7)) & 0x7fff];
   const uint16_t *hi = &ppu->vram[(PPU_objTileAdr1(ppu) + tile * 16 + 8 + (y & 7)) & 0x7fff];
   int s = 7 - (x & 7);
   int c = (*t >> s & 1) | (*t >> (s + 8) & 1) << 1 | (*hi >> s & 1) << 2 | (*hi >> (s + 8) & 1) << 3;
   if (!c) return 0;
-  uint32_t v = ppu->cgram[0xa0 + c];
+  uint32_t v = ppu->cgram[palette + c];
   return 1u << 24 | (v & 31) << 19 | (v >> 5 & 31) << 11 | (v >> 10 & 31) << 3;
+}
+
+static uint32_t GoombaRgb(Ppu *ppu, int frame, int x, int y, bool closed) {
+  if (closed && y >= 6 && y <= 8 && x >= 2 && x <= 8 && x != 5) {  // Shut lids: the cap's color and a line.
+    if (y == 7) return 1u << 24 | ArtColor('#');
+    x = 11, y = 8;
+  }
+  return SpriteRgb(ppu, 0xa8 + 2 * frame, 0xa0, x, y);
 }
 
 static void DrawBody(const Line *l, const OwBoss *b, int i, int ox, int oy) {
@@ -705,6 +805,7 @@ static void DrawBody(const Line *l, const OwBoss *b, int i, int ox, int oy) {
       uint32_t rgb = GoombaRgb(l->ppu, frame, flip ? 15 - sx : sx, row * 16 / h, open);
       if (!rgb) continue;
       if (b->flash & 2) rgb = (rgb >> 1 & 0x7f7f7f) + 0x7f7f7f;
+      else if (OwBossSlowed(b)) rgb = (rgb >> 1 & 0x7f7f7f) + 0x203c7f;  // Blue.
       Dot(l, x - w / 2 + c, rgb & 0xffffff);
     }
   Art(l, x - 8 * scale, bottom - h - (open ? 2 : 4) * scale, open ? kCrownDown : kCrownUp, 16, 7, scale, false);
@@ -874,6 +975,19 @@ static void RoofLine(const Line *l) {
     }
   }
   if (spark->life) Art(l, spark->x - 5, spark->pad - 5, kStar, 5, 5, 2, false);
+}
+
+// Ticket 273: who will stand in the roof's door waits in the last lantern room. shortcut: one friend a zone, the closest of those who are there.
+static void FriendLine(const Line *l, int cam) {
+  int x, feet, role, level;
+  unsigned players = OwLastLantern(&x, &feet), row = l->y - feet + 32;
+  if (!players || row >= 32) return;
+  unsigned who = OwArenaFriend(players, &role, &level);
+  OwVillagerLook look = {6 * role + who % 6, who / 6 % 5, who / 30 % 8};
+  for (int c = 0; c < 16; c++) {
+    unsigned i = kVillagerRow[kVillagerFrame[look.design][0][row]][15 - c];
+    if (i) Dot(l, x - cam - 8 + c, OwVillagerColor(look, i));
+  }
 }
 
 // ---- Reznor's room: the bridge, the wheel and who sits on it.
@@ -1084,11 +1198,59 @@ static uint32_t BlockColor(char c, bool bright) {
   }
 }
 
+// The stock Koopa's two overlapping tiles. Only the captain is doubled.
+static void KoopaLine(const Line *l, int cx, int dir, int scale, int frame, int state, int timer, bool flash) {
+  bool shell = state == kBossCharge || state == kBossCrouch || state == kBossBeaten;
+  int row = l->y + (shell ? 16 : 32) * scale;
+  if (row >= 0 && l->y < 0) {
+    int y = row / scale;
+    for (int x = 0; x < 16 * scale; x++) {
+      int u = x / scale, palette = scale == 1 ? 0xd0 : 0xc0;
+      uint32_t rgb = 0;
+      if (shell) rgb = SpriteRgb(l->ppu, 0x8c, palette, u, y);
+      else {
+        if (y < 16) rgb = SpriteRgb(l->ppu, 0x82, palette, u, y);
+        if (y >= 16) rgb = SpriteRgb(l->ppu, 0xa0 + frame * 2, palette, u, y - 16);
+      }
+      if (rgb) Dot(l, cx + dir * (8 * scale - x), flash ? 0xffffff : rgb);
+    }
+  }
+  if (scale == 1) return;
+  if (state == kBossWalk && l->y >= -32 && l->y < -3) {
+    int y = l->y + 32, w = y < 19 ? 8 : 8 - (y - 19) * 3 / 4;
+    for (int i = -w; i <= w; i++) {
+      int d = abs(i);
+      Dot(l, cx + dir * (14 + i), d == w || !y ? 0x271827 : d >= w - 2 || y < 4 ? 0xffca52 :
+          d + abs(y - 13) < 5 ? 0xffefac : i < 0 ? 0xa73529 : 0xe65932);
+    }
+  } else if (state == kBossCall) {
+    for (int i = 9; i < 31; i++) {
+      int d = abs(l->y + 30), h = i < 20 ? 2 : i - 18;
+      if (d <= h) Dot(l, cx + dir * i, d == h || i == 30 ? 0x45201a : d < 2 ? 0xfffba6 : 0xfbad28);
+    }
+  } else if (state == kBossDizzy || state == kBossCrouch) {
+    for (int i = 0; i < 3; i++) {
+      int t = (timer + 12 * i) % 36;
+      int dy = abs(l->y + (shell ? 36 : 52) + abs(t - 18) / 4);
+      for (int j = -3; j <= 3; j++)
+        if (abs(j) + dy <= 3) Dot(l, cx + t - 18 + j, shell ? 0xff6633 : 0xffed56);
+    }
+  }
+}
+
 static void BigBooLines(const Line *in, int cam) {
   for (int n = 0; n < kOwBossSlots && !g_ow.arena; n++) {
     const OwBoss *b = &g_ow.bosses[n];
     int64_t left = ((int64_t)b->arena.x0 - g_ow.window_x0) * 16 - cam;
-    if (b->kind != kOwBossBigBoo || left > 1024 || left < -1024) continue;
+    if (left > 1024 || left < -1024) continue;
+    if (b->kind == kOwBossCaptain) {
+      Line line = {in->ppu, in->out, in->y - OriginY(b)};
+      for (int i = 0; i < 2; i++)
+        if (b->shot[i].life && b->hp) KoopaLine(&line, left + b->shot[i].x, b->shot[i].vx, 1, b->timer >> 3 & 1, 0, 0, false);
+      KoopaLine(&line, left + (b->body[0].x >> 4), b->body[0].dir, 2, b->timer >> 3 & 1, b->state, b->timer, b->flash & 2);
+      continue;
+    }
+    if (b->kind != kOwBossBigBoo) continue;
     int ox = (int)left, shown = OwBigBooShown(b);
     Line line = {in->ppu, in->out, in->y - OriginY(b)}, *l = &line;
     if (l->y >= 0 || l->y < -b->arena.height * 16) continue;
@@ -1127,11 +1289,24 @@ static void BigBooLines(const Line *in, int cam) {
   }
 }
 
+// A Koopaling is the stock game's own sprite or mode 7 picture: what of his box isn't empty, a pipe or a player turns blue.
+static void ChillLine(const Line *l, int cam) {
+  int x, feet, color;
+  if (!OwArenaChilled(&x, &feet, &color) || l->y >= feet || l->y < feet - 40) return;
+  for (int i = x - cam - 20; i < x - cam + 20; i++) {
+    if (i < -l->ppu->extraLeftRight || i >= kPpuXPixels + l->ppu->extraLeftRight) continue;
+    uint32_t was = l->out[i];
+    int c = l->ppu->bgBuffers[0].data[i + kPpuExtraLeftRight] & 0xff;
+    if (c >= color && c >> 4 != 8) l->out[i] = (was >> 1 & 0x7f7f7f) + 0x203c7f;
+  }
+}
+
 bool OwBossDrawn(void) {
   int unused[4];
   for (int i = 0; i < kOwBossSlots; i++)
-    if (g_ow.bosses[i].kind == kOwBossBigBoo && !g_ow.arena) return true;
+    if ((g_ow.bosses[i].kind == kOwBossBigBoo || g_ow.bosses[i].kind == kOwBossCaptain) && !g_ow.arena) return true;
   if (ReznorNear(unused, unused + 1, unused + 2, unused + 3)) return true;
+  if (OwArenaChilled(unused, unused + 1, unused + 2) || OwLastLantern(unused, unused + 1)) return true;
   if (g_ow.arena && (OwArenaRoof() || OwArenaLava() || OwArenaBridge())) return true;
   for (int i = 0; i < kOwBossSlots; i++)
     if (g_ow.bosses[i].kind && g_ow.bosses[i].state != kBossCountdown && !OwBossOpenRoom(&g_ow.bosses[i]) && !kOwBossDefs[g_ow.bosses[i].kind].level) return true;
@@ -1144,6 +1319,8 @@ void OwBossDrawLine(Ppu *ppu, uint32_t *line, int y) {
   if (g_ow.arena && OwArenaLava()) WendyLine(&l);
   if (g_ow.arena && OwArenaBridge()) BridgeLine(&l);
   if (OwArenaRoof()) RoofLine(&l);
+  ChillLine(&l, cam);
+  FriendLine(&l, cam);
   ReznorLine(&l, cam);
   BigBooLines(&l, cam);
   for (int i = 0; i < kOwBossSlots; i++) {
@@ -1264,7 +1441,7 @@ void OwBigBooScript(int slot, uint32_t *pad) {
   static int lag = -1, let;
   if (lag < 0) lag = getenv("SMW_OW_LAG") ? atoi(getenv("SMW_OW_LAG")) & 63 : 12;
   int player = OwZonePlayer(slot), f = g_ow.forts.man[player].fort - 1;
-  const OwBoss *now = f < kFortHouse ? NULL : BigBoo(OwFortDefAt(f)->number), *b = &seen[(tick + 1 - lag) & 63];
+  const OwBoss *now = f < kFortHouse ? NULL : SideBoss(OwFortDefAt(f)->number), *b = &seen[(tick + 1 - lag) & 63];
   *pad = 0, tick++;
   if (now) seen[tick & 63] = *now;
   else memset(&seen[tick & 63], 0, sizeof(OwBoss));

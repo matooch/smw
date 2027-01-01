@@ -4,6 +4,7 @@
 #include "ow_cam.h"
 #include "ow_clock.h"
 #include "ow_mode.h"
+#include "ow_yoshi_game.h"
 #include "ow_arena.h"
 #include "ow_zones.h"
 #include "ow_edit.h"
@@ -4773,8 +4774,11 @@ static bool Swift(void) {
 }
 
 void HandlePlayerPhysics_00D742(uint8 k, uint8 j) {  // 00d742
-  if (player_xspeed == kHandlePlayerPhysics_DATA_00D535[j] ||
-      ((kHandlePlayerPhysics_DATA_00D535[j] ^ (player_xspeed - kHandlePlayerPhysics_DATA_00D535[j])) & 0x80) == 0) {
+  uint8 limit = kHandlePlayerPhysics_DATA_00D535[j];
+  bool fast = g_ow.active && player_riding_yoshi_flag && (io_controller_hold1 & 0x40) && OwRidingTrait(kYoshiFast);
+  if (fast)
+    limit = OwYoshiRunSpeed((int8)limit);
+  if (player_xspeed == limit || ((limit ^ (player_xspeed - limit)) & 0x80) == 0) {
     HandlePlayerPhysics_00D76B();
   } else {
     int v2 = k >> 1;
@@ -4786,6 +4790,9 @@ void HandlePlayerPhysics_00D742(uint8 k, uint8 j) {  // 00d742
     if (Swift())
       v3 *= 2;
     *(uint16 *)&player_sub_xspeed = *(uint16 *)&player_sub_xspeed + v3;
+    // The stock acceleration can overshoot by a pixel fraction, especially with swift shoes.
+    if (fast && ((int8)limit > 0 ? (int8)player_xspeed > (int8)limit : (int8)player_xspeed < (int8)limit))
+      player_xspeed = limit, player_sub_xspeed = 0;
   }
 }
 

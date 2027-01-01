@@ -169,13 +169,15 @@ end
 room 8 at 0,22 8x8 "Vault"
   S chest reward
   H pipe
+  B bell
+  N note
 map
 ########
 #......#
 #......#
 #......#
 #......#
-#......#
-#S...H.#
+#.....N#
+#S.B.H.#
 ########
 end

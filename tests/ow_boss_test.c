@@ -221,9 +221,11 @@ static void Roof(void) {  // Ticket 084i: his bar counts throws, two or three a 
 		b.hp = 1, b.hit_wait[0] = 0;
 		CHECK(OwBossHit(&b, 0, 0, 1, false) == 1 && b.state == kBossBeaten);
 	}
-	for (int real = 0; real < 2; real++) {  // Ticket 089d: the ending, once, only after the castle's own fight.
+	for (int run = 0; run < 3; run++) {  // Ticket 089d: the ending, once, only after the castle's own fight. 273: and not after a rematch.
 		OwBoss b;
-		OwBossBegin(&b, kOwBossBowser, real ? kOwBowser : 0, &kArena);
+		bool real = run == 1;
+		OwBossBegin(&b, kOwBossBowser, run ? kOwBowser : 0, &kArena);
+		b.again = run == 2;
 		b.players = 1, b.state = kBossBeaten, b.timer = 0;
 		int frames = 0, seen = 0;
 		for (; b.kind && frames < 5000; frames++) {
@@ -235,4 +237,31 @@ static void Roof(void) {  // Ticket 084i: his bar counts throws, two or three a 
 	}
 }
 
-TEST_MAIN(Roof(); Push(); Leap(); Spots(); Hits(); Phases(); Charge(); Ends(); StockRoom())
+// Ticket 269: half speed for 60 frames, then nothing for the rest of the 600; an opening gets no longer than that.
+static void Frosted(void) {
+	OwBoss b;
+	Start(&b, 1, 430);
+	b.frost = 0;
+	CHECK(OwBossFrost(&b) && OwBossSlowed(&b) && !OwBossFrost(&b));
+	int from = b.timer, n = 0;
+	for (; OwBossSlowed(&b) && n < 100; n++) See(&b, 0, 430), OwBossStep(&b);
+	CHECK(n == 60 && b.state == kBossWalk && b.timer - from >= 29 && b.timer - from <= 31);
+	for (; n < 599; n++) {
+		See(&b, 0, 430), OwBossStep(&b);
+		CHECK(!OwBossFrost(&b) && !OwBossHolds(&b));
+	}
+	See(&b, 0, 430), OwBossStep(&b);
+	while (OwBossFlags(&b, 0) & kBossSafe) See(&b, 0, 430), OwBossStep(&b);
+	CHECK(OwBossFrost(&b));
+	Start(&b, 1, 430);
+	Run(&b, kBossStun);
+	CHECK(OwBossFrost(&b));
+	for (n = 0; b.state == kBossStun && n < 300; n++) See(&b, 0, 430), OwBossStep(&b);
+	CHECK(n == 100);  // 70, and the 30 he missed.
+	b.kind = kOwBossBowser, b.state = kBossWalk, b.frost = 0;
+	CHECK(!OwBossFrost(&b));
+	b.kind = kOwBossReznor;
+	CHECK(!OwBossFrost(&b));
+}
+
+TEST_MAIN(Roof(); Push(); Leap(); Spots(); Hits(); Phases(); Charge(); Ends(); StockRoom(); Frosted())

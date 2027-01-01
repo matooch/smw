@@ -1,5 +1,7 @@
 // Open-world generated world for the game (ticket 102): generator v2 behind a chunk cache. Pure, integers only.
 #include "ow_world.h"
+#include "ow_landmark.h"
+#include "ow_trove.h"
 #include "ow_chasm.h"
 #include "ow_well.h"
 #include "ow_village.h"
@@ -72,6 +74,8 @@ void OwGeneratorSetRules(int rules) {
 	OwOutpostForget();
 	OwWellForget();
 	OwChasmForget();
+	OwLandmarkForget();
+	OwTroveForget();
 }
 
 void OwWorldForget(void) {

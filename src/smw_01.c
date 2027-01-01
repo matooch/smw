@@ -789,7 +789,7 @@ void ProcessNormalSprites() {  // 01808c
   for (int8 i = 11; i >= 0; --i) {
     spr_current_slotid = i;
     uint8 locked = flag_sprites_locked;
-    bool ice = g_ow.active && g_ow.frozen[i];  // Ticket 265: drawn, but it does nothing.
+    bool ice = g_ow.active && (g_ow.frozen[i] || OwArenaHeld(i));  // Ticket 265: drawn, but it does nothing.
     if (ice) flag_sprites_locked = 1;
     ProcessNormalSprites_GetNormalSpriteOAMIndexAndDecrementTimers(i);
     if (ice) flag_sprites_locked = locked;
@@ -8494,6 +8494,8 @@ void Spr035_Yoshi_01F4B2(uint8 k, uint8 r13) {  // 01f4b2
         Spr035_Yoshi_TryEatSprite(k, i, &ci);
       }
     }
+    if (g_ow.active && (spr_table160e[k] & 0x80))
+      OwYoshiTongue(k, PAIR16(ci.r8, ci.r0), PAIR16(ci.r9, ci.r1));
     CheckBerryTileCollisionWithYoshiTongue(&ci);
   } else {
     uint8 v2;

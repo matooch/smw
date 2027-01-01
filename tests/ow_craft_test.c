@@ -33,7 +33,27 @@ static void HeartRecipe(void) {
 	CHECK(!OwHeartLimit(&none, kOwItemLifeHeart, 12) && OwHeartLimit(&none, kOwItemLifeHeart, 14) && !OwHeartLimit(&none, kOwItemTorch, 20));
 }
 
+// Ticket 277: a power-up is made at its station, costs more than the seed it grows from would bring, and is no way to make coins.
+static void PowerUpRecipes(void) {
+	static const struct { uint8_t out, station, seed; } p[] = {
+		{kOwItemMushroom, kStationBench, 123}, {kOwItemCape, kStationCharm, 0}, {kOwItemFlower, kStationCharm, 124}, {kOwItemIceFlower, kStationCharm, 125},
+	};
+	for (int i = 0; i < 4; i++) {
+		const OwRecipe *r = Recipe(p[i].out);
+		CHECK(r && r->station == p[i].station && r->out_count == 1);
+		int cost = 0, gems = 0, sold = 0;
+		for (int j = 0; r && j < 3 && r->in[j]; j++) {
+			cost += r->in_count[j] * OwPrice(r->in[j], false, 0);
+			sold += r->in_count[j] * OwPrice(r->in[j], true, 0);
+			gems += r->in[j] == kMatGem;
+		}
+		CHECK(cost > OwPrice(p[i].out, true, 0) && cost > OwPrice(p[i].seed, true, 0));
+		if (p[i].out != kOwItemMushroom) CHECK(gems == 1 && sold > OwPrice(p[i].out, true, 0));
+	}
+}
+
 TEST_MAIN(
+	PowerUpRecipes();
 	CHECK(OwStationsNear(-4, 0, StationTile) == BENCH_MASK);
 	CHECK(OwStationsNear(10, 0, StationTile) == (BENCH_MASK | FURNACE_MASK));
 	CHECK(OwStationsNear(10, 7, StationTile) == FURNACE_MASK);

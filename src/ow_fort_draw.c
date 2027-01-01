@@ -27,7 +27,7 @@
 
 enum { kArtNone, kArtSwitch, kArtDoor, kArtLock, kArtBlock, kArtTimed, kArtCrate, kArtChest, kArtLantern, kArtWayOut, kArtPipe, kArtGate,
        kArtCap, kArtStalk, kArtCoin, kArtWall, kArtValve, kArtRoom, kArtBeat, kArtBean,
-       kArtLamp, kArtShy, kArtGhost, kArtHatch, kArtPortrait, kArtPlate, kArtGreat, kArtTravel };
+       kArtLamp, kArtShy, kArtGhost, kArtHatch, kArtPortrait, kArtPlate, kArtGreat, kArtTravel, kArtBell, kArtNote };
 
 #define RGB(r, g, b) (uint16_t)(0x8000 | (r) | (g) << 5 | (b) << 10)
 
@@ -196,6 +196,20 @@ static const char *const kPipe[16] = {
   "kGWWGGGGGGGGgggk", "kggggggggggggggk", "kkkkkkkkkkkkkkkk", ".kGWGGGGGGGggggk",
   ".kGWGGGGGGGgggk.", ".kGWGGGGGGGgggk.", ".kGWGGGGGGGgggk.", ".kGWGGGGGGGgggk.",
   ".kGWGGGGGGGgggk.", ".kGWGGGGGGGgggk.", ".kGWGGGGGGGgggk.", ".kGWGGGGGGGgggk.",
+};
+
+static const char *const kBell[16] = {  // In a wooden frame.
+  "kkkkkkkkkkkkkkkk", "kTTTTTTTTTTTTTTk", "kOOOOOOkkOOOOOOk", "kkkkkkkYYkkkkkkk",
+  ".kOk..kYYk..kOk.", ".kOk.kYLYyk.kOk.", ".kOk.kYLYyk.kOk.", ".kOkkYLYYYykkOk.",
+  ".kOkkYLYYYykkOk.", ".kOkkYLYYYykkOk.", ".kOkYYLYYYyykOk.", ".kOkkkkkkkkkkOk.",
+  ".kOk...ky.k.kOk.", ".kOk...kk...kOk.", "kTOok......kTOok", "kkkkk......kkkkk",
+};
+
+static const char *const kNote[16] = {  // Pinned to the wall.
+  "................", "................", "...kkkkkkkkkk...", "...kWWWRRWWWk...",
+  "...kWWWrrWWSk...", "...kWWWWWWWSk...", "...kWkkWkkWSk...", "...kWWWWWWWSk...",
+  "...kWkkkWkWSk...", "...kWWWWWWWSk...", "...kWkWkkkWSk...", "...kWWWWWWkkk...",
+  "...kWWWWWWkSk...", "...kSSSSSSkk....", "...kkkkkkkk.....", "................",
 };
 
 // ---- Stronghold 2.
@@ -497,6 +511,19 @@ static uint32_t WindowHash(int number, int n, int floor) { return OwHash3(193, n
 
 // The front of the house, its roof, its porch and what holds it up. x, y: pixels from the sheet's corner. 0: the sky.
 static uint16_t HousePixel(int number, int px, int py, uint32_t clock) {
+  if (number == kOwLookout) {
+    // Stone battlements over timber bays, on the same porch and footings as the houses.
+    if (py < 0) {
+      if (px < 0 || px >= 640 || py < -32 || (py < -12 && (px & 31) >= 18)) return 0;
+      return WallPixel(1, px, py + 32);
+    }
+    if (px >= 0 && px < 640 && py < 320) {
+      if (px < 32 || px >= 608 || py >= 288 || (py & 127) < 14) return WallPixel(1, px, py);
+      if ((px & 63) < 10 || (px + py) % 64 < 6) return HouseWallPixel(4, px, py);
+      return HouseBackdrop(px, py);
+    }
+    number = kOwHouse;
+  }
   const uint8_t *board = kHouseInk[number - kOwHouse][0], *tile = kHouseInk[number - kOwHouse][1];
   enum { kWide = 640, kFloor = 304, kGround = 368, kPorch = -kFortApron * 16 };
   uint16_t c;
@@ -941,7 +968,7 @@ static uint16_t RoofWindow(int x, int y, uint32_t clock) {
   if (wall >= 0)
     return !wall ? RGB(20, 11, 11) : (y & 7) == 7 || ((x + (y >> 3 & 1) * 6) % 12) == 0 ? RGB(5, 2, 4) : RGB(9, 4, 6);
   int sway = clock >> 4 & 31, cx = x - 28 - (sway < 16 ? sway : 31 - sway), cy = y - 30 - (clock >> 5 & 1);
-  if (!g_ow.story.bowser_beaten && cx * cx + cy * cy * 2 < 90)  // Two eyes and a grin.
+  if (!(g_ow.story.bowser_beaten && OwBowserAway()) && cx * cx + cy * cy * 2 < 90)  // Two eyes and a grin.
     return cy < 0 && cy > -4 && (abs(cx) == 3 || abs(cx) == 4) ? RGB(31, 29, 20) : cy == 3 && abs(cx) < 6 ? RGB(28, 25, 18) : cy < -4 ? RGB(13, 13, 17) : RGB(6, 5, 9);
   int star = OwHash3(122, x >> 2, y >> 2) % 23 == 0 && !(x & 3) && !(y & 3);
   return star && y < 40 ? RGB(28, 20, 18) : y < 16 ? RGB(8, 3, 9) : y < 30 ? (((x ^ y) & 1) && y > 26 ? RGB(18, 7, 8) : RGB(13, 4, 9)) : y < 44 ? RGB(20, 8, 7) : RGB(27, 14, 6);
@@ -1001,6 +1028,7 @@ uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
     return Water(look, x, y, clock, SunkenBackdrop(x, y));
   if (look.number == 5)
     return Bright(look, x, y) ? ManorBackdrop(x, y) : Dim(ManorBackdrop(x, y));
+  if (look.number == kOwLookout) return HouseBackdrop(x, y);
   if (OwIsHouse(look.number))
     return Bright(look, x, y) ? HouseBackdrop(x, y) : Dim(HouseBackdrop(x, y));
   if (look.number == 6)
@@ -1243,11 +1271,13 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   case kFortLantern: look->art = kArtLantern, look->state = s->save[f].checkpoint == room; break;
   case kFortExit: look->art = kArtWayOut, look->state = 0; break;
   case kFortPipe: look->art = kArtPipe; break;
+  case kFortNote: look->art = kArtNote; break;
+  case kFortBell: look->art = kArtBell, look->state = OwFortRematch(f) == 1; break;
   case kFortGate: look->art = kArtGate; break;
   case kFortPlate: look->art = kArtPlate, look->state = OwFortOn(s, f, room, p->channel); break;
   case kFortCap:
     look->art = kArtCap, look->row = p->a, look->state = OwFortCapAwake(s, f, room, p);
-    for (int i = 0; i < 4 && look->state == 1; i++) {  // Pressed down under the feet that touch it.
+    for (int i = 0; i < kOwPlayers && look->state == 1; i++) {  // Pressed down under the feet that touch it.
       const OwFortMan *m = &s->man[i];
       if (m->alive && m->fort == f + 1 && abs(m->x + 8 - (p->x - p->a + 1) * 16) < 20 && abs(m->y + 32 - p->y * 16) < 9)
         look->state = 3;
@@ -1314,6 +1344,11 @@ static uint16_t Shape(OwFortLook look, int x, int y, uint32_t clock) {
     }
     break;
   case kArtPipe: c = kPipe[v][u]; break;
+  case kArtNote: c = kNote[v][u]; break;
+  case kArtBell:
+    c = kBell[v][u];
+    if (!look.state) c = c == 'Y' || c == 'L' ? 'S' : c == 'y' ? 's' : c;  // It has rung today.
+    break;
   case kArtLamp:
     c = kLamp[v][u];
     if (c == 'F' || c == 'L')

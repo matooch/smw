@@ -98,7 +98,7 @@ static void LoadRoom(int level, int music) {
     g_ow.swing[p] = (OwSwing){0};
     g_ow.mine_left[p] = 0;
   }
-  g_ow.spr_paid = 0;
+  g_ow.spr_paid = g_ow.spr_wild = 0;
   memset(g_ow.spr_hp, 0, sizeof(g_ow.spr_hp));
   memset(g_ow.raider, 0, sizeof(g_ow.raider));
   memset(g_ow.ghost, 0, sizeof(g_ow.ghost));
@@ -112,17 +112,14 @@ static void LoadRoom(int level, int music) {
 }
 
 // Their face and name both come from this number (ow_npc.c, ow_villager.h).
-static void ChooseFriend(void) {
-  OwBoss *b = Fight();
-  int level;
-  const OwFolk *f = OwFolkBest(&g_ow.folks, b->players, &level);
+unsigned OwArenaFriend(unsigned players, int *role, int *level) {
+  const OwFolk *f = OwFolkBest(&g_ow.folks, players, level);
   int32_t left = f ? f->left : OwNearestVillageStart(g_ow.seed, g_ow.spawn_x);
   int home = f ? f->home : kNpcGuide;
   if (!f) f = OwFolkFind(&g_ow.folks, left, home);
   OwPersona who;
-  b->spot[kFriendWho] = OwWhoLives(&g_ow.towns, g_ow.seed, left, home, 5, f ? f->gen : 0, &who) % 480;
-  b->spot[kFriendRole] = OwTownOf(&g_ow.towns, left) < 0 ? home % kNpcRoles : kNpcGuide;
-  b->spot[kFriendLevel] = level;
+  *role = OwTownOf(&g_ow.towns, left) < 0 ? home % kNpcRoles : kNpcGuide;
+  return OwWhoLives(&g_ow.towns, g_ow.seed, left, home, 5, f ? f->gen : 0, &who) % 480;
 }
 
 void OwArenaEnter(int fight, int zone) {
@@ -144,7 +141,10 @@ void OwArenaEnter(int fight, int zone) {
   }
   g_ow.arena_px = player_xpos, g_ow.arena_py = player_ypos;
   if (Bowser()) {
-    ChooseFriend();
+    OwBoss *f = Fight();
+    int role, level;
+    f->spot[kFriendWho] = OwArenaFriend(f->players, &role, &level);
+    f->spot[kFriendRole] = role, f->spot[kFriendLevel] = level;
     g_ow.arena_px = 120, g_ow.arena_py = 160;  // The room itself puts them there later.
   }
 }
@@ -542,7 +542,7 @@ static void Stomp(OwBoss *b, int side) {  // The bridge goes down on that side a
 static void LarryStomps(OwBoss *b) {
   int16_t *s = b->spot;
   int k = Koopaling();
-  if (k < 0 || !s[kBroken] || b->step) return;
+  if (OwBossHolds(b) || k < 0 || !s[kBroken] || b->step) return;
   if (s[kHop]) {
     spr_table157c[k] = s[kHopSide] < 0;
     if (!--s[kHop]) Stomp(b, s[kHopSide]);
@@ -893,6 +893,7 @@ void OwArenaHallDraw(void) {
 
 bool OwArenaRoof(void) { return Bowser(); }
 int OwArenaCarHits(void) { return Fight()->hp_max / 3; }
+int OwArenaCarQuick(void) { return Fight()->again; }
 int OwArenaCarWait(void) { return Fight()->hp_max > 6 ? 60 : 84; }
 
 static int Car(void) {  // Or -1.
@@ -920,10 +921,10 @@ static void Friend(OwBoss *b) {
     if (b->step == kFriendThrow + 12 * n++) {
       int item = b->spot[kFriendLevel] >= kLevelFriend ? 116 : 115;  // A pie, or the guide's stew.
       if (b->spot[kFriendLevel] == kLevelBest && g_ow.inv[s].equip < kOwItemCape) item = kOwItemFlower;
-      b->shot[player] = (OwBossShot){IntMax(20, IntMin(200, x)), 0, 255, 0, item};
+      b->shot[player % kFoods] = (OwBossShot){IntMax(20, IntMin(200, x)), 0, 255, 0, item};  // shortcut: with eight on the roof the last throw replaces the first, 84 frames old; a free slot each if that is ever missed.
       io_sound_ch1 = 37;
     }
-    for (int i = 0; i < 4 && !(b->spots >> player & 1); i++) {
+    for (int i = 0; i < kFoods && !(b->spots >> player & 1); i++) {
       int fx, fy, item = OwArenaFood(i, &fx, &fy);
       if (!item || b->shot[i].life > 255 - kFoodAir / 2 || abs(fx - x) > 14 || fy < feet - 34 || fy > feet + 8) continue;
       g_ow.hp[s].hp = IntMin(OwHpMax(&g_ow.hp[s]), g_ow.hp[s].hp + (item == kOwItemFlower ? 10 : OwFoodHeal(item)));
@@ -935,7 +936,7 @@ static void Friend(OwBoss *b) {
       if (getenv("SMW_OW_LOG")) printf("ow food f%u p%d eats %d, hp %d\n", g_ow.clock, player, item, g_ow.hp[s].hp), fflush(stdout);
     }
   }
-  for (int i = 0; i < 4; i++)
+  for (int i = 0; i < kFoods; i++)
     if (b->shot[i].life && (b->shot[i].life > 255 - kFoodAir || g_ow.clock & 1)) b->shot[i].life--;  // On the ground it keeps twice as long.
 }
 
@@ -954,7 +955,7 @@ static void HomeFromRoof(void) {
 }
 
 static void RoofStep(OwBoss *b) {
-  if (b->stronghold == kOwBowser && b->state == kBossBeaten && g_ow.arena_x == b->arena.lantern) HomeFromRoof();
+  if (b->stronghold == kOwBowser && b->state == kBossBeaten && !b->again && g_ow.arena_x == b->arena.lantern) HomeFromRoof();
   int ending = OwBossEnding(b);
   for (int k = 0; k < 12 && ending; k++)
     if (k != Car()) spr_current_status[k] = 0;  // The car is nearly gone, and draws the floor too.
@@ -1031,7 +1032,7 @@ void OwArenaCarFlies(int far) {
 }
 
 bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int h) {
-  bool touched = false;
+  bool touched = false, frost = item == kOwItemFrostBomb || item == kOwItemIceFlower;
   if (Bowser()) return RoofToolHit(slot, x, y, w, h);
   if (Hall()) {
     int k = Koopaling();
@@ -1048,6 +1049,7 @@ bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int
     if (k < 0 || spr_table151c[k] >= 3) return false;
     int sx = GetSprXPos(k) - 12, sy = GetSprYPos(k) + 4;
     if (sx >= x + w || sx + 24 <= x || sy >= y + h || sy + 24 <= y) return false;
+    if (frost) OwBossFrost(Fight());
     HallStruck(k, slot, damage, item == kOwItemBomb);
     return true;
   }
@@ -1058,7 +1060,8 @@ bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int
     IggyAt(k, &sx, &sy);
     sx -= 8, sy -= 24;
     if (sx >= x + w || sx + 16 <= x || sy >= y + h || sy + 24 <= y) return false;
-    Pushed(k, slot, false);
+    if (frost) OwBossFrost(Fight());
+    if (item != kOwItemFrostBomb) Pushed(k, slot, false);
     return true;
   }
   if (Wendy() && item == kOwItemFlower) damage = IntMax(1, damage / 2);  // Fire doesn't impress her.
@@ -1069,10 +1072,29 @@ bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int
     int sx = (int16)(ci.r4 | ci.r10 << 8), sy = (int16)(ci.r5 | ci.r11 << 8);
     if (sx >= x + w || sx + ci.r6 <= x || sy >= y + h || sy + ci.r7 <= y) continue;
     touched = true;
+    if (frost && !spr_table1570[k]) OwBossFrost(Fight());
+    if (item == kOwItemFrostBomb) continue;  // It only chills.
     if (spr_table1570[k] || Struck(k, slot, damage, item == kOwItemBomb))
       Spr029_KoopaKid_WendyLemmy_Struck(k);
   }
   return touched;
+}
+
+// shortcut: frost does not slow Iggy's and Larry's climb back up, which is no opening; hold OwArenaIggyClimbs too if it ever should.
+bool OwArenaHeld(uint8_t k) {
+  return g_ow.arena && OwBossHolds(Fight()) && spr_current_status[k] == 8 && spr_spriteid[k] == kKoopaling && !(OwArenaTilts() && Fight()->step);
+}
+
+bool OwArenaChilled(int *x, int *feet, int *color) {
+  if (!g_ow.arena || !OwBossSlowed(Fight())) return false;
+  for (int k = 0; k < 12; k++) {
+    if (spr_current_status[k] != 8 || spr_spriteid[k] != kKoopaling || spr_table1570[k] * !(Hall() || OwArenaTilts())) continue;  // No dummy.
+    if (OwArenaTilts()) IggyAt(k, x, feet);
+    else *x = GetSprXPos(k) + (Hall() ? 0 : 8), *feet = GetSprYPos(k) + 32;
+    *color = OwArenaTilts() || Hall() ? 1 : 0x90;  // His first: on the pipes he is a sprite, else the mode 7 picture.
+    return true;
+  }
+  return false;
 }
 
 bool OwArenaBlink(uint8_t k) { return !spr_table1570[k] && Fight()->flash & 2; }
