@@ -95,19 +95,21 @@ static void EightPlayers(void) {
 		in.dialogue.purse[0].spent[p] = 11 * p, in.dialogue.player[p].npc = p + 3, in.farm.meals[p].wait = 30 + p;
 	}
 	in.rules = kOwRulesNow, in.pvp = 1;
+	for (int p = 0; p < kOwPlayers; p++) in.lesson[p] = p + 1 + 16 * (p & 1);
 	size_t n = OwSaveSerialise(&in, whole, sizeof(whole));
 	const char *why = OwSaveParse(whole, n, 1234, &out);
 	if (why) puts(why);
-	CHECK(n && whole[5] == 67 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
+	CHECK(n && whole[5] == 68 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
 	in.rules = in.pvp = 0;
 #define SAME(f) CHECK(!memcmp(&in.f, &out.f, sizeof(in.f)));
-	SAME(player) SAME(inv) SAME(hp) SAME(hp_max) SAME(rewards) SAME(light_day) SAME(beds) SAME(explored) SAME(quests);
+	SAME(player) SAME(inv) SAME(hp) SAME(hp_max) SAME(rewards) SAME(light_day) SAME(beds) SAME(explored) SAME(quests) SAME(lesson);
 	SAME(plans.slot) SAME(forts.save) SAME(forts.key) SAME(folks.rec) SAME(folks.village) SAME(dialogue) SAME(farm);
 #undef SAME
 	for (size_t i = 0; i < n; i += 7) CHECK(OwSaveParse(whole, i, 1234, &out));
 	for (size_t i = 0; i < n; i += 7) { whole[i] ^= 0x40; CHECK(OwSaveParse(whole, n, 1234, &out)); whole[i] ^= 0x40; }
 	CHECK(OwSaveSerialise(&in, whole, n - 1) == 0 && OwSaveSerialise(&in, whole, n) == n);
 	// Version 64: players 5-8 are new.
+	memset(in.lesson, 0, sizeof(in.lesson));  // Ticket 268 put these into the bed byte of 68.
 	n = V64(&in, whole, sizeof(whole));
 	CHECK(!OwSaveParse(whole, n, 1234, &out) && !memcmp(out.player, in.player, 4 * sizeof(in.player[0])) && !memcmp(out.inv, in.inv, 4 * sizeof(in.inv[0])));
 	for (int p = 4; p < kOwPlayers; p++)

@@ -116,6 +116,7 @@ typedef struct OwState {
   uint8_t look[kOwPlayers];  // Ticket 264: what each player chose, see ow_look.h. Their machine says it again when they come back.
   OwQuestLog quests;  // Ticket 231.
   OwSettle settle;    // Ticket 237. All zero: everybody is there.
+  uint8_t lesson[kOwPlayers];  // Ticket 268, see ow_lesson.h.
   OwWellMenu well_menu[kOwPlayers];
   OwRefill refill;          // Coin block hits awaiting the once-per-day refill (ticket 127); see src/ow_refill.h.
   OwFolks folks;            // Villagers who were met, hurt or killed, and how each village sees each player (ticket 160).

@@ -41,6 +41,7 @@
 #include "ow_folk_game.h"
 #include "ow_fort_game.h"
 #include "ow_jobs_game.h"
+#include "ow_lesson.h"
 #include "ow_plan_game.h"
 #include "ow_yoshi_game.h"
 #include "coop.h"
@@ -66,7 +67,7 @@ void OwSaveLoad(SaveLoadInfo *sli) {
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(town); X(spawns); X(spr_hp); X(frozen); X(spr_paid); X(ghost); X(raider); X(raid_left); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
-  X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(pvp); X(look); X(quests); X(settle);
+  X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(pvp); X(look); X(quests); X(lesson); X(settle);
   OwWorldSetRules(g_ow.rules);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
@@ -89,7 +90,7 @@ uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
   X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(town); X(spawns); X(spr_hp); X(frozen); X(spr_paid); X(ghost); X(raider); X(raid_left); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
-  X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(pvp); X(look); X(quests); X(settle);
+  X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(pvp); X(look); X(quests); X(lesson); X(settle);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -341,6 +342,8 @@ void OwBoot(void) {
       g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     }
   }
+  // Ticket 268. SMW_OW_LESSON=n (debug) starts everybody at that step.
+  memset(g_ow.lesson, getenv("SMW_OW_LESSON") ? atoi(getenv("SMW_OW_LESSON")) % kLessons : g_ow.rules && !script, sizeof(g_ow.lesson));
   // Ticket 237: in a new world the first village starts with two people. A loaded world brings its own.
   g_ow.settle = (OwSettle){0};
   if (g_ow.rules) {
@@ -1798,6 +1801,22 @@ static void OwInputDamage(int p) {
     OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
 }
 
+// Ticket 268. A bench or a furnace counts when it is a player's own: the village's bench is another block.
+static void LessonStep(int p, int player) {
+  uint8_t *lesson = &g_ow.lesson[player], was = *lesson;
+  if (!was || g_ow.arena || (g_ow.clock & 7)) return;
+  OwLessonFacts f = {.morning = g_ow.clock >= kOwDayFrames && !OwIsNight(g_ow.clock), .found = (g_ow.story.found | g_ow.story.beaten) & 1};
+  int step = was & kLessonStep, x = (player_xpos + 8) >> 4, y = (player_ypos + 24) >> 4;
+  for (int i = 0; step >= kLessonDig && step <= kLessonFurnace && i < 13 * 9; i++) {
+    int tile = OwTileAt(g_ow.window_x0 + x - 6 + i % 13, y - 4 + i / 13);
+    f.bench |= tile == kMatBench, f.furnace |= tile == kMatFurnace;
+  }
+  *lesson = OwLessonNext(was, &g_ow.inv[p], f);
+  if (*lesson == was) return;
+  io_sound_ch3 = 0x29;
+  if (getenv("SMW_OW_LOG")) printf("ow lesson f%u p%d %d\n", g_ow.clock, player, *lesson), fflush(stdout);
+}
+
 void OwPlayerInput(int p) {
   OwConsoleRun(p);
   // Ticket 145: move and jump are SNES buttons, the rest comes in the player's OwPad.
@@ -1854,6 +1873,7 @@ void OwPlayerInput(int p) {
   bool screen = was || map->open;
   int tx, ty;  // A wall in hand goes behind a bed or a chest before that is used.
   // Ticket 192: A beside someone talks to them; with a controller the place button is only for placing.
+  LessonStep(p, player);
   const OwNpc *hail = spin && !screen && !talk->line && !v->quiet && !a->bed_question && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index &&
                       !g_ow.well_menu[player].open && !player_in_air_flag && !player_current_state && misc_game_mode == 20 ? OwVillagerAt(p, 0) : NULL;
   bool wall = use && !screen && !talk->line && !a->bed_question && !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open &&

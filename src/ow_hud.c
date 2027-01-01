@@ -26,6 +26,7 @@
 #include "ow_trade.h"
 #include "ow_egg.h"
 #include "ow_items.h"
+#include "ow_lesson.h"
 #include "ow_rng.h"
 #include "ow_level.h"
 #include "ow_mode.h"
@@ -1267,6 +1268,50 @@ static void HomeHud(const Canvas *c, int player) {
   Text(c, 128 - Measure(sign + split + 1) / 2, 52, sign + split + 1, Milk);
 }
 
+// The one thing to do next: a lesson, then the strongholds in order (SCRIPT 2).
+static void GoalText(char *out, size_t size, int player) {
+  const OwStory *s = &g_ow.story;
+  const char *lesson = OwLessonGoal(g_ow.lesson[player]), *place = OwFortName(OwStoryNextFort(s->beaten));
+  if (lesson) snprintf(out, size, "%s", lesson);
+  else if (place) snprintf(out, size, "%s %s", s->found & OwStoryBit(OwStoryNextFort(s->beaten)) ? "CLEAR" : "FIND", place);
+  else snprintf(out, size, "%s", s->bowser_beaten ? "LIVE WELL" : s->gate_open ? "FACE BOWSER" : "OPEN THE GREAT GATE");
+  for (char *p = out; *p; p++) *p = toupper((unsigned char)*p);
+}
+
+// A mark at the edge of the picture towards the guide or the stronghold, and over them when they are in it. A stronghold
+// nobody has found keeps its secret, but for the first, which the guide has told.
+static void GoalArrow(const Canvas *c, int lesson) {
+  int next = OwStoryNextFort(g_ow.story.beaten);
+  int64_t tx;
+  int ty;
+  if (lesson == kLessonTalk) {
+    const OwTown *t = &g_ow.town;
+    const OwNpc *guide = NULL;
+    for (int i = 0; i < t->count; i++)
+      if (t->actors[i].role == kNpcGuide && t->actors[i].state != kNpcGone && !guide) guide = &t->actors[i];
+    if (!guide) return;
+    tx = (int64_t)t->left * 16 + guide->x, ty = t->floor * 16 - 58;  // Over the sign that says somebody has a wish.
+  } else if (lesson ? lesson == kLessonFort : next && g_ow.story.found & OwStoryBit(next)) {
+    int f = 0;
+    while (f < OwFortCount() && OwFortDefAt(f)->number != next) f++;
+    if (f == OwFortCount()) return;
+    const OwFortSite *site = OwFortSiteAt(g_ow.seed, f);
+    tx = (int64_t)site->stump * 16 + 8, ty = site->ground * 16 - 56;
+  } else return;
+  int64_t dx = tx - (int64_t)g_ow.window_x0 * 16 - (int16)mirror_current_layer1_xpos;
+  int dy = ty - g_ow.window_y0 * 16 - (int16)mirror_current_layer1_ypos, x, y;
+  HudPosition(c->width, dx < -2000 ? -2000 : dx > 2000 ? 2000 : (int)dx, dy < -2000 ? -2000 : dy > 2000 ? 2000 : dy, &x, &y);
+  int left = 10 - c->offset, right = 246 + c->offset, side = x < left ? -1 : x > right, up = side ? 0 : y < 46 ? -1 : 1;
+  x = side ? (side < 0 ? left : right) : x, y = side ? 104 : y < 46 ? 46 : y > 176 ? 176 : y;
+  int bob = (g_ow.clock >> 3 & 3) == 3 ? 1 : 0;
+  for (int pass = 0; pass < 2; pass++)
+    for (int j = 0; j < 5; j++) {  // A triangle, point first.
+      int out = 1 - pass, half = j + out;
+      if (side) Fill(c, x + side * (4 - j + bob) - out, y - half, 1 + 2 * out, 2 * half + 1, pass ? Mint : 0xff10141c);
+      else Fill(c, x - half, y + up * (4 - j + bob) - out, 2 * half + 1, 1 + 2 * out, pass ? Mint : 0xff10141c);
+    }
+}
+
 static struct { int fort, frames, gift, gift_of, news; unsigned rewards, free; } seen[kOwPlayers] = {{-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}};
 
 // Ticket 085. A new key, for everyone wherever they are, once the boss has had his last word; the name of the stronghold
@@ -1332,18 +1377,21 @@ static void FortHud(const Canvas *c, int player) {
   torch[player].lit = lit;
   if (torch[player].frames && torch[player].frames--) Banner(c, 30, lines[torch[player].of], 0xffffffff);
   static struct { unsigned beaten, frames; } goal[kOwPlayers];
-  unsigned won = s->beaten | s->gate_open << 8 | s->bowser_beaten << 9;
+  int lesson = g_ow.lesson[player] & kLessonStep;
+  unsigned won = s->beaten | s->gate_open << 8 | s->bowser_beaten << 9 | lesson << 10;
   if (goal[player].beaten != won || g_ow.clock == 1) {
     goal[player].beaten = won;
     goal[player].frames = 300;
   }
-  if (goal[player].frames && goal[player].frames-- && !fort && !g_ow.arena) {
-    int next = OwStoryNextFort(s->beaten);
-    const char *place = OwFortName(next);
-    snprintf(text, sizeof(text), s->bowser_beaten ? "GOAL: LIVE WELL" : !next ? s->gate_open ? "GOAL: FACE BOWSER" : "GOAL: OPEN THE GREAT GATE" : "GOAL: FIND %s", place ? place : "A STRONGHOLD");
-    for (char *p = text; *p; p++)
-      if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
-    Banner(c, 18, text, Mint);
+  if (!fort && !g_ow.arena && !g_ow.dialogue.player[player].line) {
+    if (lesson == kLessonTalk || lesson == kLessonFort || goal[player].frames) GoalArrow(c, lesson);
+    if (goal[player].frames) {
+      goal[player].frames--;
+      GoalText(text, sizeof(text), player);
+      char line[64];
+      snprintf(line, sizeof(line), "GOAL: %s", text);
+      Banner(c, 18, line, Mint);
+    }
   }
   if (fort != seen[player].fort) seen[player].fort = fort, seen[player].frames = fort ? 180 : 0;
   if (seen[player].frames && seen[player].frames--) Banner(c, 8, OwFortName(OwFortDefAt(fort - 1)->number), 0xffffffff);
@@ -2463,9 +2511,7 @@ void OwInvUiDraw(uint8_t *pixels, int pitch, int width, int scale, int p) {
     else if (item->tool.damage) snprintf(text, sizeof(text), "DMG %d RANGE %d", item->tool.damage, item->tool.reach);
     else snprintf(text, sizeof(text), "STACK %d  DEF %d", item->max_stack, OwArmor(v));
     Text(c, x + 118, y, text, Milk);
-    int fort = OwStoryNextFort(g_ow.story.beaten);
-    if (fort) snprintf(text, sizeof(text), "%s FORT %d", g_ow.story.found & OwStoryBit(fort) ? "CLEAR" : "FIND", fort);
-    else snprintf(text, sizeof(text), "%s", g_ow.story.bowser_beaten ? "LIVE WELL" : g_ow.story.gate_open ? "FACE BOWSER" : "OPEN THE GREAT GATE");
+    GoalText(text, sizeof(text), player);
     Text(c, x, y + 18, text, Mint);
     for (int i = 0; i < kOwKeyCount; i++)
       Icon(c, x + 118 + i * 16, y + 14, kOwItemKey1 + i, !OwStoryHasKey(player, i + 1));

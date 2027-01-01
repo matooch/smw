@@ -7,6 +7,7 @@
 #include "ow_hp.h"
 #include "ow_house.h"
 #include "ow_items.h"
+#include "ow_lesson.h"
 #include "ow_rebase.h"
 #include "ow_world.h"
 
@@ -120,7 +121,7 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
   for (int i = 0; i < 4; i++, p += kOwBedEntryBytes) {  // Ticket 133: the bed respawn points.
     Put(p, (uint32_t)d->beds.x[i], 4);
     Put(p + 4, (uint32_t)d->beds.y[i], 4);
-    p[8] = d->beds.valid[i];
+    p[8] = d->beds.valid[i] | d->lesson[i] << 1;
   }
   for (int i = 0; i < 4; i++) {
     *p++ = d->inv[i].helm;
@@ -682,7 +683,9 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
     for (int i = 0; i < 4; i++, q += kOwBedEntryBytes) {
       out->beds.x[i] = (int32_t)(uint32_t)Get(q, 4);
       out->beds.y[i] = (int32_t)(uint32_t)Get(q + 4, 4);
-      out->beds.valid[i] = q[8];
+      out->beds.valid[i] = in[5] >= 68 ? q[8] & 1 : q[8];
+      out->lesson[i] = in[5] >= 68 ? q[8] >> 1 : 0;
+      if ((out->lesson[i] & kLessonStep) >= kLessons || out->lesson[i] > (kLessonTold | kLessonStep)) return "bad lesson";
       if (out->beds.valid[i] > 1 || out->beds.y[i] < 0 || out->beds.y[i] >= kOwWorldRows)
         return "bad bed";
       // Ticket 133 recorded the window row. Recover the generated floor even if
@@ -797,7 +800,7 @@ static const char *GetBody(const uint8_t *in, size_t n, uint64_t seed, OwSaveDat
 // Ticket 247. Four seats of everything that is kept for each player: f and the three after it, to t and the three after it.
 static void CopySeats(OwSaveData *to, int t, const OwSaveData *from, int f) {
 #define SEATS(field) memcpy(&to->field[t], &from->field[f], kOwSavedSeats * sizeof(from->field[0]))
-  SEATS(player), SEATS(inv), SEATS(hp), SEATS(hp_max), SEATS(rewards), SEATS(light_day);
+  SEATS(player), SEATS(inv), SEATS(hp), SEATS(hp_max), SEATS(rewards), SEATS(light_day), SEATS(lesson);
   SEATS(dialogue.player), SEATS(claims.left), SEATS(claims.house), SEATS(beds.x), SEATS(beds.y), SEATS(beds.valid);
   SEATS(farm.meals), SEATS(explored.pin_x), SEATS(explored.pin_y), SEATS(quests.e), SEATS(plans.slot), SEATS(forts.key);
   for (int i = 0; i < kOwTalkSites; i++) SEATS(dialogue.purse[i].spent);

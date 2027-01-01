@@ -178,6 +178,7 @@ void OwSaveBoot(void) {
   g_ow.flow = g_loaded.flow;
   g_ow.quests = g_loaded.quests;
   g_ow.settle = g_loaded.settle;
+  memcpy(g_ow.lesson, g_loaded.lesson, sizeof(g_ow.lesson));
   g_ow.rules = g_loaded.rules;
   g_ow.pvp = g_loaded.pvp;
   OwWorldSetRules(g_ow.rules);
@@ -264,6 +265,7 @@ bool OwSaveWrite(void) {
   d.flow = g_ow.flow;
   d.quests = g_ow.quests;
   d.settle = g_ow.settle;
+  memcpy(d.lesson, g_ow.lesson, sizeof(d.lesson));
   d.rules = g_ow.rules;
   d.pvp = g_ow.pvp;
   d.raids = g_ow.raids;
