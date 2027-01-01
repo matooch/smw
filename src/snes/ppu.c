@@ -970,6 +970,21 @@ static NOINLINE void PpuDrawWholeLine(Ppu *ppu, uint y, uint8 *dest) {
         dst[0] = color_map[b] | color_map[g] << 8 | color_map[r] << 16;
       } while (dst++, ++i < right);
     }
+    // Only through transparent main-screen pixels. Keep fixed-color effects
+    // (lava, lightning) and the detail of a BG2 wall added on the subscreen.
+    if (clip_color_mask && ppu->extBackdrop) {
+      for (int x = span_left; x < span_right; x++) {
+        int i = x + kPpuExtraLeftRight;
+        if (ppu->bgBuffers[0].data[i] != 0x0500) continue;
+        uint32 original = span_start[x - span_left];
+        bool wall = rendered_subscreen && (ppu->bgBuffers[1].data[i] >> 8 & 15) == 1;
+        if (original && !wall) continue;
+        uint16 c = ppu->extBackdrop(x, y - 1);
+        uint32 rgb = ppu->brightnessMult[c & 31] << 16 |
+            ppu->brightnessMult[c >> 5 & 31] << 8 | ppu->brightnessMult[c >> 10 & 31];
+        span_start[x - span_left] = wall ? rgb - ((rgb >> 2) & 0x3f3f3f) + ((original >> 2) & 0x3f3f3f) : rgb;
+      }
+    }
     if (clip_color_mask && ppu->extSky) {
       int w = ppu->skyWeight, sw = w * ppu->brightnessMult[31] / 255;
       for (int x = span_left; x < span_right; x++) {

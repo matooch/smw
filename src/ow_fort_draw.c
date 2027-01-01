@@ -445,6 +445,19 @@ static uint16_t HouseWallPixel(int mask, int x, int y) {
   return mask ? RGB(11 + k, 8 + k, 10 + k) : RGB(5 + k / 2, 4 + k / 2, 6 + k / 2);
 }
 
+// Ghost house. Lancet windows, leaded panes and folded curtains.
+static uint16_t HallBack(int x, int h) {
+  int u = ((x % 96) + 96) % 96 - 48, a = abs(u);
+  if (a < 22 && h > 20 && h < 124 - a - a * a / 28) {
+    if (a > 18 || h < 24 || h > 119 - a - a * a / 28) return RGB(2, 1, 4);
+    if (a < 2 || ((h + u) & 15) == 0 || ((h - u) & 15) == 0) return RGB(4, 4, 8);
+    return h > 70 ? RGB(7, 8, 13) : RGB(5, 6, 10);
+  }
+  if (a < 36 && a > 29 - abs(h - 46) / 5)
+    return (a + h / 10) % 6 < 3 ? RGB(6, 3, 7) : RGB(4, 2, 6);
+  return (x & 15) ? RGB(3, 2, 5) : RGB(2, 1, 4);
+}
+
 // Boards between brick columns, and in every other bay a tall window with the moon behind a branch.
 static uint16_t HouseBackdrop(int x, int y) {
   int px = x & 127, py = y % 160, wx = px - 72, wy = py - 64;
@@ -1031,6 +1044,8 @@ static uint16_t CastleBackdrop(int x, int y, uint32_t clock) {
 }
 
 uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
+  if (look.hall_height)
+    return HallBack(x, look.hall_height - (y & 15));
   if (look.lot)
     return HousePixel(look.number, look.lot_x * 16 + (x & 15), look.lot_y * 16 + (y & 15), clock);
   if (look.outside)
@@ -1142,10 +1157,14 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   int in = dark || number == kOwCastle ? OwFortRoomAt(f, sx, sy) : 0;
   bool lamps = dark;
   for (int i = 0; in > 0 && i < OwFortDefAt(f)->room[in - 1].count; i++) {  // The nearest lamp that burns.
-    const OwFortPart *lamp = &OwFortDefAt(f)->parts[OwFortDefAt(f)->room[in - 1].first + i];
-    int dx = (lamp->x - sx) * 16 + 8, dy = (lamp->y - sy) * 16 + 8;
-    lamps |= lamp->kind == kFortLamp && lamp->channel != kFortTorch;
-    if (lamp->kind != kFortLamp || !OwFortBurns(s, f, in, lamp) ||
+    const OwFortPart *part = &OwFortDefAt(f)->parts[OwFortDefAt(f)->room[in - 1].first + i];
+    if (part->kind == kFortBigBoo) {
+      look->hall_height = (part->c - sy) * 16;
+      continue;
+    }
+    int dx = (part->x - sx) * 16 + 8, dy = (part->y - sy) * 16 + 8;
+    lamps |= part->kind == kFortLamp && part->channel != kFortTorch;
+    if (part->kind != kFortLamp || !OwFortBurns(s, f, in, part) ||
         (look->light && dx * dx + dy * dy >= look->lamp_x * look->lamp_x + look->lamp_y * look->lamp_y))
       continue;
     look->light = 1, look->lamp_x = dx, look->lamp_y = dy;

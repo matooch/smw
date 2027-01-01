@@ -12,6 +12,7 @@ typedef struct OwFortLook { uint8_t art, row, state, number, crate, raft_x; int1
   int16_t lava, mark, next; uint8_t heat;  // Tops of the lava, of its last row and of its next one, below the top of the cell. heat: 1 it runs, 2 it is
                                            // about to rise, 4 the column that starts it.
   uint8_t light; int16_t lamp_x, lamp_y;
+  int16_t hall_height;  // Pixels above the floor at the top of a cell in Big Boo's hall, zero elsewhere.
   bool lot; int16_t lot_x, lot_y;  // A ghost house from outside: the cell of its sheet, or beside it. What shows behind the art is the house, or the sky.
   uint8_t open; } OwFortLook;  // The great gate, 7 x 8 cells, at lift_x, lift_y: open: how far its leaves have gone apart, floor: frames into its countdown,
                                // state: a bit for every lock that is lit. The travel pipe is there too, state: how deep it is still in the ground.
