@@ -3216,26 +3216,18 @@ static OwSpriteStyle OwSpriteStyleFor(uint8 id) {
 // Resolve each piece separately. Even SP1 can be missing fixed tiles
 // (Lakitu's cloud and the Hammer Bro platform). Keep dynamic character
 // uploads and the common SP2 bank with its special 4bpp conversion in VRAM.
-void OwSetSpriteBank(uint8 id, int slot) {
-  const OamEnt *o = &oam_buf[slot];
-  g_ppu->spriteBank[slot].tiles = NULL;
-  if (g_ow.arena)
-    return;  // A boss room has its own sprite graphics loaded.
-  int page = 2 * (o->flags & 1) + (o->charnum >> 7);
-  if (g_lunar_magic || page == 1 || (page == 0 && (o->charnum < 0x20 || o->charnum == 0x7f)))
-    return;
-  OwSpriteStyle style = OwSpriteStyleFor(id);
+static const uint16 *OwSpriteFile(OwSpriteStyle style, int page) {
   uint8 file = kUploadGraphicsFiles_SpriteGFXList[4 * style.set + page];
   // Decode each referenced 3bpp file once, without GraphicsDecompress's RAM scratch.
   static uint16 banks[0x25][128 * 16];
   static bool ready[countof(banks)];
   if (file >= countof(banks))
-    return;
+    return NULL;
   if (!ready[file]) {
     uint8 raw[4096];
     int size = DecompressTo(kGraphicsPtrs(file).ptr, raw);
     if (size != 128 * 24)
-      return;
+      return NULL;
     for (int i = 0; i < 128; i++) {
       const uint8 *p = raw + i * 24;
       for (int y = 0; y < 8; y++) {
@@ -3245,13 +3237,43 @@ void OwSetSpriteBank(uint8 id, int slot) {
     }
     ready[file] = true;
   }
-  g_ppu->spriteBank[slot].tiles = banks[file];
+  return banks[file];
+}
+
+void OwSetSpriteBank(uint8 id, int slot) {
+  const OamEnt *o = &oam_buf[slot];
+  g_ppu->spriteBank[slot].tiles = NULL;
+  if (g_ow.arena)
+    return;  // A boss room has its own sprite graphics loaded.
+  int page = 2 * (o->flags & 1) + (o->charnum >> 7);
+  if (g_lunar_magic || page == 1 || (page == 0 && (o->charnum < 0x20 || o->charnum == 0x7f)))
+    return;
+  OwSpriteStyle style = OwSpriteStyleFor(id);
+  const uint16 *bank = OwSpriteFile(style, page);
+  if (!bank)
+    return;
+  g_ppu->spriteBank[slot].tiles = bank;
   g_ppu->spriteBank[slot].attributes = o->charnum | o->flags << 8;
   // Only E2-E7 and F2-F7 vary between level sprite palettes. Select
   // the source level's six colors without changing shared CGRAM.
   int row = (o->flags >> 1) & 7;
   g_ppu->spriteBank[slot].palette = row >= 6 ?
       kGlobalPalettes_Sprites + 12 * style.palette + 6 * (row - 6) : NULL;
+}
+
+// Ticket 279: a pixel of a picture of sprite `id` for the overlay, from its own levels' sheets. tile: 0-511, its upper left.
+// 1 << 24 | rgb, or 0.
+uint32 OwSpritePixel(uint8 id, int tile, int row, int x, int y) {
+  OwSpriteStyle style = OwSpriteStyleFor(id);
+  const uint16 *bank = OwSpriteFile(style, tile >> 7);
+  if (!bank)
+    return 0;
+  const uint16 *t = bank + ((tile & 127) + (x >> 3) + (y >> 3) * 16) * 16 + (y & 7);
+  int s = 7 - (x & 7), c = (t[0] >> s & 1) | (t[0] >> (s + 8) & 1) << 1 | (t[8] >> s & 1) << 2;
+  if (!c)
+    return 0;
+  uint32 v = row >= 6 && c >= 2 ? (kGlobalPalettes_Sprites + 12 * style.palette + 6 * (row - 6))[c - 2] : g_ppu->cgram[0x80 + 16 * row + c];
+  return 1u << 24 | (v & 31) << 19 | (v >> 5 & 31) << 11 | (v >> 10 & 31) << 3;
 }
 
 uint8 *GraphicsDecompress(uint8 j) {  // 00ba28
@@ -6027,7 +6049,7 @@ void RunPlayerBlockCode_CheckIfPlayerTouchingHurtBlock(uint8 a, uint8 j, bool ig
 void CheckIfBlockWasHit(uint8 a, uint8 j) {  // 00f160
   a = a - 17;
   if (a >= 0x1D) {
-    if ((kInitializeLevelRAM_DATA_00A625[misc_level_tileset_setting] & 3) == 0 && (uint8)(a - 89) < 2)
+    if (misc_level_tileset_setting < 16 && (kInitializeLevelRAM_DATA_00A625[misc_level_tileset_setting] & 3) == 0 && (uint8)(a - 89) < 2)
       CheckIfBlockWasHit_Entry3(a - 89 + 34, j);
   } else {
     CheckIfBlockWasHit_Entry3(a, j);
@@ -6588,8 +6610,9 @@ void HandleStandardLevelCameraScroll_00F7F4(uint16 a) {  // 00f7f4
     uint16 focus_y = SmwLocalCoopCameraFocus(player_ypos, true);
     uint16 r0w = focus_y - mirror_current_layer1_ypos;
     // Open world: the thresholds and speeds come from g_ow_cam (debug-tunable; defaults are SMW's 100/124, 3/5).
-    uint16 kUp = OwWorldOn() ? g_ow_cam.up : kHandleStandardLevelCameraScroll_DATA_00F69F[0];
-    uint16 kDown = OwWorldOn() ? g_ow_cam.down : kHandleStandardLevelCameraScroll_DATA_00F69F[1];
+    int lower = OwWorldOn() ? OwBossCamLower() : 0;
+    uint16 kUp = OwWorldOn() ? g_ow_cam.up + lower : kHandleStandardLevelCameraScroll_DATA_00F69F[0];
+    uint16 kDown = OwWorldOn() ? g_ow_cam.down + lower : kHandleStandardLevelCameraScroll_DATA_00F69F[1];
     if (!sign16(focus_y - mirror_current_layer1_ypos - (kUp + kDown) / 2))
       v1 = 2;
     camera_layer1_scrolling_direction = v1;

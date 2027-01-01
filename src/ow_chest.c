@@ -20,6 +20,10 @@ static OwChest Roll(uint64_t seed, int x, int y, const OwInv *inv) {
     OwLandmark a = OwLandmarkAt(seed, x, y, kMatChest);
     if (a.kind == kTower) return (OwChest){x, y, {treeSeed, fireSeed}, {6, 2}};
     if (a.kind == kCamp) return (OwChest){x, y, {kOwTorch, kMatIron}, {12, 5}};
+    enum { novaBar = 71, wing = 92, pearl = 97, cloud = 98, iceSeed = 125 };
+    if (a.kind == kGiant) return (OwChest){x, y, {iceSeed, pearl}, {1, 1}};
+    if (a.kind == kKite) return (OwChest){x, y, {cloud, wing}, {8, 4}};
+    if (a.kind == kForge) return (OwChest){x, y, {novaBar}, {2}};
     if (a.kind == kElder) {
       if (OwHash3(seed + 271, x, y) % 3 == 0) return (OwChest){x, y, {kYoshiSpottedEgg}, {1}};
       return (OwChest){x, y, {treeSeed, berries}, {4, 8}};

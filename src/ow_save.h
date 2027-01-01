@@ -14,12 +14,12 @@
 //               found, beaten, castle open, 4 global player key masks (all u8, v14+, zero before that),
 //               4 x (bed x i32, bed y i32, valid u8) [v12 bed branch or v13+],
 //               4 x (helm u8, vest u8), purse day and count u32, 64 x (npc u32, left i32, spent[4] u16) [v17+],
-//               gate open u8, Bowser beaten u8, mini-bosses u16, 4 x rewards taken u16 [v18+, zero before],
+//               gate open u8, Bowser beaten u8, mini-bosses u16, 4 x rewards taken u16 [v18+, zero before], the upper halves of those five [v71+],
 //               villager count u32, villagers (left i32, died, hurt and day u32, gen u16, home u8, points[4], did[4], wound, grudge u8),
 //               standing count u32, standings (left i32, warned[4] and since[4] u32, debt[4] u8) [v19+],
-//               strongholds (OwFortPut, ow_fort.c) [v20+; 11 since v38, 8 before],
+//               strongholds (OwFortPut, ow_fort.c) [v20+; 8 originally, 11 since v38, 13 since v64, 14 since v70, 16 since v71],
 //               4 x (accessories[2] u8), clock + 1 of the last key u32 [v21+],
-//               8 x place of a stronghold u16, 11 with the ghost houses [v38+] [v22+; v20 and v21 have the first one at its first place],
+//               one place u16 per stronghold [v22+; v20 and v21 have the first one at its first place],
 //               256 plots (x i32, planted/ watered u32, y u16, seed/flags u8) [v23+],
 //               4 meals (wait/mining/armor/frost u16, food/eating u8) [v23+],
 //               difficulty/count u8, 32 satchels (x i32, born u32, y i16, owner/death u8, 38 ids and counts, 33 before v45) [v24+],
@@ -33,7 +33,8 @@
 //               town count u8, 8 x (banner x i32, y i32, founder u8 [v36+], day u32, arrivals u16, level u8, 5 homes of kOwHomeBytes [v37+]),
 //               last morning of the empty homes u32, count u8, empty and haunted homes of kOwHauntBytes [v40+; no v39],
 //               byte count u32, jobs (OwJobsPut, ow_jobs.h) and blueprints (OwPlansPut, ow_plan.h) [v42+; v41 had jobs of 21 bytes], 4 x hearts in HP u8 [v44+], flow [v50+],
-//               rules number u8 (ticket 229) [v60+, zero before], bit 4 landmarks [v69+], bits 5 lookout and 6 chests [v70+], its top bit players against players [v67+],
+//               rules number u8 (ticket 229) [v60+, zero before], bit 4 landmarks [v69+], bits 5 lookout and 6 chests [v70+], bit 7 nest and wreck [v71+], bit 3 the last landmarks [v73+],
+//               PvP u8 [v71+, bit 7 of rules in v67-70],
 //               a bed's "valid" byte holds the player's lesson (ow_lesson.h) from its second bit on [v68+],
 //               the first village (day u32, left i32, here, news, trader, smith u8) [v63+, ticket 237, after the quests],
 //               4 players x 4 quests (left i32, home, tier, count, used u8) [v61+, ticket 231; a villager record ends
@@ -44,7 +45,7 @@
 //               by (x, y), FNV-1a 32.
 //   bundle:     "SMWBN", then pieces (u32 length, bytes): world.dat first, then every region. What a host sends a joiner.
 // Version 65 has the whole of it twice: first with players 1-4, then with players 5-8 in their places and no regions, then the
-// size of that second part, u32.
+// size of that second part, u32. From v72 the second half holds raids and building sites 5-8 instead of repeating 1-4.
 // Version 50 adds flowing water to the work block (older: none). 44 to 49 are unused here.
 // Version 11 lacks the bed respawn points (loads as invalid), version 10 lacks the coin block refill table (loads as count 0), version 8 lacks claims, version 7 lacks dialogue, version 6 lacks coins (loads as zero), version 5 lacks player records.
 // Version 4 (one file saves/ow_<seed>.sav, u16 columns, at most 16384 edits) is converted by OwSaveParseV4; versions 1-3
@@ -96,7 +97,7 @@ typedef struct OwSaveData {
   OwFolks folks;       // Villagers and village standings (ticket 160); v19 and newer.
   OwYoshis yoshis;     // Ticket 171a; v31.
   uint8_t found, beaten, castle_open, gate_open, bowser_beaten, last_key;
-  uint16_t minis, rewards[kOwPlayers];  // Ticket 084; v18.
+  uint32_t minis, rewards[kOwPlayers];  // Ticket 084; v18.
   uint32_t key_clock;          // Ticket 085; v21.
   int32_t pipe_x;              // Ticket 089a; v35, with the next one.
   uint32_t light_day[kOwPlayers];
@@ -124,9 +125,9 @@ typedef struct OwSaveData {
 } OwSaveData;
 
 enum { kOwQuestBytes = 4 * kQuestSlots * 8, kOwSettleBytes = 12, kOwWonBytes = 4 * (kOwKeyCount + 1) };
-enum { kOwSaveVersion = 70, kOwHauntBytes = 30, kOwHomeBytes = 24, kOwSiteBytes = 16 + kTownHomes * kOwHomeBytes, kOwTownBytes = 1 + kOwSiteBytes * kTownMax, kOwLightBytes = 20, kPipeBytes = 8, kYoshiOldBytes = 40, kYoshiBytes = 44, kMapBytes = 68 * kMapPages + 8 * kMapTowns + 40, kWellBytes = 4 + 4 * kWellMax, kBagBytes = 12 + 2 * kSatchelSlots, kSatchelBytes = 2 + kSatchelMax * kBagBytes, kFarmBytes = 16 * kFarmMax + 4 * 10, kOwAccBytes = 12, kOwFolkBytes = 33, kOwStandingBytes = 40, kOwBossBytes = 12, kOwMarketBytes = 4 * 2 + 8 + 16 * kOwTalkSites, kOwPartBytes = 12, kOwMaskBytes = 12, kOwStoryBytes = 7, kChestBytes = 8 + 2 * kChestSlots, kOwRaidBytes = kRaidSites * 12 + 4, kOwClaimBytes = 4 * 5, kOwDialogueBytes = 4 * 8 + kOwTalkSites * 8 + 4, kOwRecordBytes = 16, kOwRegionVersion = 1, kOwV4MaxEdits = 16384, kOwRegionMaxEdits = kOwRegionTiles * kOwRegionTiles,
+enum { kOwSaveVersion = 73, kOwHauntBytes = 30, kOwHomeBytes = 24, kOwSiteBytes = 16 + kTownHomes * kOwHomeBytes, kOwTownBytes = 1 + kOwSiteBytes * kTownMax, kOwLightBytes = 20, kPipeBytes = 8, kYoshiOldBytes = 40, kYoshiBytes = 44, kMapBytes = 68 * kMapPages + 8 * kMapTowns + 40, kWellBytes = 4 + 4 * kWellMax, kBagBytes = 12 + 2 * kSatchelSlots, kSatchelBytes = 2 + kSatchelMax * kBagBytes, kFarmBytes = 16 * kFarmMax + 4 * 10, kOwAccBytes = 12, kOwFolkBytes = 33, kOwStandingBytes = 40, kOwBossBytes = 22, kOwMarketBytes = 4 * 2 + 8 + 16 * kOwTalkSites, kOwPartBytes = 12, kOwMaskBytes = 12, kOwStoryBytes = 7, kChestBytes = 8 + 2 * kChestSlots, kOwRaidBytes = kOwSavedSeats * 12 + 4, kOwClaimBytes = 4 * 5, kOwDialogueBytes = 4 * 8 + kOwTalkSites * 8 + 4, kOwRecordBytes = 16, kOwRegionVersion = 1, kOwV4MaxEdits = 16384, kOwRegionMaxEdits = kOwRegionTiles * kOwRegionTiles,
        kOwRefillHeadBytes = 8, kOwRefillEntryBytes = 12, kOwBedEntryBytes = 9, kOwBedBytes = 4 * kOwBedEntryBytes,
-       kOwWorldHalfMax = kOwWonBytes + kOwSettleBytes + kOwQuestBytes + 1 + 4 + kOwJobsBytes + kOwPlansBytes + 4 + kFlowSaveBytes + kOwTownBytes + 5 + kHauntMax * kOwHauntBytes + kOwLightBytes + kMapBytes + 1 + 1 + kPipeMax * kPipeBytes + 5 + kYoshiMax * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + kOwRefillN * kOwRefillEntryBytes + 4 + kChestMax * kChestBytes + 2 + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + kOwMaskWords * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + 4 + kFolkMax * kOwFolkBytes + 4 + kStandingMax * kOwStandingBytes + 4 + 4 };  // Plus 8 bytes a region.
+       kOwWorldHalfMax = kOwWonBytes + kOwSettleBytes + kOwQuestBytes + 2 + 4 + kOwJobsBytes + kOwPlansBytes + 4 + kFlowSaveBytes + kOwTownBytes + 5 + kHauntMax * kOwHauntBytes + kOwLightBytes + kMapBytes + 1 + 1 + kPipeMax * kPipeBytes + 5 + kYoshiMax * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + kOwRefillN * kOwRefillEntryBytes + 4 + kChestMax * kChestBytes + 2 + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + kOwMaskWords * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + 4 + kFolkMax * kOwFolkBytes + 4 + kStandingMax * kOwStandingBytes + 4 + 4 };  // Plus 8 bytes a region.
 enum { kOwWorldFileMax = 2 * kOwWorldHalfMax + 4 };
 enum { kOwRegionFileMax = 5 + 1 + 8 + 4 + 4 + 4 + kOwRegionMaxEdits * 3 + 4 };
 

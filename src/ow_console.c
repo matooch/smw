@@ -190,6 +190,8 @@ static void SpawnYoshi(int player) {
   Say("A YOSHI OF YOUR OWN");
 }
 
+static const char *const kSides[kOwSides] = {"LOOKOUT", "NEST", "WRECK"};  // In the order of their numbers, from kOwLookout.
+
 // A Koopaling fights in a room of his own, so his gate can be anywhere: here. Bramblebrow needs his den. No fight that starts
 // like this gives a key.
 static void Boss(int player, int kind) {
@@ -203,7 +205,7 @@ static void Boss(int player, int kind) {
     Say(g_done ? "REZNOR IS IN THE CASTLE" : "REZNOR IS BEATEN IN THIS WORLD");
     return;
   }
-  if (kind == kOwBossCaptain) { Say("TP LOOKOUT"); return; }
+  if (kind >= kOwBossCaptain) { Say("TP %s", kSides[kind - kOwBossCaptain]); return; }
   if (kind == kOwBossBigBoo) {
     g_done = OwFortBigBoo(player);
     Say(g_done ? "BIG BOO IS IN THE NEXT ROOM" : "BIG BOO IS BEATEN IN THIS WORLD");
@@ -287,7 +289,7 @@ static void Teleport(int player, char *to) {
   };
   int x, y, who, n = sscanf(to, "%d %d", &x, &y), here = Column();
   if (sscanf(to, "LANDMARK %d", &who) == 1) {
-    if (who < 1 || who >= kLandmarkKinds) { Say("1 TOWER 2 CAMP 3 CARAVAN 4 GEODE 5 TREE"); return; }
+    if (who < 1 || who >= kLandmarkKinds) { Say("1 TOWER 2 CAMP 3 CARAVAN 4 GEODE 5 TREE 6 CRATER 7 GIANT 8 KITE 9 FORGE"); return; }
     OwLandmark best = {0};
     int pitch = OwLandmarkPitch(who);
     for (int i = OwWorldLeft() / pitch - 1; i <= OwWorldRight() / pitch; i++) {
@@ -296,7 +298,7 @@ static void Teleport(int player, char *to) {
     }
     if (!best.kind) { Say("NO SUCH LANDMARK HERE"); return; }
     // Stand on a landing, the wagon roof, or inside the geode.
-    static const int floor[] = {0, -7, 0, -2, 2, -7};
+    static const int floor[] = {0, -7, 0, -2, 2, -7, 2, -14, -9, 0};
     x = best.x + (who != kCaravan && who != kGeode);
     y = best.y + floor[who];
     n = 2;
@@ -354,11 +356,12 @@ static void Teleport(int player, char *to) {
     return;
   }
   int fort = !strcmp(to, "CASTLE") ? kFortCastle + 1 : 0, house = 0;
-  if (!strcmp(to, "LOOKOUT")) {
-    if (OwFortCount() <= kFortLookout) Say("NO LOOKOUT IN THIS WORLD");
+  for (int i = 0; i < kOwSides; i++) {
+    if (strcmp(to, kSides[i])) continue;
+    if (OwFortCount() <= kFortLookout + i) Say("NO %s IN THIS WORLD", to);
     else {
-      g_ow.forts.warp[player] = (OwFortWarp){kFortLookout + 1, -4, OwFortDefAt(kFortLookout)->entry};
-      Say("LOOKOUT");
+      g_ow.forts.warp[player] = (OwFortWarp){kFortLookout + i + 1, -4, OwFortDefAt(kFortLookout + i)->entry};
+      Say("%s", to);
       Go(player);
     }
     return;
@@ -389,7 +392,7 @@ static void Teleport(int player, char *to) {
       else Say("NONE NEAR HERE");
       return;
     }
-  Say("YOU ARE AT COLUMN %d ROW %d. TP HOME, VILLAGE, TOWN, OUTPOST, FORT 1-7, CASTLE, GHOST 1-5, LOOKOUT, LANDMARK 1-5, X, X Y, OR A PLACE:", here, Floor());
+  Say("YOU ARE AT COLUMN %d ROW %d. TP HOME, VILLAGE, TOWN, OUTPOST, FORT 1-7, CASTLE, GHOST 1-5, LOOKOUT, NEST, WRECK, LANDMARK 1-5, X, X Y, OR A PLACE:", here, Floor());
   char list[200] = "";
   for (int i = 0; i < countof(kBiomes); i++) Append(list, sizeof(list), kBiomes[i].name);
   Say("%s", list);
@@ -468,7 +471,7 @@ static void Trust(int player, const char *rest) {
 static void Help(void) {
   Say("GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL");
   Say("SPAWN GOOMBA 3, SPAWN YOSHI, BOSS LEMMY, RAID, HAUNT");
-  Say("TP HOME, VILLAGE, TOWN, FORT 3, CASTLE, GHOST 1, LOOKOUT, DESERT, 500");
+  Say("TP HOME, VILLAGE, TOWN, FORT 3, CASTLE, GHOST 1, LOOKOUT, NEST, WRECK");
   Say("TIME DAY, NIGHT. SPAWN LIST, TP: LISTS");
   Say("SPAWN, SPAWN P2: STUCK? BACK TO BED");
   Say("PVP ON, DIFFICULTY HARD, TP P2 (PLAYER)");

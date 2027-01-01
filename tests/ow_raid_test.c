@@ -42,6 +42,14 @@ TEST_MAIN(
   CHECK(!OwRaidTarget(&v, 0, 120, kOwDirt, kOwGrass));
   CHECK(OwRaidTarget(&v, 0, 119, kOwDirt, kOwAir));
   OwRaids raids = {0};
+  for (int i = 0; i < 8; i++) {
+    OwRaid *r = OwRaidFreeSlot(&raids, 3);
+    CHECK(r);
+    if (r) *r = ((OwRaid){.left = 320 * i, .night = 3, .survivors = 1});
+  }
+  CHECK(!OwRaidFreeSlot(&raids, 3));
+  for (int i = 0; i < 8; i++) CHECK(OwRaidClosed(&raids, 320 * i, 3 * kOwDayFrames));
+  CHECK(OwRaidFreeSlot(&raids, 4) == &raids.sites[0]);
   raids.sites[0].night = raids.sites[0].survivors = 1;
   CHECK(OwRaidClosed(&raids, 0, kOwDayFrames));
   CHECK(!OwRaidClosed(&raids, 1, kOwDayFrames));

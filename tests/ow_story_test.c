@@ -21,11 +21,20 @@ static void TestStory(void) {
 	CHECK(OwStoryCastleOpen() && g_ow.story.found == 0x7f);
 	// The gate comes after the keys, once, and changes none of them.
 	CHECK(!OwStoryBossBeaten(kOwCastle) && OwStoryGiveKey(1, kOwCastle) && OwStoryBossBeaten(kOwCastle) && !OwStoryGiveKey(0, kOwCastle));
-	CHECK(g_ow.story.beaten == 0x7f && g_ow.story.last_key == kOwCastle && OwStoryReward(kOwCastle) == 0x80 && !OwStoryReward(kOwLookout + 1));
+	CHECK(g_ow.story.beaten == 0x7f && g_ow.story.last_key == kOwCastle && OwStoryReward(kOwCastle) == 0x80 && !OwStoryReward(kOwLookout + kOwSides));
 	OwStoryFind(kOwLookout);
 	CHECK(g_ow.story.minis == kOwMiniLookout && !OwStoryBossBeaten(kOwLookout) && !OwStoryGiveKey(0, kOwLookout));
 	g_ow.story.minis |= kOwMiniCaptain;
 	CHECK(OwStoryBossBeaten(kOwLookout) && OwStoryReward(kOwLookout) == 0x4000 && !OwStoryBossBeaten(kOwHouse + 4));
+	// Each side stronghold has bits of its own, and only what is beaten may have been paid out.
+	for (int n = kOwLookout; n < kOwLookout + kOwSides; n++) {
+		g_ow.story.minis = kOwMiniBigBoo;
+		OwStoryFind(n);
+		CHECK(!OwStoryBossBeaten(n) && OwStoryWon(1, true, false, g_ow.story.minis) == (1 | 1 << 7 | OwStoryReward(kOwHouse)));
+		g_ow.story.minis |= OwStorySide(n, kOwMiniCaptain);
+		CHECK(OwStoryReward(n) == 1u << (n - 1) && OwStoryWon(0, false, false, g_ow.story.minis) == (OwStoryReward(n) | OwStoryReward(kOwHouse)));
+		for (int m = kOwHouse + 1; m < kOwLookout + kOwSides; m++) CHECK(OwStoryBossBeaten(m) == (m == n));
+	}
 	g_ow.story.minis = 0;
 	// A ghost house has no key, and counts for nothing.
 	OwStoryFind(kOwHouse + 1);

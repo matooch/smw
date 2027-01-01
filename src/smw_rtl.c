@@ -1410,6 +1410,36 @@ static void SmwDrawFrozenExtraPlayer(int p) {
   SmwPlayerCtxLoad(0);
 }
 
+// Ticket 282: a player who comes down on another's head bounces off it as off an enemy, higher with jump held. It hurts nobody.
+static void CoopStepBounce(void) {
+  for (int p = 0; p < g_simultaneous_players; ++p) {
+    if (!CoopCanTouch(p) || g_coop[p].carried_by || g_coop[p].thrown || (int8)CTX8(p, player_yspeed) <= 0 ||
+        !CTX8(p, player_in_air_flag) || CTX8(p, player_climbing_flag) || CTX8(p, player_swimming_flag))
+      continue;
+    int feet = CoopY(p) + (CTX8(p, player_riding_yoshi_flag) ? 48 : 32);
+    for (int q = 0; q < g_simultaneous_players; ++q) {
+      if (q == p || !CoopCanTouch(q) || g_coop[q].carried_by || abs(CoopX(p) - CoopX(q)) >= 14)
+        continue;
+      bool low = CTX8(q, player_ducking_flag) || !CTX8(q, player_current_power_up);
+      int head = CoopY(q) + (CTX8(q, player_riding_yoshi_flag) ? low ? 24 : 16 : low ? 16 : 6);
+      if (feet < head || feet >= head + 12)  // 12: both at full speed, towards each other.
+        continue;
+      CTX8(p, player_yspeed) = RtlLocalPlayerInput(p) & 0x101 ? -88 : -48;  // BoostMarioSpeed's.
+      io_sound_ch1 = 2;
+      int x = CoopX(p), k = 3;
+      while (k && smoke_spr_spriteid[k])
+        --k;
+      if ((uint16)(x - mirror_current_layer1_xpos) < 256) {
+        smoke_spr_spriteid[k] = 2;
+        smoke_spr_xpos_lo[k] = x;
+        smoke_spr_ypos_lo[k] = feet - 12;
+        smoke_spr_timer[k] = 8;
+      }
+      break;
+    }
+  }
+}
+
 void SmwRunExtraPlayers(void) {
   if (!SmwLocalCoopRoom() || !g_coop[1].active)
     return;
@@ -1428,6 +1458,8 @@ void SmwRunExtraPlayers(void) {
     }
     frozen ? SmwDrawFrozenExtraPlayer(p) : SmwStepExtraPlayer(p);
   }
+  if (!frozen)
+    CoopStepBounce();
 }
 
 // Per axis: when a player leaves or rejoins the group the focus jumps, so the jump is

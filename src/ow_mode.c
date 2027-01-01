@@ -1603,7 +1603,7 @@ static bool ChestInput(int player, int slot, bool open, const OwUse *target, uin
         if (OwTileAt(wx, y) != kOwChest || !OwChestAccess(&g_ow.claims, player, g_ow.seed, wx, wy))
           continue;
         OwChest *c = OwChestOpenFor(&s->table, g_ow.seed, wx, wy, &g_ow.inv[slot]);
-        if (c) m->index = c - s->table.entries + 1;
+        if (c) m->index = c - s->table.entries + 1, io_sound_ch3 = 12;  // Out of the item box; 11, into it, when it closes.
         else io_sound_ch3 = 42;
         return true;
       }
@@ -1616,6 +1616,7 @@ static bool ChestInput(int player, int slot, bool open, const OwUse *target, uin
       OwTileAt(c->x, y) != kOwChest || !OwChestAccess(&g_ow.claims, player, g_ow.seed, c->x, c->y)) {
     *m = (OwChestMenu){0};
     v->quiet = 1;
+    io_sound_ch3 = 11;
   } else {
     if (stack || (cell == kPackStackSimilar && confirm)) {
       io_sound_ch3 = OwChestStackSimilar(c, v) ? 10 : 42;
@@ -2055,6 +2056,7 @@ void OwPlayerInput(int p) {
         all = false;
     if (all) {
       g_ow.clock = OwRest(g_ow.clock, g_ow.hp, OwZoneSlots());
+      io_sound_ch3 = 0x29;  // Good morning.
       for (int q = 0; q < OwZoneSlots(); q++)
         g_ow.sleeping[OwZonePlayer(q)] = 0;
     }
@@ -2120,8 +2122,10 @@ void OwPlayerInput(int p) {
                      (press >> 2 & 1) - (press >> 3 & 1), confirm,
                      OwLevelDiscount(OwFolkLevel(player, npc)),
                      (OwMarket){&g_ow.dialogue, g_ow.clock / kOwDayFrames, g_ow.town.left, player, g_ow.story.beaten, OwFolkGoods(player, npc)});
-        if (g_ow.coins[p] != coins)
+        if (g_ow.coins[p] != coins) {
           OwFolkTraded(p);
+          io_sound_ch3 = 1;  // A coin.
+        } else if (confirm) io_sound_ch3 = 42;
       }
     } else if (click || back || (a->press & kOwActBreak)) {  // A line of talk goes on with a click anywhere.
       const OwNpc *npc = OwTownFind(&g_ow.town, talk->npc);
@@ -2249,7 +2253,7 @@ void OwPlayerInput(int p) {
       if (kind == kToolThrow)
         g_ow.throws[p].pending = selected | (down ? kOwThrowMeant : 0);
       else
-        g_ow.swing[p] = (OwSwing){ .item = selected, .side = OwAimSide(p), .villager = npc ? npc->home + 1 : 0 };
+        g_ow.swing[p] = (OwSwing){ .item = selected, .side = OwAimSide(p), .villager = npc ? npc->home + 1 : 0 }, io_sound_ch3 = 4;
     }
     a->press &= ~kOwActBreak;  // Held on after the blow, it mines, slowly.
   }

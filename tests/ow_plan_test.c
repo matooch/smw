@@ -67,6 +67,9 @@ int main(void) {
 	Put(&plan, X + 47, y);
 	OwSitesClean(&plans, &edits, seed);
 	CHECK(!plans.site[2].plan.w);
+	for (int i = 0; i < 8; i++) CHECK(OwSiteAdd(&plans, &plan, X + 50 + i, y) == i);
+	CHECK(OwSiteAdd(&plans, &plan, X + 58, y) == -1);
+	for (int i = 0; i < 8; i++) CHECK(OwSiteAt(&plans, X + 50 + i, y));
 	OwStoreFree(&edits);
 	if (g_fail) { printf("%d failed\n", g_fail); return 1; }
 	puts("ok");

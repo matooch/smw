@@ -72,11 +72,12 @@ static void CheckSite(int seed, OwLandmark a) {
   for (int i = x - 5; i <= x + 5; i++) {
     CHECK(OwInWorld(i) && !OwVillageAt(seed, i).count && !OwChasmOpen(seed, i));
     CHECK(i != OwWellInRegion(seed, OwSurfaceRegion(seed, i)));
-    if (k == kCamp || k == kGeode) {
+    if (k == kCamp || k == kGeode || k == kForge) {
       CHECK(!OwOutpostAt(seed, i).count);
       for (int j = y - 8; j <= y + 3; j++)
-        CHECK(OwBiomeAt(seed, i, j, OwSurface2(seed, i)) == (k == kCamp ? kBiomeIdUpperCaverns : kBiomeIdDeepCaverns));
-    } else CHECK(OwStyleOf(seed, i) == (k == kTower ? kStyleMeadow : k == kCaravan ? kStyleDesert : kStyleForest));
+        CHECK(OwBiomeAt(seed, i, j, OwSurface2(seed, i)) == (k == kCamp ? kBiomeIdUpperCaverns : k == kGeode ? kBiomeIdDeepCaverns : kBiomeIdLavaLayer));
+    } else CHECK(OwStyleOf(seed, i) == (k == kTower ? kStyleMeadow : k == kCaravan ? kStyleDesert : k == kElder ? kStyleForest :
+                                          k == kCrater ? kStyleNight : k == kGiant ? kStyleSnow : kStyleSky));
   }
   // Approach through open space on foot, on a rope, or through mineable blocks.
   if (k == kTower || k == kElder) {
@@ -92,6 +93,21 @@ static void CheckSite(int seed, OwLandmark a) {
       CHECK(OwGenTile(seed, x + i, y + 3) == kMatChest);
       for (int j = -2; j < 3; j++) CHECK(OwDigFrames(OwGenTile(seed, x + i, y + j), kOwItemGoldPick) >= 0 || !OwGenTile(seed, x + i, y + j));
     }
+  } else if (k == kCrater) {  // A bowl with six ores, which one can walk down into and back out of.
+    int ores = 0;
+    for (int i = -3; i <= 3; i++)
+      for (int j = -1; j <= 6; j++) ores += OwGenTile(seed, x + i, y + j) == kMatNova;
+    CHECK(ores == 6);
+    for (int i = -3; i <= 3; i++) CHECK(OwPassable(OwGenTile(seed, x + i, y - 1)));
+  } else if (k == kGiant) {
+    CHECK(OwGenTile(seed, x - 4, y - 5) == kMatChest && OwDigFrames(kMatIce, 0) > 0 && OwDigFrames(kMatIce, 0) < 60);
+  } else if (k == kKite) {
+    for (int i = -5; i <= 5; i++) CHECK(OwPassable(OwGenTile(seed, x + i, y - 1)));
+    for (int j = 1; j <= 10; j++) CHECK(OwGenTile(seed, x, y - j) == kMatRope);
+    CHECK(OwGenTile(seed, x + 2, y - 10) == kMatChest);
+  } else if (k == kForge) {
+    CHECK(OwGenTile(seed, x - 2, y - 1) == kMatFurnace && OwGenTile(seed, x - 1, y - 1) == kMatAnvil);
+    CHECK(OwGenTile(seed, x + 2, y - 1) == kMatChest && OwGenTile(seed, x - 4, y) == kMatLava && OwGenTile(seed, x - 4, y + 1) == kMatStone);
   } else {
     int gems = 0;
     for (int i = -3; i <= 3; i++)
@@ -101,9 +117,43 @@ static void CheckSite(int seed, OwLandmark a) {
   }
 }
 
+// A world made before the last four (ticket 287) must not change by one tile: only they may tell the two rules apart.
+static void Older(void) {
+  static uint8_t old[32][32], now[32][32];
+  int none = 0, worlds = 40, missing[kLandmarkKinds] = {0};
+  enum { before = kOwSmall | kOwLandmarks | kOwLookouts | kOwTroves | kOwNestAndWreck };
+  for (int seed = 1; seed <= worlds; seed++) {
+    OwWorldSetRules(before);
+    for (int k = kCrater; k < kLandmarkKinds; k++)
+      for (int i = -4; i < 4; i++) none += OwLandmarkIn(seed, k, i).kind;
+    OwWorldSetRules(kOwRulesNow);
+    CHECK(OwWorldWidth(kOwRulesNow) == OwWorldWidth(before) && OwWorldWidth(before) == 4200);
+    for (int k = kCrater; k < kLandmarkKinds; k++) {
+      int found = 0, pitch = OwLandmarkPitch(k);
+      for (int i = OwWorldLeft() / pitch - 1; i <= OwWorldRight() / pitch; i++) found += !!OwLandmarkIn(seed, k, i).kind;
+      missing[k] += !found;
+    }
+    if (seed > 3) continue;
+    for (int cx = OwWorldLeft() >> 5; cx <= OwWorldRight() >> 5; cx += 3)
+      for (int cy = 2; cy < 16; cy += 3) {
+        OwWorldSetRules(before), OwWorldChunk(seed, cx, cy, old);
+        OwWorldSetRules(kOwRulesNow), OwWorldChunk(seed, cx, cy, now);
+        bool near = false;
+        for (int k = kCrater; k < kLandmarkKinds; k++) {
+          int pitch = OwLandmarkPitch(k), x = cx * 32;
+          OwLandmark a = OwLandmarkIn(seed, k, x / pitch - (x % pitch < 0));
+          near |= a.kind && abs(a.x - x - 16) < 48;  // Scattered chests keep 12 columns off them.
+        }
+        CHECK(near || !memcmp(old, now, sizeof(old)));
+      }
+  }
+  CHECK(!none);
+  printf("of %d small worlds, without a crater %d, giant %d, kite %d, forge %d\n", worlds, missing[6], missing[7], missing[8], missing[9]);
+}
+
 static void Sites(void) {
   int count[kLandmarkKinds] = {0}, eggs = 0;
-  OwWorldSetRules(kOwLarge | kOwLandmarks);
+  OwWorldSetRules(kOwLarge | kOwLandmarks | kOwLastLandmarks);
   for (int seed = 1; seed <= 200; seed++) {
     OwLandmark sites[64];
     int used = 0;
@@ -126,6 +176,11 @@ static void Sites(void) {
           if (k == kElder) eggs += c->item[0] == kYoshiSpottedEgg;
           else CHECK(c->item[0] == kOwItemGoldPick);
         }
+        if (k >= kGiant) {
+          OwChestTable t = {0};
+          OwChest *c = OwChestOpenFor(&t, seed, a.x + (k == kGiant ? -4 : 2), a.y - (k == kGiant ? 5 : k == kKite ? 10 : 1), NULL);
+          CHECK(c && c->item[0] == (k == kGiant ? 125 : k == kKite ? 98 : 71));
+        }
         if (k == kCamp && !count[k]) {
           int way;
           int pocket = OwDiaryPocket(seed, a.x + 2, a.y - 1, &way);
@@ -146,8 +201,9 @@ static void Sites(void) {
   }
   printf("200 seeds: %d towers, %d camps, %d caravans, %d geodes, %d trees (%d eggs)\n",
          count[1], count[2], count[3], count[4], count[5], eggs);
+  printf("           %d craters, %d giants, %d kites, %d forges\n", count[6], count[7], count[8], count[9]);
   for (int k = 1; k < kLandmarkKinds; k++) CHECK(count[k] > 0);
   CHECK(eggs > 0 && eggs < count[kElder]);
 }
 
-TEST_MAIN(Legacy(); Sites())
+TEST_MAIN(Legacy(); Older(); Sites())

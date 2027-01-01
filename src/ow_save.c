@@ -65,7 +65,7 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
   nwork += OwFlowPut(work + nwork, &d->flow);
   size_t nhaunt = 0;
   for (int i = 0; i < kHauntMax; i++) nhaunt += d->towns.haunts.rec[i].state != kHauntFree;
-  size_t n = kOwWonBytes + kOwSettleBytes + kOwQuestBytes + 1 + 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t n = kOwWonBytes + kOwSettleBytes + kOwQuestBytes + 2 + 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -88,7 +88,7 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
   Put(p, talk->next, 4), p += 4;
   for (int i = 0; i < 4; i++, p += 5)
     Put(p, (uint32_t)d->claims.left[i], 4), p[4] = d->claims.house[i];
-  for (int i = 0; i < kRaidSites; i++, p += 12) {
+  for (int i = 0; i < kOwSavedSeats; i++, p += 12) {
     const OwRaid *r = &d->raids.sites[i];
     Put(p, (uint32_t)r->left, 4), Put(p + 4, r->night, 4), Put(p + 8, r->survivors, 2);
     p[10] = r->keys;
@@ -135,7 +135,8 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
   }
   p[0] = d->gate_open, p[1] = d->bowser_beaten, Put(p + 2, d->minis, 2);
   for (int i = 0; i < 4; i++)
-    Put(p + 4 + 2 * i, d->rewards[i], 2);
+    Put(p + 4 + 2 * i, d->rewards[i], 2), Put(p + 14 + 2 * i, d->rewards[i] >> 16, 2);
+  Put(p + 12, d->minis >> 16, 2);
   p += kOwBossBytes;
   Put(p, nfolk, 4), p += 4;  // Ticket 160.
   for (int i = 0; i < kFolkMax; i++) {
@@ -232,7 +233,8 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
     p += kOwHauntBytes;
   }
   Put(p, nwork, 4), memcpy(p + 4, work, nwork), p += 4 + nwork;
-  *p++ = d->rules | d->pvp << 7;  // Tickets 229 and 260.
+  *p++ = d->rules;
+  *p++ = d->pvp;  // v71 frees the top bit of rules for the nest and wreck.
   for (int i = 0; i < 4 * kQuestSlots; i++, p += 8) {  // Ticket 231.
     const OwQuestEntry *q = &d->quests.e[i / kQuestSlots][i % kQuestSlots];
     Put(p, (uint32_t)q->left, 4), p[4] = q->home, p[5] = q->tier, p[6] = q->count, p[7] = q->used;
@@ -314,7 +316,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   size_t market = regions;
   if (in[5] >= 17) regions += kOwMarketBytes;
   size_t bosses = regions;
-  if (in[5] >= 18) regions += kOwBossBytes;
+  if (in[5] >= 18) regions += in[5] >= 71 ? kOwBossBytes : 12;
   size_t folks = regions, standings = 0;
   size_t folk_bytes = in[5] >= 61 ? kOwFolkBytes : 29;
   if (in[5] >= 19) {
@@ -324,7 +326,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
     regions = standings + 4 + Get(in + standings, 4) * kOwStandingBytes;
   }
   size_t forts = regions;
-  int nforts = in[5] >= 70 ? kFortMax : in[5] >= 64 ? 13 : in[5] >= 38 ? kFortStory + 3 : kFortStory;  // Three ghost houses came with v38, two more places with v64.
+  int nforts = in[5] >= 71 ? kFortMax : in[5] >= 70 ? 14 : in[5] >= 64 ? 13 : in[5] >= 38 ? kFortStory + 3 : kFortStory;  // Three ghost houses came with v38, two more places with v64.
   if (in[5] >= 20) regions += OwFortSaveBytes(nforts);
   size_t acc = regions;
   if (in[5] >= 21) regions += kOwAccBytes;
@@ -367,7 +369,10 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
     regions += 4 + nwork;
   }
   size_t rules = regions;
-  if (in[5] >= 60) {
+  if (in[5] >= 71) {
+    if (n < rules + 2 || in[rules + 1] > 1) return "bad rules number";
+    regions += 2;
+  } else if (in[5] >= 60) {
     if (n < rules + 1 || (in[rules] & (in[5] >= 67 ? 127 : 255)) > (in[5] >= 70 ? 127 : in[5] >= 69 ? 31 : 15)) return "bad rules number";
     regions++;
   }
@@ -390,8 +395,8 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   memset(out, 0, sizeof(*out));
   // Claims, beds and travel destinations must be checked against this
   // save's terrain even when inspecting another world from the menu.
-  out->rules = in[5] >= 60 ? in[rules] & 127 : 0;
-  out->pvp = in[5] >= 67 && in[rules] >> 7;
+  out->rules = in[5] >= 71 ? in[rules] : in[5] >= 60 ? in[rules] & 127 : 0;
+  out->pvp = in[5] >= 71 ? in[rules + 1] : in[5] >= 67 && in[rules] >> 7;
   for (int i = 0; in[5] >= 70 && i <= kOwKeyCount; i++) out->won_day[i] = Get(in + won + 4 * i, 4);
   OwWorldSetRules(out->rules);
   out->seed = Get(in + 6, 8);
@@ -461,7 +466,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   }
   if (in[5] >= 10) {
     const uint8_t *q = in + kHead + records + 4 * kInvBytes - kOwRaidBytes;
-    for (int i = 0; i < kRaidSites; i++, q += 12) {
+    for (int i = 0; i < kOwSavedSeats; i++, q += 12) {
       OwRaid *r = &out->raids.sites[i];
       r->left = (int32_t)Get(q, 4);
       r->night = Get(q + 4, 4);
@@ -551,14 +556,14 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   }
   if (in[5] >= 18) {
     const uint8_t *q = in + bosses;
-    out->gate_open = q[0], out->bowser_beaten = q[1], out->minis = Get(q + 2, 2);
+    out->gate_open = q[0], out->bowser_beaten = q[1], out->minis = Get(q + 2, 2) | (in[5] >= 71 ? Get(q + 12, 2) << 16 : 0);
     if (in[5] < 64)  // Three houses then: their "found" bits lay where house four's "beaten" is now.
       out->minis = (out->minis & 15) | (out->minis >> 4 & 7) << 6;  // Where kOwMiniHouse is now.
     if (out->gate_open > out->castle_open || out->bowser_beaten > out->gate_open)
       return "bad boss progress";
     for (int i = 0; i < 4; i++) {
-      out->rewards[i] = Get(q + 4 + 2 * i, 2);
-      if (out->rewards[i] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8 | (out->minis & kOwMiniCaptain ? OwStoryReward(kOwLookout) : 0) | (out->minis / kOwMiniBigBoo & ((1 << kOwHouses) - 1)) << (kOwHouse - 1)))
+      out->rewards[i] = Get(q + 4 + 2 * i, 2) | (in[5] >= 71 ? Get(q + 14 + 2 * i, 2) << 16 : 0);
+      if (out->rewards[i] & ~OwStoryWon(out->beaten, out->gate_open, out->bowser_beaten, out->minis))
         return "reward for an unbeaten boss";
     }
   }
@@ -808,8 +813,13 @@ static const char *GetBody(const uint8_t *in, size_t n, uint64_t seed, OwSaveDat
 }
 
 // Ticket 247. Four seats of everything that is kept for each player: f and the three after it, to t and the three after it.
-static void CopySeats(OwSaveData *to, int t, const OwSaveData *from, int f) {
+_Static_assert(kRaidSites == 2 * kOwSavedSeats && kSiteMax == 2 * kOwSavedSeats, "sites must fit two save halves");
+static void CopySeats(OwSaveData *to, int t, const OwSaveData *from, int f, bool split_sites) {
 #define SEATS(field) memcpy(&to->field[t], &from->field[f], kOwSavedSeats * sizeof(from->field[0]))
+  // Before v72 both halves carried the same four shared sites and raids.
+  if (split_sites) {
+    SEATS(raids.sites), SEATS(plans.site);
+  }
   SEATS(player), SEATS(inv), SEATS(hp), SEATS(hp_max), SEATS(rewards), SEATS(light_day), SEATS(lesson);
   SEATS(dialogue.player), SEATS(claims.left), SEATS(claims.house), SEATS(beds.x), SEATS(beds.y), SEATS(beds.valid);
   SEATS(farm.meals), SEATS(explored.pin_x), SEATS(explored.pin_y), SEATS(quests.e), SEATS(plans.slot), SEATS(forts.key);
@@ -831,7 +841,7 @@ size_t OwSaveSerialise(const OwSaveData *d, uint8_t *out, size_t cap) {
   OwSaveData *rest = n ? malloc(sizeof(*rest)) : NULL;
   if (!rest) return 0;
   *rest = *d;
-  CopySeats(rest, 0, d, kOwSavedSeats);
+  CopySeats(rest, 0, d, kOwSavedSeats, true);
   rest->regions = NULL, rest->nregions = 0;
   size_t m = PutBody(rest, out + n, cap - n);
   free(rest);
@@ -850,15 +860,14 @@ static const char *ParseWorld(const uint8_t *in, size_t n, uint64_t seed, OwSave
   if (in[5] > kOwSaveVersion) return "unknown save version";
   size_t m = n >= 16 ? Get(in + n - 4, 4) : 0;
   if (!m || m > n - 10) return "wrong size (truncated or damaged)";
-  OwSaveData *rest = malloc(sizeof(*rest));
+  OwSaveData *rest = calloc(1, sizeof(*rest));  // Freed below even if nothing was read into it.
   if (!rest) return "out of memory";
   const char *why = GetBody(in + n - 4 - m, m, seed, rest);
   if (!why && (rest->nregions || in[n - 4 - m + 5] != in[5])) why = "bad second half";
   if (!why && !(why = GetBody(in, n - 4 - m, seed, out))) {
-    CopySeats(out, kOwSavedSeats, rest, 0);
+    CopySeats(out, kOwSavedSeats, rest, 0, in[5] >= 72);
     for (int p = kOwSavedSeats; !why && p < kOwPlayers; p++) {
-      if (out->player[p].keys != out->beaten || (out->rewards[p] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8 |
-          (out->minis & kOwMiniCaptain ? OwStoryReward(kOwLookout) : 0) | (out->minis / kOwMiniBigBoo & ((1 << kOwHouses) - 1)) << (kOwHouse - 1)))) why = "halves of different worlds";
+      if (out->player[p].keys != out->beaten || (out->rewards[p] & ~OwStoryWon(out->beaten, out->gate_open, out->bowser_beaten, out->minis))) why = "halves of different worlds";
       for (int j = 0; j < kOwSavedSeats; j++)
         if (out->claims.house[p] && out->claims.house[j] == out->claims.house[p] && out->claims.left[j] == out->claims.left[p]) why = "duplicate house";
     }

@@ -10,7 +10,7 @@
 #include "ow_story.h"
 
 enum { kOwBossSlots = 4, kOwBossShots = 8, kOwBossSpots = 8 };
-enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossLarry, kOwBossBowser, kOwBossReznor, kOwBossBigBoo, kOwBossCaptain, kOwBossKinds };
+enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossLarry, kOwBossBowser, kOwBossReznor, kOwBossBigBoo, kOwBossCaptain, kOwBossCloudGuy, kOwBossSwarm, kOwBossKinds };
 
 enum {
   kBossCountdown, kBossWipe, kBossIntro, kBossWalk, kBossCrouch, kBossLeap, kBossLand, kBossStun, kBossTremble,
@@ -149,7 +149,8 @@ bool OwBigBooTake(OwBoss *b, int player, int x, int feet);
 void OwBigBooThrow(OwBoss *b, int player, int dir, int run, int way);  // run: the player's own speed. way: -1 up, 1 set down.
 
 // Fights in a stronghold's own room: nobody is shut in, and whoever dies comes back to them.
-static inline bool OwBossOpenRoom(const OwBoss *b) { return b->kind == kOwBossReznor || b->kind == kOwBossBigBoo || b->kind == kOwBossCaptain; }
+static inline bool OwBossSide(const OwBoss *b) { return b->kind >= kOwBossCaptain; }  // Those of the side strongholds, in their order: kOwLookout.
+static inline bool OwBossOpenRoom(const OwBoss *b) { return b->kind == kOwBossReznor || b->kind == kOwBossBigBoo || OwBossSide(b); }
 
 // ---- Game side, ow_boss_game.c.
 struct Ppu;
@@ -167,6 +168,7 @@ void OwBossRoomWon(OwBoss *b, int player);   // He is beaten: the key, on this v
 void OwBossRoomOver(OwBoss *b, int player);  // The stock room has ended the level.
 void OwReznorRide(int slot);          // An empty platform carries whoever comes down on it, as a raft does.
 bool OwReznorHole(int sx, int sy);    // This cell of the castle's sheet has fallen out of his bridge.
+int OwBossCamLower(void);             // How much lower than usual the camera keeps the loaded player: some fight from high up.
 bool OwBossQuiet(void);               // A fight is near this zone: no ordinary spawns.
 bool OwBossDrawn(void);
 void OwBossDrawLine(struct Ppu *ppu, uint32_t *line, int y);
