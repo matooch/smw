@@ -45,7 +45,8 @@ static void CheckChest(uint64_t seed, int x, int y, bool *behind) {
   CHECK(Stand(seed, x, y));  // Floor below and air above: nothing floats.
   CHECK(!OwFortAt(seed, x, y, &sx, &sy) && !OwFortHouseAt(seed, x, y, &sx, &sy));
   CHECK(!deep || (!OwOutpostAt(seed, x).count && OwPocketOrigin(seed, x, y, &u, &v) == kBiomeIdCount && OwDeepBiomeAt(seed, x, y, &u) == kBiomeIdCount));
-  CHECK(!OwLandmarkAt(seed, x, y, kMatChest).kind && abs(OwWellInRegion(seed, OwSurfaceRegion(seed, x)) - x) > (deep ? -1 : 4));
+  int well = OwWellInRegion(seed, OwSurfaceRegion(seed, x));
+  CHECK(!OwLandmarkAt(seed, x, y, kMatChest).kind && (deep || well < x - 4 || well > x + 4));
   CHECK(!OwEggChest(seed, &ex, &ey) || ex != x || ey != y);
   for (int j = -3; j <= 2; j++)
     for (int i = -4; i <= 4; i++) CHECK(!OwLiquid(T(seed, x + i, y + j)));

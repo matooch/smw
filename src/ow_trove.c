@@ -179,7 +179,7 @@ static void Surface(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChun
       uint32_t h = (OwHash3(seed + 281, x0 + c, y) >> 2) + ((look == want ? 2u : look != kPlain) << 30);
       if (h <= best || !Terrain(out, c, r) || OwShaftNear(seed, x0 + c, 4) || Taken(seed, x0 + c, y, false)) continue;
       int well = OwWellInRegion(seed, OwSurfaceRegion(seed, x0 + c));
-      if (abs(well - x0 - c) <= 4) continue;
+      if (well >= x0 + c - 4 && well <= x0 + c + 4) continue;
       best = h, bc = c, br = r;
     }
   if (best) out[br][bc] = kMatChest;
