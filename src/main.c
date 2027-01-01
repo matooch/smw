@@ -297,6 +297,8 @@ static int PromptKind(void) {
 static void SendLook(OwPad *pad, int local, int player) {
   uint8 look = g_menu.look[local];
   if (look && player >= 0 && g_ow.look[player] != look && !pad->slot) pad->slot = kOwPadLook | look;
+  else if (player >= 0 && g_ow.extra[player] != g_menu.extra[local] && !pad->slot)
+    pad->slot = kOwPadExtra + g_menu.extra[local];
 }
 
 static GameMenuInfo GetGameMenuInfo(void) {
@@ -1141,6 +1143,7 @@ static void BeginWorld(StartAction action) {
   g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;
   g_ow.pvp = 0;
   memset(g_ow.look, 0, sizeof(g_ow.look));
+  memset(g_ow.extra, 0, sizeof(g_ow.extra));
   memset(g_ow.emote, 0, sizeof(g_ow.emote));
   g_ow.folks.spare = g_config.spare_villagers;
   OwSaveSetJoiner(joining);

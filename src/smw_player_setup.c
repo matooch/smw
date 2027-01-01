@@ -5,6 +5,7 @@
 #include "ow_zones.h"
 #include "ow_mode.h"
 #include "ow_look.h"
+#include "ow_armor.h"
 #include "variables.h"
 #include "funcs.h"
 #include "common_rtl.h"
@@ -328,11 +329,21 @@ void SmwPlayerFace(int p, uint32 *out) {
   TilePixels(out, SetupTile(SmwCharacterOfPlayer(p), 112), SmwPlayerPalette(p, false));
 }
 
-// Somebody who stands there, big, 16x32: for the menu.
-void SmwLookPicture(int character, int color, uint32 *out) {
+// Leave room for a hat above the head and a pack beside the body.
+void SmwLookPicture(int character, int color, int extra, uint32 *out) {
   const uint16 *palette = SmwLookPalette(character, color, false);
-  TilePixels(out, SetupTile(character, kPlayerGFXRt_HeadTilePointerIndex[0x46]), palette);
-  TilePixels(out + 256, SetupTile(character, kPlayerGFXRt_BodyTilePointerIndex[0x46]), palette);
+  OwArmorPic pic = {.extra = extra, .right = true};
+  uint32 body[512];
+  for (int half = 0; half < 2; half++) {
+    const uint8 *gfx = SetupTile(character, half ? kPlayerGFXRt_BodyTilePointerIndex[0x46] : kPlayerGFXRt_HeadTilePointerIndex[0x46]);
+    TilePixels(body + half * 256, gfx, palette);
+    for (int i = 0; i < 256; i++)
+      pic.ink[8 + half * 16 + i / 16][4 + i % 16] = SpriteInk(gfx, 15 - i % 16, i / 16);
+  }
+  OwArmorDress(&pic, character < 2 ? kArmorMario : character == 3 ? kArmorToadette : kArmorToad, true, 0, 0, NULL, 0);
+  for (int y = 0; y < 40; y++)
+    for (int x = 0; x < 24; x++)
+      *out++ = pic.rgb[y][x] ? pic.rgb[y][x] : pic.ink[y][x] ? body[(y - 8) * 16 + x - 4] : 0;
 }
 
 // Big Mario standing, from the game's own graphics, as 64x64 ARGB pixels for the window and taskbar icon.

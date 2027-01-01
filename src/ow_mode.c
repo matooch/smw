@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include "ow_mode.h"
 #include "ow_emote.h"
+#include "ow_look.h"
 #include "ow_landmark.h"
 #include "ow_chasm.h"
 #include "ow_use.h"
@@ -1866,6 +1867,9 @@ void OwPlayerInput(int p) {
   if (record.slot > (kOwPadLook | kOwPadEmote)) {
     *emote = OwEmoteStart(record.slot - (kOwPadLook | kOwPadEmote));
     if (getenv("SMW_OW_LOG")) printf("ow emote p%d %s\n", OwZonePlayer(p), kOwEmoteNames[*emote >> 8]), fflush(stdout);
+    record.slot = 0;
+  } else if ((unsigned)(record.slot - kOwPadExtra) < kExtras) {
+    g_ow.extra[OwZonePlayer(p)] = record.slot - kOwPadExtra;
     record.slot = 0;
   } else if (record.slot & kOwPadLook) {
     uint8_t *look = &g_ow.look[OwZonePlayer(p)];
