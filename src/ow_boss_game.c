@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_boss.h"
+#include "ow_boss_line.h"
+#include "ow_side.h"
 #include "ow_arena.h"
 #include "ow_edit.h"
 #include "ow_enemy.h"
@@ -62,6 +64,15 @@ bool OwBossStart(int kind, int stronghold, const OwArena *arena) {
   if (Log())
     printf("ow boss f%u countdown at %d,%d\n", g_ow.clock, arena->x0, arena->floor), fflush(stdout);
   return true;
+}
+
+int OwBossCamLower(void) {
+  for (int i = 0; i < kOwBossSlots; i++) {
+    const OwBoss *b = &g_ow.bosses[i];
+    int x = (int16)player_xpos + 8 - OriginX(b), feet = (int16)player_ypos + 32 - OriginY(b);
+    if (b->kind == kOwBossCloudGuy && x >= 0 && x < OwBossWidth(b) && feet <= 0 && feet > -b->arena.height * 16) return 56;
+  }
+  return 0;
 }
 
 static void Gate(const OwArena *a, int x, bool shut) {
@@ -207,7 +218,7 @@ static void WatchSideBoss(int f) {
     if (m->alive && m->fort == f + 1 && m->room == room) inside |= 1 << p;
   }
   if (b) {
-    if (b->kind == kOwBossCaptain) {
+    if (OwBossSide(b)) {
       // Count arrivals together until the first blow or the end of the opening walk.
       if (b->state == kBossWalk && !b->attacks && b->hp == b->hp_max) {
         b->spots |= inside;
@@ -219,7 +230,7 @@ static void WatchSideBoss(int f) {
       int state = b->state;
       OwBossStep(b);
       if (Log() && (state != b->state || !b->kind))
-        printf("ow captain f%u %s hp %d players %x\n", g_ow.clock, b->kind ? kOwBossDefs[b->kind].states[b->state].name : "reset", b->hp, inside), fflush(stdout);
+        printf("ow side boss %d f%u %s hp %d players %x\n", d->number, g_ow.clock, b->kind ? kOwBossDefs[b->kind].states[b->state].name : "reset", b->hp, inside), fflush(stdout);
       return;
     }
     int hp = b->hp;
@@ -239,15 +250,16 @@ static void WatchSideBoss(int f) {
   for (int i = before->first; i < before->first + before->count; i++)
     if (d->parts[i].kind == kFortLantern) lantern = s->x + d->parts[i].x;
   OwArena arena = {s->x + r->x, s->x + r->x + r->w - 1, lantern, lantern, lantern, lantern, lantern, s->y + r->y + r->h - 1, r->h - 1};
-  if (d->number == kOwLookout) {
+  if (OwIsSide(d->number)) {
     int count = 0;
     for (int p = 0; p < kOwPlayers; p++)
       if (inside >> p & 1) count++;
-    OwBossBegin(b, kOwBossCaptain, d->number, &arena);
+    OwBossBegin(b, kOwBossCaptain + d->number - kOwLookout, d->number, &arena);
     b->state = kBossWalk, b->players = b->spots = inside;
     b->hp = b->hp_max = OwBossHp(kOwBossDefs[b->kind].hp, count);
     b->body[0] = (OwBossBody){.x = OwBossWidth(b) * 8, .dir = 1, .alive = 1};
-    if (Log()) printf("ow captain f%u shield hp %d players %x\n", g_ow.clock, b->hp, inside), fflush(stdout);
+    if (b->kind == kOwBossCloudGuy) OwCloudGuyBegin(b);
+    if (Log()) printf("ow side boss %d f%u starts hp %d players %x\n", d->number, g_ow.clock, b->hp, inside), fflush(stdout);
     return;
   }
   OwBigBooBegin(b, &arena, d->number);
@@ -388,11 +400,11 @@ void OwBossGameStep(void) {
       if (b->events && ZoneNear(b)) *(b->events & kBossEvThud ? &io_sound_ch3 : &io_sound_ch1) = b->events & kBossEvThud ? 7 : 16;
       continue;
     }
-    if (b->kind == kOwBossBigBoo || b->kind == kOwBossCaptain) {
+    if (b->kind == kOwBossBigBoo || OwBossSide(b)) {
       if (!b->events || !ZoneNear(b)) continue;
       if (b->events & kBossEvGrowl) io_sound_ch1 = b->hp ? 40 : 35;
       else if (b->events & kBossEvScrape) io_sound_ch1 = 16;
-      if (b->events & kBossEvThud) io_sound_ch3 = 7;
+      if (b->events & kBossEvThud) io_sound_ch3 = b->kind == kOwBossCloudGuy ? 24 : 7;  // Thunder.
       continue;
     }
     if (b->spoils) PaySpoils(b);
@@ -469,14 +481,14 @@ static int Hit(OwBoss *b, int player, int body, int damage, bool bomb) {
   int before = b->hp, state = b->state;
   if (!OwBossHit(b, player, body, damage, bomb)) return 0;
   io_sound_ch3 = 40;
-  if (!b->hp && b->kind == kOwBossCaptain) g_ow.story.minis |= kOwMiniCaptain;
+  if (!b->hp && OwBossSide(b)) g_ow.story.minis |= OwStorySide(b->stronghold, kOwMiniCaptain);
   else if (!b->hp) Won(b, player);
   if (!b->hp && b->stronghold == 7 && !b->again)
     for (int s = 0; s < OwZoneSlots(); s++)
       if (OwZonePlayer(s) == player) OwInvAdd(&g_ow.inv[s], 124);
   if (Log())
     printf("ow boss f%u hit by p%d in %s: hp %d -> %d%s\n", g_ow.clock, player, kOwBossDefs[b->kind].states[state].name,
-           before, b->hp, b->hp || b->kind == kOwBossCaptain || (b->kind == kOwBossBowser && !b->again) ? "" : b->again ? ", beaten again" : ", key given"), fflush(stdout);
+           before, b->hp, b->hp || OwBossSide(b) || (b->kind == kOwBossBowser && !b->again) ? "" : b->again ? ", beaten again" : ", key given"), fflush(stdout);
   return before - b->hp;
 }
 
@@ -520,7 +532,16 @@ void OwBossPlayer(int slot) {
     if (!in || !OwBossFighting(b) || (OwBossFlags(b, 0) & kBossSafe) || player_current_state) continue;
     int head = y - (player_current_power_up && !player_ducking_flag ? 26 : 14);
     const OwBossDef *def = &kOwBossDefs[b->kind];
-    for (int j = 0; j < kOwBossShots; j++) {
+    if (b->kind == kOwBossSwarm) {
+      if (b->state != kBossDizzy && OwSwarmTouches(b, x - 5, head, 10, y - head))
+        OwPlayerHurt(b->state == kBossCharge ? def->heavy : def->touch);
+      continue;
+    }
+    if (b->kind == kOwBossCloudGuy) {
+      OwSideMeet(b, player, x, y);
+      if (!(OwBossAlive(b) >> player & 1)) return;
+    }
+    for (int j = 0; j < kOwBossShots && b->kind != kOwBossCloudGuy; j++) {
       OwBossShot *s = &b->shot[j];
       if (b->kind == kOwBossCaptain) {
         if (!s->life || abs(x - s->x) >= 12 || y <= -22 || b->calm[player]) continue;
@@ -552,7 +573,7 @@ void OwBossPlayer(int slot) {
         BoostMarioSpeed();
         if (!open) player_xspeed = x < (x0 + x1) / 2 ? -32 : 32;  // His thorns throw the player off.
       } else if (!player_in_air_flag || (int8)player_yspeed >= 0 || y > y0 + 16) {  // Rising past his head is no touch.
-        if (b->kind == kOwBossCaptain && b->state == kBossDizzy) continue;
+        if (OwBossSide(b) && b->state == kBossDizzy) continue;
         OwPlayerHurt(OwBossFlags(b, j) & kBossHeavy ? def->heavy : def->touch);
         if (!(OwBossAlive(b) >> player & 1)) return;
       }
@@ -588,6 +609,12 @@ bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h) {
   if (g_ow.arena) return OwArenaToolHit(slot, item, ToolDamage(item), x, y, w, h);
   x -= OriginX(b), y -= OriginY(b);
   bool touched = false;
+  if (b->kind == kOwBossSwarm) {
+    if (!OwSwarmTouches(b, x, y, w, h)) return false;
+    if (item == kOwItemIceFlower || item == kOwItemFrostBomb) OwBossFrost(b);
+    Hit(b, player, 0, ToolDamage(item), item == kOwItemBomb);
+    return true;
+  }
   if (b->kind == kOwBossCaptain && ToolDamage(item)) {
     for (int i = 0; i < 2; i++) {
       OwBossShot *s = &b->shot[i];
@@ -595,6 +622,7 @@ bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h) {
         s->life = 0, touched = true;
     }
   }
+  if (b->kind == kOwBossCloudGuy && ToolDamage(item)) touched = OwSideToolHit(b, x, y, w, h);
   for (int j = 0; j < 2 && !(touched && !b->hp); j++) {
     int x0, y0, x1, y1;
     if (!b->body[j].alive) continue;
@@ -618,7 +646,7 @@ bool OwBossToolHit(int slot, uint8_t item, int x, int y, int w, int h) {
 bool OwBossRespawn(int slot) {
   int player = OwZonePlayer(slot);
   OwBoss *b = FightOf(player);
-  if (b && b->kind == kOwBossCaptain && b->hp) {
+  if (b && OwBossSide(b) && b->hp) {
     b->players &= ~(1 << player);
     if (!b->players) b->kind = kOwBossNone;
     return false;
@@ -670,7 +698,15 @@ bool OwBossGateTile(int i, int *x, int *y) {
 bool OwBossSavedPlace(int player, int *x, int *y) {
   const OwBoss *b = FightOf(player);
   if (!b || (b->stronghold == kOwBowser && b->state == kBossBeaten && !b->again)) return false;  // They are saved where the ending sets them down: OwArenaHome.
-  *x = b->arena.lantern * 16, *y = b->arena.floor * 16 - 32;
+  int floor = b->arena.floor;
+  if (OwBossSide(b)) {  // The wreck's lantern stands above the water, not on the bottom of the hold.
+    int f = kFortLookout + b->stronghold - kOwLookout;
+    const OwFortDef *d = OwFortDefAt(f);
+    const OwFortRoom *r = &d->room[d->rooms - 3];
+    for (int i = r->first; i < r->first + r->count; i++)
+      if (d->parts[i].kind == kFortLantern) floor = OwFortSiteAt(g_ow.seed, f)->y + d->parts[i].y + 1;
+  }
+  *x = b->arena.lantern * 16, *y = floor * 16 - 32;
   return true;
 }
 
@@ -697,8 +733,6 @@ const OwBoss *OwBossShown(int player) {
 // ---- Drawing: an overlay like the villagers, never part of the state. Bramblebrow is the player's own Goomba, read from
 // video memory as he is drawn and scaled up. Everything else here is original art.
 
-typedef struct Line { Ppu *ppu; uint32_t *out; int y; } Line;  // y: window px.
-
 static uint32_t ArtColor(char c) {
   switch (c) {
   case '#': return 0x1c1420;
@@ -712,14 +746,6 @@ static uint32_t ArtColor(char c) {
   case 'Y': return 0xffd83c;
   default: return 0;
   }
-}
-
-static void Dot(const Line *l, int x, uint32_t rgb) {
-  Ppu *ppu = l->ppu;
-  if (x < -ppu->extraLeftRight || x >= kPpuXPixels + ppu->extraLeftRight ||
-      ppu->bgBuffers[0].data[x + kPpuExtraLeftRight] >= 0xa000)  // Players, enemies and front tiles stay in front.
-    return;
-  l->out[x] = ppu->brightnessMult[rgb >> 19 & 31] << 16 | ppu->brightnessMult[rgb >> 11 & 31] << 8 | ppu->brightnessMult[rgb >> 3 & 31];
 }
 
 // One line of a picture made of strings, top left at x, y.
@@ -1250,6 +1276,10 @@ static void BigBooLines(const Line *in, int cam) {
       KoopaLine(&line, left + (b->body[0].x >> 4), b->body[0].dir, 2, b->timer >> 3 & 1, b->state, b->timer, b->flash & 2);
       continue;
     }
+    if (OwBossSide(b)) {
+      OwSideLine(&(Line){in->ppu, in->out, in->y - OriginY(b)}, b, left);
+      continue;
+    }
     if (b->kind != kOwBossBigBoo) continue;
     int ox = (int)left, shown = OwBigBooShown(b);
     Line line = {in->ppu, in->out, in->y - OriginY(b)}, *l = &line;
@@ -1304,7 +1334,7 @@ static void ChillLine(const Line *l, int cam) {
 bool OwBossDrawn(void) {
   int unused[4];
   for (int i = 0; i < kOwBossSlots; i++)
-    if ((g_ow.bosses[i].kind == kOwBossBigBoo || g_ow.bosses[i].kind == kOwBossCaptain) && !g_ow.arena) return true;
+    if ((g_ow.bosses[i].kind == kOwBossBigBoo || OwBossSide(&g_ow.bosses[i])) && !g_ow.arena) return true;
   if (ReznorNear(unused, unused + 1, unused + 2, unused + 3)) return true;
   if (OwArenaChilled(unused, unused + 1, unused + 2) || OwLastLantern(unused, unused + 1)) return true;
   if (g_ow.arena && (OwArenaRoof() || OwArenaLava() || OwArenaBridge())) return true;

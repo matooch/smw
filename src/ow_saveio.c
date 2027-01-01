@@ -147,7 +147,7 @@ int OwSaveRules(void) {
   // SMW_OW_RULES=n (debug) sets a new world's number. Old scripts keep 0, so that they stay as they were.
   const char *rules = getenv("SMW_OW_RULES"), *start = getenv("SMW_OW_START");
   if (rules)
-    return atoi(rules) & 127;
+    return atoi(rules) & 255;
   return getenv("SMW_OW_SCRIPT") && !(start && atoi(start)) ? 0 : g_new_rules;
 }
 

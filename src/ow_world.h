@@ -65,7 +65,7 @@ void OwFellCrown(uint64_t seed, int x, int y, int trunk, uint8_t (*read_tile)(in
 // where the number allows; the generator gets it through the setter, as it gets the strongholds' places.
 // These IDs are stored in the save and sent by the host before generation.
 // Rules 0 and 1 retain the unbounded layout and the original fort placements.
-enum { kOwSmall = 2, kOwMedium = 3, kOwLarge = 4, kOwBounded = kOwSmall, kOwLandmarks = 16, kOwLookouts = 32, kOwTroves = 64, kOwRulesNow = kOwSmall | kOwLandmarks | kOwLookouts | kOwTroves };
+enum { kOwSmall = 2, kOwMedium = 3, kOwLarge = 4, kOwBounded = kOwSmall, kOwLandmarks = 16, kOwLookouts = 32, kOwTroves = 64, kOwNestAndWreck = 128, kOwRulesNow = kOwSmall | kOwLandmarks | kOwLookouts | kOwTroves | kOwNestAndWreck };
 static inline int OwWorldWidth(int rules) {
 	rules &= 15;
 	return rules == kOwLarge ? 8400 : rules == kOwMedium ? 6400 : rules >= kOwBounded ? 4200 : 0;

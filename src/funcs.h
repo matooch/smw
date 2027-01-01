@@ -156,6 +156,7 @@ int DecompressTo(const uint8 *src, uint8 *pdst);
 void GraphicsDecompressionRoutines_DecompressGFX32And33(void);
 uint8 *GraphicsDecompress(uint8 j);
 void OwSetSpriteBank(uint8 id, int slot);
+uint32 OwSpritePixel(uint8 id, int tile, int row, int x, int y);
 void HandleMenuCursor_009E82(uint8 j);
 void HandleMenuCursor_009ED4(uint8 k);
 void HandlePaletteFades_00AF35(bool run_code_at_end);
