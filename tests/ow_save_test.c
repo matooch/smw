@@ -141,6 +141,7 @@ static void EightSites(void) {
 		uint32_t second;
 		memcpy(&second, buf + n - 4, 4);
 		uint32_t first = n - 4 - second;
+		if (v == 70) first = OlderForts(&in, buf, first, 14);
 		buf[5] = v;
 		SetChecksum(buf, first);
 		memcpy(buf + first, buf, first);
