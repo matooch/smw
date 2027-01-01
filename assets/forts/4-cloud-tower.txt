@@ -130,11 +130,12 @@ end
 room 8 at 0,0 10x6 "Vault"
   S chest reward
   H pipe
+  B bell
 map
 ##########
 #........#
 #........#
 #........#
-#S...H...#
+#S.B.H...#
 ##########
 end

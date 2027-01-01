@@ -19,6 +19,7 @@ int OwFortGateTime(void);      // Frames into it, or 0.
 bool OwOnLava(int slot);       // Their feet are on lava, or in it.
 bool OwFortLampAt(int x, int y);  // A lamp burns at this world cell. For the picture only: the rules ask OwFortLit.
 void OwCapLaunch(void);        // Throws the loaded player up.
+int OwFortRematch(int f);  // Ticket 269: 1 = the bell in this stronghold's vault calls its boss, 2 = not before tomorrow, 0 = no.
 bool OwFortBoss(int player, int f);  // For the command prompt: the player goes to the boss of this stronghold, and the fight begins.
 bool OwFortBigBoo(int player);
 bool OwFortReznor(int player);  // For the command prompt too.

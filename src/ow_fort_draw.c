@@ -27,7 +27,7 @@
 
 enum { kArtNone, kArtSwitch, kArtDoor, kArtLock, kArtBlock, kArtTimed, kArtCrate, kArtChest, kArtLantern, kArtWayOut, kArtPipe, kArtGate,
        kArtCap, kArtStalk, kArtCoin, kArtWall, kArtValve, kArtRoom, kArtBeat, kArtBean,
-       kArtLamp, kArtShy, kArtGhost, kArtHatch, kArtPortrait, kArtPlate, kArtGreat, kArtTravel };
+       kArtLamp, kArtShy, kArtGhost, kArtHatch, kArtPortrait, kArtPlate, kArtGreat, kArtTravel, kArtBell };
 
 #define RGB(r, g, b) (uint16_t)(0x8000 | (r) | (g) << 5 | (b) << 10)
 
@@ -196,6 +196,13 @@ static const char *const kPipe[16] = {
   "kGWWGGGGGGGGgggk", "kggggggggggggggk", "kkkkkkkkkkkkkkkk", ".kGWGGGGGGGggggk",
   ".kGWGGGGGGGgggk.", ".kGWGGGGGGGgggk.", ".kGWGGGGGGGgggk.", ".kGWGGGGGGGgggk.",
   ".kGWGGGGGGGgggk.", ".kGWGGGGGGGgggk.", ".kGWGGGGGGGgggk.", ".kGWGGGGGGGgggk.",
+};
+
+static const char *const kBell[16] = {  // In a wooden frame.
+  "kkkkkkkkkkkkkkkk", "kTTTTTTTTTTTTTTk", "kOOOOOOkkOOOOOOk", "kkkkkkkYYkkkkkkk",
+  ".kOk..kYYk..kOk.", ".kOk.kYLYyk.kOk.", ".kOk.kYLYyk.kOk.", ".kOkkYLYYYykkOk.",
+  ".kOkkYLYYYykkOk.", ".kOkkYLYYYykkOk.", ".kOkYYLYYYyykOk.", ".kOkkkkkkkkkkOk.",
+  ".kOk...ky.k.kOk.", ".kOk...kk...kOk.", "kTOok......kTOok", "kkkkk......kkkkk",
 };
 
 // ---- Stronghold 2.
@@ -1243,6 +1250,7 @@ bool OwFortLookAt(int x, int y, OwFortLook *look) {
   case kFortLantern: look->art = kArtLantern, look->state = s->save[f].checkpoint == room; break;
   case kFortExit: look->art = kArtWayOut, look->state = 0; break;
   case kFortPipe: look->art = kArtPipe; break;
+  case kFortBell: look->art = kArtBell, look->state = OwFortRematch(f) == 1; break;
   case kFortGate: look->art = kArtGate; break;
   case kFortPlate: look->art = kArtPlate, look->state = OwFortOn(s, f, room, p->channel); break;
   case kFortCap:
@@ -1314,6 +1322,10 @@ static uint16_t Shape(OwFortLook look, int x, int y, uint32_t clock) {
     }
     break;
   case kArtPipe: c = kPipe[v][u]; break;
+  case kArtBell:
+    c = kBell[v][u];
+    if (!look.state) c = c == 'Y' || c == 'L' ? 'S' : c == 'y' ? 's' : c;  // It has rung today.
+    break;
   case kArtLamp:
     c = kLamp[v][u];
     if (c == 'F' || c == 'L')

@@ -266,6 +266,7 @@ void OwBossStep(OwBoss *b) {
   b->events = 0;
   if (!b->kind) return;
   if (b->bomb_wait) b->bomb_wait--;
+  if (b->frost) b->frost--;
   if (b->flash) b->flash--;
   for (int p = 0; p < kOwPlayers; p++) {
     if (b->away[p] < 255) b->away[p]++;
@@ -290,6 +291,7 @@ void OwBossStep(OwBoss *b) {
       b->target = OwBossNextPlayer(OwBossAlive(b), b->target);
     }
   }
+  if (OwBossHolds(b)) return;
   if (def->level && b->state >= kBossIntro) {
     StepRoom(b);
     return;
@@ -396,6 +398,13 @@ void OwBossStep(OwBoss *b) {
     if (done) b->kind = kOwBossNone;
     break;
   }
+}
+
+bool OwBossFrost(OwBoss *b) {
+  if (b->frost || !OwBossFighting(b) || kOwBossDefs[b->kind].states[b->state].flags & kBossSafe || b->kind == kOwBossBowser || OwBossOpenRoom(b))
+    return false;
+  b->frost = kBossFrostWait;
+  return true;
 }
 
 int OwBossHit(OwBoss *b, int player, int body, int damage, bool bomb) {

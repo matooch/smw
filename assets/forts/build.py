@@ -24,7 +24,7 @@ KINDS = {'switch': 'Switch', 'block': 'Block', 'door': 'Door', 'lock': 'Lock', '
          'chest': 'Chest', 'lantern': 'Lantern', 'exit': 'Exit', 'pipe': 'Pipe', 'gate': 'Gate', 'boss': 'Boss',
          'enemy': 'Enemy', 'cap': 'Cap', 'raft': 'Raft', 'beat': 'Beat', 'lift': 'Lift',
          'lamp': 'Lamp', 'shy': 'Shy', 'ghost': 'Ghost', 'hatch': 'Hatch', 'order': 'Order', 'start': 'Start', 'portrait': 'Portrait', 'ring': 'Ring',
-         'crusher': 'Crusher', 'plate': 'Plate', 'guard': 'Guard', 'bigboo': 'BigBoo'}
+         'crusher': 'Crusher', 'plate': 'Plate', 'guard': 'Guard', 'bigboo': 'BigBoo', 'bell': 'Bell'}
 ALIASES = {'valve': 'switch', 'passage': 'hatch', 'false': 'hatch', 'torch': 'lamp'}
 RAFT = 3  # Cells wide, lifts too.
 CLOCK = 65520  # The room's clock starts over here (ow_fort.c).

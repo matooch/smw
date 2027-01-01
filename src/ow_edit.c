@@ -747,6 +747,7 @@ static void Frost(int slot, const OwBomb *b) {
   int x = b->x - g_ow.window_x0, y = b->y - g_ow.window_y0, sx, sy, cells = 0;
   io_sound_ch1 = 1;
   OwFreezeBlast((OwToolRect){x * 16 - 24, y * 16 - 24, 65, 65});
+  OwBossToolHit(slot, kOwItemFrostBomb, x * 16 - 24, y * 16 - 24, 65, 65);
   for (int dy = -2; dy <= 2; dy++)
     for (int dx = -2; dx <= 2; dx++) {
       int wx = b->x + dx, wy = b->y + dy, tile;

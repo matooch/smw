@@ -1344,6 +1344,12 @@ void OwHudLandmark(int player, int kind, int x, int y, int number) {
     snprintf(direction, 48, "%s, %s.", names[b - kBiomeIdFloodedMaze], dx < 0 ? "to the left" : dx ? "to the right" : "here");
 }
 
+void OwHudSpoils(int player, int count, int item, int coins) {
+  snprintf(landmark[player].line, sizeof(landmark[player].line), "Won again: %d %s%s,\n%d coins.", count, OwItem(item)->name, count == 1 ? "" : "s", coins);
+  *landmark[player].direction = 0;
+  landmark[player].frames = 480;
+}
+
 // Ticket 085. A new key, for everyone wherever they are, once the boss has had his last word; the name of the stronghold
 // this player walked into; and what was in the reward chest. The last two are kept here and are only a picture.
 static void FortHud(const Canvas *c, int player) {
@@ -1402,6 +1408,15 @@ static void FortHud(const Canvas *c, int player) {
       snprintf(text, sizeof(text), "Seven locks, %d still dark.\nBehind it, something snores.", kOwKeyCount - __builtin_popcount(s->beaten));
       Banner(c, 150, text, 0xffffffff);
     }
+  }
+  const OwFortDef *home = m->fort && m->room ? OwFortDefAt(m->fort - 1) : NULL;
+  for (int i = 0; m->alive && home && m->room == home->rooms && !g_ow.arena && i < home->room[m->room - 1].count; i++) {  // Ticket 269: what the bell does.
+    const OwFortPart *p = &home->parts[home->room[m->room - 1].first + i];
+    int when = OwFortRematch(m->fort - 1);
+    if (p->kind != kFortBell || abs(m->x - p->x * 16) > 24 || !when) continue;
+    if (when == 2) snprintf(text, sizeof(text), "%s needs a rest.\nThe bell works again tomorrow.", kOwBossDefs[home->number].name);
+    else snprintf(text, sizeof(text), "Ring for a rematch: %s\ncomes back, for materials.", kOwBossDefs[home->number].name);
+    Banner(c, 150, text, 0xffffffff);
   }
   static struct { unsigned lit; int frames, of; } torch[kOwPlayers];  // Room "Seven doors": a line for each torch (SCRIPT 8).
   static const char *const lines[kOwKeyCount] = {"Root. It pushes up through\nanything, given time.", "Spore. It lands anywhere and\nmakes a home of it.", "Tide. It goes out.\nIt comes back.",

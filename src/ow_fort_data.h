@@ -76,6 +76,7 @@ static const OwFortPart kFort1Parts[] = {
   // 9: Vault.
   {kFortChest, 53, 28, 0, 2, 2, 0},
   {kFortPipe, 57, 28, 0, 0, 0, 0},
+  {kFortBell, 55, 28, 0, 0, 0, 0},
 };
 static const OwFortRoom kFort1Rooms[] = {
   {0, 0, 20, 10, 0, 3, 0, 0, 0, 0},
@@ -86,7 +87,7 @@ static const OwFortRoom kFort1Rooms[] = {
   {0, 10, 20, 10, 21, 6, 0, 0, 0, 0},
   {0, 20, 20, 10, 27, 4, 0, 0, 0, 0},
   {20, 20, 30, 10, 31, 2, 0, 0, 0, 0},
-  {50, 20, 10, 10, 33, 2, 0, 0, 0, 0},
+  {50, 20, 10, 10, 33, 3, 0, 0, 0, 0},
 };
 static const char *const kFort2Map[] = {
   "############################################################",
@@ -179,6 +180,7 @@ static const OwFortPart kFort2Parts[] = {
   // 8: Vault.
   {kFortChest, 3, 7, 0, 2, 2, 0},
   {kFortPipe, 7, 7, 0, 0, 0, 0},
+  {kFortBell, 5, 7, 0, 0, 0, 0},
 };
 static const OwFortRoom kFort2Rooms[] = {
   {0, 18, 20, 12, 0, 4, 0, 0, 0, 0},
@@ -188,7 +190,7 @@ static const OwFortRoom kFort2Rooms[] = {
   {20, 0, 20, 16, 29, 6, 0, 0, 0, 0},
   {10, 0, 10, 18, 35, 9, 0, 0, 0, 0},
   {0, 9, 10, 9, 44, 4, 0, 0, 0, 0},
-  {0, 0, 10, 9, 48, 2, 0, 0, 0, 0},
+  {0, 0, 10, 9, 48, 3, 0, 0, 0, 0},
 };
 static const char *const kFort3Map[] = {
   "############################################################",
@@ -270,6 +272,7 @@ static const OwFortPart kFort3Parts[] = {
   // 8: Vault.
   {kFortChest, 1, 28, 0, 2, 2, 0},
   {kFortPipe, 5, 28, 0, 0, 0, 0},
+  {kFortBell, 3, 28, 0, 0, 0, 0},
 };
 static const OwFortRoom kFort3Rooms[] = {
   {0, 0, 20, 15, 0, 2, 1, 12, 6, 6},
@@ -279,7 +282,7 @@ static const OwFortRoom kFort3Rooms[] = {
   {20, 15, 20, 15, 20, 6, 1, 27, 21, 21},
   {8, 15, 12, 15, 26, 7, 1, 22, 29, 29},
   {0, 15, 8, 7, 33, 4, 0, 0, 0, 0},
-  {0, 22, 8, 8, 37, 2, 0, 0, 0, 0},
+  {0, 22, 8, 8, 37, 3, 0, 0, 0, 0},
 };
 static const char *const kFort4Map[] = {
   "##############################",
@@ -414,6 +417,7 @@ static const OwFortPart kFort4Parts[] = {
   // 8: Vault.
   {kFortChest, 1, 4, 0, 2, 2, 0},
   {kFortPipe, 5, 4, 0, 0, 0, 0},
+  {kFortBell, 3, 4, 0, 0, 0, 0},
 };
 static const OwFortRoom kFort4Rooms[] = {
   {0, 51, 30, 9, 0, 16, 0, 0, 0, 0},
@@ -423,7 +427,7 @@ static const OwFortRoom kFort4Rooms[] = {
   {0, 13, 30, 10, 36, 10, 0, 0, 0, 0},
   {10, 0, 20, 13, 46, 10, 0, 0, 0, 0},
   {0, 6, 10, 7, 56, 4, 0, 0, 0, 0},
-  {0, 0, 10, 6, 60, 2, 0, 0, 0, 0},
+  {0, 0, 10, 6, 60, 3, 0, 0, 0, 0},
 };
 static const char *const kFort5Map[] = {
   "############################################################",
@@ -521,6 +525,7 @@ static const OwFortPart kFort5Parts[] = {
   // 9: Vault.
   {kFortChest, 51, 28, 0, 2, 2, 0},
   {kFortPipe, 55, 28, 0, 0, 0, 0},
+  {kFortBell, 53, 28, 0, 0, 0, 0},
 };
 static const OwFortRoom kFort5Rooms[] = {
   {0, 0, 20, 10, 0, 4, 0, 0, 0, 0},
@@ -531,7 +536,7 @@ static const OwFortRoom kFort5Rooms[] = {
   {0, 10, 20, 10, 33, 5, 0, 0, 0, 0},
   {0, 20, 36, 10, 38, 10, 0, 0, 0, 0},
   {36, 20, 14, 10, 48, 4, 0, 0, 0, 0},
-  {50, 20, 10, 10, 52, 2, 0, 0, 0, 0},
+  {50, 20, 10, 10, 52, 3, 0, 0, 0, 0},
 };
 static const char *const kFort6Map[] = {
   "############################################################",
@@ -626,6 +631,7 @@ static const OwFortPart kFort6Parts[] = {
   // 8: Vault.
   {kFortChest, 51, 28, 0, 2, 2, 0},
   {kFortPipe, 55, 28, 0, 0, 0, 0},
+  {kFortBell, 53, 28, 0, 0, 0, 0},
 };
 static const OwFortRoom kFort6Rooms[] = {
   {0, 0, 20, 10, 0, 3, 0, 0, 0, 0},
@@ -635,7 +641,7 @@ static const OwFortRoom kFort6Rooms[] = {
   {0, 10, 30, 10, 20, 10, 0, 0, 0, 0},
   {0, 20, 36, 10, 30, 16, 0, 0, 0, 0},
   {36, 20, 14, 10, 46, 4, 0, 0, 0, 0},
-  {50, 20, 10, 10, 50, 2, 0, 0, 0, 0},
+  {50, 20, 10, 10, 50, 3, 0, 0, 0, 0},
 };
 static const char *const kFort7Map[] = {
   "############################################################",
@@ -706,6 +712,7 @@ static const OwFortPart kFort7Parts[] = {
   // 8: Vault.
   {kFortChest, 1, 28, 0, 2, 2, 0},
   {kFortPipe, 5, 28, 0, 0, 0, 0},
+  {kFortBell, 3, 28, 0, 0, 0, 0},
 };
 static const OwFortRoom kFort7Rooms[] = {
   {0, 0, 20, 15, 0, 1, 1, 13, 7, 15, 90, 6, 4, 14},
@@ -715,7 +722,7 @@ static const OwFortRoom kFort7Rooms[] = {
   {22, 15, 18, 15, 15, 4, 4, 28, 21, 30, 120, 35, 26, 35},
   {8, 15, 14, 15, 19, 3, 1, 28, 21, 30, 60, 255, 11, 18},
   {0, 15, 8, 7, 22, 4, 0, 0, 0, 0},
-  {0, 22, 8, 8, 26, 2, 0, 0, 0, 0},
+  {0, 22, 8, 8, 26, 3, 0, 0, 0, 0},
 };
 static const char *const kFort8Map[] = {
   "####################################################################################################################################################################################",

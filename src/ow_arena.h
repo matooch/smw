@@ -50,6 +50,8 @@ int OwArenaLava(void);         // Drawing: the top of the lava, window px. 0: no
 int OwArenaRing(int *x);       // Drawing: its middle; returns its bottom, 0 = none.
 bool OwArenaShakes(int x);     // Drawing: the pipe at x.
 bool OwArenaBlink(uint8_t k);  // Drawing only.
+bool OwArenaHeld(uint8_t k);   // Ticket 269: this sprite is the boss, or part of him, slowed by frost, and misses this frame.
+bool OwArenaChilled(int *x, int *feet, int *color);  // Drawing only: the middle of a slowed boss, window px.
 // Bowser's roof (084i). The stock battle, k is the car's slot.
 bool OwArenaRoof(void);
 int OwArenaCarHits(void);       // The Mechakoopas that end a phase.

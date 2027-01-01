@@ -2406,6 +2406,32 @@ static uint32 OwGateScript(int script) {
   return press ? kPadPlace : 0;
 }
 
+// 249 (ticket 269), with SMW_OW_FINDFORT=n.r, r its vault, and SMW_OW_KEYS=0x7f: rings the bell, wins, comes back to it and rings again.
+static uint32 OwBellScript(void) {
+  static unsigned t;
+  static int rung;
+  uint32 pad = 0;
+  if (!g_ow.booted || misc_game_mode != 20 || g_ow.clock < 200) return 0;
+  t++;
+  static int cold = -1;
+  if (cold < 0) cold = getenv("SMW_OW_COLD") ? atoi(getenv("SMW_OW_COLD")) : 0;  // 1: ice balls (EQUIP=126), 2: frost bombs.
+  uint32 frost = !cold || !g_ow.bosses[0].kind || t % 64 ? 0 : cold == 1 ? kPadPower : kPadPlace;
+  if (cold == 2 && g_ow.bosses[0].kind && t / 64 % 4 < 2) return OwPadAim(&g_script_aim, player_facing_direction & 1 ? 1 : -1, 0, 0, 0), frost;
+  if (g_ow.arena) return OwArenaScript(70, t, &pad), pad | frost;
+  const OwFortMan *m = &g_ow.forts.man[g_coop ? CoopLocalPlayer(g_coop) : 0];
+  if (g_ow.bosses[0].kind) return m->fort == 1 ? OwBossScript(34, &pad), pad | frost : 0;
+  if (!m->fort || !m->room || rung > 11) return 0;
+  const OwFortDef *d = OwFortDefAt(m->fort - 1);
+  if (m->fort == 1 && m->room < d->rooms) return 0x80;
+  int kind = m->room == d->rooms ? kFortBell : kFortGate, goal = 0;
+  for (int i = d->room[m->room - 1].first; i < d->room[m->room - 1].first + d->room[m->room - 1].count; i++)
+    if (d->parts[i].kind == kind) goal = d->parts[i].x * 16;
+  if (abs(m->x - goal) > 5) return m->x < goal ? 0x80 : 0x40;
+  if (t % 60) return 0;
+  rung += kind == kFortBell;
+  return kPadPlace;
+}
+
 // 214 to 217 (ticket 089d), with SMW_OW_FINDFORT=8.16 SMW_OW_KEYS=0xff SMW_OW_GIVE=6: from the last lantern to Bowser and home. 215 skips the
 // ending, 216 first loses, 217 leaves the castle and stays outside.
 static uint32 OwRoofScript(int script) {
@@ -2597,6 +2623,10 @@ static bool OwScriptPad(uint32 *pad) {
   }
   if (script >= 190 && script <= 194) {
     *pad = OwGateScript(script);
+    return true;
+  }
+  if (script == 249) {
+    *pad = OwBellScript();
     return true;
   }
   if (script >= 214 && script <= 217) {

@@ -31,6 +31,13 @@ static size_t Narrow(const OwSaveData *d, uint8_t *p, size_t n) {
 	return n - 2 * (kChestSlots - 8);
 }
 
+// Ticket 269: up to v69 the days of the last rematches, before the region list, were missing.
+static size_t WithoutDays(uint8_t *p, size_t n, uint32_t regions) {
+	size_t behind = 4 + 8 * regions + 4;
+	memmove(p + n - behind - kOwWonBytes, p + n - behind, behind);
+	return n - kOwWonBytes;
+}
+
 static size_t WithoutTimers(const OwSaveData *d, uint8_t *whole, size_t n) {
 	// v67 and earlier have no rescue or tongue timers. Locate the first occupied record.
 	for (int j = 0; j < kYoshiMax; j++) {
@@ -54,6 +61,7 @@ static size_t V64(const OwSaveData *d, uint8_t *out, size_t cap) {
 	static uint8_t whole[kOwWorldFileMax + 64];
 	size_t n = OwSaveSerialise(d, whole, sizeof(whole));
 	n -= 4 + (whole[n - 4] | whole[n - 3] << 8 | whole[n - 2] << 16);
+	n = WithoutDays(whole, n, d->nregions);
 	n = Narrow(d, whole, n);
 	n = WithoutTimers(d, whole, n);
 	if (!n || n > cap) return 0;
@@ -77,9 +85,11 @@ static void ChestWidths(void) {
 		static uint8_t old[kOwWorldFileMax];
 		uint32_t a = first, b = half;
 		memcpy(old, whole, first);
+		a = WithoutDays(old, a, 0);
 		if (!wide) a = Narrow(&in, old, a);
 		old[5] = 65, SetChecksum(old, a);
 		memcpy(old + a, whole + first, half);
+		b = WithoutDays(old + a, b, 0);
 		if (!wide) b = Narrow(&in, old + a, b);
 		old[a + 5] = 65, SetChecksum(old + a, b);
 		memcpy(old + a + b, &b, 4);
@@ -114,17 +124,18 @@ static void EightPlayers(void) {
 		in.dialogue.purse[0].spent[p] = 11 * p, in.dialogue.player[p].npc = p + 3, in.farm.meals[p].wait = 30 + p;
 	}
 	in.rules = kOwRulesNow, in.pvp = 1;
+	for (int i = 0; i <= kOwKeyCount; i++) in.won_day[i] = 70000 + i;
 	for (int p = 0; p < kOwPlayers; p++) in.lesson[p] = p + 1 + 16 * (p & 1);
 	size_t n = OwSaveSerialise(&in, whole, sizeof(whole));
 	const char *why = OwSaveParse(whole, n, 1234, &out);
 	if (why) puts(why);
-	CHECK(n && whole[5] == 69 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
+	CHECK(n && whole[5] == 70 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
 	in.yoshis.last_id = 1;
 	in.yoshis.rec[0] = (OwYoshi){.id = 1, .owner = 7, .stage = kYoshiGrown, .meals = 3, .place = kYoshiOut, .flee = 982, .cooldown = 455};
 	n = OwSaveSerialise(&in, whole, sizeof(whole));
 	CHECK(!OwSaveParse(whole, n, 1234, &out) && !memcmp(&in.yoshis, &out.yoshis, sizeof(in.yoshis)));
 #define SAME(f) CHECK(!memcmp(&in.f, &out.f, sizeof(in.f)));
-	SAME(player) SAME(inv) SAME(hp) SAME(hp_max) SAME(rewards) SAME(light_day) SAME(beds) SAME(explored) SAME(quests) SAME(lesson);
+	SAME(player) SAME(inv) SAME(hp) SAME(hp_max) SAME(rewards) SAME(light_day) SAME(beds) SAME(explored) SAME(quests) SAME(lesson) SAME(won_day);
 	SAME(plans.slot) SAME(forts.save) SAME(forts.key) SAME(folks.rec) SAME(folks.village) SAME(dialogue) SAME(farm);
 #undef SAME
 	for (size_t i = 0; i < n; i += 7) CHECK(OwSaveParse(whole, i, 1234, &out));
@@ -137,15 +148,15 @@ static void EightPlayers(void) {
 	uint32_t second;
 	memcpy(&second, whole + n - 4, 4);
 	size_t first = n - 4 - second;
-	size_t left = WithoutTimers(&in, whole, first);
-	second = WithoutTimers(&in, whole + first, second);
+	size_t left = WithoutDays(whole, WithoutTimers(&in, whole, first), 0);
+	second = WithoutDays(whole + first, WithoutTimers(&in, whole + first, second), 0);
 	memmove(whole + left, whole + first, second);
 	whole[5] = whole[left + 5] = 67;
 	SetChecksum(whole, left);
 	SetChecksum(whole + left, second);
 	memcpy(whole + left + second, &second, 4);
 	CHECK(!OwSaveParse(whole, left + second + 4, 1234, &out));
-	CHECK(out.yoshis.rec[0].owner == 7 && !out.yoshis.rec[0].flee && !out.yoshis.rec[0].cooldown && out.pvp);
+	CHECK(out.yoshis.rec[0].owner == 7 && !out.yoshis.rec[0].flee && !out.yoshis.rec[0].cooldown && out.pvp && !out.won_day[7]);
 	in.rules = in.pvp = 0;
 	// Version 64: players 5-8 are new.
 	n = V64(&in, whole, sizeof(whole));

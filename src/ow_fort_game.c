@@ -447,6 +447,25 @@ bool OwFortBoss(int player, int f) {
   return false;
 }
 
+// Ticket 269: once a day the boss of a beaten stronghold comes when he is called from its vault. All who are there go with the caller.
+int OwFortRematch(int f) {  // 0: not now. 1: he would come. 2: he was beaten again today.
+  int n = OwFortDefAt(f)->number;
+  return n > kOwKeyCount || !OwStoryBossBeaten(n) || !OwFortHoused(f) ? 0 : g_ow.story.won_day[n] == OwStoryToday(g_ow.clock) ? 2 : 1;
+}
+
+static bool CallBoss(int f) {
+  const OwFortDef *d = OwFortDefAt(f);
+  bool keep = OwFortBossRoom(f, d->rooms - 1);  // His den is here: the lantern is one room further on.
+  if (OwFortRematch(f) != 1 || !StartBoss(f, &d->room[d->rooms - 2], d->number)) return false;
+  for (int p = 0; p < Players(); p++) {
+    const OwFortMan *m = &g_ow.forts.man[p];
+    if (m->alive && m->fort == f + 1 && m->room == d->rooms && WarpToRoom(p, f, d->rooms - 1 - keep, kFortLantern)) Go(p);
+  }
+  if (Log())
+    printf("ow fort f%u calls boss %d again\n", g_ow.clock, d->number), fflush(stdout);
+  return true;
+}
+
 // Reznor's fight begins by itself in his room of the castle. False once he is beaten.
 bool OwFortReznor(int player) {
   for (int room = 1; room <= OwFortDefAt(kFortCastle)->rooms; room++)
@@ -566,6 +585,7 @@ void OwFortTargets(int slot, OwSearch *q) {
       h = 2;
       break;
     case kFortGate: h = 2 + 2 * wide; break;
+    case kFortBell: break;
     case kFortExit: case kFortPipe:
       if (dx > 12) continue;
       h = p->kind == kFortExit ? 2 : 1;
@@ -682,6 +702,14 @@ bool OwFortInteract(int slot, uint8_t press, int part) {
         Go(player);
       else if (m->room < OwFortDefAt(f)->rooms || !g_ow.story.gate_open || g_ow.story.bowser_beaten || !StartBoss(f, r, kOwBowser))  // The last one, to the roof.
         io_sound_ch3 = 42;
+      return true;
+    }
+    if (p->kind == kFortBell) {
+      if (!CallBoss(f)) {
+        io_sound_ch3 = 42;
+        if (Log())
+          printf("ow fort f%u nobody answers the bell, %d\n", g_ow.clock, OwFortRematch(f)), fflush(stdout);
+      }
       return true;
     }
     if ((p->kind == kFortExit || p->kind == kFortPipe) && abs(dx) <= 12) {  // In front of it: the boss's gate is two tiles on.
