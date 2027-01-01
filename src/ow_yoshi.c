@@ -13,7 +13,7 @@ static const char *const kNames[kYoshiNames] = {
 const char *OwYoshiName(const OwYoshi *a) { return kNames[a->name % kYoshiNames]; }
 
 const char *OwYoshiTrait(const OwYoshi *a) {
-  static const char *const names[kYoshiTraits] = {"quick", "strong", "always hungry"};
+  static const char *const names[kYoshiTraits] = {"quick", "strong", "hungry"};
   return names[a->trait % kYoshiTraits];
 }
 
@@ -45,6 +45,7 @@ int OwYoshiHousehold(const OwYoshis *t, int x, int y) {
 }
 
 void OwYoshiHome(OwYoshi *a) {
+  a->flee = 0;
   a->place = kYoshiAtHome;
   a->x = a->home_x * 16 + 8, a->y = a->home_y * 16 + 16;
   a->vy = 0;
@@ -88,13 +89,15 @@ int OwYoshiFeed(OwYoshi *a, int item, uint32_t clock) {
     a->fed = day + 1;
     return kFeedGrown;
   }
-  int health = OwYoshiHealth(a, clock);
-  if (OwYoshiFood(a, clock) == kYoshiFullDays && health == kYoshiHp) return kFeedFull;
+  int health = OwYoshiHealth(a, clock), max = OwYoshiMaxHp(a);
+  unsigned days = OwYoshiDays(a);
+  if (!a->flee && OwYoshiFood(a, clock) == (int)days && health == max) return kFeedFull;
+  a->flee = 0;
   if (a->fed < day) a->fed = day;
-  a->fed += item == kYoshiHatchFeed ? kYoshiFullDays : 1;
-  if (a->fed > day + kYoshiFullDays) a->fed = day + kYoshiFullDays;
-  health += item == kYoshiHatchFeed ? kYoshiHp : OwFoodHeal(item);
-  a->wound = health > kYoshiHp ? 0 : kYoshiHp - health;
+  a->fed += item == kYoshiHatchFeed ? days : 1;
+  if (a->fed > day + days) a->fed = day + days;
+  health += item == kYoshiHatchFeed ? max : OwFoodHeal(item);
+  a->wound = health > max ? 0 : max - health;
   a->hurt = clock;
   return kFeedYes;
 }
@@ -107,17 +110,45 @@ int OwYoshiFood(const OwYoshi *a, uint32_t clock) {
 int OwYoshiHealth(const OwYoshi *a, uint32_t clock) {
   if (!OwYoshiAlive(a)) return 0;
   uint32_t healed = (clock - a->hurt) / kYoshiHealFrames;
-  return healed >= a->wound ? kYoshiHp : kYoshiHp - a->wound + (int)healed;
+  return healed >= a->wound ? OwYoshiMaxHp(a) : OwYoshiMaxHp(a) - a->wound + (int)healed;
 }
 
 bool OwYoshiWound(OwYoshi *a, int damage, uint32_t clock) {
   if (!OwYoshiAlive(a)) return false;
   int health = OwYoshiHealth(a, clock) - damage;
+  // The first critical hit gives the rider a rescue window, even on overkill.
+  if (health <= 3 && (a->place == kYoshiRidden || (a->place == kYoshiOut && !a->flee && health > 0))) {
+    if (health < 1) health = 1;
+    a->place = kYoshiOut;
+    a->flee = kYoshiRunFrames;
+  }
   a->hurt = clock;
-  a->wound = health > 0 ? kYoshiHp - health : kYoshiHp;
+  a->wound = health > 0 ? OwYoshiMaxHp(a) - health : OwYoshiMaxHp(a);
   if (health > 0) return false;
   a->stage = kYoshiDead;
+  a->flee = 0;
   a->place = kYoshiAtHome;
+  return true;
+}
+
+bool OwYoshiTick(OwYoshi *a) {
+  if (a->cooldown) a->cooldown--;
+  if (!a->flee || --a->flee) return false;
+  OwYoshiHome(a);
+  a->wound = a->walking = a->emote_left = 0;
+  return true;
+}
+
+bool OwYoshiBite(OwYoshi *a) {
+  if (a->place != kYoshiRidden || a->trait != kYoshiHungry || a->cooldown) return false;
+  a->cooldown = kYoshiBiteFrames;
+  return true;
+}
+
+bool OwYoshiRename(OwYoshi *a, int player, int x, bool right) {
+  if (a->owner != player || a->place != kYoshiAtHome || (a->stage != kYoshiBaby && a->stage != kYoshiGrown) ||
+      (a->x != x && (a->x > x) != right)) return false;
+  a->name = (a->name + 1) % kYoshiNames;
   return true;
 }
 
@@ -126,7 +157,8 @@ const char *OwYoshiCheck(const OwYoshis *t) {
     const OwYoshi *a = &t->rec[i];
     if (!a->stage) continue;
     if (!a->id || a->id > t->last_id || a->stage > kYoshiDead || a->place > kYoshiRidden || a->owner >= kOwPlayers || a->color >= kYoshiColors ||
-        a->trait >= kYoshiTraits || a->name >= kYoshiNames || a->wound > kYoshiHp || (a->stage != kYoshiDead && a->wound == kYoshiHp) ||
+        a->trait >= kYoshiTraits || a->name >= kYoshiNames || a->wound > OwYoshiMaxHp(a) || (a->stage != kYoshiDead && a->wound == OwYoshiMaxHp(a)) ||
+        a->cooldown > kYoshiBiteFrames || a->flee > kYoshiRunFrames || (a->flee && a->place != kYoshiOut) ||
         a->meals > kYoshiMeals || (a->stage == kYoshiGrown) > (a->meals == kYoshiMeals) || (a->place && a->stage != kYoshiGrown))
       return "bad Yoshi";
     for (int j = 0; j < i; j++) {

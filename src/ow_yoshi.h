@@ -14,9 +14,9 @@ enum { kYoshiMax = 32, kYoshiHatchDays = 2, kYoshiMeals = 3, kYoshiHp = 12, kYos
        kYoshiReach = 14, kYoshiRows = 6,  // A home's nests, troughs and bed, in tiles from the nest.
        kYoshiNames = 32, kYoshiColors = 4 };
 enum { kYoshiNone, kYoshiEgg, kYoshiBaby, kYoshiGrown, kYoshiDead };
-enum { kYoshiAtHome, kYoshiOut, kYoshiRidden };  // Out: it stands where its owner got off.
+enum { kYoshiAtHome, kYoshiOut, kYoshiRidden };  // Out: standing where left or running home.
 enum { kYoshiGreen, kYoshiRed, kYoshiBlue, kYoshiYellow };
-enum { kYoshiFast, kYoshiStrong, kYoshiHungry, kYoshiTraits };  // Their effects are ticket 171b.
+enum { kYoshiFast, kYoshiStrong, kYoshiHungry, kYoshiTraits };
 enum { kFeedNo, kFeedFull, kFeedYes, kFeedGrown };
 enum { kYoshiSpottedEgg = 141, kYoshiHatchFeed = 120 };  // Item ids.
 
@@ -30,6 +30,7 @@ typedef struct OwYoshi {
   int32_t x, y;             // World pixels: the middle of its feet.
   uint8_t stage, place, owner, color, trait, name, meals;
   uint8_t wound;            // HP missing when last hurt. It heals with the clock, so it needs no steps far away.
+  uint16_t flee, cooldown;  // Simulation frames remaining, even outside all loaded windows.
   // The moment, stepped once a frame by the first zone that has it. Not saved.
   uint32_t stepped;
   int16_t vy;
@@ -62,6 +63,13 @@ int OwYoshiFood(const OwYoshi *a, uint32_t clock);  // Days of food left; zero: 
 static inline bool OwYoshiWantsFood(const OwYoshi *a, uint32_t clock) {
   return a->stage == kYoshiBaby ? a->fed != OwYoshiDay(clock) + 1 : a->stage == kYoshiGrown && !OwYoshiFood(a, clock);
 }
+enum { kYoshiRunFrames = 1200, kYoshiBiteFrames = 600 };
+static inline int OwYoshiMaxHp(const OwYoshi *a) { return kYoshiHp + 4 * (a->trait == kYoshiStrong); }
+static inline int OwYoshiDays(const OwYoshi *a) { return kYoshiFullDays - (a->trait == kYoshiHungry); }
+static inline int OwYoshiRunSpeed(int speed) { return speed + speed / 8; }
+bool OwYoshiTick(OwYoshi *a);  // True on returning home.
+bool OwYoshiBite(OwYoshi *a);
+bool OwYoshiRename(OwYoshi *a, int player, int x, bool right);
 int OwYoshiHealth(const OwYoshi *a, uint32_t clock);
 bool OwYoshiWound(OwYoshi *a, int damage, uint32_t clock);  // True when it dies.
 const char *OwYoshiCheck(const OwYoshis *t);  // NULL when the table makes sense.

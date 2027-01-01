@@ -1782,8 +1782,7 @@ static void OwInputDamage(int p) {
   OwPvpStep(p);
   // Lava bypasses armor and burns twice a second.
   if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + (player_riding_yoshi_flag ? 44 : 28)) >> 4) == kOwLava && !timer_player_hurt && !OwWears(&g_ow.inv[p], kOwItemEmberCloak)) {
-    OwYoshiScorch(OwZonePlayer(p));
-    OwPlayerBurnt(2);
+    if (!OwYoshiScorch(p)) OwPlayerBurnt(2);
     if (timer_player_hurt)
       timer_player_hurt = 30;
   }

@@ -9,6 +9,7 @@ static void Raise(void) {
   uint32_t c = 5 * kDay + 100;
   OwYoshi *a = OwYoshiLay(&t, 1234, 2, -40, 100, c);
   CHECK(a && a->id == 1 && a->stage == kYoshiEgg && a->owner == 2 && OwYoshiEggAt(&t, -40, 100) == a && !OwYoshiEggAt(&t, -39, 100));
+  a->trait = kYoshiFast;
   CHECK(a->x == -40 * 16 + 8 && a->y == 101 * 16);
   CHECK(OwYoshiFeed(a, 110, c) == kFeedNo);
   CHECK(!OwYoshiHatch(a, 7 * kDay - 1) && OwYoshiHatch(a, 7 * kDay) && !OwYoshiHatch(a, 7 * kDay) && a->stage == kYoshiBaby);
@@ -59,4 +60,38 @@ static void Full(void) {
   CHECK(!OwYoshiCheck(&t));
 }
 
-TEST_MAIN(Raise(); Full(); printf("Yoshis %zu x %d\n", sizeof(OwYoshi), kYoshiMax))
+static void Traits(void) {
+  OwYoshi a = {.id = 1, .owner = 7, .stage = kYoshiGrown, .meals = 3, .name = 31, .x = 40, .home_x = -2};
+  CHECK(!OwYoshiRename(&a, 0, 30, true) && !OwYoshiRename(&a, 7, 30, false));
+  CHECK(OwYoshiRename(&a, 7, 30, true) && !a.name);
+  CHECK(OwYoshiRunSpeed(48) == 54 && OwYoshiRunSpeed(-36) == -40);
+  a.trait = kYoshiStrong;
+  CHECK(OwYoshiHealth(&a, 0) == 16 && !OwYoshiWound(&a, 12, 0));
+  CHECK(OwYoshiFeed(&a, kYoshiHatchFeed, 0) == kFeedYes && OwYoshiHealth(&a, 0) == 16);
+  a.place = kYoshiRidden;
+  CHECK(!OwYoshiBite(&a));
+  a.trait = kYoshiHungry;
+  a.fed = 0;
+  CHECK(OwYoshiFeed(&a, kYoshiHatchFeed, 0) == kFeedYes && OwYoshiFood(&a, 0) == 2 && !OwYoshiFood(&a, 2 * kDay));
+  CHECK(OwYoshiBite(&a));
+  for (int i = 0; i < 600; i++) {
+    CHECK(!OwYoshiBite(&a));
+    OwYoshiTick(&a);
+  }
+  CHECK(OwYoshiBite(&a));
+  CHECK(!OwYoshiWound(&a, 8, 600) && !a.flee);
+  CHECK(!OwYoshiWound(&a, 1, 600) && a.flee == 1200 && a.place == kYoshiOut);
+  CHECK(!OwYoshiRename(&a, 7, 30, true));
+  OwYoshi lost = a, saved = a;
+  CHECK(OwYoshiWound(&lost, 3, 700) && !lost.flee && !OwYoshiTick(&lost));
+  CHECK(OwYoshiFeed(&saved, 110, 700) == kFeedYes && !saved.flee);
+  for (int i = 1; i < 1200; i++) CHECK(!OwYoshiTick(&a));
+  CHECK(OwYoshiTick(&a) && a.place == kYoshiAtHome && a.x == -24 && !a.wound);
+  a.place = kYoshiOut;
+  CHECK(!OwYoshiWound(&a, 10, 1900) && a.flee);
+  CHECK(OwYoshiFeed(&a, kYoshiHatchFeed, 1900) == kFeedYes && !a.flee);
+  a.place = kYoshiRidden;
+  CHECK(!OwYoshiWound(&a, 99, 2000) && a.flee && OwYoshiHealth(&a, 2000) == 1);
+}
+
+TEST_MAIN(Raise(); Full(); Traits(); printf("Yoshis %zu x %d\n", sizeof(OwYoshi), kYoshiMax))

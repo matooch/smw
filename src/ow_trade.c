@@ -122,6 +122,7 @@ int OwPrice(uint8_t item, bool sell, int off) {
     [129] = { 360, 180 },  // MINER CHARM
     [130] = { 60, 30 },  // REED MASK
     [131] = { 330, 165 },  // FROST CHARM
+    [141] = { 180, 90 },  // SPOTTED EGG: a day of copper. Never stocked.
     [kOwItemWoodPick] = { 6, 0 },
     [kOwItemBlueprint] = { 10, 0 },
     [kOwItemPipe] = { 150, 50 },

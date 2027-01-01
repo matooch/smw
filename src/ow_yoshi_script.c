@@ -91,6 +91,7 @@ void OwYoshiScript(int script, uint32_t *pad) {
   case 'p': *pad = t < 4 ? kPadPlace : 0, done = t > 20; break;
   case 't': *pad = t < 4 ? kPadPower : 0, done = t > 40; break;
   case 'w': done = t >= n * 10u; break;
+  case 'b': *pad = kRight | kRun, done = t >= n * 10u; break;  // Sprint right.
   case 'r': case 'l': *pad = op == 'r' ? kRight : kLeft, done = t >= n * 10u; break;
   case 'R': case 'L': *pad = (op == 'R' ? kRight : kLeft) | (t % 40 < 24 ? kJump : 0), done = t >= n * 10u; break;
   case 'u': *pad = kJump, done = t >= n * 10u; break;
