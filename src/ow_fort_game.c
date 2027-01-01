@@ -447,6 +447,39 @@ bool OwFortBoss(int player, int f) {
   return false;
 }
 
+unsigned OwLastLantern(int *x, int *feet) {
+  const OwFortDef *d = OwFortDefAt(kFortCastle);
+  unsigned players = 0;
+  for (int s = 0; s < (g_simultaneous_coop ? OwZoneSlots() : 1) && !g_ow.arena; s++) {
+    const OwFortMan *m = &g_ow.forts.man[OwZonePlayer(s)];
+    players |= (m->alive && m->fort == kFortCastle + 1 && m->room == d->rooms) << OwZonePlayer(s);
+  }
+  if (!players) return 0;
+  const OwFortSite *s = OwFortSiteAt(g_ow.seed, kFortCastle);
+  const OwFortPart *gate = OwFortGateOf(kFortCastle, d->rooms);
+  *x = (s->x + gate->x - 3 - g_ow.window_x0) * 16 + 8, *feet = (s->y + gate->y + 1 - g_ow.window_y0) * 16;
+  return players;
+}
+
+// Ticket 269: once a day the boss of a beaten stronghold comes when he is called from its vault. All who are there go with the caller.
+int OwFortRematch(int f) {  // 0: not now. 1: he would come. 2: he was beaten again today.
+  int n = OwFortDefAt(f)->number;
+  return n > kOwKeyCount || !OwStoryBossBeaten(n) || !OwFortHoused(f) ? 0 : g_ow.story.won_day[n] == OwStoryToday(g_ow.clock) ? 2 : 1;
+}
+
+static bool CallBoss(int f) {
+  const OwFortDef *d = OwFortDefAt(f);
+  bool keep = OwFortBossRoom(f, d->rooms - 1);  // His den is here: the lantern is one room further on.
+  if (OwFortRematch(f) != 1 || !StartBoss(f, &d->room[d->rooms - 2], d->number)) return false;
+  for (int p = 0; p < Players(); p++) {
+    const OwFortMan *m = &g_ow.forts.man[p];
+    if (m->alive && m->fort == f + 1 && m->room == d->rooms && WarpToRoom(p, f, d->rooms - 1 - keep, kFortLantern)) Go(p);
+  }
+  if (Log())
+    printf("ow fort f%u calls boss %d again\n", g_ow.clock, d->number), fflush(stdout);
+  return true;
+}
+
 // Reznor's fight begins by itself in his room of the castle. False once he is beaten.
 bool OwFortReznor(int player) {
   for (int room = 1; room <= OwFortDefAt(kFortCastle)->rooms; room++)
@@ -570,6 +603,7 @@ void OwFortTargets(int slot, OwSearch *q) {
       h = 2;
       break;
     case kFortGate: h = 2 + 2 * wide; break;
+    case kFortBell: break;
     case kFortExit: case kFortPipe:
       if (dx > 12) continue;
       h = p->kind == kFortExit ? 2 : 1;
@@ -684,8 +718,16 @@ bool OwFortInteract(int slot, uint8_t press, int part) {
     if (p->kind == kFortGate && f == kFortCastle) {  // From section to section.
       if (m->room < OwFortDefAt(f)->rooms && WarpToRoom(player, f, m->room + 1, kFortStart))
         Go(player);
-      else if (m->room < OwFortDefAt(f)->rooms || !g_ow.story.gate_open || g_ow.story.bowser_beaten || !StartBoss(f, r, kOwBowser))  // The last one, to the roof.
+      else if (m->room < OwFortDefAt(f)->rooms || !g_ow.story.gate_open || (g_ow.story.bowser_beaten && OwBowserAway()) || !StartBoss(f, r, kOwBowser))  // The last one, to the roof.
         io_sound_ch3 = 42;
+      return true;
+    }
+    if (p->kind == kFortBell) {
+      if (!CallBoss(f)) {
+        io_sound_ch3 = 42;
+        if (Log())
+          printf("ow fort f%u nobody answers the bell, %d\n", g_ow.clock, OwFortRematch(f)), fflush(stdout);
+      }
       return true;
     }
     if ((p->kind == kFortExit || p->kind == kFortPipe) && abs(dx) <= 12) {  // In front of it: the boss's gate is two tiles on.

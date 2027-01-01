@@ -29,7 +29,10 @@ enum {
   kFortCrusher,  // Two cells wide and high, no tile: solid to players on all sides. x, y: its lower left cell when it is up.
   kFortPlate,    // Its channel is on while something rests in its cell.
   kFortGuard,    // Ticket 089c: Reznor's wheel, its hub in the cell's upper left corner. Its channel goes on once he is beaten.
-  kFortCaptain, kFortBigBoo    // Ticket 088a: Big Boo's hall. Its channel goes on once he is beaten.
+  kFortCaptain,
+  kFortBigBoo,   // Ticket 088a: Big Boo's hall. Its channel goes on once he is beaten.
+  kFortBell,     // Ticket 269: in a vault. It calls the beaten boss back.
+  kFortNote      // Ticket 273: on a vault's wall, from who lived there.
 };
 enum { kFortChestKey, kFortChestSupply, kFortChestReward };
 

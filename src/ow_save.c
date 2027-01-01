@@ -65,7 +65,7 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
   nwork += OwFlowPut(work + nwork, &d->flow);
   size_t nhaunt = 0;
   for (int i = 0; i < kHauntMax; i++) nhaunt += d->towns.haunts.rec[i].state != kHauntFree;
-  size_t n = kOwSettleBytes + kOwQuestBytes + 1 + 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t n = kOwWonBytes + kOwSettleBytes + kOwQuestBytes + 1 + 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -239,6 +239,7 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
   }
   Put(p, d->settle.day, 4), Put(p + 4, (uint32_t)d->settle.left, 4);  // Ticket 237.
   p[8] = d->settle.here, p[9] = d->settle.news, p[10] = d->settle.trader, p[11] = d->settle.smith, p += kOwSettleBytes;
+  for (int i = 0; i <= kOwKeyCount; i++, p += 4) Put(p, d->won_day[i], 4);  // Ticket 269.
   Put(p, d->nregions, 4), p += 4;
   for (uint32_t i = 0; i < d->nregions; i++, p += 8)
     Put(p, (uint32_t)d->regions[i][0], 4), Put(p + 4, (uint32_t)d->regions[i][1], 4);
@@ -380,6 +381,8 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
     if (n < settle + kOwSettleBytes || in[settle + 8] >= 32 || in[settle + 9] > 5 || in[settle + 10] > 5 || in[settle + 11] > 5) return "bad village";
     regions += kOwSettleBytes;
   }
+  size_t won = regions;
+  if (in[5] >= 70) regions += kOwWonBytes;
   if (!RegionListFits(in, n, regions))
     return "wrong size (truncated or damaged)";
   if (Get(in + n - 4, 4) != Fnv(in, n - 4))
@@ -389,6 +392,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   // save's terrain even when inspecting another world from the menu.
   out->rules = in[5] >= 60 ? in[rules] & 127 : 0;
   out->pvp = in[5] >= 67 && in[rules] >> 7;
+  for (int i = 0; in[5] >= 70 && i <= kOwKeyCount; i++) out->won_day[i] = Get(in + won + 4 * i, 4);
   OwWorldSetRules(out->rules);
   out->seed = Get(in + 6, 8);
   out->window_x0 = (int32_t)(uint32_t)Get(in + 14, 4);

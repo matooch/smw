@@ -25,6 +25,7 @@ enum {
   // Bowser's: light, five pictures, and then the street of the first village, with what is said there and the credits.
   kEndFrom = 900 - kBossRoomEndFrames, kEndLight = 180, kEndPicture = 180, kEndPictures = 5, kEndLeaves = kEndFrom + kEndLight + kEndPicture * kEndPictures,
   kEndSkip = 45, kEndPage = 200, kEndPages = 5, kEndSign = 180,
+  kBossFrostWait = 600, kBossFrostFrames = 60,  // Ticket 269: half speed for the first of them.
   kBossHitWait = 20, kBossAwakeWait = 150, kBossBombWait = 90, kBossMaxMinions = 6,
 };
 
@@ -68,16 +69,18 @@ typedef struct OwBoss {
   uint16_t timer, attacks;  // Frames into the state (counts up); attacks so far.
   uint16_t hp, hp_max;
   uint16_t bomb_wait;
+  uint16_t frost;              // Counts down from kBossFrostWait.
   uint8_t kind, state, phase, step;  // kind 0 = none. step = place in the attack pattern; in phase 3 also the jumping half.
   uint8_t stronghold, target, players, dead;  // players and dead are masks of global players.
   uint8_t away[kOwPlayers];         // Frames since each player was seen.
   uint8_t hit_wait[kOwPlayers], open_hits[kOwPlayers];
   uint8_t calm[kOwPlayers];         // Frames without contact after a stomp.
   uint8_t spots, minions, minion_count, events;  // minions = alive last frame; minion_count collects this frame's.
-  uint8_t flash, pad;
+  uint8_t flash;
+  uint8_t again, spoils, pad;       // Ticket 269: a rematch. Who in it has materials to come, a bit per global player.
   uint8_t quit[kOwPlayers];         // Frames each player has held the inventory button to leave.
 } OwBoss;
-_Static_assert(sizeof(OwBoss) == 248, "OwBoss must have no hidden padding");
+_Static_assert(sizeof(OwBoss) == 252, "OwBoss must have no hidden padding");
 
 typedef struct OwBossState {
   const char *name;
@@ -99,13 +102,17 @@ extern const OwBossDef kOwBossDefs[kOwBossKinds];
 static inline int OwBossWidth(const OwBoss *b) { return (b->arena.x1 - b->arena.x0 + 1) * 16; }
 static inline unsigned OwBossAlive(const OwBoss *b) { return b->players & ~b->dead; }
 static inline bool OwBossFighting(const OwBoss *b) { return b->kind && b->state > kBossWipe; }
-// Frames into the ending of the world's story, from 1; 0 = none. A fight from the command prompt has no such end.
+static inline bool OwBossSlowed(const OwBoss *b) { return b->frost > kBossFrostWait - kBossFrostFrames; }
+// He misses this frame: every other one while he is slowed.
+static inline bool OwBossHolds(const OwBoss *b) { return OwBossSlowed(b) && b->frost & 1 && OwBossFighting(b) && b->state != kBossBeaten; }
+// Frames into the ending of the world's story, from 1; 0 = none. A fight from the command prompt, or a rematch, has no such end.
 static inline int OwBossEnding(const OwBoss *b) {
-  return b->kind == kOwBossBowser && b->stronghold == kOwBowser && b->state == kBossBeaten && b->timer >= kEndFrom ? b->timer - kEndFrom + 1 : 0;
+  return b->kind == kOwBossBowser && b->stronghold == kOwBowser && b->state == kBossBeaten && !b->again && b->timer >= kEndFrom ? b->timer - kEndFrom + 1 : 0;
 }
 static inline bool OwBossHalves(const OwBoss *b) { return b->body[1].alive; }
 
 int OwBossHp(int base, int players);
+static inline int OwBossTier(int stronghold) { return 1 + stronghold / 2; }  // BALANCE: copper, then iron, silver and gold for two each.
 int OwBossThirds(const OwBoss *b);           // Lost thirds of his HP, 0-3: the stock bosses' own hit count.
 static inline bool OwBossBuilt(int kind) { return kind > kOwBossNone && kind < kOwBossKinds && kOwBossDefs[kind].hp; }
 int OwBossNextPlayer(unsigned alive, int after);  // The next attack's target.
@@ -117,6 +124,7 @@ void OwBossBegin(OwBoss *b, int kind, int stronghold, const OwArena *arena);
 void OwBossStep(OwBoss *b);
 // Damage by one player. body: which half. Returns the HP taken; 0 = nothing (waiting, safe or not a fighter).
 int OwBossHit(OwBoss *b, int player, int body, int damage, bool bomb);
+bool OwBossFrost(OwBoss *b);  // An ice ball or a frost bomb has touched him. True if it slows him.
 
 // ---- Reznor, ow_reznor.c.
 enum { kReznors = 4, kReznorTurn = 512, kReznorRadius = 48, kReznorWide = 32, kReznorDeep = 12, kReznorHigh = 26, kReznorLift = 32,

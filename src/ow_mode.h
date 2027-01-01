@@ -191,11 +191,17 @@ static inline bool OwStoryCastleOpen(void) {
   return g_ow.story.castle_open != 0;
 }
 
+// Days until Bowser is back for a rematch, which changes nothing in the world. 0: he is there. Worlds saved before v70: from day 7 on.
+static inline int OwBowserAway(void) {
+  uint32_t today = OwStoryToday(g_ow.clock), back = g_ow.story.won_day[0] + kOwBowserDays;
+  return back > today ? back - today : 0;
+}
+
 // A boss awards its key once, even when revisited by a different player.
 static inline bool OwStoryGiveKey(int player, int n) {
   uint8_t bit = OwStoryBit(n);
   if (n == kOwBowser && g_ow.story.gate_open && !g_ow.story.bowser_beaten)  // No key either.
-    return (g_ow.story.bowser_beaten = 1);
+    return g_ow.story.won_day[0] = OwStoryToday(g_ow.clock), (g_ow.story.bowser_beaten = 1);
   if (n == kOwCastle && OwStoryCastleOpen() && !g_ow.story.gate_open) {  // Larry has no key: the gate stays open, for everyone.
     g_ow.story.gate_open = 1;
     g_ow.story.last_key = n, g_ow.story.key_clock = g_ow.clock + 1;

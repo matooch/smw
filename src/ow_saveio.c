@@ -195,6 +195,7 @@ void OwSaveBoot(void) {
   g_ow.story.key_clock = g_loaded.key_clock;
   g_ow.story.pipe_x = g_loaded.pipe_x;
   memcpy(g_ow.story.light_day, g_loaded.light_day, sizeof(g_loaded.light_day));
+  memcpy(g_ow.story.won_day, g_loaded.won_day, sizeof(g_loaded.won_day));
   memcpy(g_ow.story.rewards, g_loaded.rewards, sizeof(g_loaded.rewards));
   g_ow.dialogue = g_loaded.dialogue;
   uint8_t spare = g_ow.folks.spare;  // The host's setting, not the world's.
@@ -303,6 +304,7 @@ bool OwSaveWrite(void) {
   d.key_clock = g_ow.story.key_clock;
   d.pipe_x = g_ow.story.pipe_x;
   memcpy(d.light_day, g_ow.story.light_day, sizeof(d.light_day));
+  memcpy(d.won_day, g_ow.story.won_day, sizeof(d.won_day));
   memcpy(d.rewards, g_ow.story.rewards, sizeof(d.rewards));
   for (int p = 0; p < kOwPlayers; p++)
     d.player[p].keys = g_ow.story.keys[p];

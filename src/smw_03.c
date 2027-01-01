@@ -2829,12 +2829,14 @@ void Spr0A0_ActivateBowserBattle_State09_Phase3(uint8 k) {  // 03ab64
   Spr0A0_ActivateBowserBattle_03A4FD(k);
   Spr0A0_ActivateBowserBattle_03A4D2(k);
   Spr0A0_ActivateBowserBattle_03A4ED(k);
-  spr_yspeed[k] += 3;
+  bool quick = g_ow.arena && OwArenaCarQuick();
+  spr_yspeed[k] += quick ? 4 : 3;
   if (spr_ypos_lo[k] >= 0x64 && (spr_ypos_hi[k] & 0x80) == 0) {
     spr_ypos_lo[k] = 100;
-    spr_yspeed[k] = -96;
+    spr_yspeed[k] = quick ? -111 : -96;
     io_sound_ch3 = 9;
     spr_xspeed[k] = kSpr0A0_ActivateBowserBattle_DATA_03AB62[CheckPlayerPositionRelativeToSprite_Bank23_X(k)];
+    if (quick) spr_xspeed[k] += (int8)spr_xspeed[k] / 2;
     timer_shake_layer1 = 32;
   }
 }

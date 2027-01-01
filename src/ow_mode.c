@@ -375,7 +375,7 @@ void OwBoot(void) {
     biome_row = s->y + OwFortDefAt(fort - 1)->entry + 1;
     const OwFortPart *p = OwFortDefAt(fort - 1)->parts;
     for (int i = OwFortDefAt(fort - 1)->room[OwFortDefAt(fort - 1)->rooms - 1].first + OwFortDefAt(fort - 1)->room[OwFortDefAt(fort - 1)->rooms - 1].count; fort_room > 0 && i--; p++)
-      if ((p->kind == kFortLantern || p->kind == kFortStart) && OwFortRoomAt(fort - 1, p->x, p->y) == fort_room) {
+      if ((p->kind == kFortLantern || p->kind == kFortStart || p->kind == kFortBell) && OwFortRoomAt(fort - 1, p->x, p->y) == fort_room) {
         g_ow.spawn_x = s->x + p->x, biome_row = s->y + p->y + 1;
         g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
       }
@@ -569,7 +569,7 @@ void OwBoot(void) {
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);
-    for (int n = 1; n <= kOwCastle; n++)  // 0xff: the gate too.
+    for (int n = 1; n <= kOwBowser; n++)  // 0xff: the gate too. 0x1ff: and Bowser.
       if (mask >> (n - 1) & 1)
         OwStoryGiveKey(0, n);
   }
