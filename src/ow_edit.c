@@ -958,7 +958,7 @@ static void ThrowJar(int player, int tx, int ty) {
 // Nobody stands on it: whoever falls on a cap, anyone's, is thrown up.
 static void CapBounce(int player) {
   if (!OwWorldOn() || !player_in_air_flag || (int8)player_yspeed <= 0) return;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < kOwPlayers; i++) {
     const OwCap *cap = &g_ow.caps[i];
     int dx = (int16)player_xpos - (cap->x - g_ow.window_x0) * 16, dy = (int16)player_ypos + 32 - (cap->y - g_ow.window_y0) * 16;
     if (cap->until <= g_ow.clock || abs(dx) >= 20 || dy < 2 || dy >= 14) continue;
