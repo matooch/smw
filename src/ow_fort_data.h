@@ -1422,7 +1422,7 @@ static const OwFortPart kFort17Parts[] = {
   {kFortDoor, 22, 18, 0, 0, 0, 0},
   // 3: Cargo hatch.
   {kFortBlock, 38, 13, 1, 1, 0, 0},
-  {kFortBlock, 36, 16, 1, 1, 0, 0},
+  {kFortBlock, 37, 16, 1, 1, 0, 0},
   {kFortSwitch, 30, 18, 0, 1, 0, 0},
   {kFortRaft, 32, 18, 0, 0, 0, 0},
   // 4: Lantern.

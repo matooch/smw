@@ -111,6 +111,9 @@ def fight():
         stop(name)
     log = running['server'][1]
     say('pvp off')
+    time.sleep(1)
+    hits = lambda: log.read_text(errors='replace').count('ow pvp')
+    earlier = hits()  # PvP was on until now.
     # What she digs up on the way may take the second place in her pack, so the sword is in the second or the third.
     swings = '1,0,2,4 1,0,b,14 -1,0,b,14 1,0,3,4 1,0,b,14 -1,0,b,14 ' * 100
     start('Dora', SMW_OW_SCRIPT='29', SMW_OW_AIM=swings)
@@ -125,11 +128,14 @@ def fight():
     time.sleep(1)
     say('tp eve dora')
     time.sleep(4)
-    before = log.read_text(errors='replace').count('ow pvp')
-    assert before == 0, 'hurt with PvP off'
+    assert hits() == earlier, 'hurt with PvP off'
     assert say('pvp on') == 'PVP IS ON'
     say('heal eve')
-    expect('server', 'ow pvp')
+    for _ in range(300):
+        if hits() > earlier:
+            break
+        time.sleep(.1)
+    assert hits() > earlier, 'nobody hurt with PvP on'
     for i in range(6):
         say(f'coins eve {i + 1}')
     time.sleep(5)

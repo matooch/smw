@@ -2175,6 +2175,8 @@ static uint32 OwFortScript(int script) {
     }
     beat &= from == s.n || lift;
   }
+  // Two on the narrow step at the wreck's second valve would bounce off each other (ticket 282): the partner comes after.
+  if (which_side == 2 && (script & 1) && m->room == 2 && s.op == 'j' && !over && !(use && use->channels & 1)) return 0;
   wet = water ? wet + 1 : 0, longest = IntMax(longest, wet);
   t++;
   switch (s.op) {
@@ -2189,16 +2191,19 @@ static uint32 OwFortScript(int script) {
     break;
   case 'w':
     done = g_ow.arena || (!pad && !air);  // Taken along to the fight on the way.
+    if (which_side == 2 && m->room == 4 && abs((int8)*SmwPlayerCtxByte(slot, &player_xspeed)) > 4) done = false;  // Brake: the ledge over the hatch is short.
     // In a crowd someone can stand under the second block. Hop out of the half-filled shaft.
     if (steps == lookout && s.n == 21 && t > 120 && pad && t % 18 < 8) pad |= 1;
     break;
   case 'J': {  // The hatch drains when anyone crosses it. Climb the dry steps if the water has gone.
+    static int from;  // The step last stood on.
     int feet = (m->y + 31) >> 4;
-    int col = feet >= 16 ? 35 : feet >= 13 ? 38 : feet >= 11 ? 36 : feet >= 8 ? 37 : 36;
+    if (!air || (int8)*SmwPlayerCtxByte(slot, &player_yspeed) < -80) from = feet;  // Or a partner's head.
+    int col = from >= 16 ? air ? 37 : 35 : from >= 13 ? air && feet <= 12 ? 38 : 37 : from >= 11 ? 36 : feet >= 8 ? 37 : 36;
     int delta = col * 16 - m->x;
     pad = delta < -3 ? 0x40 : delta > 3 ? 0x80 : 0;
-    if (feet == 10 && !air) pad = 0x80;
-    if (air || t % 12 >= 4) pad |= 1;
+    if (air || (from >= 13 ? !pad : t % 12 >= 4)) pad |= 1;
+    if (from == 10 && !air) pad = m->x < 36 * 16 + 8 ? t % 3 ? 0 : 0x80 : 1;  // To the edge in small steps, and straight up past the ledge.
     done = feet <= 7 && !air;
     break;
   }
@@ -2392,7 +2397,7 @@ static uint32 OwFortScript(int script) {
   case 'r': pad = 0, done = g_ow.forts.man[0].room >= s.n; break;
   case 'R':
     pad = 0, done = true;
-    for (int p = 0; p < (g_coop ? g_simultaneous_players : 1); p++) done &= g_ow.forts.man[p].room == s.n;
+    for (int p = 0; p < (g_coop ? g_simultaneous_players : 1); p++) done &= g_ow.forts.man[p].room == s.n || (which_side == 2 && g_ow.forts.man[p].room > s.n);
     break;
   case 'f':
     if (script < 74)
