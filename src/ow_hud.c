@@ -27,6 +27,7 @@
 #include "ow_trade.h"
 #include "ow_egg.h"
 #include "ow_items.h"
+#include "ow_tally.h"
 #include "ow_lesson.h"
 #include "ow_rng.h"
 #include "ow_level.h"
@@ -1488,6 +1489,37 @@ void OwHudLoss(int player, uint32_t coins, const OwInv *before, const OwInv *aft
     if (was[i] && !is[i]) n->item[n->stacks] = was[i], n->count[n->stacks++] = 1;
 }
 
+static OwTally tallies[kOwPlayers];
+
+// Ticket 275: what was just picked up, above this player's hotbar: at the right, but on the left for the left-hand
+// player of a shared screen, and under the hotbar when that one is at the top.
+static void Pickups(const Canvas *c, int slot, int n, int seat) {
+  const OwInv *v = &g_ow.inv[slot];
+  int player = OwZonePlayer(slot);
+  const OwTalk *talk = &g_ow.dialogue.player[player];
+  bool panel = v->open || g_ow.map.cursor[player].open || g_ow.chests.menu[player].index ||
+               g_ow.well_menu[player].open || talk->line || g_ow.acts[slot].bed_question;
+  OwTally *t = &tallies[player];
+  OwTallyUpdate(t, g_ow.clock, v, g_ow.coins[slot], v->open || g_ow.well_menu[player].open || OwShopOpen(talk->line), panel);
+  if (panel) return;
+  bool top = n > 2 && seat < 2, left = n > 1 && !(seat & 1);
+  OwBelt b = OwBeltLayout(256 + 2 * c->offset, n, seat, v->selected);
+  int y = top ? b.y + b.size + 31 : b.y - (n > 2 ? 47 : 32), step = top ? 15 : -15;
+  for (int i = 0; i < t->lines; i++) {
+    const OwTallyLine *line = &t->line[top ? i : t->lines - 1 - i];  // The newest is lowest.
+    char text[32];
+    snprintf(text, sizeof(text), "%s +%d", line->item ? OwItem(line->item)->name : "COINS", line->n);
+    int w = Measure(text) + 21, x = left ? 3 - c->offset : 253 + c->offset - w;
+    while (y >= 18 && y <= 208 && !Claim((OwHudRect){x, y, w, 14})) y += step;
+    if (y < 18 || y > 208) break;
+    Plate(c, x, y, w, 14, false);
+    if (line->item) SizedIcon(c, x + 3, y + 1, line->item, 12, false);
+    else CoinIcon(c, x + 6, y + 3);
+    Text(c, x + 17, y + 4, text, line->item ? Milk : Gold);
+    y += step;
+  }
+}
+
 // Another world starts: what these pictures remember of the last one would show as news.
 void OwHudReset(void) {
   memset(landmark, 0, sizeof(landmark));
@@ -1497,6 +1529,7 @@ void OwHudReset(void) {
   memset(light_seen, 0, sizeof(light_seen));
   memset(notices, 0, sizeof(notices));
   memset(crafts, 0, sizeof(crafts));
+  memset(tallies, 0, sizeof(tallies));
   memset(seen, 0, sizeof(seen));
   for (int p = 0; p < kOwPlayers; p++) seen[p].fort = -1;
 }
@@ -2189,6 +2222,8 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
       break;
     }
   if (!g_ow.arena) OwVillageBannerDraw(pixels, pitch, width, pixel_scale, first, count);
+  for (int p = first; p < first + count && p < kOwPlayers; p++)  // After the words in the middle, which keep their places.
+    if (local < 0 || OwZonePlayer(p) == local) Pickups(&c, p, locals, local < 0 ? OwZonePlayer(p) : 0);
   fixed = 0;
   OwNpcTagsDraw(pixels, pitch, width, pixel_scale, first, count, local);
   for (int k = 0; k < 12; k++) {
