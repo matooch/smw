@@ -2206,6 +2206,14 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     DrawLoss(&c, player, p - first);
   }
   if (!g_ow.arena && (!reading || compact)) ClockPlate(&c, locals);
+  int asleep, total;
+  if (OwZonesAsleep(&asleep, &total)) {
+    char line[32];
+    // Ticket 276: the last one awake is told so (split screen shares one line).
+    if (total - asleep == 1 && (local < 0 || !g_ow.sleeping[local])) snprintf(line, sizeof(line), "EVERYONE ELSE IS ASLEEP");
+    else snprintf(line, sizeof(line), "%d OF %d ASLEEP", asleep, total);
+    Banner(&c, 18, line, Gold);
+  }
   DrawPlans(NULL, &c, first, count, local);
   for (int i = first; i < first + count && i < kOwPlayers; i++)
     if (pane_crop.w || !g_ow_zones || OwZonePlayer(i) == OwZoneLocalPlayer()) {

@@ -2009,7 +2009,6 @@ void OwPlayerInput(int p) {
     OwTakeInput(p);
     return;
   }
-  // Everyone in this zone must agree before advancing the shared clock.
   if (g_ow.sleeping[player]) {
     if (press || io_controller_press2 || a->press) {
       g_ow.sleeping[player] = 0;  // Woken by a button; that press reaches the game.
@@ -2020,14 +2019,13 @@ void OwPlayerInput(int p) {
     }
   } else if (rest) {
     g_ow.sleeping[player] = 1;
-    bool all = true;
+    // Ticket 276: with zones, SleepStep (ow_zones.c) asks everybody in the world at the end of the round.
+    bool all = !g_ow_zones;
     for (int q = 0; q < OwZoneSlots(); q++)
       if (!g_ow.sleeping[OwZonePlayer(q)])
         all = false;
     if (all) {
       g_ow.clock = OwRest(g_ow.clock, g_ow.hp, OwZoneSlots());
-      if (g_ow_zones) OwZonesRested();
-      if (OwPrimaryZone()) OwExpire(&g_ow.satchels, g_ow.clock, g_ow.satchels.difficulty == kDeathHard ? 1 : 2);
       for (int q = 0; q < OwZoneSlots(); q++)
         g_ow.sleeping[OwZonePlayer(q)] = 0;
     }
