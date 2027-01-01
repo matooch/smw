@@ -26,5 +26,6 @@ void OwOrderEnd(void);
 const char *OwOrderAnswer(uint32_t frame);
 void OwConsoleRun(int slot);  // From OwPlayerInput, with that player loaded.
 void OwConsoleDraw(uint8_t *pixels, int pitch, int width, int pixel_scale);
+void OwSayDraw(uint8_t *pixels, int pitch, int width, int pixel_scale);  // The last messages (ow_say.h).
 
 #endif

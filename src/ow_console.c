@@ -11,6 +11,7 @@
 #include "ow_hp.h"
 #include "ow_items.h"
 #include "ow_raid.h"
+#include "ow_say.h"
 #include "ow_spawn.h"
 #include "ow_village.h"
 #include "ow_yoshi.h"
@@ -22,9 +23,10 @@
 #include <ctype.h>
 #include <stdarg.h>
 
-enum { kLines = 10, kWide = 39 };
+enum { kLines = 10, kWide = 39, kTyped = 4 + kSayText };
 static bool g_open, g_done;  // g_done: the command shows in the world, so the prompt makes way for it.
-static char g_line[kLines][kWide + 1], g_input[kWide], g_last[kWide], g_queued[kWide], g_sent[kWide];
+static char g_line[kLines][kWide + 1], g_input[kTyped], g_last[kTyped], g_queued[kTyped], g_sent[kTyped];
+static bool g_t;  // The T that opened the prompt is still to come as a letter.
 static const OwOrder *g_order;  // Being run.
 static bool g_ordered;          // It has been.
 static char g_answer[700];
@@ -590,6 +592,7 @@ void OwConsoleRun(int slot) {
 // ---- The prompt.
 
 static void GuestHelp(void) {
+  Say("SAY HELLO, /HELLO OR THE T KEY: TALK TO EVERYONE");
   Say("SPAWN: STUCK? BACK TO YOUR BED");
   Say("PLAYERS: WHO IS HERE");
   Say("THE OTHER COMMANDS ARE THE HOST'S");
@@ -602,9 +605,25 @@ static bool Is(const char *command, const char *word) {
 
 // A line someone typed.
 static void Enter(const char *command, int online) {
-  static uint32_t home;
+  static uint32_t home, said;
+  char say[kTyped];
+  while (*command == ' ') command++;
+  if (online && *command == '/') {
+    snprintf(say, sizeof(say), "SAY %s", command + strspn(command, "/ "));
+    command = say;
+  }
   while (*command == ' ' || *command == '/') command++;
   if (!*command) return;
+  if (online && Is(command, "SAY")) {
+    if (!command[3 + strspn(command + 3, " ")]) return;
+    if (said && SDL_GetTicks() - said < 1200) {  // A little over what the host allows: the way there is not always as long.
+      Say("ONE MESSAGE A SECOND");
+      return;
+    }
+    said = SDL_GetTicks();
+    snprintf(g_sent, sizeof(g_sent), "%s", command);
+    return;
+  }
   Say("> %s", command);
   if (!SDL_strcasecmp(command, "SPAWN") || Is(command, "STUCK") || Is(command, "UNSTUCK")) {
     if (home && SDL_GetTicks() - home < kHomeWaitMs) {
@@ -619,7 +638,7 @@ static void Enter(const char *command, int online) {
 
 void OwConsoleTyped(int online) {
   static FILE *f;
-  char line[kWide];
+  char line[kTyped + 1];
   if (!getenv("SMW_OW_TYPE") || (!f && !(f = fopen(getenv("SMW_OW_TYPE"), "r")))) return;
   clearerr(f);
   if (!fgets(line, sizeof(line), f)) return;
@@ -628,7 +647,7 @@ void OwConsoleTyped(int online) {
 }
 
 const char *OwConsoleTake(void) {
-  static char line[kWide];
+  static char line[kTyped];
   if (!g_sent[0]) return NULL;
   strcpy(line, g_sent);
   g_sent[0] = 0;
@@ -643,17 +662,21 @@ bool OwConsoleEvent(const SDL_Event *event, int online) {
   SDL_Keycode key = event->type == SDL_KEYDOWN ? event->key.keysym.sym : SDLK_UNKNOWN;
   bool tilde = event->type == SDL_KEYDOWN && (key == SDLK_BACKQUOTE || event->key.keysym.scancode == SDL_SCANCODE_GRAVE);
   if (!g_open) {
-    if (!tilde || event->key.repeat || !g_ow.active || !g_ow.booted) return false;
+    g_t = online && key == SDLK_t && !(event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI));
+    if ((!tilde && !g_t) || event->key.repeat || !g_ow.active || !g_ow.booted) return false;
     g_open = true;
-    g_input[0] = 0;
+    strcpy(g_input, g_t ? "SAY " : "");
     if (!g_line[kLines - 1][0]) online == kPromptGuest ? GuestHelp() : Help();
     SDL_StartTextInput();
     return true;
   }
   size_t length = strlen(g_input);
   if (event->type == SDL_TEXTINPUT) {
+    if (g_t && (event->text.text[0] | 32) == 't') return g_t = false, true;
+    g_t = false;
+    bool raw = online && (g_input[0] == '/' || !strncmp(g_input, "SAY ", 4));  // What people say stays as they type it.
     for (const char *s = event->text.text; *s && length + 1 < sizeof(g_input); s++)
-      if (*s >= 32 && *s <= 126 && *s != '`' && *s != '~') g_input[length++] = toupper((unsigned char)*s);
+      if (*s >= 32 && *s <= 126 && *s != '`' && *s != '~') g_input[length++] = raw ? *s : toupper((unsigned char)*s);
     g_input[length] = 0;
   } else if (tilde || key == SDLK_ESCAPE || (event->type == SDL_CONTROLLERBUTTONDOWN)) {
     if (event->type != SDL_KEYDOWN || !event->key.repeat) g_open = false, SDL_StopTextInput();
@@ -663,9 +686,11 @@ bool OwConsoleEvent(const SDL_Event *event, int online) {
     strcpy(g_input, g_last);
   } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
     while (length && g_input[length - 1] == ' ') g_input[--length] = 0;
+    bool say = online && (g_input[0] == '/' || Is(g_input, "SAY"));
     if (length) strcpy(g_last, g_input);
     Enter(g_input, online);
     g_input[0] = 0;
+    if (say) g_open = false, SDL_StopTextInput();
   }
   return event->type == SDL_KEYDOWN || event->type == SDL_TEXTINPUT || event->type == SDL_TEXTEDITING ||
          event->type == SDL_CONTROLLERBUTTONDOWN || event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEWHEEL;
@@ -679,6 +704,25 @@ void OwConsoleDraw(uint8_t *pixels, int pitch, int width, int pixel_scale) {
     UiText(&c, 10, 9 + i * 10, g_line[i], kWide, 1, g_line[i][0] == '>' ? Gold : Fog);
   Fill(&c, 8, 10 + kLines * 10, 240, 12, Ink);
   UiText(&c, 11, 13 + kLines * 10, ">", 1, 1, Mint);
-  UiText(&c, 20, 13 + kLines * 10, g_input, kWide, 1, Milk);
-  if (SDL_GetTicks() / 400 & 1) UiText(&c, 20 + 6 * (int)strlen(g_input), 13 + kLines * 10, "_", 1, 1, Milk);
+  int length = (int)strlen(g_input), from = IntMax(0, length - (kWide - 4));  // The end of a long line.
+  UiText(&c, 20, 13 + kLines * 10, g_input + from, kWide, 1, Milk);
+  if (SDL_GetTicks() / 400 & 1) UiText(&c, 20 + 6 * (length - from), 13 + kLines * 10, "_", 1, 1, Milk);
+}
+
+void OwSayDraw(uint8_t *pixels, int pitch, int width, int pixel_scale) {
+  enum { kRow = 40 };
+  Canvas c = {pixels, pitch, pixel_scale, (width - 256) / 2};
+  int y = 180;
+  for (int back = 0; back < kSayShown; back++) {
+    const char *line = OwSayShown(back, SDL_GetTicks());
+    if (!line) break;
+    int first = OwSayBreak(line, kRow), rows = line[first] ? 2 : 1, name = (int)strcspn(line, ":") + 1;
+    const char *rest = line + first + (line[first] == ' ');
+    int w = 6 * IntMax(first, IntMin((int)strlen(rest), kRow)) + 5, x = 3 - c.offset;
+    y -= 9 * rows + 2;
+    Fill(&c, x, y, w, 9 * rows + 1, Ink);
+    UiText(&c, x + 3, y + 1, line, first, 1, Milk);
+    UiText(&c, x + 3, y + 1, line, IntMin(name, first), 1, Mint);
+    UiText(&c, x + 3, y + 10, rest, kRow, 1, Milk);
+  }
 }

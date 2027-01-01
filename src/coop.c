@@ -48,6 +48,7 @@
 #include "ow_zones.h"
 #include "ow_saveio.h"
 #include "ow_console.h"
+#include "ow_say.h"
 #include "ow_clock.h"
 #include "smw_rtl.h"
 #include "util.h"
@@ -119,12 +120,12 @@ typedef enum CoopPacket {
   // An open world (ticket 248). The world, to a joiner; its answer; and, to everybody, who comes and goes and when.
   kWorldPacket, kCaughtUpPacket, kArrivePacket, kLeavePacket,
   kOrderPacket,  // Ticket 260: a command, and the frame every machine runs it on.
-  kAskPacket,    // Ticket 274: a guest asks the host for something: a byte, kAsk*. The link says who,
+  kAskPacket,    // Ticket 274: a guest asks the host for something: a byte, kAsk*, and what to say. The link says who,
   kTellPacket,   // and the host tells a guest: a byte, kTell*, and a line of text.
 } CoopPacket;
 
-enum { kAskHome, kAskPlayers };
-enum { kTellAnswer };
+enum { kAskHome, kAskPlayers, kAskSay };
+enum { kTellAnswer, kTellSay };
 enum { kTellText = 600, kAskWaitMs = 1000 };
 
 // Game messages go to every machine; the others are between a joiner and the host.
@@ -1465,8 +1466,18 @@ static void Tell(CoopSession *s, CoopLink *l, uint8 what, const char *text) {
   AppendLink(s, l, message, kHeaderSize + 1 + n);
 }
 
+static void SayToAll(CoopSession *s, const char *name, const char *text) {
+  char line[kSayLine];
+  snprintf(line, sizeof(line), "%.16s: %s", name, text);
+  OwSayAdd(line, SDL_GetTicks());
+  fprintf(stderr, "Co-op: message from %s\n", line);
+  for (int i = 0; i < kMaxLinks; i++)
+    if (InGame(s, &s->links[i])) Tell(s, &s->links[i], kTellSay, line);
+}
+
 static bool TakeAsk(CoopSession *s, CoopLink *l, const uint8 *data, size_t size) {
-  if (size != 1 || data[0] > kAskPlayers) {
+  char said[kSayText];
+  if (!size || (data[0] == kAskSay ? !OwSayRead(said, data + 1, size - 1) : size != 1 || data[0] > kAskSay)) {
     LinkLost(s, l, "Invalid request");
     return false;
   }
@@ -1475,7 +1486,8 @@ static bool TakeAsk(CoopSession *s, CoopLink *l, const uint8 *data, size_t size)
     Tell(s, l, kTellAnswer, "ONE THING A SECOND");
   } else {
     l->asked_at = now;
-    if (data[0] == kAskPlayers) Tell(s, l, kTellAnswer, ListPlayers(s, ""));
+    if (data[0] == kAskSay) SayToAll(s, l->name, said);
+    else if (data[0] == kAskPlayers) Tell(s, l, kTellAnswer, ListPlayers(s, ""));
     else if (l->home || (l->home_at && now - l->home_at < kHomeWaitMs)) Tell(s, l, kTellAnswer, "ONLY ONCE IN 10 SECONDS");
     else l->home = true, l->home_at = now;
   }
@@ -1672,12 +1684,17 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     s->phase = kAwaitStartGo;
     return true;
   }
-  if (kind == kTellPacket && Open(s) && size >= 2 && size <= 1 + kTellText && data[0] <= kTellAnswer) {
+  if (kind == kTellPacket && Open(s) && size >= 2 && size <= 1 + kTellText && data[0] <= kTellSay) {
     char text[kTellText + 1];
     for (size_t i = 1; i < size; i++)
       text[i - 1] = data[i] < 32 || data[i] > 126 ? '?' : data[i];
     text[size - 1] = 0;
-    OwConsoleTell(text);
+    if (data[0] == kTellSay) {
+      OwSayAdd(text, SDL_GetTicks());
+      if (getenv("SMW_OW_LOG")) printf("ow message %s\n", text), fflush(stdout);
+    } else {
+      OwConsoleTell(text);
+    }
     return true;
   }
   if (kind == kStartGoPacket && s->phase == kAwaitStartGo && size == 8 &&
@@ -2552,11 +2569,12 @@ static void SendHome(CoopSession *s) {
     }
 }
 
-static const char *Ask(CoopSession *s, uint8 what) {
-  uint8 *message = Queue(s, kAskPacket, 1);
+static const char *Ask(CoopSession *s, uint8 what, const char *say) {
+  uint8 *message = Queue(s, kAskPacket, say ? 1 + kSayText : 1);
   if (!message) return "THE CONNECTION FAILED";
   message[0] = what;
-  s->ordered = false;
+  if (say) strncpy((char *)message + 1, say, kSayText);  // It fills up with zeros.
+  else s->ordered = false;
   return NULL;
 }
 
@@ -2567,17 +2585,31 @@ const char *CoopCommand(CoopSession *s, const char *line) {
   char word[16] = "", text[120];
   int n = 0;
   if (!Open(s) || s->phase != kSimultaneous || !OwZonesReady() || s->world.size || (!s->host && !Playing(s, s->local_player))) return "THE WORLD IS NOT READY";
-  if (s->host && s->ordered) return "BUSY: ASK AGAIN";
   for (const char *c = line; *c; c++)
     if (*c < 32 || *c > 126) return "PLAIN LETTERS ONLY";
   sscanf(line, " %15s %n", word, &n);
   for (char *c = word; *c; c++) *c = SDL_toupper(*c);
   const char *rest = n ? line + n : "";
   if (!strcmp(word, "STUCK") || !strcmp(word, "UNSTUCK")) strcpy(word, "SPAWN");
-  if (!s->host) return !strcmp(word, "SPAWN") && !*rest ? Ask(s, kAskHome) : !strcmp(word, "PLAYERS") ? Ask(s, kAskPlayers) : "THAT IS THE HOST'S. HELP LISTS YOURS";
+  if (!strcmp(word, "SAY")) {
+    if (!*rest) return "SAY WHAT?";
+    if (strlen(rest) >= kSayText) return "TOO LONG: 60 LETTERS AT MOST";
+    if (!s->host) return Ask(s, kAskSay, rest);
+    SayToAll(s, HasLocalPlayer(s) ? CoopOwnName() : "SERVER", rest);
+    return "SAID";
+  }
+  if (!s->host) return !strcmp(word, "SPAWN") && !*rest ? Ask(s, kAskHome, NULL) : !strcmp(word, "PLAYERS") ? Ask(s, kAskPlayers, NULL) : "THAT IS THE HOST'S. HELP LISTS YOURS";
   bool world = false, player = false;
   for (size_t i = 0; i < countof(kWorld); i++) world |= !strcmp(word, kWorld[i]);
   for (size_t i = 0; i < countof(kPlayer); i++) player |= !strcmp(word, kPlayer[i]);
+  if (!strcmp(word, "MESSAGES")) {
+    static char all[20 + kSayKept * (kSayLine + 3)];
+    size_t at = snprintf(all, sizeof(all), "LAST MESSAGES");
+    for (int back = kSayKept - 1; back >= 0; back--)
+      if (OwSayKept(back)) at += snprintf(all + at, sizeof(all) - at, " | %s", OwSayKept(back));
+    return OwSayKept(0) ? all : "NO MESSAGES YET";
+  }
+  if (s->ordered) return "BUSY: ASK AGAIN";
   if (!strcmp(word, "PLAYERS")) {
     char before[100];
     int minute = (int)((uint64)(g_ow.clock % kOwDayFrames) * 1440 / kOwDayFrames);
@@ -2585,7 +2617,7 @@ const char *CoopCommand(CoopSession *s, const char *line) {
     return ListPlayers(s, before);
   }
   if (!world && !player)
-    return "PLAYERS. PVP ON|OFF. DIFFICULTY EASY|NORMAL|HARD. TIME DAY|DUSK|NIGHT|DAWN. WITH A PLAYER'S NAME OR P1-P8 AFTER THE FIRST WORD: "
+    return "PLAYERS. SAY HELLO. MESSAGES. PVP ON|OFF. DIFFICULTY EASY|NORMAL|HARD. TIME DAY|DUSK|NIGHT|DAWN. WITH A PLAYER'S NAME OR P1-P8 AFTER THE FIRST WORD: "
            "GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL, SPAWN (STUCK? BACK TO BED), SPAWN GOOMBA 3, BOSS LEMMY, RAID, HAUNT, TP (ANOTHER PLAYER, HOME, VILLAGE, TOWN, FORT 3, CASTLE, DESERT, 500)";
   int who = 0;
   if (player) {

@@ -862,6 +862,7 @@ static void DrawPpuFrameWithPerf(bool redraw) {
   const char *news = g_coop && !g_menu.open && g_ow.booted ? CoopNotice(g_coop) : NULL;
   if (news)
     GameMenuDrawNotice(pixel_buffer, pitch, g_snes_width, render_scale, news);
+  if (g_coop && !g_menu.open && g_ow.booted) OwSayDraw(pixel_buffer, pitch, g_snes_width, render_scale);
   OwConsoleDraw(pixel_buffer, pitch, g_snes_width, render_scale);
   if (gpu) GlWorldCompose(&world, FrameDumpPending());
   if (g_zone_start) {  // Simulation through composition, excluding frame dumps and vsync.

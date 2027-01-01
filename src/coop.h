@@ -48,7 +48,7 @@ bool CoopRequestCheckpoint(CoopSession *session);
 const char *CoopStatus(const CoopSession *session);
 // Ticket 260: a command of whoever runs the world, for everybody's game: PLAYERS, PVP ON, or one of the prompt's with the
 // player's name or number after its first word (GIVE ALICE TORCH 20, TP P2 ALICE). A host may leave out its own.
-// A guest may ask for two: SPAWN, for itself, and PLAYERS (ticket 274). The host checks that.
+// A guest may ask for SAY, SPAWN, for itself, and PLAYERS (ticket 274). The host checks that.
 // The answer at once, or NULL: CoopAnswer has it once every machine's input for that frame is known. One at a time.
 const char *CoopCommand(CoopSession *session, const char *line);
 const char *CoopAnswer(CoopSession *session);
