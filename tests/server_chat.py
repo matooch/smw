@@ -161,8 +161,8 @@ try:
     types('Ben', '/hi there')
     expect('Ann', 'ow message Ben: hi there')
     assert say('say welcome') == 'SAID'
-    expect('Ben', 'ow message SERVER: welcome')
-    assert say('messages') == 'LAST MESSAGES | Ann: Hello, Ben! | Ben: hi there | SERVER: welcome', say('messages')
+    expect('Ben', r'ow message \*SERVER\* welcome')
+    assert say('messages') == 'LAST MESSAGES | Ann: Hello, Ben! | Ben: hi there | *SERVER* welcome', say('messages')
     assert 'TOO LONG' in say('say ' + 'x' * 61)
 
     # What one shows, the others see.
