@@ -867,6 +867,33 @@ static void Seats(unsigned here) {
   M.seen |= M.here & here;
 }
 
+// Ticket 276. Players in a zone are the ones in the world; a dead one was woken by OwRespawn.
+bool OwZonesAsleep(int *asleep, int *total) {
+  *asleep = *total = 0;
+  for (int p = 0; p < kOwPlayers; p++)
+    if (ZoneOf(p) >= 0) ++*total, *asleep += g_ow.sleeping[p] != 0;
+  return *asleep > 0;
+}
+
+// The night passes once all of them lie in a bed, wherever they are. One fixed point of the round, after every coming
+// and going, from state in the snapshot and the hash, so a rollback replay decides the same.
+static void SleepStep(void) {
+  int asleep, total;
+  if (!OwZonesAsleep(&asleep, &total) || asleep < total) return;
+  for (int z = 0; z < kMaxZones; z++) {
+    if (!M.zone[z].used) continue;
+    Enter(z);
+    for (int s = 0; s < M.zone[z].nslots; s++) {
+      OwHpFill(g_ow.hp + s);
+      g_ow.sleeping[M.zone[z].slot_player[s]] = 0;
+    }
+    SaveLive(z);
+  }
+  if (getenv("SMW_OW_LOG"))
+    printf("ow sleep f%u all %d asleep\n", M.frame, total), fflush(stdout);
+  M.clock = OwRest(M.clock, NULL, 0);
+}
+
 static void RunRound(const Round *r, bool replay, bool local) {
   home_mask = 0;
   bool timing = g_stats || g_ow_stats.enabled;
@@ -945,6 +972,7 @@ static void RunRound(const Round *r, bool replay, bool local) {
     if (home_mask & (1u << p)) ReturnHome(p);
   Arenas();
   Topology();
+  SleepStep();
   if (g_ow_stats.enabled) {
     g_ow_stats.topology += Now() - t5;
     g_ow_stats.zones = ZoneCount();

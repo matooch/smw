@@ -34,6 +34,7 @@ int OwZoneLocalPlayer(void);  // Render only.
 int OwZonePlayer(int slot);
 int OwZoneSlots(void);
 void OwZonesRested(void);
+bool OwZonesAsleep(int *asleep, int *total);  // How many in the world lie in bed. False: nobody does.
 bool OwPrimaryZone(void);  // Shared simulation runs once per round, including after player transfers.
 void OwZonesSave(struct ByteArray *out);
 void OwZonesLoad(const struct ByteArray *in);
