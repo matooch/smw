@@ -14,4 +14,6 @@ static inline void Dot(const Line *l, int x, uint32_t rgb) {
   l->out[x] = ppu->brightnessMult[rgb >> 19 & 31] << 16 | ppu->brightnessMult[rgb >> 11 & 31] << 8 | ppu->brightnessMult[rgb >> 3 & 31];
 }
 
+void OwBossRushLine(const Line *l, int x, int y, int dir, int timer);
+
 #endif
