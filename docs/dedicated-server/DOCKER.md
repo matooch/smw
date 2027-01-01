@@ -15,13 +15,12 @@ docker run -d --name smw-server --restart unless-stopped \
   -p 127.0.0.1:47861:47861/tcp \
   -v "$PWD/server-saves:/data/saves" \
   -v "$PWD/smw_assets.dat:/data/smw_assets.dat:ro" \
-  -v "$PWD/assets:/data/assets:ro" \
   smw-server --coop-server 47861 --open-world 12345 --players 4
 ```
 
 The example publishes only to the same machine. For LAN or VPN play, substitute the host's private interface address for 127.0.0.1 and allow TCP 47861 from the intended client addresses in the firewall. No router forwarding is needed on the same LAN. To use a different external port, change the host port only. Keep the internal port at 47861 for the TCP health check.
 
-The image build context includes source files only. The runtime reads the asset pack and optional character and terrain files from the mounts. Match these files and the executable revision on all clients.
+The image holds the server and the repository's terrain and character files (`assets/ow_terrain.dat`, `assets/coop_characters.dat`). The asset pack comes only from your mount. Match these files and the executable revision on all clients.
 
 ## Verify and reconnect
 
