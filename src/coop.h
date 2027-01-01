@@ -45,6 +45,9 @@ unsigned CoopProtocolVersion(void);
 void CoopSavedPosition(const CoopSession *session, unsigned *frame, unsigned *turn);
 uint32 CoopGameplayHash(void);  // g_ram + SRAM + open-world state, as the simultaneous-play hash packets use.
 bool CoopRequestCheckpoint(CoopSession *session);
+// Simultaneous play, on the host: everyone goes back to the newest checkpoint (0) or an older one (1-4).
+bool CoopGoBack(CoopSession *session, int back);
+int CoopCheckpointAge(const CoopSession *session, int back);  // In seconds of play, or -1: there is none.
 const char *CoopStatus(const CoopSession *session);
 // Ticket 260: a command of whoever runs the world, for everybody's game: PLAYERS, PVP ON, or one of the prompt's with the
 // player's name or number after its first word (GIVE ALICE TORCH 20, TP P2 ALICE). A host may leave out its own.

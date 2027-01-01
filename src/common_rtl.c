@@ -660,6 +660,98 @@ bool RtlLoadCoopCheckpoint(const uint8 *data, size_t size) {
   return true;
 }
 
+void RtlSetCoopCheckpointFrame(uint8 *data, uint32 frame) {
+  memcpy(data + sizeof(kCoopCheckpointVersion), &frame, sizeof(frame));
+}
+
+static bool WriteFileSafely(const char *path, const uint8 *data, size_t size) {
+  char *temporary = StrFmt("%s.tmp", path);
+  FILE *f = fopen(temporary, "wb");
+  bool ok = f && fwrite(data, 1, size, f) == size;
+  if (f)
+    ok = fclose(f) == 0 && ok;
+#ifdef _WIN32
+  if (ok)
+    remove(path);  // rename does not replace a file there.
+#endif
+  ok = ok && rename(temporary, path) == 0;
+  if (!ok)
+    remove(temporary);
+  free(temporary);
+  return ok;
+}
+
+bool RtlKeepOlderCheckpoint(const char *path) {
+  size_t size;
+  uint8 *data = ReadWholeFile(path, &size);
+  if (!data)
+    return false;
+  for (int i = kCoopOlderCheckpoints - 1; i > 0; i--) {
+    char *from = StrFmt("%s.%d", path, i), *to = StrFmt("%s.%d", path, i + 1);
+#ifdef _WIN32
+    remove(to);
+#endif
+    rename(from, to);
+    free(from);
+    free(to);
+  }
+  char *older = StrFmt("%s.1", path);
+  bool ok = WriteFileSafely(older, data, size);  // A copy: the newest is never missing.
+  free(older);
+  free(data);
+  return ok;
+}
+
+static const char kLocalCoopFile[] = "saves/co-op.sav";
+static const uint8 kLocalCoopVersion[4] = { 'S', 'M', 'L', 1 };
+static uint32 g_local_coop_progress, g_local_coop_frames;
+
+// The file is the version, the number of players, and the checkpoint.
+bool RtlSaveLocalCoopCheckpoint(void) {
+  if (!g_simultaneous_coop || g_ow.active || g_running_coop_frame || !SmwCoopProgress())
+    return false;
+  uint8 players = (uint8)g_simultaneous_players;
+  ByteArray state = {0}, file = {0};
+  RtlSaveCoopCheckpoint(&state);
+  ByteArray_AppendData(&file, kLocalCoopVersion, sizeof(kLocalCoopVersion));
+  ByteArray_AppendData(&file, &players, 1);
+  ByteArray_AppendData(&file, state.data, state.size);
+  RtlKeepOlderCheckpoint(kLocalCoopFile);
+  bool ok = WriteFileSafely(kLocalCoopFile, file.data, file.size);
+  ByteArray_Destroy(&state);
+  ByteArray_Destroy(&file);
+  if (ok)
+    g_local_coop_progress = SmwCoopProgress();
+  g_local_coop_frames = 0;
+  return ok;
+}
+
+bool RtlLoadLocalCoopCheckpoint(int back) {
+  if (!g_simultaneous_coop || g_ow.active || g_running_coop_frame)
+    return false;
+  char *path = back ? StrFmt("%s.%d", kLocalCoopFile, back) : StrFmt("%s", kLocalCoopFile);
+  size_t size;
+  uint8 *data = ReadWholeFile(path, &size);
+  free(path);
+  enum { kHeader = sizeof(kLocalCoopVersion) + 1 };
+  bool ok = data && size > kHeader && !memcmp(data, kLocalCoopVersion, sizeof(kLocalCoopVersion)) &&
+            data[kHeader - 1] == g_simultaneous_players && RtlLoadCoopCheckpoint(data + kHeader, size - kHeader);
+  free(data);
+  if (ok) {
+    g_local_coop_progress = SmwCoopProgress();
+    g_local_coop_frames = 0;
+  }
+  return ok;
+}
+
+void RtlLocalCoopCheckpointStep(void) {
+  if (!g_simultaneous_coop || g_ow.active || ++g_local_coop_frames < kCoopOlderFrames)
+    return;
+  uint32 progress = SmwCoopProgress();
+  if (progress && progress != g_local_coop_progress)
+    RtlSaveLocalCoopCheckpoint();
+}
+
 bool RtlSaveSnapshot(const char *filename, bool saving_with_bug) {
   if (g_running_coop_frame || g_simultaneous_coop)
     return false;

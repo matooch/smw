@@ -308,6 +308,8 @@ static GameMenuInfo GetGameMenuInfo(void) {
     .host_tailscale = g_coop ? CoopHostAddress(g_coop, true) : "",
     .host_port = g_coop ? CoopHostPort(g_coop) : "",
     .found_host = g_found_name,
+    .local_coop = g_simultaneous_coop && !g_coop && !g_ow.active,
+    .checkpoint_age = g_coop ? CoopCheckpointAge(g_coop, g_menu.slot % (kCoopOlderCheckpoints + 1)) : -1,
     .difficulty = g_ow.active && !g_coop && !g_start.visible ? g_ow.satchels.difficulty : -1,  // Online it is shared state.
     .pvp = g_ow.active && !g_start.visible && (g_coop ? CoopGetRole(g_coop) == kCoopRoleHost && g_simultaneous_coop : g_simultaneous_coop) ? g_ow.pvp : -1,
   };
@@ -472,7 +474,7 @@ static void SetPpuViewports(void) {
     // Zoomed all the way out the view is wider than the window, at 4:3 too. Both PPUs draw that wide from the start
     // (the game writes wide sprite positions while it runs), so the edges never show black; the zoom crops the rest.
     int zoom_pct = SmwOwZoomPct();
-    double max_rows = zoom_pct < 100 ? g_snes_height * (100 - zoom_pct) / (2.0 * zoom_pct) : 16;  // kLocalCoopZoomRows.
+    double max_rows = zoom_pct < 100 ? g_snes_height * (100 - zoom_pct) / (2.0 * zoom_pct) : g_ow.active ? kLocalCoopZoomRows : 0;
     double width = g_snes_width * (g_snes_height + 2.0 * max_rows) / g_snes_height;
     int extra = IntMin(kPpuExtraLeftRight, (int)ceil((width - kPpuXPixels) / 2) + 1);
     PpuSetViewport(g_snes->ppu, kPpuExtraLeftRight, extra, g_menu.hud_edges);
@@ -1194,8 +1196,12 @@ static void ApplyGameMenuAction(GameMenuAction action) {
   case kMenuSave:
   case kMenuLoad: {
     bool save = action == kMenuSave;
-    bool ok = RtlSaveLoad(save ? kSaveLoad_Save : kSaveLoad_Load, g_menu.slot);
+    bool local_coop = GetGameMenuInfo().local_coop;
+    bool ok = local_coop ? (save ? RtlSaveLocalCoopCheckpoint() : RtlLoadLocalCoopCheckpoint(g_menu.slot % (kCoopOlderCheckpoints + 1))) :
+              RtlSaveLoad(save ? kSaveLoad_Save : kSaveLoad_Load, g_menu.slot);
     snprintf(g_menu.notice, sizeof(g_menu.notice), "%s",
+             local_coop ? (ok ? (save ? "CHECKPOINT SAVED" : "CHECKPOINT LOADED") :
+                                (save ? "CANNOT SAVE HERE" : "NO CHECKPOINT FOR THIS PARTY")) :
              ok ? (save ? "SNAPSHOT SAVED" : "SNAPSHOT LOADED") :
                   (save ? "COULD NOT SAVE SNAPSHOT" : "SNAPSHOT SLOT UNAVAILABLE"));
     break;
@@ -1245,6 +1251,12 @@ static void ApplyGameMenuAction(GameMenuAction action) {
     LeaveMenuCoop();
     g_menu.row = 0;
     strcpy(g_menu.notice, "DISCONNECTED");
+    break;
+  case kMenuGoBack:
+    if (CoopGoBack(g_coop, g_menu.slot % (kCoopOlderCheckpoints + 1)))
+      GameMenuClose(&g_menu);
+    else
+      strcpy(g_menu.notice, "ONLY THE HOST, TO A SAVED CHECKPOINT");
     break;
   case kMenuCheckpoint: {
     GameMenuInfo info = GetGameMenuInfo();
@@ -4098,6 +4110,7 @@ error_reading:;
       g_rtl_game_info->draw_ppu_frame();
       is_replay = RtlRunFrame(inputs);
     }
+    RtlLocalCoopCheckpointStep();
 
     frameCtr++;
     g_snes->disableRender = (g_turbo ^ (is_replay & g_replay_turbo)) && (frameCtr & (g_turbo ? 0xf : 0x7f)) != 0;
