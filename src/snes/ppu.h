@@ -142,6 +142,8 @@ struct Ppu {
   // Terrain path B. Fills colors[0..n) for n pixels of layer 1 starting at screen_x: 0 = transparent, else 0x8000 |
   // BGR555. Returns true if the chunk is extended terrain (the native tile is then not drawn). NULL = off.
   bool (*extTerrainRun)(int screen_x, int scroll, int y, int n, uint16_t *colors, bool *in_front);
+  // Optional BGR555 scenery behind the main screen foreground and sprites.
+  uint16_t (*extBackdrop)(int x, int y);
   // Night sky. Fills rgb for columns [left, right) of a layer 1 row; it covers the background layer and the backdrop
   // by skyWeight / 256, which stays in the pixels' top byte. NULL = off.
   void (*extSky)(int left, int right, int y, uint32_t *rgb);

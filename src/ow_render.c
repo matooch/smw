@@ -4,6 +4,7 @@
 #include "ow_panes.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_boss_back.h"
 #include "ow_haunt_game.h"
 #include "ow_pocket_draw.h"
 #include "ow_scene_draw.h"
@@ -156,6 +157,22 @@ static int Unboarded(int x, int y) {
   return tile == kMatBackWall ? kMatAir : tile;
 }
 
+// Terrain runs stay within one tile. Fill only its transparent pixels, before
+// the generic cave wall, leaving gates, pickups and player-built walls intact.
+static bool DenRun(int x, int y, int n, uint16_t *colors) {
+  for (int j = 0; j < kOwBossSlots; j++) {
+    const OwBoss *b = &g_ow.bosses[j];
+    if (b->kind != kOwBossBramblebrow) continue;
+    const OwArena *a = &b->arena;
+    if ((x >> 4) < a->x0 || (x >> 4) > a->x1 || (y >> 4) >= a->floor || (y >> 4) < a->floor - a->height) continue;
+    int u = x - a->x0 * 16, h = a->floor * 16 - y;
+    for (int i = 0; i < n; ++i)
+      if (!colors[i]) colors[i] = RootBack(u + i, h);
+    return true;
+  }
+  return false;
+}
+
 static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors, bool *in_front) {
   int camera_x = (int16_t)mirror_current_layer1_xpos;
   int x = camera_x + ((scroll - camera_x + 256) & 511) - 256 + screen_x;
@@ -190,7 +207,9 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
     memset(colors, 0, n * sizeof(*colors));  // Air beyond the table must not wrap to a native tile.
   wall = drawn || !id ? wall : 0;
   if (wall) OwWallRender(wall, cells[(wy >> 4) & 31][(wx >> 4) & 63].rim, wx, wy, n, colors);
-  if (cave) {
+  if (!id && DenRun(wx, wy, n, colors))
+    drawn = true;
+  else if (cave) {
     OwBiomeId biome = cells[(wy >> 4) & 31][(wx >> 4) & 63].biome;
     int rock = part.number || part.art ? 0 : cells[(wy >> 4) & 31][(wx >> 4) & 63].rock;
     int sides = cells[(wy >> 4) & 31][(wx >> 4) & 63].sides;
@@ -249,6 +268,16 @@ static void SkyRun(int left, int right, int y, uint32_t *rgb) {
 bool OwRenderConfigure(Ppu *ppu) {
   ppu->extTerrainRun = NULL;
   ppu->extSky = NULL;
+  ppu->extBackdrop = NULL;
+  if (g_ow.active && g_ow.arena && ppu->drawStatusBar) {
+    switch (g_ow.bosses[g_ow.arena - 1].kind) {
+    case kOwBossIggy: ppu->extBackdrop = SporeBack; break;
+    case kOwBossLarry: ppu->extBackdrop = GateBack; break;
+    case kOwBossLemmy: ppu->extBackdrop = CloudBack; break;
+    case kOwBossWendy: ppu->extBackdrop = MagmaBack; break;
+    case kOwBossBowser: ppu->extBackdrop = RoofBack; break;
+    }
+  }
   if (!OwWorldOn() || !ppu->drawStatusBar)
     return false;
   const char *setting = getenv("SMW_OW_TERRAIN");
