@@ -287,6 +287,10 @@ enum { kCanFindGames = 1 };  // Bonjour: see coop_discovery.c.
 enum { kCanFindGames = 0 };
 #endif
 
+static int PromptKind(void) {
+  return !g_coop ? kPromptAlone : CoopGetRole(g_coop) == kCoopRoleHost ? kPromptHost : kPromptGuest;
+}
+
 // Ticket 264: tells the game how a player of this machine wants to look, until it knows. It takes the hotbar's place in
 // their controls, so it waits while that is used.
 static void SendLook(OwPad *pad, int local, int player) {
@@ -3683,7 +3687,7 @@ error_reading:;
       }
       if (!was_open) {
         bool prompt = OwConsoleOpen();
-        if (OwConsoleEvent(&event, !g_coop ? kPromptAlone : CoopGetRole(g_coop) == kCoopRoleHost ? kPromptHost : kPromptGuest)) {
+        if (OwConsoleEvent(&event, PromptKind())) {
           if (prompt != OwConsoleOpen()) {
             menu_dirty = true;
             ClearInputState();
@@ -3804,6 +3808,7 @@ error_reading:;
     g_ow_stats.enabled = profile;
     double save_begin = OwProfileTime();
     if (g_ow.active) {
+      OwConsoleTyped(PromptKind());
       if (g_start.fresh && OwSaveReady()) {  // At once, or a crash leaves an empty folder, listed as damaged.
         g_start.fresh = false;
         OwSaveWrite();

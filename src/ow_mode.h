@@ -226,6 +226,7 @@ bool OwPipeOpen(const OwPipe *at, int rows);  // Room for a player to stand on i
 int OwPipeNth(const OwWellMenu *m, int n);     // The nth destination from there, or -1.
 int OwWellList(int origin, int start, int *out, int capacity);
 void OwReturnHome(int player);
+void OwLetGo(int slot);
 bool OwFindBiome(int biome, int from, int want, int *spawn_x, int *row);  // The nearest one to the right of `from`; `want` rows into a pocket.
 bool OwLastLight(int slot);       // HP of this player has just run out: true if a last light keeps them alive.
 void OwPlayerBurnt(int damage);   // Lava: armor doesn't help, frost food or a frost charm halves it.

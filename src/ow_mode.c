@@ -768,6 +768,28 @@ static void ClosePack(int slot) {
   OwPackCancel(&g_ow.acts[slot].pack);
 }
 
+// Ticket 274: nothing holds them any more, whatever they were reading, riding or asleep in. The player is loaded.
+void OwLetGo(int slot) {
+  int player = OwZonePlayer(slot);
+  OwActs *a = &g_ow.acts[slot];
+  ClosePack(slot);
+  OwMineCancel(slot);
+  OwYoshiLeave(slot);
+  OwCarryLost(slot);
+  g_ow.dialogue.player[player] = (OwTalk){0};
+  g_ow.chests.menu[player] = (OwChestMenu){0};
+  g_ow.well_menu[player] = (OwWellMenu){0};
+  g_ow.forts.warp[player] = (OwFortWarp){0};
+  g_ow.forts.rode[player] = g_ow.sleeping[player] = a->bed_question = 0;
+  if (g_ow.respawn_who == slot + 1) g_ow.respawn_who = 0;
+  a->fall_from = a->drop_frames = 0;
+  a->used |= kOwActButtons;  // What is held now must not act where they come out.
+  io_controller_press1 = io_controller_press2 = 0;
+  player_xspeed = player_yspeed = player_current_state = player_climbing_flag = 0;
+  player_carrying_something_flag1 = player_carrying_something_flag2 = timer_stun_player = 0;
+  timer_player_hurt = 127;
+}
+
 // Only a deliberate close takes an item out to play. Damage and tab changes cancel.
 static void LeavePack(int slot) {
   OwInv *v = &g_ow.inv[slot];

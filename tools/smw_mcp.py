@@ -45,6 +45,8 @@ TOOLS = {
     'teleport': ('Move a player to another player or a place.', 'TP {player} {to}', {'player': WHO, 'to': text(
         "Another player's name, or home, village, town, outpost, fort 1-7, castle, ghost 1-3, a column such as 500, or a "
         'biome: plains, forest, sky, night, kingdom, desert, snow, caverns, deep, lava, maze, ruins, grotto, roots')}),
+    'send_home': ('Free a player who is stuck: back to their bed, or the start of the world without one. They keep everything.',
+                  'SPAWN {player}', {'player': WHO}),
     'set_pvp': ('Turn on or off whether players can hurt each other. It is saved with the world.', 'PVP {on}',
                 {'on': {'type': 'boolean'}}),
     'set_difficulty': ('What a death costs, and how the world treats everyone.', 'DIFFICULTY {level}',

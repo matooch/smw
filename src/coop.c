@@ -69,7 +69,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 126,  // 126: the whole rules byte, landmarks (271). 125: lessons, Yoshi traits and rescue (tickets 268, 270). 123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
+  kProtocolVersion = 127,  // 127: what guests ask and are told (ticket 274). 126: the whole rules byte, landmarks (271). 125: lessons, Yoshi traits and rescue (tickets 268, 270). 123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
   kMaxLinks = kOwPlayers,  // The host's or server's connections: a server serves every seat, and a host serves the rest.
   kNoPlayer = 0xff,
   kBufferSize = 8 * 1024 * 1024,  // The most a joiner is sent at once: eight zones and every edit of the world.
@@ -119,7 +119,13 @@ typedef enum CoopPacket {
   // An open world (ticket 248). The world, to a joiner; its answer; and, to everybody, who comes and goes and when.
   kWorldPacket, kCaughtUpPacket, kArrivePacket, kLeavePacket,
   kOrderPacket,  // Ticket 260: a command, and the frame every machine runs it on.
+  kAskPacket,    // Ticket 274: a guest asks the host for something: a byte, kAsk*. The link says who,
+  kTellPacket,   // and the host tells a guest: a byte, kTell*, and a line of text.
 } CoopPacket;
+
+enum { kAskHome, kAskPlayers };
+enum { kTellAnswer };
+enum { kTellText = 600, kAskWaitMs = 1000 };
 
 // Game messages go to every machine; the others are between a joiner and the host.
 static bool IsGamePacket(uint8 kind) {
@@ -148,6 +154,8 @@ typedef struct CoopLink {
   bool start_ready;
   ByteArray campaign;   // The joiner's campaign message, kept until the game starts.
   uint32 last_received, last_sent, last_input;
+  uint32 asked_at, home_at;  // On the host: when the joiner last asked for anything, and was last sent home.
+  bool home;                 // That is still to be done.
   uint32 next_input;  // Includes validated inputs still queued for the simulation.
   SocketBuffer incoming, outgoing;
 } CoopLink;
@@ -343,7 +351,7 @@ static void CloseConnection(CoopSocket *socket) {
 static void CloseLink(CoopLink *l) {
   CloseConnection(&l->socket);
   l->state = kLinkClosed;
-  l->start_ready = false;
+  l->start_ready = l->home = false;
   l->campaign.size = 0;
   l->incoming.begin = l->incoming.end = 0;
   l->outgoing.begin = l->outgoing.end = 0;
@@ -1445,6 +1453,35 @@ static void RememberPeer(CoopSocket socket) {
 
 // Messages between a joiner and the host: joining, the lobby and the start. Returns false when the link or the
 // session was closed.
+static const char *ListPlayers(const CoopSession *s, const char *before);
+
+// Ticket 274: what the host says to one guest.
+static void Tell(CoopSession *s, CoopLink *l, uint8 what, const char *text) {
+  uint8 message[kHeaderSize + 1 + kTellText] = { kTellPacket };
+  size_t n = strlen(text) < kTellText ? strlen(text) : kTellText;
+  Write32(message + 1, (uint32)(1 + n));
+  message[kHeaderSize] = what;
+  memcpy(message + kHeaderSize + 1, text, n);
+  AppendLink(s, l, message, kHeaderSize + 1 + n);
+}
+
+static bool TakeAsk(CoopSession *s, CoopLink *l, const uint8 *data, size_t size) {
+  if (size != 1 || data[0] > kAskPlayers) {
+    LinkLost(s, l, "Invalid request");
+    return false;
+  }
+  uint32 now = SDL_GetTicks();
+  if (l->asked_at && now - l->asked_at < kAskWaitMs) {
+    Tell(s, l, kTellAnswer, "ONE THING A SECOND");
+  } else {
+    l->asked_at = now;
+    if (data[0] == kAskPlayers) Tell(s, l, kTellAnswer, ListPlayers(s, ""));
+    else if (l->home || (l->home_at && now - l->home_at < kHomeWaitMs)) Tell(s, l, kTellAnswer, "ONLY ONCE IN 10 SECONDS");
+    else l->home = true, l->home_at = now;
+  }
+  return l->socket != kInvalidSocket;  // Telling can lose the link.
+}
+
 static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *data, size_t size) {
   if (s->host) {
     // Any version's hello starts with these eight bytes. What follows, and its size, may differ.
@@ -1552,6 +1589,8 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       StartPlay(s);
       return true;
     }
+    if (kind == kAskPacket && Open(s) && l->state == kLinkIn)
+      return TakeAsk(s, l, data, size);
     LinkLost(s, l, "Unexpected message from a player");
     return false;
   }
@@ -1631,6 +1670,14 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     if (!QueueTurn(s, kStartReadyPacket))
       return false;
     s->phase = kAwaitStartGo;
+    return true;
+  }
+  if (kind == kTellPacket && Open(s) && size >= 2 && size <= 1 + kTellText && data[0] <= kTellAnswer) {
+    char text[kTellText + 1];
+    for (size_t i = 1; i < size; i++)
+      text[i - 1] = data[i] < 32 || data[i] > 126 ? '?' : data[i];
+    text[size - 1] = 0;
+    OwConsoleTell(text);
     return true;
   }
   if (kind == kStartGoPacket && s->phase == kAwaitStartGo && size == 8 &&
@@ -1735,6 +1782,8 @@ static void PollLink(CoopSession *s, CoopLink *l) {
     LinkLost(s, l, "Input timeout");
 }
 
+static void SendHome(CoopSession *s);
+
 void CoopPoll(CoopSession *s) {
   uint32 now = SDL_GetTicks();
   if (s->phase == kRetry) {
@@ -1757,6 +1806,7 @@ void CoopPoll(CoopSession *s) {
     if (s->links[i].socket != kInvalidSocket)
       PollLink(s, &s->links[i]);
   }
+  SendHome(s);
   Flush(s);
 }
 
@@ -2027,6 +2077,8 @@ static bool TakeOrder(CoopSession *s, const uint8 *data) {
   }
   s->order[o.frame % kRing] = o;
   GoBackTo(s, o.frame);
+  if (!s->host && o.player == s->local_player && !strcmp(o.text, "SPAWN"))  // They asked: CoopAnswer tells them how it went.
+    s->last_order = o.frame, s->ordered = true;
   if (!strcmp(o.text, "PVP ON") || !strcmp(o.text, "PVP OFF")) {
     snprintf(s->notice, sizeof(s->notice), "%s", o.text[5] == 'N' ? "PVP IS ON: PLAYERS CAN HURT YOU" : "PVP IS OFF");
     s->notice_since = SDL_GetTicks();
@@ -2478,19 +2530,51 @@ static const char *ListPlayers(const CoopSession *s, const char *before) {
   return out;
 }
 
+static bool GiveOrder(CoopSession *s, int who, const char *text) {
+  OwOrder o = { .frame = s->frame + kArriveLead, .player = (uint8)who };  // Ahead of everybody, so that few have to go back.
+  if (o.frame <= s->last_order) o.frame = s->last_order + 1;
+  for (int i = 0; text[i] && i < kOwOrderText - 1; i++) o.text[i] = SDL_toupper(text[i]);
+  uint8 bytes[kOwOrderBytes], *message = Queue(s, kOrderPacket, kOwOrderBytes);
+  if (!message) return false;
+  WriteOrder(bytes, &o);
+  memcpy(message, bytes, sizeof(bytes));
+  s->last_order = o.frame;
+  return TakeOrder(s, bytes);
+}
+
+// The guests who asked for it, once nobody waits for the answer of another order.
+static void SendHome(CoopSession *s) {
+  if (!s->host || !Open(s) || s->phase != kSimultaneous || s->ordered || !OwZonesReady()) return;
+  for (int i = 0; i < kMaxLinks; i++)
+    if (s->links[i].home) {
+      s->links[i].home = false;
+      if (!GiveOrder(s, s->links[i].player, "SPAWN")) return;
+    }
+}
+
+static const char *Ask(CoopSession *s, uint8 what) {
+  uint8 *message = Queue(s, kAskPacket, 1);
+  if (!message) return "THE CONNECTION FAILED";
+  message[0] = what;
+  s->ordered = false;
+  return NULL;
+}
+
 const char *CoopCommand(CoopSession *s, const char *line) {
   static const char *const kWorld[] = {"PVP", "TIME", "DIFFICULTY"};
   static const char *const kPlayer[] = {"GIVE", "KIT", "COINS", "KEYS", "HEAL", "SPAWN", "BOSS", "RAID", "HAUNT", "TP"};
   static char said[200];
   char word[16] = "", text[120];
   int n = 0;
-  if (!s->host || !Open(s) || s->phase != kSimultaneous || !OwZonesReady()) return "THE WORLD IS NOT READY";
-  if (s->ordered) return "BUSY: ASK AGAIN";
+  if (!Open(s) || s->phase != kSimultaneous || !OwZonesReady() || s->world.size || (!s->host && !Playing(s, s->local_player))) return "THE WORLD IS NOT READY";
+  if (s->host && s->ordered) return "BUSY: ASK AGAIN";
   for (const char *c = line; *c; c++)
     if (*c < 32 || *c > 126) return "PLAIN LETTERS ONLY";
   sscanf(line, " %15s %n", word, &n);
   for (char *c = word; *c; c++) *c = SDL_toupper(*c);
   const char *rest = n ? line + n : "";
+  if (!strcmp(word, "STUCK") || !strcmp(word, "UNSTUCK")) strcpy(word, "SPAWN");
+  if (!s->host) return !strcmp(word, "SPAWN") && !*rest ? Ask(s, kAskHome) : !strcmp(word, "PLAYERS") ? Ask(s, kAskPlayers) : "THAT IS THE HOST'S. HELP LISTS YOURS";
   bool world = false, player = false;
   for (size_t i = 0; i < countof(kWorld); i++) world |= !strcmp(word, kWorld[i]);
   for (size_t i = 0; i < countof(kPlayer); i++) player |= !strcmp(word, kPlayer[i]);
@@ -2502,7 +2586,7 @@ const char *CoopCommand(CoopSession *s, const char *line) {
   }
   if (!world && !player)
     return "PLAYERS. PVP ON|OFF. DIFFICULTY EASY|NORMAL|HARD. TIME DAY|DUSK|NIGHT|DAWN. WITH A PLAYER'S NAME OR P1-P8 AFTER THE FIRST WORD: "
-           "GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL, SPAWN GOOMBA 3, BOSS LEMMY, RAID, HAUNT, TP (ANOTHER PLAYER, HOME, VILLAGE, TOWN, FORT 3, CASTLE, DESERT, 500)";
+           "GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL, SPAWN (STUCK? BACK TO BED), SPAWN GOOMBA 3, BOSS LEMMY, RAID, HAUNT, TP (ANOTHER PLAYER, HOME, VILLAGE, TOWN, FORT 3, CASTLE, DESERT, 500)";
   int who = 0;
   if (player) {
     who = TakePlayer(s, &rest);
@@ -2520,20 +2604,14 @@ const char *CoopCommand(CoopSession *s, const char *line) {
   if (snprintf(text, sizeof(text), "%s%s%s", word, *rest ? " " : "", rest) >= 39) return "TOO LONG";
   n = (int)strlen(text);
   while (n && text[n - 1] == ' ') text[--n] = 0;
-  OwOrder o = { .frame = s->frame + kArriveLead, .player = (uint8)who };  // Ahead of everybody, so that few have to go back.
-  if (o.frame <= s->last_order) o.frame = s->last_order + 1;
-  for (int i = 0; i < n; i++) o.text[i] = SDL_toupper(text[i]);
-  uint8 bytes[kOwOrderBytes], *message = Queue(s, kOrderPacket, kOwOrderBytes);
-  if (!message) return "THE CONNECTION FAILED";
-  WriteOrder(bytes, &o);
-  memcpy(message, bytes, sizeof(bytes));
-  s->last_order = o.frame;
+  if (!GiveOrder(s, who, text)) return "THE CONNECTION FAILED";
   s->ordered = true;
-  return TakeOrder(s, bytes) ? NULL : "THAT DID NOT WORK";
+  return NULL;
 }
 
 const char *CoopAnswer(CoopSession *s) {
   uint32 confirmed = SimConfirmed(s), frame = s->last_order;
+  if (!s->host && !s->ordered && s->phase == kSimultaneous) return NULL;  // The host may refuse, and says so itself.
   if (!s->ordered || s->phase != kSimultaneous) return s->ordered = false, "THE CONNECTION FAILED";
   if (s->frame <= frame || s->frame < s->target || (s->rollback_to != kNoRollback && s->rollback_to <= frame) || confirmed <= frame) return NULL;
   s->ordered = false;
@@ -2541,8 +2619,8 @@ const char *CoopAnswer(CoopSession *s) {
   int who = s->order[frame % kRing].player;
   const char *text = s->order[frame % kRing].text;
   bool world = !strncmp(text, "PVP", 3) || !strncmp(text, "TIME", 4) || !strncmp(text, "DIFFICULTY", 10);
-  if (world) snprintf(said, sizeof(said), "%s", OwOrderAnswer());
-  else snprintf(said, sizeof(said), "P%d \"%s\": %s", who + 1, PlayerName(s, who), OwOrderAnswer());
+  if (world || !s->host) snprintf(said, sizeof(said), "%s", OwOrderAnswer(frame));
+  else snprintf(said, sizeof(said), "P%d \"%s\": %s", who + 1, PlayerName(s, who), OwOrderAnswer(frame));
   return said;
 }
 

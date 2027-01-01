@@ -766,6 +766,8 @@ static void Arenas(void) {
     Enter(z);
     if (!CoopRunning(z)) continue;  // Still loading: next time.
     z = Alone(p, 1u << p);
+    OwWellMenu *home = &g_ow.well_menu[p];  // Ticket 274: sent home out of the fight, not to its lantern.
+    if (home->pending) g_ow.arena_x = home->target, g_ow.arena_floor = home->target_y, *home = (OwWellMenu){0};
     OwArenaLeave();
     NotePositions(z);
     SaveLive(z);
