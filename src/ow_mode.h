@@ -114,6 +114,7 @@ typedef struct OwState {
   uint8_t rules;  // Ticket 229: what the world was made with, see OwWorldSetRules.
   uint8_t pvp;    // Ticket 260: players hurt each other.
   uint8_t look[kOwPlayers];  // Ticket 264: what each player chose, see ow_look.h. Their machine says it again when they come back.
+  uint16_t emote[kOwPlayers];  // Ticket 274: what each player shows over their head, see ow_emote.h.
   OwQuestLog quests;  // Ticket 231.
   OwSettle settle;    // Ticket 237. All zero: everybody is there.
   uint8_t lesson[kOwPlayers];  // Ticket 268, see ow_lesson.h.
@@ -190,11 +191,17 @@ static inline bool OwStoryCastleOpen(void) {
   return g_ow.story.castle_open != 0;
 }
 
+// Days until Bowser is back for a rematch, which changes nothing in the world. 0: he is there. Worlds saved before v70: from day 7 on.
+static inline int OwBowserAway(void) {
+  uint32_t today = OwStoryToday(g_ow.clock), back = g_ow.story.won_day[0] + kOwBowserDays;
+  return back > today ? back - today : 0;
+}
+
 // A boss awards its key once, even when revisited by a different player.
 static inline bool OwStoryGiveKey(int player, int n) {
   uint8_t bit = OwStoryBit(n);
   if (n == kOwBowser && g_ow.story.gate_open && !g_ow.story.bowser_beaten)  // No key either.
-    return (g_ow.story.bowser_beaten = 1);
+    return g_ow.story.won_day[0] = OwStoryToday(g_ow.clock), (g_ow.story.bowser_beaten = 1);
   if (n == kOwCastle && OwStoryCastleOpen() && !g_ow.story.gate_open) {  // Larry has no key: the gate stays open, for everyone.
     g_ow.story.gate_open = 1;
     g_ow.story.last_key = n, g_ow.story.key_clock = g_ow.clock + 1;
@@ -230,6 +237,7 @@ int OwPipeNth(const OwWellMenu *m, int n);     // The nth destination from there
 int OwWellList(int origin, int start, int *out, int capacity);
 void OwGive(int p, uint8_t item, int n);  // Into the pack of slot p; what does not fit lies at their feet in a satchel.
 void OwReturnHome(int player);
+void OwLetGo(int slot);
 bool OwFindBiome(int biome, int from, int want, int *spawn_x, int *row);  // The nearest one to the right of `from`; `want` rows into a pocket.
 bool OwLastLight(int slot);       // HP of this player has just run out: true if a last light keeps them alive.
 void OwPlayerBurnt(int damage);   // Lava: armor doesn't help, frost food or a frost charm halves it.

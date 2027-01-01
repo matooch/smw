@@ -60,7 +60,7 @@ const OwNestCloud kNestCloud[kNestClouds] = {{48, -48}, {176, -48}, {304, -48}, 
 
 enum {
   kHigh = -100, kLow = -8, kEdge = 40, kPassSpeed = 32,
-  kFirstEgg = 30, kNextEgg = 50, kEggFast = 4, kSpinyLife = 240,  // Life goes down every fourth frame.
+  kFirstEgg = 30, kNextEgg = 50, kEggFast = 4, kSpinyLife = 136,  // Every fourth frame. Leave a free slot for all three eggs of the next pass.
   kBoltWide = 34, kBoltHigh = 52,
 };
 
@@ -171,5 +171,101 @@ void OwCloudGuyStep(OwBoss *b) {
     break;
   default:
     if (done) Enter(b, kBossWalk);
+  }
+}
+
+// ---- The wreck. The target's bay determines which pillar stops the lance.
+// The water is 80 px deep. The pillars occupy [128,160) and [256,288) below -48.
+const OwBossState kSwarmStates[kBossStates] = {
+  [kBossWalk] = {"ring", {90}, 0},
+  [kBossLeap] = {"close", {36}, 0},
+  [kBossCrouch] = {"line", {45}, 0},
+  [kBossCharge] = {"lance", {0}, kBossHeavy},
+  [kBossDizzy] = {"scatter", {80}, kBossOpen},
+  [kBossBeaten] = {"beaten", {70}, kBossSafe},
+};
+
+int OwSwarmSize(const OwBoss *b) {
+  return b->hp ? (12 * b->hp + b->hp_max - 1) / b->hp_max : 0;
+}
+
+// A rotating arc with a gap. At low health two smaller rings close from opposite sides.
+void OwSwarmFish(const OwBoss *b, int i, int *x, int *y) {
+  static const int8_t sine[24] = {0, 8, 16, 23, 28, 31, 32, 31, 28, 23, 16, 8, 0, -8, -16, -23, -28, -31, -32, -31, -28, -23, -16, -8};
+  const OwBossBody *o = b->body;
+  int n = OwSwarmSize(b), t = b->timer, dir = o->dir;
+  int cx = o->x >> 4, cy = o->y >> 4;
+  if (b->state == kBossWalk || b->state == kBossLeap) {
+    int radius = b->state == kBossWalk ? 36 : 36 - t, angle = (b->state == kBossWalk ? t : t + 90) / 4;
+    if (2 * b->hp < b->hp_max && n >= 2) {
+      cx += (i & 1 ? 1 : -1) * radius / 2;
+      if (i & 1) angle = 24 - angle % 24;
+      n = (n + 1 - (i & 1)) / 2, i /= 2, radius = radius * 2 / 3;
+    }
+    angle = (angle + i * 20 / n) % 24;
+    cx += sine[angle] * radius / 24;
+    cy += sine[(angle + 6) % 24] * radius / 32;
+  } else if (b->state == kBossDizzy) {
+    int a = (24 * i / n + t / 8) % 24;
+    cx -= dir * (20 + sine[a] / 2);
+    cy += sine[(a + 6) % 24] / 2;
+  } else {  // A spearhead with staggered ranks trailing it.
+    int rank = (i + 2) / 3;
+    cx -= dir * rank * 14;
+    if (i) cy += ((i - 1) % 3 - 1) * 14;
+    // The rear ranks fold up along the wall until there is room to follow.
+    if (cx < 24 || cx > 392) {
+      cx = dir > 0 ? 24 + rank * 13 : 392 - rank * 13;
+      cy -= 32;
+    }
+  }
+  *x = Clamp(cx, 24, 392);
+  *y = Clamp(cy, -72, -8);
+  if ((*x < 56 || *x > 360) && *y < -56) *y = -56;
+  if (((*x > 120 && *x < 168) || (*x > 248 && *x < 296)) && *y > -56) *y = -56;
+}
+
+bool OwSwarmTouches(const OwBoss *b, int x, int y, int w, int h) {
+  for (int i = 0, fx, fy; i < OwSwarmSize(b); i++) {
+    OwSwarmFish(b, i, &fx, &fy);
+    if (fx + 7 > x && fx - 7 < x + w && fy + 6 > y && fy - 6 < y + h) return true;
+  }
+  return false;
+}
+
+void OwSwarmStep(OwBoss *b) {
+  if (Idle(b)) return;
+  OwBossBody *o = b->body;
+  if (b->state == kBossWalk && !b->timer) {
+    b->target = OwBossNextPlayer(b->players, b->target);
+    o->x = Clamp(b->px[b->target], 64, 352) * 16;
+    o->y = Clamp(b->py[b->target] - 8, -52, -28) * 16;
+  }
+  bool done = ++b->timer >= kSwarmStates[b->state].frames[0];
+  switch (b->state) {
+  case kBossWalk:
+    if (done) Enter(b, kBossLeap);
+    break;
+  case kBossLeap:
+    if (done) {
+      int x = b->px[b->target];
+      o->dir = x < 144 || (x >= 208 && x < 272) ? 1 : -1;
+      o->x = (x < 144 ? 40 : x >= 272 ? 376 : o->dir > 0 ? 168 : 248) * 16;
+      o->y = Clamp(b->py[b->target] - 8, -36, -20) * 16;
+      Enter(b, kBossCrouch);
+    }
+    break;
+  case kBossCrouch:
+    if (done) Enter(b, kBossCharge), b->events |= kBossEvScrape;
+    break;
+  case kBossCharge: {
+    int stop = o->dir > 0 ? (o->x < 160 * 16 ? 120 : 248) : (o->x > 256 * 16 ? 296 : 168);
+    o->x += 40 * o->dir;
+    if (o->x == stop * 16) Enter(b, kBossDizzy), b->events |= kBossEvThud;
+    break;
+  }
+  case kBossDizzy:
+    if (done || Enough(b)) Enter(b, kBossWalk), b->attacks++;
+    break;
   }
 }

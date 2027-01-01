@@ -30,7 +30,7 @@ static uint32_t g_nprev;
 
 void OwSaveSetJoiner(bool joiner) { g_joiner = joiner; }
 static int g_choice = -1, g_new_rules = kOwRulesNow;
-void OwSaveChooseSize(int rules) { g_new_rules = rules | kOwLandmarks | kOwSideForts; }
+void OwSaveChooseSize(int rules) { g_new_rules = rules | (kOwRulesNow & ~15); }
 void OwSaveChooseDifficulty(int difficulty) { g_choice = difficulty; }
 int OwSaveChosenDifficulty(void) { return g_choice; }
 
@@ -147,7 +147,7 @@ int OwSaveRules(void) {
   // SMW_OW_RULES=n (debug) sets a new world's number. Old scripts keep 0, so that they stay as they were.
   const char *rules = getenv("SMW_OW_RULES"), *start = getenv("SMW_OW_START");
   if (rules)
-    return atoi(rules) & 63;
+    return atoi(rules) & 255;
   return getenv("SMW_OW_SCRIPT") && !(start && atoi(start)) ? 0 : g_new_rules;
 }
 
@@ -195,6 +195,7 @@ void OwSaveBoot(void) {
   g_ow.story.key_clock = g_loaded.key_clock;
   g_ow.story.pipe_x = g_loaded.pipe_x;
   memcpy(g_ow.story.light_day, g_loaded.light_day, sizeof(g_loaded.light_day));
+  memcpy(g_ow.story.won_day, g_loaded.won_day, sizeof(g_loaded.won_day));
   memcpy(g_ow.story.rewards, g_loaded.rewards, sizeof(g_loaded.rewards));
   g_ow.dialogue = g_loaded.dialogue;
   uint8_t spare = g_ow.folks.spare;  // The host's setting, not the world's.
@@ -303,6 +304,7 @@ bool OwSaveWrite(void) {
   d.key_clock = g_ow.story.key_clock;
   d.pipe_x = g_ow.story.pipe_x;
   memcpy(d.light_day, g_ow.story.light_day, sizeof(d.light_day));
+  memcpy(d.won_day, g_ow.story.won_day, sizeof(d.won_day));
   memcpy(d.rewards, g_ow.story.rewards, sizeof(d.rewards));
   for (int p = 0; p < kOwPlayers; p++)
     d.player[p].keys = g_ow.story.keys[p];

@@ -131,6 +131,15 @@ static void CloudGuyLine(const Line *l, const OwBoss *b, int left) {
 }
 
 void OwSideLine(const Line *l, const OwBoss *b, int left) {
+  if (b->kind == kOwBossSwarm) {
+    for (int i = 0, x, y; i < OwSwarmSize(b); i++) {
+      OwSwarmFish(b, i, &x, &y);
+      bool flash = b->flash & 2 || (b->state == kBossCrouch && b->timer > 26 && (b->timer & 4));
+      Stock(l, left + x - 8, y - 8, 0x15, (b->timer + i * 3) & 8 ? 0x167 : 0x169, 2, 1,
+            b->state == kBossWalk ? x < b->body[0].x / 16 : b->body[0].dir > 0, flash ? 0xffffff : 0);
+    }
+    return;
+  }
   CloudGuyLine(l, b, left);
 }
 
@@ -139,6 +148,12 @@ void OwSideLine(const Line *l, const OwBoss *b, int left) {
 void OwSideScript(int slot, const OwBoss *b, unsigned t, uint32_t *pad) {
   enum { kRight = 0x80, kLeft = 0x40, kJump = 1 };
   int player = OwZonePlayer(slot), x = b->px[player], feet = b->py[player], wide = OwBossWidth(b), bx = b->body[0].x >> 4;
+  if (b->kind == kOwBossSwarm) {
+    // Swim over the right gunwale. Take cover beside the pillar, then strike the scattered fish.
+    if (x > 350) *pad = kLeft | (t % 32 < 24);
+    else *pad = (x > 307 ? kLeft : kRight) | (t % 24 == 1 ? kPadBreak : 0);
+    return;
+  }
   bool air = *SmwPlayerCtxByte(slot, &player_in_air_flag) != 0, strike = false, jump = false;
   int to = (b->attacks - b->step + 3) / 3 & 1 ? 272 : 144, side = player & 1 ? 1 : -1;  // Where he will laugh.
   if (b->state == kBossDizzy) to = bx + side * 32, strike = abs(x - bx) < 52;

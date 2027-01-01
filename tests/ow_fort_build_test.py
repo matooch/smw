@@ -14,6 +14,19 @@ BROKEN_LOOKOUT = [
     ('captain no longer guards the door', 'V captain 0', 'V captain 1', 'cannot get into room 6'),
     ('wall across the runway', 'A.......................', 'A..........#............', 'clear 24-wide runway'),
 ]
+with open(os.path.join(ROOT, 'assets', 'forts', '16-cloud-nest.txt')) as f:
+    NEST = f.read()
+BROKEN_NEST = [
+    ('unguarded nest', 'G cloudguy 0', 'G cloudguy 1', 'cannot get into room 6'),
+    ('cloud cut short', '#..####....####....####..#', '#...###....####....####..#', 'five clouds'),
+]
+with open(os.path.join(ROOT, 'assets', 'forts', '17-wreck.txt')) as f:
+    WRECK = f.read()
+BROKEN_WRECK = [
+    ('unguarded wreck', 'G swarm 0', 'G swarm 1', 'cannot get into room 6'),
+    ('low water in the hold', 'water 1 4 4 off', 'water 1 5 5 off', 'flooded hold'),
+    ('broken pillar', '#.......##......##.......#', '#...............##.......#', 'two pillars'),
+]
 with open(os.path.join(ROOT, 'assets', 'forts', '2-spore-keep.txt')) as f:
     CAPS = f.read()
 with open(os.path.join(ROOT, 'assets', 'forts', '3-sunken-fort.txt')) as f:
@@ -59,6 +72,7 @@ BROKEN_CASTLE = [
     ('a guard post nobody leaves', '  a switch 0               # away', '  a switch 1               # away', 'cannot get into room 7'),
     ('a ceiling over the step', '####..########', '#..###########', 'cannot get into room 7'),
     ('a hole beside a great door', DOORS, DOORS.replace('Z.........#', 'Z..........', 1).replace('\n###########..', '\n.##########..', 1), 'open past the great door'),
+    ('an enemy under the crushers', '#######..#U.......U#pUC', '#######..#U..m....U#pUC', 'enemies that can walk under them'),
     ('a crusher over a lift', '#...#XX##...............#YY#....##\n#...#XX##', '#...###XX...............#YY#....##\n#...###XX', 'comes down on a lift'),
     ('works without lifts', '#########LLL............#####MMM##', '#########LLL#################MMM##', 'crush its rider'),
     ('a gallery that stays dark', '  O push 14,6              # its trench has the plate at both ends, so that no push can be a wrong one\n  p plate 0', '  O push 14,6\n  p plate 1', 'cannot get into room 10'),
@@ -175,11 +189,13 @@ def check(text):
 
 
 assert subprocess.run([sys.executable, BUILD, '--check']).returncode == 0
-for good, what, old, new, reason in [(GOOD,) + b for b in BROKEN] + [(LOOKOUT,) + b for b in BROKEN_LOOKOUT] + [(CAPS,) + b for b in BROKEN_CAPS] + [(WATER,) + b for b in BROKEN_WATER] + \
+for good, what, old, new, reason in [(GOOD,) + b for b in BROKEN] + [(LOOKOUT,) + b for b in BROKEN_LOOKOUT] + \
+        [(NEST,) + b for b in BROKEN_NEST] + [(WRECK,) + b for b in BROKEN_WRECK] + \
+        [(CAPS,) + b for b in BROKEN_CAPS] + [(WATER,) + b for b in BROKEN_WATER] + \
         [(CLOUDS,) + b for b in BROKEN_CLOUDS] + [(MANOR,) + b for b in BROKEN_MANOR] + \
         [(RUINS,) + b for b in BROKEN_RUINS] + [(CITADEL,) + b for b in BROKEN_CITADEL] + [(CASTLE,) + b for b in BROKEN_CASTLE] + \
         [(HOUSES[h],) + b for h in HOUSES for b in BROKEN_HOUSES[h]]:
     assert good.count(old) >= 1, what
     code, said = check(good.replace(old, new, 1))
     assert code and reason in said, '%s: %s' % (what, said)
-print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_LOOKOUT + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS + BROKEN_MANOR + BROKEN_RUINS + BROKEN_CITADEL + BROKEN_CASTLE + sum(BROKEN_HOUSES.values(), [])))
+print('ok (%d broken maps refused)' % len(BROKEN + BROKEN_LOOKOUT + BROKEN_NEST + BROKEN_WRECK + BROKEN_CAPS + BROKEN_WATER + BROKEN_CLOUDS + BROKEN_MANOR + BROKEN_RUINS + BROKEN_CITADEL + BROKEN_CASTLE + sum(BROKEN_HOUSES.values(), [])))

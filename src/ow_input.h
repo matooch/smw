@@ -37,4 +37,9 @@ bool OwInputZoom(void);  // True once for each press of the zoom button.
 uint16_t OwInputGet(int local, int players, int player, OwPad *pad);
 void OwInputDone(void);
 
+// Ticket 274. G, or left on a controller's D-pad, holds the wheel of emotes open; 1 to 8 or the right stick picks.
+void OwInputEmote(int emote);  // The first player shows this one.
+void OwInputEmotes(OwPad *pad, int local);  // Puts what a local player picked in their controls. It reads only, as OwInputGet.
+int OwInputWheel(int player);  // Drawing only: the one their stick points at, 0 for none yet, -1 while it is closed.
+
 #endif

@@ -8,6 +8,7 @@
 #include "ow_tint.h"
 #include "ow_landmark.h"
 #include "ow_hud.h"
+#include "ow_emote.h"
 #include "ow_edit.h"
 #include "ow_enemy.h"
 #include "ow_cam.h"
@@ -27,6 +28,7 @@
 #include "ow_trade.h"
 #include "ow_egg.h"
 #include "ow_items.h"
+#include "ow_console.h"
 #include "ow_tally.h"
 #include "ow_lesson.h"
 #include "ow_rng.h"
@@ -44,6 +46,10 @@
 #include "variables.h"
 
 #include "assets/art/items.inc"
+uint16_t OwItemIconColor(int item, int x, int y) {
+  uint32_t c = kIconColors[kItemIcons[item][y][x]];
+  return c ? 0x8000 | (c >> 19 & 31) | (c >> 11 & 31) << 5 | (c >> 3 & 31) << 10 : 0;
+}
 
 #include "ui_canvas.h"
 
@@ -1345,6 +1351,14 @@ void OwHudLandmark(int player, int kind, int x, int y, int number) {
     snprintf(direction, 48, "%s, %s.", names[b - kBiomeIdFloodedMaze], dx < 0 ? "to the left" : dx ? "to the right" : "here");
 }
 
+void OwHudSpoils(int player, int count, int item, int gems, int coins) {
+  char more[16] = "";
+  if (gems) snprintf(more, sizeof(more), "%d gems, ", gems);
+  snprintf(landmark[player].line, sizeof(landmark[player].line), "Won again: %d %s%s,\n%s%d coins.", count, OwItem(item)->name, count == 1 ? "" : "s", more, coins);
+  *landmark[player].direction = 0;
+  landmark[player].frames = 480;
+}
+
 // Ticket 085. A new key, for everyone wherever they are, once the boss has had his last word; the name of the stronghold
 // this player walked into; and what was in the reward chest. The last two are kept here and are only a picture.
 static void FortHud(const Canvas *c, int player) {
@@ -1403,6 +1417,35 @@ static void FortHud(const Canvas *c, int player) {
       snprintf(text, sizeof(text), "Seven locks, %d still dark.\nBehind it, something snores.", kOwKeyCount - __builtin_popcount(s->beaten));
       Banner(c, 150, text, 0xffffffff);
     }
+  }
+  int friend_x, friend_y, role, level;
+  unsigned there = OwLastLantern(&friend_x, &friend_y);
+  if (there >> player & 1 && door && !seen[player].gift) {  // Ticket 273: who waits under the roof (SCRIPT 8.5), and whether he is up there.
+    if (!s->bowser_beaten) {
+      unsigned who = OwArenaFriend(there, &role, &level);
+      bool later = g_ow.clock % 480 >= 240;
+      if (level < kLevelFriend) snprintf(text, sizeof(text), "%s: No friends came? I did.\nSo that's one.", kNpcNames[who % 32]);
+      else snprintf(text, sizeof(text), later ? "%s: I've got food and a good\narm. You do the jumping." : "%s: Did you think we'd let you\ndo this part alone?", kNpcNames[who % 32]);
+      if (abs(m->x - (door->x - 3) * 16) < 5 * 16) Banner(c, 150, text, 0xffffffff);
+    } else if (abs(m->x - door->x * 16) < 3 * 16) {
+      int days = OwBowserAway();
+      if (days) snprintf(text, sizeof(text), "It is quiet up there.\nFor %d more day%s.", days, days == 1 ? "" : "s");
+      else snprintf(text, sizeof(text), "He is back on his roof!\nFor materials. The world is safe.");
+      Banner(c, 150, text, 0xffffffff);
+    }
+  }
+  const OwFortDef *home = m->fort && m->room ? OwFortDefAt(m->fort - 1) : NULL;
+  for (int i = 0; m->alive && home && m->room == home->rooms && !g_ow.arena && i < home->room[m->room - 1].count; i++) {  // Ticket 269: what the bell does.
+    const OwFortPart *p = &home->parts[home->room[m->room - 1].first + i];
+    static const char *const notes[kOwKeyCount + 1] = {NULL,  // Three are SCRIPT 10's.
+      "ME GONE. ME LEAVE CHEST.\nCHEST WAS EMPTY JOKE. IS NOT.", "Gone home. The floor there\nstays flat. Mostly. Iggy", "To whom it concerns, and\nit concerns everyone. Morton",
+      "Left my ball outside.\nIf it moves, it's me! Lemmy", "The last movement was\nmy own, downstairs. Ludwig", "Fell up. Came down.\nThe roof still owes me. Roy", "Moved to a warmer place.\nDon't write. Wendy"};
+    if (p->kind == kFortNote && abs(m->x - p->x * 16) <= 12 && home->number <= kOwKeyCount) Banner(c, 150, notes[home->number], Fog);
+    int when = OwFortRematch(m->fort - 1);
+    if (p->kind != kFortBell || abs(m->x - p->x * 16) > 24 || !when) continue;
+    if (when == 2) snprintf(text, sizeof(text), "%s needs a rest.\nThe bell works again tomorrow.", kOwBossDefs[home->number].name);
+    else snprintf(text, sizeof(text), "Ring for a rematch: %s\ncomes back, for materials.", kOwBossDefs[home->number].name);
+    Banner(c, 150, text, 0xffffffff);
   }
   static struct { unsigned lit; int frames, of; } torch[kOwPlayers];  // Room "Seven doors": a line for each torch (SCRIPT 8).
   static const char *const lines[kOwKeyCount] = {"Root. It pushes up through\nanything, given time.", "Spore. It lands anywhere and\nmakes a home of it.", "Tide. It goes out.\nIt comes back.",
@@ -1505,6 +1548,7 @@ static void Pickups(const Canvas *c, int slot, int n, int seat) {
   bool top = n > 2 && seat < 2, left = n > 1 && !(seat & 1);
   OwBelt b = OwBeltLayout(256 + 2 * c->offset, n, seat, v->selected);
   int y = top ? b.y + b.size + 31 : b.y - (n > 2 ? 47 : 32), step = top ? 15 : -15;
+  if (!top && y > OwSayTop() - 15) y = OwSayTop() - 15;  // Over what the others say.
   for (int i = 0; i < t->lines; i++) {
     const OwTallyLine *line = &t->line[top ? i : t->lines - 1 - i];  // The newest is lowest.
     char text[32];
@@ -1885,6 +1929,47 @@ void OwMapDraw(uint8_t *pixels, int pitch, int width, int scale, int local, int 
 }
 
 // Ticket 171a: what a Yoshi feels, and the berry a hungry one thinks of while someone is near.
+// Ticket 274: what the players show over their heads.
+static void EmoteBubble(const Canvas *c, int x, int y, int emote, bool tail) {
+  Fill(c, x + 1, y, 13, 13, Ink), Fill(c, x, y + 1, 15, 11, Ink);
+  if (tail) Fill(c, x + 5, y + 13, 5, 1, Ink), Fill(c, x + 6, y + 14, 3, 1, Ink);
+  Fill(c, x + 1, y + 1, 13, 11, Milk);
+  if (tail) Fill(c, x + 6, y + 12, 3, 2, Milk);
+  for (int j = 0; j < kEmoteHigh; j++)
+    for (int i = 0; i < kEmoteWide; i++) {
+      uint32_t color = OwEmotePixel(emote, i, j);
+      if (color) Fill(c, x + 2 + i, y + 2 + j, 1, 1, color);
+    }
+}
+
+static void DrawEmotes(const Canvas *c) {
+  if (misc_game_mode != 20) return;
+  for (int p = 0; p < OwZoneSlots() && p < kOwPlayers; p++) {
+    uint16_t e = g_ow.emote[OwZonePlayer(p)];
+    if (!e) continue;
+    int x = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
+    int y = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    if (x < -200 || x > 456 || y < -32 || y > 256) continue;
+    EmoteBubble(c, x - 7, y - 11 - (e >> 3 & 1), e >> 8, true);
+  }
+}
+
+static void EmoteWheel(const Canvas *c, int width, int slot) {  // Around the player, who stays in sight.
+  int at = OwInputWheel(OwZonePlayer(slot)), x, y;
+  if (at < 0) return;
+  HudPosition(width, (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos,
+              (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), &x, &y);
+  x = IntMax(54 - c->offset, IntMin(202 + c->offset, x)), y = IntMax(44, IntMin(168, y));
+  for (int i = 1; i <= kOwEmotes; i++) {
+    int right, down;
+    OwEmoteAt(i, &right, &down);
+    int bx = x + 34 * right - 15, by = y + 32 * down - 10;
+    Plate(c, bx, by, 30, 19, at == i);
+    Text(c, bx + 4, by + 6, (char[]){'0' + i, 0}, Gold);
+    EmoteBubble(c, bx + 12, by + 3, i, false);
+  }
+}
+
 static void DrawYoshiMoods(const Canvas *c) {
   if (g_ow.arena || misc_game_mode != 20) return;
   for (int i = 0; i < kYoshiMax; i++) {
@@ -1958,7 +2043,7 @@ static void DrawEnemyHealth(const Canvas *c, int viewer) {
 
 // What a friend has thrown onto Bowser's roof.
 static void DrawFood(const Canvas *c) {
-  for (int i = 0; OwArenaRoof() && i < 4; i++) {
+  for (int i = 0; OwArenaRoof() && i < kFoods; i++) {
     int x, y, item = OwArenaFood(i, &x, &y), left = g_ow.bosses[g_ow.arena - 1].shot[i].life;
     if (item && (left > 40 || left & 4))
       Icon(c, x - 8 - (int16)mirror_current_layer1_xpos, y - 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), item, false);
@@ -2158,6 +2243,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   DrawIceBalls(&world);
   DrawSumoFire(&world);
   DrawYoshiMoods(&world);
+  DrawEmotes(&world);
   DrawEnemyHealth(&world, OwZonePlayer(first));
   DrawLastLight(&world, first, count);
   DrawFood(&world);
@@ -2257,6 +2343,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     PeoplePanel(&c, i, player, OwPackBounds(width, player, compact));
   }
   EndingPictures(&c, viewer);
+  for (int p = first; p < first + count && p < kOwPlayers; p++) EmoteWheel(&c, width, p);
   const char *cam = OwCamText();
   if (cam) {  // SMW_OW_CAMTUNE: the live camera values, with lines showing the up/down thresholds.
     Fill(&c, 0, g_ow_cam.up, 6, 1, 0xff40ff40), Fill(&c, 0, g_ow_cam.down, 6, 1, 0xffff4040);

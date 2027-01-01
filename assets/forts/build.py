@@ -19,13 +19,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HEADER = os.path.join(HERE, '..', '..', 'src', 'ow_fort_data.h')
 ENEMIES = {'goomba': 0x0F, 'paragoomba': 0x10, 'sumo': 0x9A, 'cheep': 0x15, 'parakoopa': 0x09, 'boo': 0x37, 'drybones': 0x30, 'bonybeetle': 0x31}  # SMW sprite ids.
 CHESTS = {'key': 0, 'supply': 1, 'reward': 2}
-HOSTS = ('bigboo', 'captain', 'cloudguy')  # Whoever fights in a hall of his own, right before the vault.
+HOSTS = ('bigboo', 'captain', 'cloudguy', 'swarm')  # Whoever fights in a hall of his own, right before the vault.
 TWO_HIGH = {'door', 'lock', 'gate', 'hatch', 'order'}
 KINDS = {'switch': 'Switch', 'block': 'Block', 'door': 'Door', 'lock': 'Lock', 'push': 'Push', 'timed': 'Timed',
          'chest': 'Chest', 'lantern': 'Lantern', 'exit': 'Exit', 'pipe': 'Pipe', 'gate': 'Gate', 'boss': 'Boss',
          'enemy': 'Enemy', 'cap': 'Cap', 'raft': 'Raft', 'beat': 'Beat', 'lift': 'Lift',
          'lamp': 'Lamp', 'shy': 'Shy', 'ghost': 'Ghost', 'hatch': 'Hatch', 'order': 'Order', 'start': 'Start', 'portrait': 'Portrait', 'ring': 'Ring',
-         'crusher': 'Crusher', 'plate': 'Plate', 'guard': 'Guard', 'bigboo': 'BigBoo', 'captain': 'Captain', 'cloudguy': 'CloudGuy'}
+         'crusher': 'Crusher', 'plate': 'Plate', 'guard': 'Guard', 'bigboo': 'BigBoo', 'captain': 'Captain', 'cloudguy': 'CloudGuy', 'swarm': 'Swarm', 'bell': 'Bell', 'note': 'Note'}
 ALIASES = {'valve': 'switch', 'passage': 'hatch', 'false': 'hatch', 'torch': 'lamp'}
 RAFT = 3  # Cells wide, lifts too.
 CLOCK = 65520  # The room's clock starts over here (ow_fort.c).
@@ -146,7 +146,7 @@ def build_part(fort, room, letter, cells):
     if spare:
         args = args[:-1]
     if kind == 'cap' and len(args) > 1 or kind == 'plate' and len(args) not in (1, 2) or kind not in ('cap', 'door', 'lift', 'portrait', 'plate') and len(args) != {'switch': 1, 'beat': 3, 'block': 2, 'timed': 2, 'chest': 3 if args[0:1] == ['key'] and len(args) == 3 else 1 + (args[1:] == ['falls']), 'crusher': 2, 'enemy': 1, 'push': len(cells),
-                                                                                    'lamp': 1 if alias == 'torch' else 2, 'shy': 1, 'ghost': 1, 'hatch': 2 if alias == 'passage' and len(args) == 2 else 1, 'order': 2, 'ring': 3, 'guard': 4, 'bigboo': 1, 'captain': 1, 'cloudguy': 1}.get(kind, 0) or \
+                                                                                    'lamp': 1 if alias == 'torch' else 2, 'shy': 1, 'ghost': 1, 'hatch': 2 if alias == 'passage' and len(args) == 2 else 1, 'order': 2, 'ring': 3, 'guard': 4, 'bigboo': 1, 'captain': 1, 'cloudguy': 1, 'swarm': 1}.get(kind, 0) or \
             kind == 'door' and len(args) not in (1, 2) or kind == 'portrait' and len(args) > 1 or kind == 'lift' and len(args) not in (1, 2, 3):
         raise Bad(where + '%s: wrong number of arguments' % kind)
     if kind in TWO_HIGH:
@@ -274,6 +274,18 @@ def wet(fort, room, where):
                 raise Bad(where + 'the raft at %d,%d would crush its rider at row %d' % (p.x - room.x, p.y - room.y, y - room.y))
 
 
+def roams(fort, room, enemy):
+    """Every cell of its room an enemy could get to, with all doors open."""
+    seen, todo = set(), [(enemy.x, enemy.y)]
+    while todo:
+        x, y = todo.pop()
+        if (x, y) in seen or not (room.x <= x < room.x + room.w and room.y <= y < room.y + room.h) or fort.grid[y][x] == '#':
+            continue
+        seen.add((x, y))
+        todo += [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+    return seen
+
+
 def basin(fort, room, where):
     """Where the lava is: every hollow below its last row but shafts that lead out of the room. The way in and out stays over it."""
     channel, rate, first, top, start = room.lava
@@ -337,6 +349,12 @@ def den(fort, room, where):
         want = [(x + i, y) for y, xs in ((5, (7, 15)), (8, (3, 11, 19))) for x in xs for i in range(4)]  # kNestClouds in ow_side_boss.c.
         if len(boos) != 1 or room.n != len(fort.rooms) - 1 or (room.w, room.h) != (26, 12) or room.map[-1] != '#' * room.w or clouds != want:
             raise Bad(where + 'the cloud guy needs his five clouds over a whole floor, before the vault')
+        return
+    if any(p.kind == 'swarm' for p in boos):
+        # OwSwarmFish and the lance collision use this pair of pillars and the waterline.
+        if len(boos) != 1 or room.n != len(fort.rooms) - 1 or (room.w, room.h) != (26, 10) or not room.water or \
+                room.water[1:] != (room.y + 4,) * 3 or room.map[4:] != ['###....................###', '#........................#'] + ['#.......##......##.......#'] * 3 + ['#' * 26]:
+            raise Bad(where + 'the swarm needs its flooded hold with two pillars before the vault')
         return
     if not boos:
         return
@@ -427,8 +445,8 @@ def presses(fort, room, where):
             raise Bad(where + 'crusher: the period must divide %d and leave 60 frames to pass' % CLOCK)
         if p.b == p.y or all({(x, p.b), (x, p.b - 1)} & solid for x in (p.x - 1, p.x + 2)):
             raise Bad(where + 'the crusher at %d,%d leaves nobody a way out' % (p.x - room.x, p.y - room.y))
-        if any(q.kind in ('enemy', 'raft') for q in room.parts):
-            raise Bad(where + 'crushers do not mix with enemies and rafts')
+        if any(q.kind == 'raft' or q.kind == 'enemy' and (p.x, p.y) in roams(fort, room, q) for q in room.parts):
+            raise Bad(where + 'crushers do not mix with rafts, or with enemies that can walk under them')
         # Nor does one ever meet a lift, or whoever rides it, half off it too.
         if any(q.kind == 'lift' and x - 1 <= p.x + 1 and p.x <= x + RAFT and y - 2 <= p.b and p.y - 1 <= y for q in room.parts for x, y in (track(q) if q.kind == 'lift' else ())):
             raise Bad(where + 'the crusher at %d,%d comes down on a lift' % (p.x - room.x, p.y - room.y))

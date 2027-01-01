@@ -232,7 +232,26 @@ static void RaidFriends(void) {
   CHECK(a.mode == kFolkFlee && a.x < 203);
 }
 
+// Ticket 281: players 5-8 count as much as the first four.
+static void LastPlayers(void) {
+  static OwFolks f;
+  OwPersona plain = {.trait = {kTraitCheerful, kTraitCurious}, .skill = 2};
+  OwFolk *a = OwFolkGet(&f, 100, 0);
+  OwFolkWarm(a, 7, 30);
+  a->x = a->goal = 200, a->day = 1;
+  for (uint32_t c = 3 * kOwDayFrames; c < 3u * kOwDayFrames + 1200; c++) OwFolkMove(a, &plain, 200, false, 0, 0, 640, c);
+  CHECK(OwFolkPoints(&f, 100, 0, 7) == 30);  // Not forgotten when nothing happens.
+  for (int i = 1; i < kFolkMax; i++) OwFolkWarm(OwFolkGet(&f, 1000 + i, 0), 0, 20);
+  OwFolkGet(&f, 5000, 0);
+  CHECK(OwFolkPoints(&f, 100, 0, 7) == 30);  // Nor the first to go from a full table.
+  memset(&f, 0, sizeof(f));
+  for (int i = 0; i < kStandingMax; i++) OwBlame(&f, 1, i, 0, 0, 0, i ? 0 : 7, i == 0, 1000);
+  OwBlame(&f, 1, 900, 0, 0, 0, 0, true, 1000);
+  CHECK(OwHostile(&f, 7, 0) && !OwStandingFind(&f, 1));
+}
+
 static void Run(void) {
+  LastPlayers();
   RaidFriends();
   Personas();
   Levels();

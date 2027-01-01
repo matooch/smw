@@ -68,6 +68,7 @@ const OwBossDef kOwBossDefs[kOwBossKinds] = {
   [kOwBossReznor] = {"REZNOR", 4, 10, 13, NULL, kRoomStates,
     "Four of us, one bridge.\nGuess what breaks first!", "The wheel! Not the wheel!\nWe just had it oiled!"},
   [kOwBossCaptain] = {"KOOPA CAPTAIN", 24, 6, 8, NULL, kCaptainStates, "Face my shield!", "Stand down!"},
+  [kOwBossSwarm] = {"THE SWARM", 27, 7, 9, NULL, kSwarmStates, "Mind the gap!", "Back to the deep..."},
   [kOwBossCloudGuy] = {"CLOUD GUY", 40, 8, 10, NULL, kCloudGuyStates, "Nice weather you had.\nI fixed that.", "Fine. Have your sunshine.\nSee if I care."},
   [kOwBossBigBoo] = {"BIG BOO", 3, 8, 11, NULL, kRoomStates,
     "Don't look at me!\nI mean it! Eyes down!", "Everyone is staring...\nI'll be in the attic."},
@@ -336,6 +337,7 @@ void OwBossStep(OwBoss *b) {
   b->events = 0;
   if (!b->kind) return;
   if (b->bomb_wait) b->bomb_wait--;
+  if (b->frost) b->frost--;
   if (b->flash) b->flash--;
   for (int p = 0; p < kOwPlayers; p++) {
     if (b->away[p] < 255) b->away[p]++;
@@ -344,6 +346,10 @@ void OwBossStep(OwBoss *b) {
   }
   if (b->kind == kOwBossCaptain) {
     CaptainStep(b);
+    return;
+  }
+  if (b->kind == kOwBossSwarm) {
+    OwSwarmStep(b);
     return;
   }
   if (b->kind == kOwBossCloudGuy) {
@@ -368,6 +374,7 @@ void OwBossStep(OwBoss *b) {
       b->target = OwBossNextPlayer(OwBossAlive(b), b->target);
     }
   }
+  if (OwBossHolds(b)) return;
   if (def->level && b->state >= kBossIntro) {
     StepRoom(b);
     return;
@@ -474,6 +481,13 @@ void OwBossStep(OwBoss *b) {
     if (done) b->kind = kOwBossNone;
     break;
   }
+}
+
+bool OwBossFrost(OwBoss *b) {
+  if (b->frost || !OwBossFighting(b) || kOwBossDefs[b->kind].states[b->state].flags & kBossSafe || b->kind == kOwBossBowser || OwBossOpenRoom(b))
+    return false;
+  b->frost = kBossFrostWait;
+  return true;
 }
 
 int OwBossHit(OwBoss *b, int player, int body, int damage, bool bomb) {

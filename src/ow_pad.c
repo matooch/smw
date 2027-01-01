@@ -1,6 +1,7 @@
 #include "ow_pad.h"
 #include "ow_aim.h"
 #include "ow_look.h"
+#include "ow_emote.h"
 
 void OwPadWrite(uint8_t *b, const OwPad *p) {
   b[0] = p->act;
@@ -14,8 +15,8 @@ void OwPadWrite(uint8_t *b, const OwPad *p) {
 }
 
 OwPad OwPadRead(const uint8_t *b) {
-  int look = b[1] - kOwPadLook;
-  OwPad p = { b[0] & (kOwActButtons | kOwActAim), b[1] <= 8 || (look > 0 && look <= kLooks) ? b[1] : 0, b[2], 0, 0, b[5], b[6], b[7] };
+  int look = b[1] - kOwPadLook, emote = look - kOwPadEmote;
+  OwPad p = { b[0] & (kOwActButtons | kOwActAim), b[1] <= 8 || (look > 0 && look <= kLooks) || (emote > 0 && emote <= kOwEmotes) ? b[1] : 0, b[2], 0, 0, b[5], b[6], b[7] };
   if (p.act & kOwActAim)
     p.ax = (int8_t)b[3], p.ay = (int8_t)b[4];
   return p;

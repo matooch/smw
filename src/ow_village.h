@@ -39,5 +39,6 @@ enum { kOwVillageNameSize = 13 };
 void OwVillageName(uint64_t seed, int left, char out[kOwVillageNameSize]);
 bool OwWellBaseClear(uint64_t seed, int x, int y);
 void OwWorldChunk(uint64_t seed, int cx, int cy, uint8_t out[kOwChunk][kOwChunk]);
+bool OwTroveAt(uint64_t seed, int x, int y);  // Ticket 278: one of the scattered chests. Makes a chunk: not for every frame.
 
 #endif

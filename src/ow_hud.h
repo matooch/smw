@@ -8,10 +8,12 @@
 
 struct OwInv;
 void OwHudLandmark(int player, int kind, int x, int y, int number);
+void OwHudSpoils(int player, int count, int item, int gems, int coins);  // Ticket 269: what a rematch paid.
 void OwHudCraft(int player, int recipe);
 void OwHudLoss(int player, uint32_t coins, const struct OwInv *before, const struct OwInv *after);
 extern OwPane g_ow_online_crop;  // Relative to the native screen.
 void OwHudReset(void);
+uint16_t OwItemIconColor(int item, int x, int y);  // A pixel of the 16 x 16 icon as kCropColors has them, 0 where it is clear.
 void OwMapDraw(uint8_t *pixels, int pitch, int width, int scale, int local, int players);
 void OwPaneDraw(uint8_t *pixels, int pitch, int slot, int width, OwPane crop);
 void OwHudToScreen(int x, int y, int *sx, int *sy);

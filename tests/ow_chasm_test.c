@@ -192,4 +192,18 @@ static void Run(void) {
 	printf("%d chasms, one per %d columns; spikes %d lava %d water %d; styles %d %d %d %d %d %d %d\n", total, columns / (total ? total : 1),
 	       floors[0], floors[1], floors[2], styles[0], styles[1], styles[2], styles[3], styles[4], styles[5], styles[6]);
 }
-TEST_MAIN((Run(), Chambers(), Ground()))
+// Ticket 280: no plant hangs in the air where a chamber has dug away what held it.
+static void Plants(void) {
+	OwWorldSetRules(kOwRulesNow);
+	for (uint64_t seed = 1; seed <= 12; seed++)
+		for (int region = -8; region < 8; region++) {
+			OwChamber c;
+			if (!OwChamberIn(seed, region, &c)) continue;
+			for (int x = c.left - 25; x < c.left + c.width + 25; x++)
+				for (int y = 161; OwInWorld(x) && y < 415; y++)
+					CHECK(!OwFoliage(OwGenTile(seed, x, y)) || OwChamberTile(&c, seed, x, y + 1) != kMatAir ||
+					      OwGenTile(seed, x, y + 1) != kMatAir || OwGenTile(seed, x, y - 1) != kMatAir);
+		}
+	OwWorldSetRules(0);
+}
+TEST_MAIN((Run(), Chambers(), Ground(), Plants()))

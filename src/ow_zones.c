@@ -766,6 +766,8 @@ static void Arenas(void) {
     Enter(z);
     if (!CoopRunning(z)) continue;  // Still loading: next time.
     z = Alone(p, 1u << p);
+    OwWellMenu *home = &g_ow.well_menu[p];  // Ticket 274: sent home out of the fight, not to its lantern.
+    if (home->pending) g_ow.arena_x = home->target, g_ow.arena_floor = home->target_y, *home = (OwWellMenu){0};
     OwArenaLeave();
     NotePositions(z);
     SaveLive(z);
@@ -1056,7 +1058,7 @@ void OwZonesOnline(uint32_t pads, const uint16_t extra[kOwPlayers - 2], uint8_t 
 
 static size_t SharedBytes(void) {
   return sizeof(g_parked) + sizeof(g_ow.chests) + sizeof(g_ow.raids) + sizeof(g_ow.dialogue) + sizeof(g_ow.claims) +
-         sizeof(g_ow.sleeping) + sizeof(g_ow.lesson) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.jars) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.satchels) + sizeof(g_ow.wells) + sizeof(g_ow.well_menu) + sizeof(g_ow.map) + sizeof(g_ow.farm) + sizeof(g_ow.folks) + sizeof(g_ow.yoshis) + sizeof(g_ow.towns) + sizeof(g_ow.jobs) + sizeof(g_ow.plans) + sizeof(g_ow.flow) + sizeof(g_ow.rules) + sizeof(g_ow.pvp) + sizeof(g_ow.look) + sizeof(g_ow.quests) + sizeof(g_ow.settle);
+         sizeof(g_ow.sleeping) + sizeof(g_ow.lesson) + sizeof(g_ow.story) + sizeof(g_ow.bosses) + sizeof(g_ow.caps) + sizeof(g_ow.jars) + sizeof(g_ow.no_build) + sizeof(g_ow.forts) + sizeof(g_ow.beds) + sizeof(g_ow.refill) + sizeof(g_ow.satchels) + sizeof(g_ow.wells) + sizeof(g_ow.well_menu) + sizeof(g_ow.map) + sizeof(g_ow.farm) + sizeof(g_ow.folks) + sizeof(g_ow.yoshis) + sizeof(g_ow.towns) + sizeof(g_ow.jobs) + sizeof(g_ow.plans) + sizeof(g_ow.flow) + sizeof(g_ow.rules) + sizeof(g_ow.pvp) + sizeof(g_ow.look) + sizeof(g_ow.emote) + sizeof(g_ow.quests) + sizeof(g_ow.settle);
 }
 
 void OwZonesSave(ByteArray *out) {
@@ -1093,6 +1095,7 @@ void OwZonesSave(ByteArray *out) {
   memcpy(p, &g_ow.rules, sizeof(g_ow.rules)); p += sizeof(g_ow.rules);
   *p++ = g_ow.pvp;
   memcpy(p, g_ow.look, sizeof(g_ow.look)); p += sizeof(g_ow.look);
+  memcpy(p, g_ow.emote, sizeof(g_ow.emote)); p += sizeof(g_ow.emote);
   memcpy(p, &g_ow.quests, sizeof(g_ow.quests)); p += sizeof(g_ow.quests);
   memcpy(p, &g_ow.settle, sizeof(g_ow.settle)); p += sizeof(g_ow.settle);
   memcpy(p, g_ow.lesson, sizeof(g_ow.lesson)); p += sizeof(g_ow.lesson);
@@ -1140,6 +1143,7 @@ void OwZonesLoad(const ByteArray *in) {
   memcpy(&g_ow.rules, p, sizeof(g_ow.rules)); p += sizeof(g_ow.rules);
   g_ow.pvp = *p++;
   memcpy(g_ow.look, p, sizeof(g_ow.look)); p += sizeof(g_ow.look);
+  memcpy(g_ow.emote, p, sizeof(g_ow.emote)); p += sizeof(g_ow.emote);
   memcpy(&g_ow.quests, p, sizeof(g_ow.quests)); p += sizeof(g_ow.quests);
   memcpy(&g_ow.settle, p, sizeof(g_ow.settle)); p += sizeof(g_ow.settle);
   memcpy(g_ow.lesson, p, sizeof(g_ow.lesson)); p += sizeof(g_ow.lesson);
@@ -1241,6 +1245,7 @@ uint32_t OwZonesHash(void) {
   h = Fnv(h, &g_ow.rules, sizeof(g_ow.rules));
   h = Fnv(h, &g_ow.pvp, sizeof(g_ow.pvp));
   h = Fnv(h, g_ow.look, sizeof(g_ow.look));
+  h = Fnv(h, g_ow.emote, sizeof(g_ow.emote));
   h = Fnv(h, &g_ow.quests, sizeof(g_ow.quests));
   h = Fnv(h, &g_ow.settle, sizeof(g_ow.settle));
   h = Fnv(h, g_ow.lesson, sizeof(g_ow.lesson));

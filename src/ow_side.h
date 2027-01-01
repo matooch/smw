@@ -18,6 +18,13 @@ int OwCloudGuyEgg(const OwBoss *b);  // Frames until the egg in his hand falls, 
 int OwCloudGuyGust(const OwBoss *b);  // The way he blows everyone, or 0.
 bool OwCloudGuyBolt(const OwBoss *b, int x, int feet);  // The lightning is on this player.
 
+// The swarm uses one body for the school. Its fish share their positions between collision and drawing.
+extern const OwBossState kSwarmStates[kBossStates];
+void OwSwarmStep(OwBoss *b);
+int OwSwarmSize(const OwBoss *b);
+void OwSwarmFish(const OwBoss *b, int i, int *x, int *y);
+bool OwSwarmTouches(const OwBoss *b, int x, int y, int w, int h);
+
 // ---- Game side.
 struct Line;
 void OwSideMeet(OwBoss *b, int player, int x, int feet);  // The loaded player, in the fight; px from the arena's corner.

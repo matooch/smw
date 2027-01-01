@@ -46,7 +46,7 @@ bool OwFortArenaGate(int f, int room) {
 
 bool OwFortHoused(int f) { return !OwFortArenaGate(f, kOwForts[f].rooms); }
 
-int OwFortCount(void) { return OwWorldRules() & kOwSideForts ? kFortCount : kFortLookout; }
+int OwFortCount(void) { return OwWorldRules() & kOwNestAndWreck ? kFortCount : OwWorldRules() & kOwLookouts ? kFortNest : kFortLookout; }
 const OwFortDef *OwFortDefAt(int f) { return &kOwForts[f]; }
 
 // ---- Placement. One row per stronghold number: STRONGHOLDS.md section 3.1. Add the row with the room file.
@@ -60,6 +60,7 @@ static const struct { OwBiomeId biome; int min, max, top, side; bool stump, well
   [7] = {kBiomeIdLavaCave, 1500, 2200, 388, 1, false, false, false, "Magma citadel", "Ember key: the hearths burn."},  // Right over the lava layer.
   [kOwCastle] = {kBiomeIdCount, 0, 0, 468, 0, false, false, false, "Bowser's castle", NULL},  // In the lava layer, whose looks it keeps.
   [kOwLookout] = {kBiomeIdCount, 700, 1800, 0, 1, false, false, false, "Lookout", NULL},
+  [kOwWreck] = {kBiomeIdFloodedMaze, 500, 1800, 0, -1, false, false, false, "Wreck", NULL},
   [kOwNest] = {kBiomeIdSky, 500, 0, 0, 1, false, false, true, "Cloud nest", NULL},
   [kOwHouse] = {kBiomeIdCount, 400, 700, 0, 1, false, false, false, "Crooked house", NULL},  // Ghost houses, on the surface.
   [kOwHouse + 1] = {kBiomeIdCount, 1200, 2000, 0, -1, false, false, false, "Whisper hall", NULL},
@@ -144,7 +145,7 @@ static OwFortSite HouseCandidate(uint64_t seed, int f, int i, int start) {
   }
   int range = max - min + 1, side = (OwHash3(seed + 88, 0, 0) & 1 ? 1 : -1) * kPlace[n].side;
   // Search both sides for forest or plains, including the outer regions of small maps.
-  if (n == kOwLookout) {
+  if (OwIsSide(n)) {
     if (i & 1) side = -side;
     i /= 2;
   }
@@ -164,9 +165,9 @@ static OwFortSite HouseCandidate(uint64_t seed, int f, int i, int start) {
 static bool HouseFits(uint64_t seed, int f, const OwFortSite *s, bool picky) {
   const OwFortDef *d = &kOwForts[f];
   int x0 = s->x - kLotYard, x1 = s->x + d->w + kLotYard - 1, left, x, y;
-  if (f == kFortLookout) {
+  if (f == kFortLookout || f == kFortWreck) {
     OwSurfaceFamily family = OwSurfaceBiome(seed, s->x + d->w / 2);
-    if (family != kSurfacePlains && family != kSurfaceForest) return false;
+    if (f == kFortLookout && family != kSurfacePlains && family != kSurfaceForest) return false;
     for (int j = kFortHouse; j < f; j++)
       if (abs(g_sites.site[j].x - s->x) < 2 * (kLotYard + kLotRamp) + 60) return false;
   }
@@ -184,6 +185,8 @@ static bool HouseFits(uint64_t seed, int f, const OwFortSite *s, bool picky) {
   for (int k = 0; k < f; k++) {
     const OwFortSite *o = &g_sites.site[k];
     if (kPlace[kOwForts[k].number].stump && o->stump > x0 - kLotRamp - 8 && o->stump < x1 + kLotRamp + 8)
+      return false;
+    if (f == kFortWreck && Tower(k) && o->x - kStalkLeft <= x1 + kLotRamp && o->x + kOwForts[k].w >= x0 - kLotRamp)
       return false;
     if (o->y - 20 < s->ground && o->x - kStalkLeft - 8 <= x1 && o->x + kOwForts[k].w + 8 >= x0)
       return false;
@@ -609,7 +612,7 @@ const OwFortPart *OwFortPartAt(const OwForts *s, int f, int sx, int sy, int *pus
   for (int i = r->first; i < r->first + r->count; i++) {
     const OwFortPart *p = &kOwForts[f].parts[i];
     int x = p->x, y = p->y;
-    if (p->kind == kFortEnemy || p->kind == kFortBoss || p->kind == kFortLift || p->kind == kFortStart || p->kind == kFortRing || p->kind == kFortCrusher || p->kind == kFortGuard || p->kind >= kFortCaptain)
+    if (p->kind == kFortEnemy || p->kind == kFortBoss || p->kind == kFortLift || p->kind == kFortStart || p->kind == kFortRing || p->kind == kFortCrusher || p->kind == kFortGuard || OwFortHost(p->kind))
       continue;
     if (p->kind == kFortChest && p->c == 1) {
       if (sx == (u && !u->closing ? u->push[0][0] : x) && sy == (u && !u->closing ? u->push[0][1] : y))

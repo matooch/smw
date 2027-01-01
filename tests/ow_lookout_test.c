@@ -13,38 +13,42 @@
 static void Placement(int seed) {
   OwWorldSetRules(kOwSmall | kOwLandmarks);
   CHECK(OwFortCount() == kFortLookout);
-  OwFortSite old[kFortLookout];
-  for (int i = 0; i < kFortLookout; i++) old[i] = *OwFortSiteAt(seed, i);
+  OwWorldSetRules(kOwSmall | kOwLandmarks | kOwLookouts | kOwTroves);
+  CHECK(OwFortCount() == kFortNest);
+  OwFortSite old[kFortNest];
+  for (int i = 0; i < kFortNest; i++) old[i] = *OwFortSiteAt(seed, i);
   OwWorldSetRules(kOwRulesNow);
   CHECK(OwFortCount() == kFortMax);
-  const OwFortSite *s = OwFortSiteAt(seed, kFortLookout);
-  int mid = s->x + 20, distance = abs(mid - kOwWorldCenter);
-  int a = s->x - kLotYard - kLotRamp, b = s->x + 39 + kLotYard + kLotRamp;
-  int family = OwSurfaceBiome(seed, mid);
-  CHECK(distance >= 700 && distance <= 1800);
-  CHECK(family == kSurfacePlains || family == kSurfaceForest);
-  CHECK(OwInWorld(a) && OwInWorld(b));
-  for (int i = 0; i < kFortLookout; i++) {
-    const OwFortSite *o = OwFortSiteAt(seed, i);
-    CHECK(o->x == old[i].x && o->y == old[i].y);
-    CHECK(o->y > s->ground || o->x + OwFortDefAt(i)->w <= a || o->x - kFortApron > b);
-    if (!i) CHECK(o->stump < a || o->stump > b);
-  }
-  int ex, ey;
-  CHECK(!OwEggChest(seed, &ex, &ey) || ex < a || ex > b);
-  for (int x = a, last = 0; x <= b; x++) {
-    int left;
-    CHECK(!OwVillageSite(seed, x, &left) && !OwChasmOpen(seed, x));
-    CHECK(x != OwWellInRegion(seed, OwSurfaceRegion(seed, x)));
-    int y = s->ground - kLotRamp;
-    while (y <= s->ground + kLotRamp && (OwGenTile(seed, x, y) < kMatGrass || OwGenTile(seed, x, y) > kMatBedrock)) y++;
-    if (x >= a + kLotRamp && x <= b - kLotRamp) {
-      y = s->ground;
-      CHECK(!OwPassable(OwGenTile(seed, x, y)));
-      for (int j = 1; j <= 3; j++) CHECK(OwPassable(OwGenTile(seed, x, y - j)));
+  for (int f = kFortLookout; f <= kFortWreck; f += kFortWreck - kFortLookout) {
+    const OwFortSite *s = OwFortSiteAt(seed, f);
+    int mid = s->x + 20, distance = abs(mid - kOwWorldCenter);
+    int a = s->x - kLotYard - kLotRamp, b = s->x + 39 + kLotYard + kLotRamp;
+    int family = OwSurfaceBiome(seed, mid);
+    CHECK(distance >= (f == kFortLookout ? 700 : 500) && distance <= 1800);
+    if (f == kFortLookout) CHECK(family == kSurfacePlains || family == kSurfaceForest);
+    CHECK(OwInWorld(a) && OwInWorld(b));
+    for (int i = 0; i < f; i++) {
+      const OwFortSite *o = OwFortSiteAt(seed, i);
+      if (i <= kFortLookout) CHECK(o->x == old[i].x && o->y == old[i].y);
+      CHECK(o->y > s->ground || o->x + OwFortDefAt(i)->w <= a || o->x - kFortApron > b);
+      if (!i) CHECK(o->stump < a || o->stump > b);
     }
-    CHECK(y <= s->ground + kLotRamp && (!last || abs(last - y) <= 3));
-    last = y;
+    int ex, ey;
+    CHECK(!OwEggChest(seed, &ex, &ey) || ex < a || ex > b);
+    for (int x = a, last = 0; x <= b; x++) {
+      int left;
+      CHECK(!OwVillageSite(seed, x, &left) && !OwChasmOpen(seed, x));
+      CHECK(x != OwWellInRegion(seed, OwSurfaceRegion(seed, x)));
+      int y = s->ground - kLotRamp;
+      while (y <= s->ground + kLotRamp && (OwGenTile(seed, x, y) < kMatGrass || OwGenTile(seed, x, y) > kMatBedrock)) y++;
+      if (x >= a + kLotRamp && x <= b - kLotRamp) {
+        y = s->ground;
+        CHECK(!OwPassable(OwGenTile(seed, x, y)));
+        for (int j = 1; j <= 3; j++) CHECK(OwPassable(OwGenTile(seed, x, y - j)));
+      }
+      CHECK(y <= s->ground + kLotRamp && (!last || abs(last - y) <= 3));
+      last = y;
+    }
   }
 }
 
@@ -91,7 +95,7 @@ static void CloudGuy(void) {
   for (int round = 0; round < 4; round++) {
     const uint8_t *want = round < 2 ? calm : angry;
     if (round == 2) b.hp = 19;
-    int warned = 0, laughed = 0, shown = 0;
+    int eggs = 0, warned = 0, laughed = 0, shown = 0;
     for (int i = 0, n = round < 2 ? 7 : 10; i < n; i++) {
       for (int t = 0, was = b.state; b.state == was && !(was == kBossWalk && want[i] == kBossWalk && !b.timer && t); t++) {
         warned = OwCloudGuyEgg(&b) ? warned + 1 : warned;
@@ -99,18 +103,51 @@ static void CloudGuy(void) {
         OwBossStep(&b);
         if (b.events & kBossEvScrape && was == kBossWalk && b.state == was) {
           CHECK(warned >= kGuyEggShown);
-          warned = 0;
+          eggs++, warned = 0;
         }
         CHECK(t < 400);
       }
       CHECK(b.state == want[i]);
     }
-    CHECK(laughed == 90 && shown == (round < 2 ? 0 : 60));
+    CHECK(eggs == 3 * kGuyEggs && laughed == 90 && shown == (round < 2 ? 0 : 60));
   }
   while (b.state != kBossDizzy) OwBossStep(&b);
   CHECK(OwBossHit(&b, 0, 0, 8, false) == 8);
   while (b.hp) { b.hit_wait[0] = 0; OwBossHit(&b, 0, 0, 8, false); }
   CHECK(b.state == kBossBeaten);
+}
+
+static void Swarm(void) {
+  OwBoss b;
+  OwBossBegin(&b, kOwBossSwarm, kOwWreck, &(OwArena){.x1 = 25, .height = 9});
+  b.players = 1, b.state = kBossWalk, b.body[0].alive = 1;
+  b.hp = b.hp_max = kOwBossDefs[b.kind].hp;
+  CHECK(b.hp == 27 && OwBossHp(b.hp, 2) == 43 && OwSwarmSize(&b) == 12);
+  for (int bay = 0; bay < 4; bay++) {
+    b.px[0] = 100 + 72 * bay;
+    if (bay == 2) b.hp = 12;
+    const int states[] = {kBossWalk, kBossLeap, kBossCrouch, kBossCharge, kBossDizzy};
+    const int frames[] = {90, 36, 45, 32, 80};
+    for (int s = 0; s < 5; s++)
+      for (int t = 0; t < frames[s]; t++) {
+        CHECK(b.state == states[s]);
+        int x = b.body[0].x;
+        OwBossStep(&b);
+        if (s == 3) CHECK(abs(b.body[0].x - x) == 40);
+        for (int i = 0, fx, fy; i < OwSwarmSize(&b); i++) {
+          OwSwarmFish(&b, i, &fx, &fy);
+          CHECK(fx >= 24 && fx <= 392 && fy >= -72 && fy <= -8);
+          CHECK(fy <= -56 || fx <= 120 || (fx >= 168 && fx <= 248) || fx >= 296);
+          CHECK(OwSwarmTouches(&b, fx, fy, 1, 1));
+        }
+      }
+  }
+  CHECK(OwSwarmSize(&b) == 6);
+  b.state = kBossDizzy;
+  CHECK(OwBossHit(&b, 0, 0, 6, false) == 6 && OwSwarmSize(&b) == 3);
+  CHECK(!OwBossHit(&b, 0, 0, 6, false));
+  for (int i = 0; i < kBossHitWait; i++) OwBossStep(&b);
+  CHECK(OwBossHit(&b, 0, 0, 6, false) == 6 && !OwSwarmSize(&b) && b.state == kBossBeaten);
 }
 
 static void Captain(void) {
@@ -150,11 +187,12 @@ static void Captain(void) {
 int main(void) {
   Captain();
   CloudGuy();
+  Swarm();
   for (int seed = 1; seed <= 200; seed++) {
     Placement(seed);
     Nest(seed);
     if (g_fail) { printf("seed %d\n", seed); return 1; }
   }
-  puts("200 worlds: lookout and nest, both approaches clear");
+  puts("200 worlds: lookout, nest and wreck, both approaches clear");
   return 0;
 }
