@@ -1138,6 +1138,7 @@ static void BeginWorld(StartAction action) {
   g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;
   g_ow.pvp = 0;
   memset(g_ow.look, 0, sizeof(g_ow.look));
+  memset(g_ow.emote, 0, sizeof(g_ow.emote));
   g_ow.folks.spare = g_config.spare_villagers;
   OwSaveSetJoiner(joining);
   OwSaveChooseSize(g_start.fresh ? g_start.world_size : kOwRulesNow);
@@ -3851,7 +3852,7 @@ error_reading:;
             input.ow[0] = OwScriptRecord(pad);
           }
         }
-        if (g_ow.active) SendLook(&input.ow[0], 0, CoopLocalPlayer(g_coop));
+        if (g_ow.active) OwInputEmotes(&input.ow[0], 0), SendLook(&input.ow[0], 0, CoopLocalPlayer(g_coop));
         bool zones = OwZonesOn();
         CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= coop_due);
         if (mode == kCoopFrameWait)
@@ -3999,7 +4000,6 @@ error_reading:;
       int players = g_simultaneous_coop ? IntMin(g_simultaneous_players, kMaxLocalPlayers) : 1;
       for (int i = 0; i < players; i++)
         packed |= (uint64)OwInputGet(i, players, i, &ow[i]) << (12 * i);
-      OwInputDone();
     }
     uint32 inputs = (uint32)(packed & 0xffffff);
     uint32 script_pad;
@@ -4017,7 +4017,8 @@ error_reading:;
     }
     inputs |= GetActiveControllers();
     for (int i = 0; g_ow.active && i < (g_simultaneous_coop ? IntMin(g_simultaneous_players, kMaxLocalPlayers) : 1); i++)
-      SendLook(&ow[i], i, i);
+      OwInputEmotes(&ow[i], i), SendLook(&ow[i], i, i);
+    if (g_ow.active) OwInputDone();
     OwPad all[kOwPlayers] = {0};
     memcpy(all, ow, sizeof(ow));
     uint16 extra[kOwPlayers - 2] = { (packed >> 24) & 0xfff, (packed >> 36) & 0xfff };

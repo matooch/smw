@@ -8,6 +8,7 @@
 #include "ow_tint.h"
 #include "ow_landmark.h"
 #include "ow_hud.h"
+#include "ow_emote.h"
 #include "ow_edit.h"
 #include "ow_enemy.h"
 #include "ow_cam.h"
@@ -1852,6 +1853,47 @@ void OwMapDraw(uint8_t *pixels, int pitch, int width, int scale, int local, int 
 }
 
 // Ticket 171a: what a Yoshi feels, and the berry a hungry one thinks of while someone is near.
+// Ticket 274: what the players show over their heads.
+static void EmoteBubble(const Canvas *c, int x, int y, int emote, bool tail) {
+  Fill(c, x + 1, y, 13, 13, Ink), Fill(c, x, y + 1, 15, 11, Ink);
+  if (tail) Fill(c, x + 5, y + 13, 5, 1, Ink), Fill(c, x + 6, y + 14, 3, 1, Ink);
+  Fill(c, x + 1, y + 1, 13, 11, Milk);
+  if (tail) Fill(c, x + 6, y + 12, 3, 2, Milk);
+  for (int j = 0; j < kEmoteHigh; j++)
+    for (int i = 0; i < kEmoteWide; i++) {
+      uint32_t color = OwEmotePixel(emote, i, j);
+      if (color) Fill(c, x + 2 + i, y + 2 + j, 1, 1, color);
+    }
+}
+
+static void DrawEmotes(const Canvas *c) {
+  if (misc_game_mode != 20) return;
+  for (int p = 0; p < OwZoneSlots() && p < kOwPlayers; p++) {
+    uint16_t e = g_ow.emote[OwZonePlayer(p)];
+    if (!e) continue;
+    int x = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos;
+    int y = (int16)*(uint16 *)SmwPlayerCtxByte(p, &player_ypos) - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    if (x < -200 || x > 456 || y < -32 || y > 256) continue;
+    EmoteBubble(c, x - 7, y - 11 - (e >> 3 & 1), e >> 8, true);
+  }
+}
+
+static void EmoteWheel(const Canvas *c, int width, int slot) {  // Around the player, who stays in sight.
+  int at = OwInputWheel(OwZonePlayer(slot)), x, y;
+  if (at < 0) return;
+  HudPosition(width, (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) + 8 - (int16)mirror_current_layer1_xpos,
+              (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), &x, &y);
+  x = IntMax(54 - c->offset, IntMin(202 + c->offset, x)), y = IntMax(44, IntMin(168, y));
+  for (int i = 1; i <= kOwEmotes; i++) {
+    int right, down;
+    OwEmoteAt(i, &right, &down);
+    int bx = x + 34 * right - 15, by = y + 32 * down - 10;
+    Plate(c, bx, by, 30, 19, at == i);
+    Text(c, bx + 4, by + 6, (char[]){'0' + i, 0}, Gold);
+    EmoteBubble(c, bx + 12, by + 3, i, false);
+  }
+}
+
 static void DrawYoshiMoods(const Canvas *c) {
   if (g_ow.arena || misc_game_mode != 20) return;
   for (int i = 0; i < kYoshiMax; i++) {
@@ -2125,6 +2167,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   DrawIceBalls(&world);
   DrawSumoFire(&world);
   DrawYoshiMoods(&world);
+  DrawEmotes(&world);
   DrawEnemyHealth(&world, OwZonePlayer(first));
   DrawLastLight(&world, first, count);
   DrawFood(&world);
@@ -2214,6 +2257,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
     PeoplePanel(&c, i, player, OwPackBounds(width, player, compact));
   }
   EndingPictures(&c, viewer);
+  for (int p = first; p < first + count && p < kOwPlayers; p++) EmoteWheel(&c, width, p);
   const char *cam = OwCamText();
   if (cam) {  // SMW_OW_CAMTUNE: the live camera values, with lines showing the up/down thresholds.
     Fill(&c, 0, g_ow_cam.up, 6, 1, 0xff40ff40), Fill(&c, 0, g_ow_cam.down, 6, 1, 0xffff4040);

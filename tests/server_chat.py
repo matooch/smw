@@ -1,4 +1,4 @@
-"""Ticket 274: messages and the way back against a real dedicated server with two distant guests, and a guest who sends what the
+"""Ticket 274: messages, emotes and the way back against a real dedicated server with two distant guests, and a guest who sends what the
 game never would. Run via make -f tests/server.mk test-server, with a ROM-inclusive asset pack."""
 import os
 from pathlib import Path
@@ -165,6 +165,13 @@ try:
     assert say('messages') == 'LAST MESSAGES | Ann: Hello, Ben! | Ben: hi there | SERVER: welcome', say('messages')
     assert 'TOO LONG' in say('say ' + 'x' * 61)
 
+    # What one shows, the others see.
+    types('Ann', 'emote heart')
+    types('Ben', 'emote look')
+    for name in ('server', 'Ann', 'Ben'):
+        expect(name, 'ow emote p0 HEART')
+        expect(name, 'ow emote p1 LOOK')
+
     # A guest has only its own commands.
     types('Ben', 'give torch 20')
     expect('Ben', "THAT IS THE HOST'S")
@@ -229,7 +236,7 @@ try:
         assert proc.poll() is None and 'diverged' not in log.read_text(errors='replace'), name
     for name in ('Ann', 'Ben'):
         expect(name, r'[1-9]\d* states equal')
-    print('Messages, the way back and forged requests checks passed')
+    print('Messages, emotes, the way back and forged requests checks passed')
 except BaseException:
     for name, (proc, log) in running.items():
         print('==', name, proc.poll(), log.read_text(errors='replace')[-1200:])

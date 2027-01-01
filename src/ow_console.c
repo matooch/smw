@@ -11,6 +11,8 @@
 #include "ow_hp.h"
 #include "ow_items.h"
 #include "ow_raid.h"
+#include "ow_emote.h"
+#include "ow_input.h"
 #include "ow_say.h"
 #include "ow_spawn.h"
 #include "ow_village.h"
@@ -456,9 +458,10 @@ static void Help(void) {
   Say("GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL");
   Say("SPAWN GOOMBA 3, SPAWN YOSHI, BOSS LEMMY, RAID, HAUNT");
   Say("TP HOME, VILLAGE, TOWN, FORT 3, CASTLE, GHOST 1, DESERT, 500");
-  Say("TIME DAY, DUSK, NIGHT, DAWN. SPAWN LIST OR TP LISTS ALL");
+  Say("TIME DAY, NIGHT. SPAWN LIST, TP: LISTS");
   Say("SPAWN ALONE: STUCK? BACK TO YOUR BED");
-  Say("PVP ON, PVP OFF, DIFFICULTY HARD, TP P2 (A PLAYER)");
+  Say("PVP ON, DIFFICULTY HARD, TP P2 (PLAYER)");
+  Say("EMOTE HI. ONLINE: SAY HELLO, PLAYERS");
 }
 
 static void Execute(int slot, char *text) {
@@ -592,8 +595,9 @@ void OwConsoleRun(int slot) {
 // ---- The prompt.
 
 static void GuestHelp(void) {
-  Say("SAY HELLO, /HELLO OR THE T KEY: TALK TO EVERYONE");
+  Say("SAY HELLO, /HELLO OR T: TALK TO ALL");
   Say("SPAWN: STUCK? BACK TO YOUR BED");
+  Say("EMOTE HEART, OR HOLD G: SHOW A FEELING");
   Say("PLAYERS: WHO IS HERE");
   Say("THE OTHER COMMANDS ARE THE HOST'S");
 }
@@ -625,6 +629,14 @@ static void Enter(const char *command, int online) {
     return;
   }
   Say("> %s", command);
+  if (Is(command, "EMOTE")) {
+    const char *name = command + 5 + strspn(command + 5, " ");
+    int emote = OwEmoteNamed(name);
+    if (emote) OwInputEmote(emote);
+    else Say("EMOTE HI, YES, NO, LAUGH, ANGRY, HEART, HELP OR LOOK");
+    if (emote && g_open) g_open = false, SDL_StopTextInput();  // To see it.
+    return;
+  }
   if (!SDL_strcasecmp(command, "SPAWN") || Is(command, "STUCK") || Is(command, "UNSTUCK")) {
     if (home && SDL_GetTicks() - home < kHomeWaitMs) {
       Say("ONLY ONCE IN 10 SECONDS");
@@ -671,6 +683,7 @@ bool OwConsoleEvent(const SDL_Event *event, int online) {
     return true;
   }
   size_t length = strlen(g_input);
+  if (event->type == SDL_KEYDOWN && !event->key.repeat) g_t = false;  // Its letter did not come.
   if (event->type == SDL_TEXTINPUT) {
     if (g_t && (event->text.text[0] | 32) == 't') return g_t = false, true;
     g_t = false;
