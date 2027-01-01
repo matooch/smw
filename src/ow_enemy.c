@@ -61,6 +61,8 @@ void OwEnemyHpStep(void) {
   for (int k = 0; k < kNormalSlots; k++) {
     uint8_t id = spr_spriteid[k];
     OwRewardStep(&g_ow.spr_paid, k, spr_current_status[k]);
+    if (spr_current_status[k] != 8 || !OwEnemyBySprite(id)) g_ow.frozen[k] = 0;
+    else if (g_ow.frozen[k]) g_ow.frozen[k]--;
     if (spr_current_status[k] <= 2 || !OwEnemyBySprite(id)) {
       for (int p = 0; p < kOwPlayers; p++)
         g_ow.throws[p].boomerang.hits &= ~(1u << k);
@@ -121,7 +123,7 @@ bool OwToolAttack(int slot, uint8_t item, uint16_t *hits, OwToolRect box) {
     }
     OwEnemyToolHit(k, damage, slot);
     hit = true;
-    if (item == kOwItemHammer)
+    if (item == kOwItemHammer || item == kOwItemSlingshot)
       break;
   }
   return hit;
@@ -156,9 +158,32 @@ static void OwEnemyToolHit(uint8_t k, int damage, int player) {
     printf("ow tool f%u k%d id %02x hp %d -> %d%s\n", g_ow.clock, k, id, hp, left, left ? "" : " killed"), fflush(stdout);
 }
 
+void OwFreeze(uint8_t k, int frames) {
+  if (g_ow.arena || spr_current_status[k] != 8 || !OwEnemyBySprite(spr_spriteid[k])) return;  // A boss room's helpers belong to its fight.
+  if (g_ow.frozen[k] < frames) g_ow.frozen[k] = frames;
+  if (EnemyHpLog())
+    printf("ow freeze f%u k%d id %02x for %d\n", g_ow.clock, k, spr_spriteid[k], g_ow.frozen[k]), fflush(stdout);
+}
+
+bool OwIceBall(uint8_t ball) { return g_ow.active && g_ow.inv[SmwCoopFireballOwner(ball)].equip == kOwItemIceFlower; }
+
+void OwFreezeBlast(OwToolRect box) {
+  for (int k = 0; k < kNormalSlots; k++) {
+    CollInfo ci;
+    if (spr_current_status[k] != 8) continue;
+    StandardSpriteToSpriteCollisionChecks_GetSpriteClippingA(k, &ci);
+    int x = (int16)(ci.r4 | ci.r10 << 8), y = (int16)(ci.r5 | ci.r11 << 8);
+    if (x < box.x + box.w && x + ci.r6 > box.x && y < box.y + box.h && y + ci.r7 > box.y &&
+        OwInBlast(x + ci.r6 / 2 - (box.x + 32), y + ci.r7 / 2 - (box.y + 32)))
+      OwFreeze(k, kFrostBombFrames);
+  }
+}
+
 void OwSpriteContact(uint8_t k) {
+  if (g_ow.active && g_ow.frozen[k]) return;
   if (g_ow.active)
-    OwPlayerHurt(OwArenaLava() || OwArenaRoof() ? OwArenaTouch() : OwContactDamage(spr_spriteid[k]));  // Some of what flies there is heavy.
+    OwPlayerHurt(OwArenaLava() || OwArenaRoof() ? OwArenaTouch() : spr_spriteid[k] == 0x6F && OwWears(&g_ow.inv[SmwPlayerCtxLoaded()], kOwItemFrostCharm) ?
+                 OwContactDamage(0x6F) / 2 : OwContactDamage(spr_spriteid[k]));  // Some of what flies there is heavy.
   else
     DamagePlayer_Hurt();
 }

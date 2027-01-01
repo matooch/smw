@@ -497,6 +497,8 @@ static int ToolDamage(uint8_t item) {
   case kOwItemBomb: return 10;
   case kOwItemCape: return 3;
   case kOwItemFlower: return 2;
+  case kOwItemIceFlower: return 1;
+  case kOwItemSlingshot: return 1;
   default: return 0;
   }
 }

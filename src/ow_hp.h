@@ -28,5 +28,8 @@ void OwHpFill(OwHp *h);
 // Ticket 213: how much a fall of `pixels` hurts. Below 192 (12 tiles) nothing; from 192
 // on 2, and 2 more for every further 64.
 int OwFallDamage(int pixels);
+// Ticket 266: one frame with the head under water or not. True when it hurts: after 20 seconds, 40 with a reed mask, and every second from then on.
+enum { kBreath = 1200, kBreathMask = 2400, kDrownDamage = 2 };
+bool OwBreathStep(uint16_t *breath, bool under, bool mask);
 
 #endif

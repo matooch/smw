@@ -63,6 +63,15 @@ static void TestThrows(void) {
 	const OwToolDef *boom = &OwItem(kOwItemBoomerang)->tool;
 	CHECK(hammer->kind == kToolThrow && hammer->damage == 2);
 	CHECK(boom->kind == kToolThrow && boom->damage == 1);
+	// Ticket 265: a stone flies 10 tiles level, either way, and is gone before the next one.
+	for (int dir = -1; dir <= 1; dir += 2) {
+		OwFlight s = {1000, 50, 0, dir, 0};
+		int n = 1;
+		while (!OwStoneStep(&s)) n++;
+		CHECK(n < kSlingCooldown && s.y == 50 && (int32_t)(s.x - 1000) * dir >= 160 && (int32_t)(s.x - 1000) * dir < 168);
+	}
+	CHECK(OwItem(kOwItemSlingshot)->tool.kind == kToolThrow && OwItem(kOwItemFrostBomb)->tool.kind == kToolBomb && !OwItem(kOwItemFrostBomb)->tool.damage);
+	CHECK(OwItem(kOwItemIceFlower)->power_up == 3 && OwItem(kOwItemReedMask)->kind == kKindAccessory && OwItem(kOwItemFrostCharm)->kind == kKindAccessory);
 	CHECK(OwDigFrames(kOwDirt, kOwItemHammer) == 192 && OwDigFrames(kOwDirt, kOwItemBoomerang) == 192);
 	for (int dir = -1; dir <= 1; dir += 2) {
 		OwFlight h = {0, 100, 0, dir, 0}, b = h;

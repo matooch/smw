@@ -1037,13 +1037,13 @@ bool OwArenaToolHit(int slot, uint8_t item, int damage, int x, int y, int w, int
     int k = Koopaling();
     for (int i = 0; i < 5; i++) {  // Fire and cape put out Ludwig's fireballs.
       int dx = GetSprXPos(i) - x, dy = GetSprYPos(i) - y;
-      if (spr_current_status[i] != 8 || spr_spriteid[i] != kLudwigFire || (item != kOwItemFlower && item != kOwItemCape) ||
+      if (spr_current_status[i] != 8 || spr_spriteid[i] != kLudwigFire || (item != kOwItemFlower && item != kOwItemIceFlower && item != kOwItemCape) ||
           dx >= w || dx <= -16 || dy >= h || dy <= -16)
         continue;
       spr_current_status[i] = 4;  // A puff.
       spr_decrementing_table1540[i] = 31;
       io_sound_ch1 = 1;
-      if (item == kOwItemFlower) return true;
+      if (item != kOwItemCape) return true;
     }
     if (k < 0 || spr_table151c[k] >= 3) return false;
     int sx = GetSprXPos(k) - 12, sy = GetSprYPos(k) + 4;

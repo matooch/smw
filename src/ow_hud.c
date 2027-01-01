@@ -144,7 +144,7 @@ static void Hammer(const Canvas *c, int x, int y, int phase) {
 }
 
 // Original 12x12 bomb icon. The fuse and highlights blink faster near detonation.
-static void BombArt(const Canvas *c, int x, int y, bool flash) {
+static void BombArt(const Canvas *c, int x, int y, bool flash, bool frost) {
   static const char art[][13] = {
     "........ss.s", "......ff.ss.", ".....f..s.s.", "...#####....",
     "..#+++++#...", ".#+**++++#..", "#+*+++++++#.", "#+++++++++#.",
@@ -155,7 +155,7 @@ static void BombArt(const Canvas *c, int x, int y, bool flash) {
       char v = art[j][i];
       if (v == '.') continue;
       uint32_t color = v == '#' ? OwItem(kOwItemBomb)->edge : v == '*' ? 0xffffffff :
-          v == 's' ? 0xffffce30 : v == 'f' ? 0xffb26424 : flash ? 0xffff4832 : OwItem(kOwItemBomb)->body;
+          v == 's' ? 0xffffce30 : v == 'f' ? 0xffb26424 : frost ? flash ? 0xffe8ffff : 0xff58b8f0 : flash ? 0xffff4832 : OwItem(kOwItemBomb)->body;
       Fill(c, x + i, y + j, 1, 1, color);
     }
 }
@@ -237,6 +237,18 @@ static void DrawBuried(const Canvas *c) {
   }
 }
 
+static void DrawIceBalls(const Canvas *c) {
+  static const char art[][9] = {"..####..", ".#oooo#.", "#oOOooo#", "#oO.Ooo#", "#ooOooo#", "#oooooo#", ".#oooo#.", "..####.."};
+  for (int k = 0; k < 10; k++) {
+    if (ext_spr_spriteid[k] != 5 || !OwIceBall(k)) continue;
+    int x = (int16)(ext_spr_xpos_lo[k] | ext_spr_xpos_hi[k] << 8) - (int16)mirror_current_layer1_xpos;
+    int y = (int16)(ext_spr_ypos_lo[k] | ext_spr_ypos_hi[k] << 8) - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+    for (int j = 0; j < 8; j++)
+      for (int i = 0; i < 8; i++)
+        if (art[j][i] != '.' || i > 1 && i < 6 && j == 3) Fill(c, x + i, y + j, 1, 1, art[j][i] == '#' ? 0xff2868b0 : art[j][i] == 'o' ? 0xff78d0f8 : 0xffffffff);
+  }
+}
+
 static void DrawBombs(const Canvas *c) {
   for (int p = 0; p < (g_simultaneous_coop ? OwZoneSlots() : 1); p++)
     for (int i = 0; i < kBombSlots; i++) {
@@ -244,7 +256,7 @@ static void DrawBombs(const Canvas *c) {
       if (b->fuse <= 1) continue;
       int x = (b->x - g_ow.window_x0) * 16 + 2 - (int16)mirror_current_layer1_xpos;
       int y = (b->y - g_ow.window_y0) * 16 + 2 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
-      BombArt(c, x, y, (b->fuse / (b->fuse > 60 ? 12 : 4)) & 1);
+      BombArt(c, x, y, (b->fuse / (b->fuse > 60 ? 12 : 4)) & 1, b->frost);
     }
 }
 
@@ -305,6 +317,12 @@ static void DrawFortKey(const Canvas *c, int p) {
 
 static void DrawThrows(const Canvas *c, int p) {
   const OwThrows *t = &g_ow.throws[p];
+  int left = (int16)mirror_current_layer1_xpos, top = (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y);
+  if (t->stone.dir) {
+    int x = (int32_t)(t->stone.x - (uint32_t)g_ow.window_x0 * 16) - left, y = t->stone.y - g_ow.window_y0 * 16 - top;
+    Fill(c, x - 2, y - 3, 4, 6, Ink), Fill(c, x - 3, y - 2, 6, 4, Ink);
+    Fill(c, x - 2, y - 2, 4, 4, OwItem(kMatGravel)->body), Fill(c, x - 1, y - 2, 2, 1, 0xffffffff);
+  }
   for (int i = 0; i < 2; i++) {
     const OwFlight *f = i ? &t->boomerang : &t->hammer;
     if (!f->dir)
@@ -1774,6 +1792,22 @@ static int HeadRows(int k) {  // Of its picture above its own position.
   return 0;
 }
 
+// Ticket 265: the ice around an enemy, cracked in its last half second.
+static void DrawIce(const Canvas *c, int k) {
+  int wide = spr_spriteid[k] == 0x28 ? 64 : spr_spriteid[k] == 0xBF ? 32 : 16, head = HeadRows(k), high = head + (spr_spriteid[k] == 0x28 ? 64 : 16);
+  int x = (int16)GetSprXPos(k) - (int16)mirror_current_layer1_xpos - 1;
+  int y = (int16)GetSprYPos(k) - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y) - head - 1;
+  bool cracked = g_ow.frozen[k] < 30;
+  for (int j = 0; j < high + 2; j++)
+    for (int i = 0; i < wide + 2; i++) {
+      bool rim = !i || !j || i == wide + 1 || j == high + 1, shine = (i + j) % 19 < 1;
+      if ((i == 0 || i == wide + 1) && (j == 0 || j == high + 1)) continue;
+      if (cracked && (i * 3 + j * 5) % 23 == 0) Fill(c, x + i, y + j, 1, 1, Ink);
+      else if (rim || shine) Fill(c, x + i, y + j, 1, 1, rim && (i == wide + 1 || j == high + 1) ? 0xff4890d0 : 0xffd8f8ff);
+      else if (!((i | j) & 1)) Fill(c, x + i, y + j, 1, 1, 0xff88d0f8);
+    }
+}
+
 // Ticket 250: what an enemy has left, for two seconds after each hit. The hits are seen here, from one picture to the
 // next, for each player's view: this is for the eye only and no part of the simulation.
 static void DrawEnemyHealth(const Canvas *c, int viewer) {
@@ -1785,6 +1819,7 @@ static void DrawEnemyHealth(const Canvas *c, int viewer) {
     if (same && hp < seen[viewer][k].hp) seen[viewer][k].hit = g_ow.clock;
     else if (!same || hp > seen[viewer][k].hp) seen[viewer][k].hit = g_ow.clock - 120;
     seen[viewer][k].id = spr_spriteid[k], seen[viewer][k].hp = hp;
+    if (g_ow.frozen[k]) DrawIce(c, k);
     if ((spr_current_status[k] != 8 && spr_current_status[k] != 9) || !hp || hp >= max || g_ow.clock - seen[viewer][k].hit >= 120) continue;
     int x = (int16)GetSprXPos(k) - (int16)mirror_current_layer1_xpos + (spr_spriteid[k] == 0x28 ? 24 : spr_spriteid[k] == 0xBF ? 8 : 0);  // Big Boo and Mega Mole are wide.
     int y = (int16)GetSprYPos(k) - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y) - HeadRows(k);
@@ -1901,17 +1936,18 @@ static void Belt(const Canvas *c, int slot, int n, int seat) {
     if (Label(c, center - (Measure(name) + 10) / 2, row, name, Gold)) row += step;
   }
   const OwMeal *m = &g_ow.farm.meals[player];
-  const int timers[] = {m->eating, m->wait, m->mining, m->armor, m->frost};
-  const char *names[] = {"EAT", "WAIT", "MINING", "ARMOR", "FROST"};
+  int air = (OwWears(v, kOwItemReedMask) ? kBreathMask : kBreath) - g_ow.acts[slot].breath;
+  const int timers[] = {m->eating, m->wait, m->mining, m->armor, m->frost, g_ow.acts[slot].breath ? IntMax(1, air) : 0};
+  const char *names[] = {"EAT", "WAIT", "MINING", "ARMOR", "FROST", "AIR"};
   for (int i = 0; i < countof(timers); i++) {
     if (!timers[i]) continue;
-    snprintf(text, sizeof(text), "%s %dS", names[i], (timers[i] + 59) / 60);
+    snprintf(text, sizeof(text), i == 5 && air <= 0 ? "NO AIR" : "%s %dS", names[i], (timers[i] + 59) / 60);
     int bx = n == 1 ? left : center - (Measure(text) + 10) / 2;
     if (n == 1 && g_ow.arena) {  // Beside the hearts, clear of the boss's bar.
-      if (Label(c, left + 117, y, text, Mint)) left += Measure(text) + 12;
+      if (Label(c, left + 117, y, text, i == 5 && air < 300 ? Rose : Mint)) left += Measure(text) + 12;
     } else if (n == 1) {
-      if (Label(c, bx, y + 15, text, Mint)) y += 14;
-    } else if (Label(c, bx, row, text, Mint)) row += step;
+      if (Label(c, bx, y + 15, text, i == 5 && air < 300 ? Rose : Mint)) y += 14;
+    } else if (Label(c, bx, row, text, i == 5 && air < 300 ? Rose : Mint)) row += step;
   }
 }
 
@@ -1992,6 +2028,7 @@ void OwHudDraw(uint8_t *pixels, int pitch, int width, int pixel_scale, int first
   DrawRings(&world);
   DrawBuried(&world);
   DrawBombs(&world);
+  DrawIceBalls(&world);
   DrawSumoFire(&world);
   DrawYoshiMoods(&world);
   DrawEnemyHealth(&world, OwZonePlayer(first));
@@ -2314,7 +2351,7 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
       int id = list[i], yy = y + (i - start) * 18;
       const OwRecipe *out = &kOwRecipes[id];
       OwInv test = view;
-      bool ready = OwRecipeVisible(out->out) && !OwHeartLimit(&view, out->out, OwHpMax(&g_ow.hp[slot])) && OwCraft(&test, out, stations);
+      bool ready = !OwHeartLimit(&view, out->out, OwHpMax(&g_ow.hp[slot])) && OwCraft(&test, out, stations);
       bool focus = id == view.rcursor;
       OwHudRect box = {x + 106, yy, 126, 16};
       if (player == mouse_player) kit_hits[id + 1] = box;
@@ -2347,8 +2384,7 @@ static void CraftPanel(const Canvas *c, int slot, int player, OwHudRect b) {
                      missing ? OwItem(missing)->name : NULL;
   const char *reason = NULL;
   bool capped = OwHeartLimit(&view, r->out, OwHpMax(&g_ow.hp[slot]));
-  if (!OwRecipeVisible(r->out)) reason = "LOCKED";
-  else if (capped) reason = small ? "ONLY DUNGEONS" : "ONLY DUNGEONS HOLD MORE";
+  if (capped) reason = small ? "ONLY DUNGEONS" : "ONLY DUNGEONS HOLD MORE";
   else if (need) {
     snprintf(text, sizeof(text), "NEED %s", need);
     reason = text;
@@ -2510,7 +2546,7 @@ static void OwSelectorDraw(uint8_t *pixels, int pitch, int width, int pixel_scal
   if (wall) {
   } else if (!refused && solid) {
     refused = OwMineFrames(OwMap16ToTile(blocks_map16_table_lo[o] | blocks_map16_table_hi[o] << 8), item) < 0;
-  } else if (!refused && item != kOwItemBomb && item != kOwItemBounceCap && item != kOwItemCloudJar) {
+  } else if (!refused && OwItem(item)->tool.kind != kToolBomb && item != kOwItemBounceCap && item != kOwItemCloudJar) {
     refused = !OwItemIsBlock(item) || OwIsNoBuild(g_ow.window_x0 + tx, g_ow.window_y0 + ty) || !OwPlaceSupported(tx, ty, item);
   }
   // A controller's selector always shows where it is, dim where it can do nothing.
