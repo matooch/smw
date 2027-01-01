@@ -1,5 +1,6 @@
 // Boss framework, the pure part (ticket 084). Integers only; every number is from BOSSES.md 1 and 2.
 #include "ow_boss.h"
+#include "ow_side.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -67,6 +68,7 @@ const OwBossDef kOwBossDefs[kOwBossKinds] = {
   [kOwBossReznor] = {"REZNOR", 4, 10, 13, NULL, kRoomStates,
     "Four of us, one bridge.\nGuess what breaks first!", "The wheel! Not the wheel!\nWe just had it oiled!"},
   [kOwBossCaptain] = {"KOOPA CAPTAIN", 24, 6, 8, NULL, kCaptainStates, "Face my shield!", "Stand down!"},
+  [kOwBossCloudGuy] = {"CLOUD GUY", 40, 8, 10, NULL, kCloudGuyStates, "Nice weather you had.\nI fixed that.", "Fine. Have your sunshine.\nSee if I care."},
   [kOwBossBigBoo] = {"BIG BOO", 3, 8, 11, NULL, kRoomStates,
     "Don't look at me!\nI mean it! Eyes down!", "Everyone is staring...\nI'll be in the attic."},
   [kOwBossBowser] = {"BOWSER", 6, 12, 16, NULL, kRoofStates,
@@ -106,6 +108,10 @@ void OwBossBox(const OwBoss *b, int body, int *x0, int *y0, int *x1, int *y1) {
     *x0 = (o->x >> 4) - 14, *x1 = *x0 + 28;
     *y0 = b->state == kBossCrouch || b->state == kBossCharge ? -26 : -38;
     *y1 = 0;
+    return;
+  }
+  if (b->kind == kOwBossCloudGuy) {
+    *x0 = (o->x >> 4) - 20, *x1 = *x0 + 40, *y1 = (o->y >> 4) - 2, *y0 = *y1 - 54;
     return;
   }
   if (b->state == kBossCrouch && !(OwBossHalves(b) && body != (b->step & 1)))
@@ -340,6 +346,10 @@ void OwBossStep(OwBoss *b) {
     CaptainStep(b);
     return;
   }
+  if (b->kind == kOwBossCloudGuy) {
+    OwCloudGuyStep(b);
+    return;
+  }
   for (int i = 0; i < kOwBossShots && !def->level; i++) {
     OwBossShot *s = &b->shot[i];
     if (s->life) s->x += s->vx, s->life--;
@@ -482,7 +492,7 @@ int OwBossHit(OwBoss *b, int player, int body, int damage, bool bomb) {
   if (open) b->open_hits[player]++;
   if (bomb) b->bomb_wait = kBossBombWait;
   b->flash = 8;
-  if (!b->hp && b->kind == kOwBossCaptain) Enter(b, kBossBeaten);
+  if (!b->hp && OwBossSide(b)) Enter(b, kBossBeaten);
   else if (!b->hp) Finish(b);
   return damage;
 }

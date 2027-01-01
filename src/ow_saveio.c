@@ -30,7 +30,7 @@ static uint32_t g_nprev;
 
 void OwSaveSetJoiner(bool joiner) { g_joiner = joiner; }
 static int g_choice = -1, g_new_rules = kOwRulesNow;
-void OwSaveChooseSize(int rules) { g_new_rules = rules | kOwLandmarks | kOwLookouts; }
+void OwSaveChooseSize(int rules) { g_new_rules = rules | kOwLandmarks | kOwSideForts; }
 void OwSaveChooseDifficulty(int difficulty) { g_choice = difficulty; }
 int OwSaveChosenDifficulty(void) { return g_choice; }
 

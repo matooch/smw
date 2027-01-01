@@ -41,7 +41,7 @@ const char *OwTownRefusal(const OwTowns *t, uint64_t seed, int x, int y) {
   if (OwFortAt(seed, x, y, &sx, &sy)) return "Not in a stronghold.";
   if (y > surface + 8) return "A town lies on the surface.";
   int lot = OwFortHouseNear(seed, x, kTownReach);
-  if (lot) return lot == kFortLookout + 1 ? "Too close to the lookout." : "Too close to a ghost house.";
+  if (lot) return lot > kFortLookout ? "Too close to a side stronghold." : "Too close to a ghost house.";
   for (int d = -kTownReach - kTownGap; d <= kTownReach + kTownGap; d += 24)  // The shortest village is 41 wide.
     if (OwVillageAt(seed, x + d).count) return "Too close to a village.";
   if (t->count == kTownMax) return "The world has eight towns.";

@@ -135,7 +135,8 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
   }
   p[0] = d->gate_open, p[1] = d->bowser_beaten, Put(p + 2, d->minis, 2);
   for (int i = 0; i < 4; i++)
-    Put(p + 4 + 2 * i, d->rewards[i], 2);
+    Put(p + 4 + 2 * i, d->rewards[i], 2), Put(p + 14 + 2 * i, d->rewards[i] >> 16, 2);
+  Put(p + 12, d->minis >> 16, 2);
   p += kOwBossBytes;
   Put(p, nfolk, 4), p += 4;  // Ticket 160.
   for (int i = 0; i < kFolkMax; i++) {
@@ -313,7 +314,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   size_t market = regions;
   if (in[5] >= 17) regions += kOwMarketBytes;
   size_t bosses = regions;
-  if (in[5] >= 18) regions += kOwBossBytes;
+  if (in[5] >= 18) regions += in[5] >= 70 ? kOwBossBytes : 12;
   size_t folks = regions, standings = 0;
   size_t folk_bytes = in[5] >= 61 ? kOwFolkBytes : 29;
   if (in[5] >= 19) {
@@ -547,14 +548,14 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   }
   if (in[5] >= 18) {
     const uint8_t *q = in + bosses;
-    out->gate_open = q[0], out->bowser_beaten = q[1], out->minis = Get(q + 2, 2);
+    out->gate_open = q[0], out->bowser_beaten = q[1], out->minis = Get(q + 2, 2) | (in[5] >= 70 ? Get(q + 12, 2) << 16 : 0);
     if (in[5] < 64)  // Three houses then: their "found" bits lay where house four's "beaten" is now.
       out->minis = (out->minis & 15) | (out->minis >> 4 & 7) << 6;  // Where kOwMiniHouse is now.
     if (out->gate_open > out->castle_open || out->bowser_beaten > out->gate_open)
       return "bad boss progress";
     for (int i = 0; i < 4; i++) {
-      out->rewards[i] = Get(q + 4 + 2 * i, 2);
-      if (out->rewards[i] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8 | (out->minis & kOwMiniCaptain ? OwStoryReward(kOwLookout) : 0) | (out->minis / kOwMiniBigBoo & ((1 << kOwHouses) - 1)) << (kOwHouse - 1)))
+      out->rewards[i] = Get(q + 4 + 2 * i, 2) | (in[5] >= 70 ? Get(q + 14 + 2 * i, 2) << 16 : 0);
+      if (out->rewards[i] & ~OwStoryWon(out->beaten, out->gate_open, out->bowser_beaten, out->minis))
         return "reward for an unbeaten boss";
     }
   }
@@ -853,8 +854,7 @@ static const char *ParseWorld(const uint8_t *in, size_t n, uint64_t seed, OwSave
   if (!why && !(why = GetBody(in, n - 4 - m, seed, out))) {
     CopySeats(out, kOwSavedSeats, rest, 0);
     for (int p = kOwSavedSeats; !why && p < kOwPlayers; p++) {
-      if (out->player[p].keys != out->beaten || (out->rewards[p] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8 |
-          (out->minis & kOwMiniCaptain ? OwStoryReward(kOwLookout) : 0) | (out->minis / kOwMiniBigBoo & ((1 << kOwHouses) - 1)) << (kOwHouse - 1)))) why = "halves of different worlds";
+      if (out->player[p].keys != out->beaten || (out->rewards[p] & ~OwStoryWon(out->beaten, out->gate_open, out->bowser_beaten, out->minis))) why = "halves of different worlds";
       for (int j = 0; j < kOwSavedSeats; j++)
         if (out->claims.house[p] && out->claims.house[j] == out->claims.house[p] && out->claims.left[j] == out->claims.left[p]) why = "duplicate house";
     }

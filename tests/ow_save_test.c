@@ -18,17 +18,20 @@ static void SetChecksum(uint8_t *data, size_t len) {
 
 // Ticket 258: up to version 65 a chest had 8 slots. Narrows the only chest of the test world.
 enum { kOldChestBytes = 8 + 2 * 8 };
-// Strip the v70 lookout progress and place from one half before constructing older fixtures.
-static size_t WithoutLookout(const OwSaveData *d, uint8_t *p, size_t n) {
+// Strip what v70 added for the side strongholds from one half before constructing older fixtures: the upper halves of their
+// bits, their progress and their places.
+static size_t WithoutSides(const OwSaveData *d, uint8_t *p, size_t n) {
+	enum { kHigh = kOwBossBytes - 12, kSides = kFortMax - 13 };
 	size_t at = 28 + 4 * (2 * kOwSlots + 3 + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes +
 		kOwRefillHeadBytes + d->refill.count * kOwRefillEntryBytes + 4 + d->chests.used * kChestBytes +
-		6 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
-		8 + d->folks.villages * kOwStandingBytes + 13 * 8;
+		6 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + 12;
+	memmove(p + at, p + at + kHigh, n - at - kHigh), n -= kHigh;
+	at += 8 + d->folks.villages * kOwStandingBytes + 13 * 8;
 	for (int i = 0; i < kFolkMax; i++) if (d->folks.rec[i].used) at += kOwFolkBytes;
-	memmove(p + at, p + at + 8, n - at - 8);
+	memmove(p + at, p + at + 8 * kSides, n - at - 8 * kSides), n -= 8 * kSides;
 	at += kFortUses * 32 + 4 + kOwAccBytes + 13 * 2;
-	memmove(p + at, p + at + 2, n - 8 - at - 2);
-	return n - 10;
+	memmove(p + at, p + at + 2 * kSides, n - at - 2 * kSides);
+	return n - 2 * kSides;
 }
 
 static size_t Narrow(const OwSaveData *d, uint8_t *p, size_t n) {
@@ -67,7 +70,7 @@ static size_t V64(const OwSaveData *d, uint8_t *out, size_t cap) {
 	static uint8_t whole[kOwWorldFileMax + 64];
 	size_t n = OwSaveSerialise(d, whole, sizeof(whole));
 	n -= 4 + (whole[n - 4] | whole[n - 3] << 8 | whole[n - 2] << 16);
-	n = Narrow(d, whole, WithoutLookout(d, whole, n));
+	n = Narrow(d, whole, WithoutSides(d, whole, n));
 	n = WithoutTimers(d, whole, n);
 	if (!n || n > cap) return 0;
 	memcpy(out, whole, n), out[5] = 64;
@@ -90,11 +93,11 @@ static void ChestWidths(void) {
 		static uint8_t old[kOwWorldFileMax];
 		uint32_t a = first, b = half;
 		memcpy(old, whole, first);
-		a = WithoutLookout(&in, old, a);
+		a = WithoutSides(&in, old, a);
 		if (!wide) a = Narrow(&in, old, a);
 		old[5] = 65, SetChecksum(old, a);
 		memcpy(old + a, whole + first, half);
-		b = WithoutLookout(&in, old + a, b);
+		b = WithoutSides(&in, old + a, b);
 		if (!wide) b = Narrow(&in, old + a, b);
 		old[a + 5] = 65, SetChecksum(old + a, b);
 		memcpy(old + a + b, &b, 4);
@@ -152,8 +155,8 @@ static void EightPlayers(void) {
 	uint32_t second;
 	memcpy(&second, whole + n - 4, 4);
 	size_t first = n - 4 - second;
-	size_t left = WithoutTimers(&in, whole, WithoutLookout(&in, whole, first));
-	second = WithoutTimers(&in, whole + first, WithoutLookout(&in, whole + first, second));
+	size_t left = WithoutTimers(&in, whole, WithoutSides(&in, whole, first));
+	second = WithoutTimers(&in, whole + first, WithoutSides(&in, whole + first, second));
 	memmove(whole + left, whole + first, second);
 	whole[5] = whole[left + 5] = 67;
 	SetChecksum(whole, left);
@@ -360,7 +363,7 @@ int main(void) {
 	size_t yoshi_bytes = 5 + 3 * kYoshiOldBytes;
 	size_t n = OwSaveSerialise(&a, buf, sizeof(buf));
 	CHECK(buf[5] == 64);
-	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kOldChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes + folk_bytes + OwFortSaveBytes(13) + kOwAccBytes + 26 + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
+	CHECK(n == work_bytes + 5 + kOwTownBytes + kOwLightBytes + pipe_bytes + kMapBytes + 5 + 1 + 8 + 4 + 2 + 2 + 2 + 4 + 4 * (67 + 16) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + 3 * kOwRefillEntryBytes + 4 + kOldChestBytes + mask_bytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + 12 + folk_bytes + OwFortSaveBytes(13) + kOwAccBytes + 26 + kSatchelBytes + kWellBytes + 1 + yoshi_bytes + kFarmBytes + 4 + 16 + 4);
 	CHECK(OwSaveSerialise(&a, buf, n - 1) == 0);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
 	CHECK(b.rules == 1);
@@ -715,13 +718,13 @@ int main(void) {
 	// A reward needs its beaten boss, and Bowser needs his gate open.
 	for (int bad = 0; bad < 2; bad++) {
 		memcpy(again, buf, n);
-		again[n - tail - kOwBossBytes + (bad ? 1 : 4)] = bad ? 1 : 2;
+		again[n - tail - 12 + (bad ? 1 : 4)] = bad ? 1 : 2;
 		SetChecksum(again, n);
 		CHECK(OwSaveParse(again, n, 1234, &b) != NULL);
 	}
 	// v17 lacks the gate, Bowser, mini-boss and reward bits. The older layouts below are cut from it.
-	memmove(buf + n - tail - kOwBossBytes, buf + n - tail, tail);
-	n -= kOwBossBytes;
+	memmove(buf + n - tail - 12, buf + n - tail, tail);
+	n -= 12;
 	buf[5] = 17;
 	SetChecksum(buf, n);
 	CHECK(OwSaveParse(buf, n, 1234, &b) == NULL);
