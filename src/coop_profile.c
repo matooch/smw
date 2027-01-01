@@ -66,7 +66,7 @@ static bool ReadProfileBytes(const char *path, uint8 **out, size_t *size) {
   return true;
 }
 
-static bool ReplaceProfileBytes(const char *path, const uint8 *data, size_t size) {
+bool CoopReplaceBytes(const char *path, const uint8 *data, size_t size) {
   char temp[1024];
   if (snprintf(temp, sizeof temp, "%s.tmp", path) >= (int)sizeof temp)
     return false;
@@ -195,7 +195,7 @@ bool CoopSaveProfileStore(const CoopProfileStore *store, const char *path) {
   if (!data)
     return false;
   size_t size = WriteStore(data, store);
-  bool ok = size == 8 || ReplaceProfileBytes(path, data, size);  // Only guests: nothing to keep.
+  bool ok = size == 8 || CoopReplaceBytes(path, data, size);  // Only guests: nothing to keep.
   free(data);
   return ok;
 }

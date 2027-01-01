@@ -583,7 +583,8 @@ void OwOrderBegin(const OwOrder *order) {
   rest = strchr(text, ' ');
   if (rest) *rest++ = 0;
   else rest = text + strlen(text);
-  if (!strcmp(text, "PVP")) Pvp(rest);
+  if (!strcmp(text, "FREE")) OwZoneFreePlayer(order->player);
+  else if (!strcmp(text, "PVP")) Pvp(rest);
   else if (!strcmp(text, "DIFFICULTY")) Difficulty(rest);
   else if (!strcmp(text, "TIME")) Time(rest);
   else g_ordered = false;

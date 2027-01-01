@@ -22,6 +22,12 @@ The example publishes only to the same machine. For LAN or VPN play, substitute 
 
 The image holds the server and the repository's terrain and character files (`assets/ow_terrain.dat`, `assets/coop_characters.dat`). The asset pack comes only from your mount. Match these files and the executable revision on all clients.
 
+## Optional join password
+
+Before starting the container, put a unique password on the first line of `server-saves/join-password` and restrict access to UID 1001. Alternatively, copy `.env.example` to a private `.env`, edit it locally and add `--env-file .env` before the image name in the run command. Recreate the container when changing its environment. A nonempty `SMW_JOIN_PASSWORD` takes precedence over the file. Without either, the server is open.
+
+Traffic is unencrypted. Use a password you use nowhere else. A ban alone cannot keep someone from creating a new profile. See [access commands](COMMANDS.md) and keep `bans` and each world's `visitors` file with your save backups.
+
 ## Verify and reconnect
 
 ```sh

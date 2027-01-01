@@ -22,3 +22,4 @@ __pycache__
 /enhanced/
 *.sfc
 /tests/bin/
+/.env

@@ -37,8 +37,13 @@ static void SaveSettings(const GameMenu *m) {
     fprintf(file, " %d", m->look[i]);
   for (int i = 0; i < 4; i++)
     fprintf(file, " %d", m->extra[i]);
-  fprintf(file, "\n");
+  fprintf(file, "\n%s\n", m->password);
   fclose(file);
+}
+
+void GameMenuSavePassword(GameMenu *m, const char *password) {
+  strcpy(m->password, password);
+  SaveSettings(m);
 }
 
 void GameMenuInit(GameMenu *m, int default_scale) {
@@ -72,6 +77,11 @@ void GameMenuInit(GameMenu *m, int default_scale) {
       m->look[i] = look > 0 && look <= kLooks ? look : 0;
     for (int i = 0, extra; i < 4 && fscanf(file, "%d", &extra) == 1; i++)
       m->extra[i] = (unsigned)extra < kExtras ? extra : 0;
+    char line[64];
+    if (fgets(line, sizeof(line), file) && fgets(line, sizeof(line), file)) {
+      line[strcspn(line, "\r\n")] = 0;
+      if (strlen(line) <= 32) strcpy(m->password, line);
+    }
   }
   fclose(file);
 }

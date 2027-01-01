@@ -12,7 +12,7 @@
 #include <time.h>
 
 StartScreen g_start;
-enum Page { Home, Worlds, New, Actions, Rename, Delete, Join };
+enum Page { Home, Worlds, New, Actions, Rename, Delete, Join, Password };
 static enum Page page;
 static OwWorldInfo *worlds;
 static int count, selected, row, key, pad = -1;
@@ -20,7 +20,7 @@ static char name[27], seed[128], draft[128], *field;
 static char player[27];  // What this machine is called online.
 static const char *notice;
 static const char *const modes[] = {"NORMAL", "EASY", "HARD"};
-static const char *const titles[] = {"SUPER MARIO BIOME", "WORLDS", "NEW WORLD", "WORLD", "RENAME", "MOVE TO TRASH?", "JOIN A FRIEND"};
+static const char *const titles[] = {"SUPER MARIO BIOME", "WORLDS", "NEW WORLD", "WORLD", "RENAME", "MOVE TO TRASH?", "JOIN A FRIEND", "PASSWORD"};
 static const char letters[] = "ABCDEFGHIJ" "KLMNOPQRST" "UVWXYZ.-_ " "0123456789";
 
 static void Page(enum Page next) {
@@ -44,16 +44,17 @@ static int Rows(void) {
   switch (page) {
   case Home: return count ? 6 : 5;
   case Worlds: return count;
-  case New: return 7;
-  case Actions: return 6;
+  case New: return 8;
+  case Actions: return 7;
   case Rename: case Delete: return 2;
+  case Password: return 0;
   case Join: return 4;
   }
   return 0;
 }
 
-static int Pitch(void) { return page == New ? 14 : page == Actions ? 16 : 18; }
-static int VisibleRows(void) { return page == New ? 7 : 6; }
+static int Pitch(void) { return page == New ? 12 : page == Actions ? 14 : 18; }
+static int VisibleRows(void) { return page == New ? 8 : page == Actions ? 7 : 6; }
 static void CycleSize(int direction) {
   g_start.world_size = kOwSmall + (g_start.world_size - kOwSmall + 3 + direction) % 3;
 }
@@ -62,14 +63,25 @@ static bool PlayerRow(int i) {
   return (page == New && i == 3) || (page == Actions && i == 1);
 }
 
+static bool PasswordRow(int i) {
+  return (page == New && i == 7) || (page == Actions && i == 6);
+}
+
+static const char dots[] = "................................";
+
 static void Label(char *buf, int i, const GameMenu *menu) {
   static const char *const home[] = {"CONTINUE", "WORLDS", "NEW WORLD", "JOIN A FRIEND", "SETTINGS", "QUIT"};
   static const char *const actions[] = {"PLAY", "", "HOST ONLINE", "", "RENAME", "DELETE"};
+  if (PasswordRow(i)) {
+    snprintf(buf, 64, "PASSWORD  %.24s", *menu->password ? dots + 32 - strlen(menu->password) : "NONE");
+    return;
+  }
   if (PlayerRow(i)) {
     snprintf(buf, 64, "PLAYERS    < %d >", g_start.players);
     return;
   }
   switch (page) {
+  case Password: break;
   case Home: strcpy(buf, home[i + !count]); break;
   case Worlds: strcpy(buf, worlds[i].name); break;
   case Actions:
@@ -99,7 +111,7 @@ static void Label(char *buf, int i, const GameMenu *menu) {
 }
 
 static void Button(Canvas *c, int x, int y, int w, const char *s, bool active, bool danger) {
-  Fill(c, x, y, w, w > 100 && page == New ? Pitch() : 16, active ? Gold : Ink);
+  Fill(c, x, y, w, w > 100 && (page == New || page == Actions) ? Pitch() : 16, active ? Gold : Ink);
   if (active && w > 100) UiText(c, x + 3, y + 4, ">", 1, 1, Ink);
   int left = w > 100 ? 14 : (w - 6 * (int)strlen(s)) / 2;
   UiText(c, x + left, y + 4, s, (w - left) / 6, 1, active ? Ink : danger ? Rose : Milk);
@@ -116,7 +128,9 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
   Fill(&c, 19, 187, 218, 1, Rim);
   if (field) {
     int len = (int)strlen(draft);
-    UiText(&c, 20, 49, draft + IntMax(0, len - 34), 34, 1, Milk);
+    bool secret = field == menu->password || field == g_start.answer;
+    UiText(&c, 20, 49, secret ? dots + 32 - len : draft + IntMax(0, len - 34), 34, 1, Milk);
+    if (secret) UiText(&c, 20, 175, notice ? notice : "EMPTY FOR NO PASSWORD", 36, 1, notice ? Rose : Mint);
     Fill(&c, 21 + 6 * IntMin(34, len), 56, 5, 1, Mint);
     for (int i = 0; i < 40; i++) {
       char ch[] = {letters[i], 0};
@@ -189,10 +203,19 @@ static void Edit(char *s) {
   SDL_StartTextInput();
 }
 
+void StartAskPassword(const char *reason) {
+  Page(Password);
+  g_start.visible = true;
+  g_start.answer[0] = 0;
+  notice = reason;
+  Edit(g_start.answer);
+}
+
 static void Append(char ch, GameMenu *m) {
   size_t len = strlen(draft);
   if (ch < 32 || ch > 126) return;
   if ((field == name || field == player) && (len >= sizeof(name) - 1 || (!SDL_isalpha(ch) && !strchr(letters, ch)))) return;
+  if ((field == m->password || field == g_start.answer) && len >= 32) return;
   if (field == m->port && (len >= 5 || !SDL_isdigit(ch))) return;
   if (len + 1 < sizeof(draft)) draft[len] = ch, draft[len + 1] = 0;
 }
@@ -212,7 +235,12 @@ static StartAction Choose(GameMenu *m) {
   // The device line already explains what is missing. Check before creating a save.
   if (((page == New && row == 5) || (page == Actions && !row)) && !OwInputDevices(g_start.players, pads))
     return StartNone;
+  if (PasswordRow(row)) {
+    Edit(m->password);
+    return StartNone;
+  }
   switch (page) {
+  case Password: break;
   case Home:
     switch (row + !count) {
     case 0:
@@ -357,9 +385,16 @@ StartAction StartEvent(const SDL_Event *e, int x, int y, GameMenu *m) {
     }
     if (dx) key = (key + dx + 43) % 43;
     if (k == SDLK_ESCAPE || (ok && (key == 42 || e->type == SDL_KEYDOWN))) {
-      if (ok) strcpy(field, draft);
+      if (ok && field == m->password) GameMenuSavePassword(m, draft);
+      else if (ok) strcpy(field, draft);
+      memset(draft, 0, sizeof(draft));
       SDL_StopTextInput();
       field = NULL;
+      if (page == Password) {
+        g_start.visible = false;
+        notice = NULL;
+        return ok ? StartRetry : StartCancel;
+      }
     } else if (k == SDLK_BACKSPACE || (ok && key == 41)) {
       size_t n = strlen(draft);
       if (n) {

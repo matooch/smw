@@ -1166,6 +1166,7 @@ static void BeginWorld(StartAction action) {
       ReturnToStart("CANNOT OPEN CO-OP");
       return;
     }
+    if (!joining) CoopPassword(g_coop, g_menu.password);
     g_coop_enabled = true;
     g_snes->disableRender = false;
     SetCoopPacing(true);
@@ -3776,7 +3777,15 @@ error_reading:;
         if (event.type == SDL_MOUSEBUTTONDOWN)
           MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
         StartAction choice = StartEvent(&event, mouse_x, mouse_y, &g_menu);
-        if (choice == StartQuit) running = false;
+        if (choice == StartRetry) {
+          CoopPassword(g_coop, g_start.answer);
+          memset(g_start.answer, 0, sizeof(g_start.answer));
+          coop_due = 0;
+          lastTick = SDL_GetTicks();
+        } else if (choice == StartCancel) {
+          if (g_start.enabled) ReturnToStart(NULL);
+          else running = false;
+        } else if (choice == StartQuit) running = false;
         else if (choice == StartSettings) g_menu.open = true;
         else if (choice != StartNone) {
           BeginWorld(choice);
@@ -4021,10 +4030,15 @@ error_reading:;
       if (stepped)
         CoopPoll(g_coop);
       if (profile) g_ow_stats.net += OwProfileTime() - net_begin;
+      if (CoopFailed(g_coop) && CoopNeedsPassword(g_coop)) {
+        GameMenuClose(&g_menu);
+        StartAskPassword(CoopStatus(g_coop));
+        continue;
+      }
       if (g_start.enabled && CoopFailed(g_coop)) {
         // StartShow keeps this pointer after ReturnToStart closes the session.
         static char failure[64];
-        snprintf(failure, sizeof(failure), "%s", g_ow.booted ? "CONNECTION LOST" : CoopStatus(g_coop));
+        snprintf(failure, sizeof(failure), "%s", CoopStatus(g_coop));
         ReturnToStart(failure);
         continue;
       }
