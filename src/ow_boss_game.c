@@ -759,6 +759,37 @@ static void Art(const Line *l, int x, int y, const char *const *rows, int w, int
   }
 }
 
+// Gold chevrons move away from the attacker during the windup.
+void OwBossRushLine(const Line *l, int x, int y, int dir, int timer) {
+  static const char *const arrow[] = {
+    "###....", "#ww#...", ".#wY#..", "..#wY#.", "...#YY#",
+    "..#YY#.", ".#Yr#..", "#Yr#...", "###....",
+  };
+  for (int i = 0; i < 2; i++)
+    Art(l, x + dir * (5 + 9 * i + timer / 3 % 5) - 3, y - 4, arrow, 7, 9, 1, dir < 0);
+}
+
+static void HallWarningLine(const Line *l, int cam) {
+  static const char *const down[] = {
+    "###.....###", "#ww#...#wY#", "#wYY#.#YYr#", ".#wYY#YYr#.",
+    "..#wYYYr#..", "...#YYr#...", "....#r#....", ".....#.....",
+  };
+  int x, y;
+  if (!OwArenaHallWarning(&x, &y)) return;
+  if (OwArenaScrolls()) {  // Ludwig winds up in his shell.
+    static const char *const arc[] = {
+      ".....#####", "...##wwYY#", "..#wYY###.", ".#wY##....", "#wY#......",
+      "#Y#.......", "#r#.......", ".#........",
+    };
+    int lift = g_ow.clock / 3 & 3;
+    Art(l, x - cam - 20, y - 10 + lift, arc, 10, 8, 1, false);
+    Art(l, x - cam + 10, y - 7 - lift, arc, 10, 8, 1, true);
+    return;
+  }
+  for (int i = 0; i < 2; i++)
+    Art(l, x - cam - 5, y + 18 + 10 * i + (g_ow.clock / 3 & 3), down, 11, 8, 1, false);
+}
+
 static const char *const kCrownUp[] = {
   "..#.....#....#..", ".#G#...#G#..#G#.", ".#gG#.#gG#.#gG#.", "#.#gG#gGG#gGg#.#", "G##rgGgr#gGrg##G", "#gGg##gGg##gGgg#", ".##..##..##..##.",
 };
@@ -1141,8 +1172,18 @@ static void ReznorLine(const Line *in, int cam) {
       for (int p = 0; p < kOwPlayers; p++)
         if (b->players >> p & 1 && (near < 0 || abs(b->px[p] - px[i]) < abs(b->px[near] - px[i]))) near = p;
       bool open = b->state == kBossWalk && (b->spot[i] <= kReznorLift || b->spot[i] > kReznorEvery - 12);
-      if (sits)
-        Beast(l, ox + px[i] - 16, top[i] - kReznorHigh - 1 - (b != &idle && (t + i * 9) % 48 < 6), kReznor[open], 32, kReznorHigh + 2, near >= 0 && b->px[near] > px[i], false, open && b->spot[i] & 4 && b->spot[i] <= kReznorLift);
+      if (sits) {
+        bool right = near >= 0 && b->px[near] > px[i];
+        bool charging = open && b->spot[i] <= kReznorLift;
+        int x = ox + px[i], y = top[i] - kReznorHigh - 1 - (b != &idle && (t + i * 9) % 48 < 6);
+        Beast(l, x - 16, y, kReznor[open], 32, kReznorHigh + 2, right, false, charging && (b->spot[i] & 4));
+        if (charging) {
+          static const char *const ember[] = {
+            "...#...", ".##Y#..", ".#wY##.", "#YwwYr#", "#YwYYr#", ".#Yrr#.", "..###..",
+          };
+          Art(l, x + (right ? 13 : -13) - 3, y + 10 - (b->spot[i] >> 2 & 1), ember, 7, 7, 1, right);
+        }
+      }
       int v = l->y - top[i] + bump;
       for (int u = 0; u < kReznorWide && (unsigned)v < kReznorDeep; u++) Dot(l, ox + px[i] - kReznorWide / 2 + u, SeatRgb(u, v));
     }
@@ -1254,12 +1295,14 @@ static void KoopaLine(const Line *l, int cx, int dir, int scale, int frame, int 
       int d = abs(l->y + 30), h = i < 20 ? 2 : i - 18;
       if (d <= h) Dot(l, cx + dir * i, d == h || i == 30 ? 0x45201a : d < 2 ? 0xfffba6 : 0xfbad28);
     }
-  } else if (state == kBossDizzy || state == kBossCrouch) {
+  } else if (state == kBossCrouch) {
+    OwBossRushLine(l, cx + dir * 16, -16, dir, timer);
+  } else if (state == kBossDizzy) {
     for (int i = 0; i < 3; i++) {
       int t = (timer + 12 * i) % 36;
-      int dy = abs(l->y + (shell ? 36 : 52) + abs(t - 18) / 4);
+      int dy = abs(l->y + 52 + abs(t - 18) / 4);
       for (int j = -3; j <= 3; j++)
-        if (abs(j) + dy <= 3) Dot(l, cx + t - 18 + j, shell ? 0xff6633 : 0xffed56);
+        if (abs(j) + dy <= 3) Dot(l, cx + t - 18 + j, 0xffed56);
     }
   }
 }
@@ -1350,6 +1393,7 @@ void OwBossDrawLine(Ppu *ppu, uint32_t *line, int y) {
   if (g_ow.arena && OwArenaBridge()) BridgeLine(&l);
   if (OwArenaRoof()) RoofLine(&l);
   ChillLine(&l, cam);
+  HallWarningLine(&l, cam);
   FriendLine(&l, cam);
   ReznorLine(&l, cam);
   BigBooLines(&l, cam);

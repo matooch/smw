@@ -44,6 +44,7 @@ bool OwArenaScrolls(void);            // Ludwig's hall: 384 px wide, with a came
 int OwArenaTarget(uint8_t k);         // The slot he turns to, or -1: the nearest.
 void OwArenaHall(uint8_t k);          // Contact with every player.
 void OwArenaHallDraw(void);
+bool OwArenaHallWarning(int *x, int *y);  // Center during a drop or spin warning, window px.
 // Wendy's pipes (084g).
 bool OwArenaWendy(uint8_t k);  // Her frame or a dummy's. False: the stock code goes on.
 int OwArenaLava(void);         // Drawing: the top of the lava, window px. 0: not her room.
