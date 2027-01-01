@@ -9,9 +9,9 @@
 #include <stdlib.h>
 
 // One candidate per band, retrying within it for the right biome.
-// Different surface kinds require disjoint biomes. The other two live
+// Different surface kinds require disjoint biomes. The other three live
 // in separate depth bands. Leave half a pitch between like neighbours.
-static const int pitch[] = {0, 1500, 600, 800, 1000, 1500};
+static const int pitch[] = {0, 1500, 600, 800, 1000, 1500, 1400, 700, 1200, 1500};
 int OwLandmarkPitch(int kind) { return pitch[kind]; }
 
 static int Band(int x, int kind) {
@@ -21,9 +21,12 @@ static int Band(int x, int kind) {
 static bool Clear(uint64_t seed, OwLandmark a, int start) {
   int x = a.x, l = x - 7, r = x + 7, ex, ey;
   if (!OwInWorld(l) || !OwInWorld(r) || abs(x - 16) <= 207 || abs(x - start) <= 207) return false;
-  bool cave = a.kind == kCamp || a.kind == kGeode;
+  bool cave = a.kind == kCamp || a.kind == kGeode || a.kind == kForge;
   if (!cave) {
-    OwStyle style = a.kind == kTower ? kStyleMeadow : a.kind == kElder ? kStyleForest : kStyleDesert;
+    static const uint8_t styles[kLandmarkKinds] = {
+      [kTower] = kStyleMeadow, [kCaravan] = kStyleDesert, [kElder] = kStyleForest,
+      [kCrater] = kStyleNight, [kGiant] = kStyleSnow, [kKite] = kStyleSky};
+    OwStyle style = styles[a.kind];
     if (OwStyleOf(seed, l) != style || OwStyleOf(seed, r) != style || OwShaftNear(seed, x, 8)) return false;
     for (int i = l; i <= r; i++)
       if (abs(OwSurface2(seed, i) - a.y) > 2) return false;
@@ -73,6 +76,7 @@ void OwLandmarkForget(void) { memo.valid = false; }
 
 OwLandmark OwLandmarkIn(uint64_t seed, int kind, int band) {
   if (!(OwWorldRules() & kOwLandmarks) || kind < 1 || kind >= kLandmarkKinds) return (OwLandmark){0};
+  if (kind >= kCrater && !(OwWorldRules() & kOwLastLandmarks)) return (OwLandmark){0};
   if (!memo.valid || memo.seed != seed) {
     memo.seed = seed;
     memo.start = OwVillageAt(seed, OwNearestVillageStart(seed, 16)).left - 2;
@@ -84,10 +88,10 @@ OwLandmark OwLandmarkIn(uint64_t seed, int kind, int band) {
   if (memo.cell[kind][slot].known && memo.cell[kind][slot].band == band) return memo.cell[kind][slot].site;
   int w = pitch[kind];
   OwLandmark site = {0};
-  for (int i = 0; i < 32; i++) {
+  for (int i = 0; i < (kind < kCrater ? 32 : 96); i++) {  // Snow and night are narrow: look harder.
     uint32_t h = OwHash3(seed + 271, band, kind * 32 + i);
     int x = band * w + w / 4 + (int)(h % (w / 2));
-    int y = kind == kCamp ? 202 + (h >> 16) % 70 : kind == kGeode ? 320 + (h >> 16) % 90 : OwSurface2(seed, x);
+    int y = kind == kCamp ? 202 + (h >> 16) % 70 : kind == kGeode ? 320 + (h >> 16) % 90 : kind == kForge ? 460 + (h >> 16) % 30 : OwSurface2(seed, x);
     site = (OwLandmark){kind, x, y};
     if (Clear(seed, site, memo.start)) break;
     site = (OwLandmark){0};
@@ -122,14 +126,32 @@ static const struct { int top; const char *row[20]; } shape[] = {
     "...LLLLL...", ".LLLLLLLLL.", "LLLLLLLLLLL", "LLC..R...LL", "L====R====L",
     "..WW.R.WW..", "..WW.R.WWL.", ".LWW.R.WW..", "..WW.R.WW..", "..W==R==W..",
     "..WW.R.WW..", "..WW.R.WW..", ".WWW.R.WWW.", ".WW..R..WW.", ".W...R...W.",
-    "W....R....W", "ggggggggggg", "ddddddddddd", "ddddddddddd"}}
+    "W....R....W", "ggggggggggg", "ddddddddddd", "ddddddddddd"}},
+  [kCrater] = {-8, {
+    "...........", "...........", "...........", "...........", "...........",
+    "...........", "...........", "##.......##", "d##.....##d", "dd#.....#dd",
+    "dd##NN.##dd", "ddd#NNN#ddd", "ddd##N##ddd", "dddd###dddd", "ddddddddddd"}},
+  [kGiant] = {-14, {
+    "...iiiii...", "..iiiiiii..", "..i#iii#i..", "..iiiiiii..", "...iiiii...",
+    "iiiiiiiiiii", "iiiiiiiiiii", "ii.iiiii.ii", "iiiiiiii.ii", "iCiiiiii.ii",
+    "iii.iii....", "..iii.iii..", "..iii.iii..", "..iii.iii..", "nnnnnnnnnnn",
+    "ddddddddddd", "ddddddddddd"}},
+  [kKite] = {-14, {
+    "..HH.......", ".HHHH......", ".H.HW......", "..HHW......", "...HWR.C...",
+    "..==WR===..", "....WR.....", "....WR.....", "....WR.....", "....WR.....",
+    "....WR.....", "....WR.....", "....WR.....", "....WR.....", "ggggggggggg",
+    "ddddddddddd", "ddddddddddd"}},
+  [kForge] = {-7, {
+    "  #######  ", " #.......# ", "#.........#", "#.........#", "#.........#",
+    "#..T...T..#", "#..FA..C..#", "#~BBBBBBB~#", "###########"}}
 };
 
 static int Tile(OwLandmark a, int x, int y) {
   static const uint8_t mat[128] = {
     ['L']=kMatLeaf, ['R']=kMatRope, ['S']=kMatSign, ['C']=kMatChest, ['=']=kMatLedge,
     ['B']=kMatStoneBrick, ['g']=kMatGrass, ['d']=kMatDirt, ['#']=kMatStone, ['T']=kOwTorch,
-    ['P']=kMatPlank, ['H']=kMatRoof, ['s']=kMatSand, ['o']=kMatGold, ['G']=kMatGem, ['W']=kMatWood
+    ['P']=kMatPlank, ['H']=kMatRoof, ['s']=kMatSand, ['o']=kMatGold, ['G']=kMatGem, ['W']=kMatWood,
+    ['N']=kMatNova, ['i']=kMatIce, ['n']=kMatSnow, ['F']=kMatFurnace, ['A']=kMatAnvil, ['~']=kMatLava
   };
   int u = x - a.x + 5, v = y - a.y - shape[a.kind].top;
   if ((unsigned)u >= 11 || (unsigned)v >= 20 || !shape[a.kind].row[v]) return -1;

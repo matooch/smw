@@ -149,7 +149,7 @@ static void EightSites(void) {
 		CHECK(!OwSaveParse(buf, 2 * first + 4, in.seed, &out));
 		CHECK(!memcmp(&in.raids, &out.raids, sizeof(in.raids)) && !memcmp(&in.plans, &out.plans, sizeof(in.plans)));
 		n = OwSaveSerialise(&out, buf, sizeof(buf));
-		CHECK(n && buf[5] == 72 && !OwSaveParse(buf, n, in.seed, &out));
+		CHECK(n && buf[5] == 73 && !OwSaveParse(buf, n, in.seed, &out));
 		CHECK(!memcmp(&in.raids, &out.raids, sizeof(in.raids)) && !memcmp(&in.plans, &out.plans, sizeof(in.plans)));
 	}
 	for (int i = 4; i < 8; i++) {
@@ -192,7 +192,7 @@ static void EightPlayers(void) {
 	size_t n = OwSaveSerialise(&in, whole, sizeof(whole));
 	const char *why = OwSaveParse(whole, n, 1234, &out);
 	if (why) puts(why);
-	CHECK(n && whole[5] == 72 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
+	CHECK(n && whole[5] == 73 && !why && out.pvp == 1 && out.rules == kOwRulesNow);
 	in.yoshis.last_id = 1;
 	in.yoshis.rec[0] = (OwYoshi){.id = 1, .owner = 7, .stage = kYoshiGrown, .meals = 3, .place = kYoshiOut, .flee = 982, .cooldown = 455};
 	n = OwSaveSerialise(&in, whole, sizeof(whole));

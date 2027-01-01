@@ -289,7 +289,7 @@ static void Teleport(int player, char *to) {
   };
   int x, y, who, n = sscanf(to, "%d %d", &x, &y), here = Column();
   if (sscanf(to, "LANDMARK %d", &who) == 1) {
-    if (who < 1 || who >= kLandmarkKinds) { Say("1 TOWER 2 CAMP 3 CARAVAN 4 GEODE 5 TREE"); return; }
+    if (who < 1 || who >= kLandmarkKinds) { Say("1 TOWER 2 CAMP 3 CARAVAN 4 GEODE 5 TREE 6 CRATER 7 GIANT 8 KITE 9 FORGE"); return; }
     OwLandmark best = {0};
     int pitch = OwLandmarkPitch(who);
     for (int i = OwWorldLeft() / pitch - 1; i <= OwWorldRight() / pitch; i++) {
@@ -298,7 +298,7 @@ static void Teleport(int player, char *to) {
     }
     if (!best.kind) { Say("NO SUCH LANDMARK HERE"); return; }
     // Stand on a landing, the wagon roof, or inside the geode.
-    static const int floor[] = {0, -7, 0, -2, 2, -7};
+    static const int floor[] = {0, -7, 0, -2, 2, -7, 2, -14, -9, 0};
     x = best.x + (who != kCaravan && who != kGeode);
     y = best.y + floor[who];
     n = 2;

@@ -5,7 +5,7 @@
 #include <stdbool.h>
 
 // Floor at (x,y), except the geode whose centre is (x,y).
-enum { kTower = 1, kCamp, kCaravan, kGeode, kElder, kLandmarkKinds };
+enum { kTower = 1, kCamp, kCaravan, kGeode, kElder, kCrater, kGiant, kKite, kForge, kLandmarkKinds };
 typedef struct { int kind, x, y; } OwLandmark;
 void OwLandmarkForget(void);
 int OwLandmarkPitch(int kind);
