@@ -920,10 +920,10 @@ static void Friend(OwBoss *b) {
     if (b->step == kFriendThrow + 12 * n++) {
       int item = b->spot[kFriendLevel] >= kLevelFriend ? 116 : 115;  // A pie, or the guide's stew.
       if (b->spot[kFriendLevel] == kLevelBest && g_ow.inv[s].equip < kOwItemCape) item = kOwItemFlower;
-      b->shot[player] = (OwBossShot){IntMax(20, IntMin(200, x)), 0, 255, 0, item};
+      b->shot[player % kFoods] = (OwBossShot){IntMax(20, IntMin(200, x)), 0, 255, 0, item};  // shortcut: with eight on the roof the last throw replaces the first, 84 frames old; a free slot each if that is ever missed.
       io_sound_ch1 = 37;
     }
-    for (int i = 0; i < 4 && !(b->spots >> player & 1); i++) {
+    for (int i = 0; i < kFoods && !(b->spots >> player & 1); i++) {
       int fx, fy, item = OwArenaFood(i, &fx, &fy);
       if (!item || b->shot[i].life > 255 - kFoodAir / 2 || abs(fx - x) > 14 || fy < feet - 34 || fy > feet + 8) continue;
       g_ow.hp[s].hp = IntMin(OwHpMax(&g_ow.hp[s]), g_ow.hp[s].hp + (item == kOwItemFlower ? 10 : OwFoodHeal(item)));
@@ -935,7 +935,7 @@ static void Friend(OwBoss *b) {
       if (getenv("SMW_OW_LOG")) printf("ow food f%u p%d eats %d, hp %d\n", g_ow.clock, player, item, g_ow.hp[s].hp), fflush(stdout);
     }
   }
-  for (int i = 0; i < 4; i++)
+  for (int i = 0; i < kFoods; i++)
     if (b->shot[i].life && (b->shot[i].life > 255 - kFoodAir || g_ow.clock & 1)) b->shot[i].life--;  // On the ground it keeps twice as long.
 }
 

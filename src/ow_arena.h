@@ -59,9 +59,9 @@ bool OwArenaCarHit(uint8_t j);  // Sprite j came down on his head. False: nobody
 void OwArenaCarFlies(int far);  // Beaten and on his way: over once he is small.
 // Carrying, on foot: Place picks up the nearest stunned thing in reach, Break throws it, up while aiming up.
 // The friend at the roof door, between two phases. b->step counts the frames of the visit, 0 = nobody.
-enum { kFriendX = 224, kRoofY = 192, kFriendDoor = 20, kFriendThrow = 50, kFriendLeaves = 220, kFriendGone = 240, kFoodAir = 40 };
+enum { kFriendX = 224, kRoofY = 192, kFriendDoor = 20, kFriendThrow = 50, kFriendLeaves = 220, kFriendGone = 240, kFoodAir = 40, kFoods = 7 };  // kFoods: shot[7] is a spark.
 enum { kFriendWho = 0, kFriendRole = 1, kFriendLevel = 2 };  // b->spot[].
-int OwArenaFood(int i, int *x, int *y);  // Drawing: player i's food, its bottom middle in window px; returns the item, 0 = none.
+int OwArenaFood(int i, int *x, int *y);  // Drawing: food i < kFoods, its bottom middle in window px; returns the item, 0 = none.
 bool OwArenaCarries(void);      // This room has it, in place of the game's own way with the run button.
 void OwCarryInput(int slot);    // Loaded player.
 void OwCarryLost(int slot);     // They died: it stays where it is.

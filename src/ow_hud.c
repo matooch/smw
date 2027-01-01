@@ -2006,7 +2006,7 @@ static void DrawEnemyHealth(const Canvas *c, int viewer) {
 
 // What a friend has thrown onto Bowser's roof.
 static void DrawFood(const Canvas *c) {
-  for (int i = 0; OwArenaRoof() && i < 4; i++) {
+  for (int i = 0; OwArenaRoof() && i < kFoods; i++) {
     int x, y, item = OwArenaFood(i, &x, &y), left = g_ow.bosses[g_ow.arena - 1].shot[i].life;
     if (item && (left > 40 || left & 4))
       Icon(c, x - 8 - (int16)mirror_current_layer1_xpos, y - 16 - (int16)(mirror_current_layer1_ypos + shaking_layer1_disp_y), item, false);
