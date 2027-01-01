@@ -287,6 +287,10 @@ enum { kCanFindGames = 1 };  // Bonjour: see coop_discovery.c.
 enum { kCanFindGames = 0 };
 #endif
 
+static int PromptKind(void) {
+  return !g_coop ? kPromptAlone : CoopGetRole(g_coop) == kCoopRoleHost ? kPromptHost : kPromptGuest;
+}
+
 // Ticket 264: tells the game how a player of this machine wants to look, until it knows. It takes the hotbar's place in
 // their controls, so it waits while that is used.
 static void SendLook(OwPad *pad, int local, int player) {
@@ -858,6 +862,7 @@ static void DrawPpuFrameWithPerf(bool redraw) {
   const char *news = g_coop && !g_menu.open && g_ow.booted ? CoopNotice(g_coop) : NULL;
   if (news)
     GameMenuDrawNotice(pixel_buffer, pitch, g_snes_width, render_scale, news);
+  if (g_coop && !g_menu.open && g_ow.booted) OwSayDraw(pixel_buffer, pitch, g_snes_width, render_scale);
   OwConsoleDraw(pixel_buffer, pitch, g_snes_width, render_scale);
   if (gpu) GlWorldCompose(&world, FrameDumpPending());
   if (g_zone_start) {  // Simulation through composition, excluding frame dumps and vsync.
@@ -1133,6 +1138,7 @@ static void BeginWorld(StartAction action) {
   g_ow.satchels.difficulty = joining ? 0 : g_start.difficulty;
   g_ow.pvp = 0;
   memset(g_ow.look, 0, sizeof(g_ow.look));
+  memset(g_ow.emote, 0, sizeof(g_ow.emote));
   g_ow.folks.spare = g_config.spare_villagers;
   OwSaveSetJoiner(joining);
   OwSaveChooseSize(g_start.fresh ? g_start.world_size : kOwRulesNow);
@@ -2032,6 +2038,14 @@ static uint32 OwFortScript(int script) {
     {'r', 6}, {'w', 34}, {'w', 31}, {'w', 29}, {'j', 27}, {'j', 26}, {'j', 26}, {'j', 25}, {'w', 25}, {'j', 23}, {'w', 21},
     {'r', 7}, {'w', 14}, {'j', 12}, {'j', 15}, {'w', 14}, {'C', 11}, {'w', 6}, {'t', 60},
   };
+  // Ticket 272: SMW_OW_FINDFORT=14 SMW_OW_RULES=50 SMW_OW_GIVE=7, scripts 218/219. 220 loses first, 222 resumes.
+  static const Step lookout[] = {
+    {'w', 2}, {'R', 1}, {'w', 4}, {'b', 0}, {'w', 13},
+    {'R', 2}, {'j', 16}, {'w', 21}, {'w', 25},
+    {'R', 3}, {'w', 26}, {'b', 0}, {'t', 2}, {'j', 28}, {'w', 29}, {'t', 2}, {'j', 32}, {'w', 33}, {'j', 36}, {'w', 36}, {'j', 33},
+    {'R', 4}, {'w', 33}, {'w', 30}, {'R', 5}, {'F', 0}, {'w', 10}, {'w', 3},
+    {'R', 6}, {'p', 0}, {'t', 4}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
+  };
   static const Step house1[] = {
     {'w', 2}, {'R', 1}, {'w', 5}, {'b', 0}, {'w', 7}, {'p', 0}, {'t', 4}, {'w', 12}, {'j', 14}, {'w', 19},
     {'R', 2}, {'w', 21}, {'b', 0}, {'w', 24}, {'D', 0}, {'w', 34}, {'j', 37}, {'w', 36}, {'e', 34},
@@ -2107,14 +2121,15 @@ static uint32 OwFortScript(int script) {
     count = first + countof(again);
   }
   int player = g_coop ? CoopLocalPlayer(g_coop) : 0, slot = 0;
-  for (int s = 3; s >= 0; s--)  // The lowest: a slot the zone does not use can name the player too.
+  for (int s = OwZoneSlots() - 1; s >= 0; s--)
     if (OwZonePlayer(s) == player)
       slot = s;
   const OwFortMan *m = &g_ow.forts.man[player < 0 ? 0 : player];
   if (script >= 218) {
     static int which;
     if (m->fort > kFortHouse) which = m->fort - 1 - kFortHouse;
-    steps = house[script & 1][which].steps, first = count = house[script & 1][which].count;
+    if (which == kFortLookout - kFortHouse) steps = lookout, first = count = countof(lookout);
+    else steps = house[script & 1][which].steps, first = count = house[script & 1][which].count;
   }
   if (at == count || (!m->fort && !g_ow.arena))
     return 0;
@@ -2153,7 +2168,11 @@ static uint32 OwFortScript(int script) {
     done = !pad && !air && !water;
     pad |= 0x10 | (pad && t % 24 < 20);
     break;
-  case 'w': done = g_ow.arena || (!pad && !air); break;  // Taken along to the fight on the way.
+  case 'w':
+    done = g_ow.arena || (!pad && !air);  // Taken along to the fight on the way.
+    // In a crowd someone can stand under the second block. Hop out of the half-filled shaft.
+    if (steps == lookout && s.n == 21 && t > 120 && pad && t % 18 < 8) pad |= 1;
+    break;
   case 'B': pad = 0, done = beat; break;
   case 'l':  // It has just come, or it does not leave.
     pad = 0, rests = lift ? rests + 1 : 0, seen |= !lift;
@@ -2277,8 +2296,19 @@ static uint32 OwFortScript(int script) {
   case 'F':  // Big Boo. Back from the lantern the hall is to the left. 220 and 221 first stand still until he has won.
     hall = OwFortDefAt(m->fort - 1)->rooms - 1;
     pad = m->room == hall ? 0 : 0x40, done = OwStoryBossBeaten(OwFortDefAt(m->fort - 1)->number);
-    if (m->room == hall - 1 && t > 60 && !lost) lost = true, printf("ow fort script f%u lost to Big Boo, back at %d,%d\n", g_ow.clock, m->x >> 4, (m->y + 31) >> 4), fflush(stdout);
-    if (!done && m->room == hall && (script / 2 != 110 || lost)) OwBigBooScript(slot, &pad);
+    if (m->room == hall - 1 && t > 60 && !lost) lost = true, printf("ow fort script f%u lost to %s, back at %d,%d\n", g_ow.clock, steps == lookout ? "the captain" : "Big Boo", m->x >> 4, (m->y + 31) >> 4), fflush(stdout);
+    if (!done && m->room == hall && (script / 2 != 110 || lost)) {
+      if (steps == lookout) {
+        for (int i = 0; i < kOwBossSlots; i++) {
+          const OwBoss *b = &g_ow.bosses[i];
+          if (b->kind != kOwBossCaptain) continue;
+          int delta = (b->body[0].x >> 4) + 8 * 16 - m->x - 8;
+          pad = (delta > 4 ? 0x80 : delta < -4 ? 0x40 : 0) | (air || t % 6 < 3);
+          if (b->state == kBossDizzy || b->state == kBossCall) pad &= ~1u;
+          if (abs(delta) < 52 && t % 24 == 1) pad |= kPadBreak;
+        }
+      } else OwBigBooScript(slot, &pad);
+    }
     break;
   case 'q': pad = 0, done = over || (use && use->clock % 720 / 10 == s.n); break;
   case 'h':  // Up through a hole, and then to the side.
@@ -2305,6 +2335,10 @@ static uint32 OwFortScript(int script) {
     break;
   case 'C': pad |= 1, done = !air && t > 2; break;
   case 'b': case 'p':
+    if (steps == lookout && s.op == 'b' && (over || (use && use->channels & 1) || (script & 1))) {
+      pad = 0, done = over || (use && use->channels & 1);
+      break;
+    }
     pad = t == 5 ? s.op == 'b' ? kPadBreak : kPadPlace : 0;
     done = t > 12;
     if (script == 135) {  // Wait until the key is gone, then take it again.
@@ -2316,7 +2350,11 @@ static uint32 OwFortScript(int script) {
     }
     break;
   case 'O': pad = 0x20, done = t >= s.n * 10u; break;
-  case 't': pad = 0, done = t >= s.n * 10u; break;
+  case 't':
+    // Step clear of the switch overhead before the first jump, even after waiting for late arrivals.
+    pad = steps == lookout && m->room == 3 && m->x < 26 * 16 + 7 ? 0x80 : 0;
+    done = t >= s.n * 10u;
+    break;
   case 'r': pad = 0, done = g_ow.forts.man[0].room >= s.n; break;
   case 'R':
     pad = 0, done = true;
@@ -2406,8 +2444,34 @@ static uint32 OwGateScript(int script) {
   return press ? kPadPlace : 0;
 }
 
+// 249 (ticket 269), with SMW_OW_FINDFORT=n.r, r its vault, and SMW_OW_KEYS=0x7f: rings the bell, wins, comes back to it and rings again.
+static uint32 OwBellScript(void) {
+  static unsigned t;
+  static int rung;
+  uint32 pad = 0;
+  if (!g_ow.booted || misc_game_mode != 20 || g_ow.clock < 200) return 0;
+  t++;
+  static int cold = -1;
+  if (cold < 0) cold = getenv("SMW_OW_COLD") ? atoi(getenv("SMW_OW_COLD")) : 0;  // 1: ice balls (EQUIP=126), 2: frost bombs.
+  uint32 frost = !cold || !g_ow.bosses[0].kind || t % 64 ? 0 : cold == 1 ? kPadPower : kPadPlace;
+  if (cold == 2 && g_ow.bosses[0].kind && t / 64 % 4 < 2) return OwPadAim(&g_script_aim, player_facing_direction & 1 ? 1 : -1, 0, 0, 0), frost;
+  if (g_ow.arena) return OwArenaScript(70, t, &pad), pad | frost;
+  const OwFortMan *m = &g_ow.forts.man[g_coop ? CoopLocalPlayer(g_coop) : 0];
+  if (g_ow.bosses[0].kind) return m->fort == 1 ? OwBossScript(34, &pad), pad | frost : 0;
+  if (!m->fort || !m->room || rung > 11) return 0;
+  const OwFortDef *d = OwFortDefAt(m->fort - 1);
+  if (m->fort == 1 && m->room < d->rooms) return 0x80;
+  int kind = m->room == d->rooms ? kFortBell : kFortGate, goal = 0;
+  for (int i = d->room[m->room - 1].first; i < d->room[m->room - 1].first + d->room[m->room - 1].count; i++)
+    if (d->parts[i].kind == kind) goal = d->parts[i].x * 16;
+  if (abs(m->x - goal) > 5) return m->x < goal ? 0x80 : 0x40;
+  if (t % 60) return 0;
+  rung += kind == kFortBell;
+  return kPadPlace;
+}
+
 // 214 to 217 (ticket 089d), with SMW_OW_FINDFORT=8.16 SMW_OW_KEYS=0xff SMW_OW_GIVE=6: from the last lantern to Bowser and home. 215 skips the
-// ending, 216 first loses, 217 leaves the castle and stays outside.
+// ending, 216 first loses, 217 leaves the castle and stays outside. 250 (ticket 273), with SMW_OW_KEYS=0x1ff: knocks until he is back, beats him again, and knocks on.
 static uint32 OwRoofScript(int script) {
   static unsigned t, came;
   static int last = -1, tries;
@@ -2427,7 +2491,7 @@ static uint32 OwRoofScript(int script) {
     if (now == 100) OwArenaScript(script == 216 && tries == 1 ? 164 : 160, t - came + 400 + (tries - 1) * 11, &pad);
     return now == 100 ? pad : script == 215;
   }
-  if (now != 17 || g_ow.story.bowser_beaten) return 0;
+  if (now != 17 || (g_ow.story.bowser_beaten && script != 250)) return 0;
   int goal = OwFortGateOf(kFortCastle, 16)->x * 16;
   if (script == 217)
     for (const OwFortPart *p = OwFortDefAt(kFortCastle)->parts; ; p++)
@@ -2599,7 +2663,11 @@ static bool OwScriptPad(uint32 *pad) {
     *pad = OwGateScript(script);
     return true;
   }
-  if (script >= 214 && script <= 217) {
+  if (script == 249) {
+    *pad = OwBellScript();
+    return true;
+  }
+  if ((script >= 214 && script <= 217) || script == 250) {
     *pad = OwRoofScript(script);
     return true;
   }
@@ -2708,11 +2776,11 @@ static bool OwScriptPad(uint32 *pad) {
       *pad = act >= '1' && act <= '9' ? (act - '0') * kPadSlot : act == 'b' ? kPadBreak : act == 'p' ? kPadPlace : 0;
     return true;
   }
-  if (script == 27) {  // Fresh world: open during the rollback check, empty four possible rows, close and reload.
+  if (script == 27) {  // Fresh world: open during the rollback check, empty the five slots loot may fill, close and reload.
     *pad = 0;
     if (tick == 310) *pad = kPadPlace;
-    if (tick >= 390 && tick <= 450 && tick % 10 == 0) *pad = tick % 20 ? 1 : 0x20;
-    if (tick == 470) *pad = 0x100;
+    if (tick >= 390 && tick <= 470 && tick % 10 == 0) *pad = tick % 20 ? 1 : 0x80;  // B takes, then Right: the chest is a grid.
+    if (tick == 480) *pad = 0x100;
     if (tick == 350 || tick == 490) {
       int units = 0;  // In the chest and all packs: none may appear or go.
       for (int i = 0; i < kChestSlots; i++) units += g_ow.chests.table.entries[0].count[i];
@@ -3683,7 +3751,7 @@ error_reading:;
       }
       if (!was_open) {
         bool prompt = OwConsoleOpen();
-        if (OwConsoleEvent(&event, !g_coop ? kPromptAlone : CoopGetRole(g_coop) == kCoopRoleHost ? kPromptHost : kPromptGuest)) {
+        if (OwConsoleEvent(&event, PromptKind())) {
           if (prompt != OwConsoleOpen()) {
             menu_dirty = true;
             ClearInputState();
@@ -3804,6 +3872,7 @@ error_reading:;
     g_ow_stats.enabled = profile;
     double save_begin = OwProfileTime();
     if (g_ow.active) {
+      OwConsoleTyped(PromptKind());
       if (g_start.fresh && OwSaveReady()) {  // At once, or a crash leaves an empty folder, listed as damaged.
         g_start.fresh = false;
         OwSaveWrite();
@@ -3845,7 +3914,7 @@ error_reading:;
             input.ow[0] = OwScriptRecord(pad);
           }
         }
-        if (g_ow.active) SendLook(&input.ow[0], 0, CoopLocalPlayer(g_coop));
+        if (g_ow.active) OwInputEmotes(&input.ow[0], 0), SendLook(&input.ow[0], 0, CoopLocalPlayer(g_coop));
         bool zones = OwZonesOn();
         CoopFrameMode mode = CoopNextFrame(g_coop, &input, now >= coop_due);
         if (mode == kCoopFrameWait)
@@ -3993,7 +4062,6 @@ error_reading:;
       int players = g_simultaneous_coop ? IntMin(g_simultaneous_players, kMaxLocalPlayers) : 1;
       for (int i = 0; i < players; i++)
         packed |= (uint64)OwInputGet(i, players, i, &ow[i]) << (12 * i);
-      OwInputDone();
     }
     uint32 inputs = (uint32)(packed & 0xffffff);
     uint32 script_pad;
@@ -4011,7 +4079,8 @@ error_reading:;
     }
     inputs |= GetActiveControllers();
     for (int i = 0; g_ow.active && i < (g_simultaneous_coop ? IntMin(g_simultaneous_players, kMaxLocalPlayers) : 1); i++)
-      SendLook(&ow[i], i, i);
+      OwInputEmotes(&ow[i], i), SendLook(&ow[i], i, i);
+    if (g_ow.active) OwInputDone();
     OwPad all[kOwPlayers] = {0};
     memcpy(all, ow, sizeof(ow));
     uint16 extra[kOwPlayers - 2] = { (packed >> 24) & 0xfff, (packed >> 36) & 0xfff };

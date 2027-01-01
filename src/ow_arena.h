@@ -50,18 +50,22 @@ int OwArenaLava(void);         // Drawing: the top of the lava, window px. 0: no
 int OwArenaRing(int *x);       // Drawing: its middle; returns its bottom, 0 = none.
 bool OwArenaShakes(int x);     // Drawing: the pipe at x.
 bool OwArenaBlink(uint8_t k);  // Drawing only.
+bool OwArenaHeld(uint8_t k);   // Ticket 269: this sprite is the boss, or part of him, slowed by frost, and misses this frame.
+bool OwArenaChilled(int *x, int *feet, int *color);  // Drawing only: the middle of a slowed boss, window px.
 // Bowser's roof (084i). The stock battle, k is the car's slot.
 bool OwArenaRoof(void);
 int OwArenaCarHits(void);       // The Mechakoopas that end a phase.
+int OwArenaCarQuick(void);      // Ticket 273: a rematch's last phase has shorter bounces, as high as ever.
+unsigned OwArenaFriend(unsigned players, int *role, int *level);  // The closest friend of these players, or the guide: face and name.
 int OwArenaCarWait(void);       // Until the next pair, in steps of 4 frames.
 void OwArenaCar(uint8_t k);     // Contact with every player.
 bool OwArenaCarHit(uint8_t j);  // Sprite j came down on his head. False: nobody threw it.
 void OwArenaCarFlies(int far);  // Beaten and on his way: over once he is small.
 // Carrying, on foot: Place picks up the nearest stunned thing in reach, Break throws it, up while aiming up.
 // The friend at the roof door, between two phases. b->step counts the frames of the visit, 0 = nobody.
-enum { kFriendX = 224, kRoofY = 192, kFriendDoor = 20, kFriendThrow = 50, kFriendLeaves = 220, kFriendGone = 240, kFoodAir = 40 };
+enum { kFriendX = 224, kRoofY = 192, kFriendDoor = 20, kFriendThrow = 50, kFriendLeaves = 220, kFriendGone = 240, kFoodAir = 40, kFoods = 7 };  // kFoods: shot[7] is a spark.
 enum { kFriendWho = 0, kFriendRole = 1, kFriendLevel = 2 };  // b->spot[].
-int OwArenaFood(int i, int *x, int *y);  // Drawing: player i's food, its bottom middle in window px; returns the item, 0 = none.
+int OwArenaFood(int i, int *x, int *y);  // Drawing: food i < kFoods, its bottom middle in window px; returns the item, 0 = none.
 bool OwArenaCarries(void);      // This room has it, in place of the game's own way with the run button.
 void OwCarryInput(int slot);    // Loaded player.
 void OwCarryLost(int slot);     // They died: it stays where it is.

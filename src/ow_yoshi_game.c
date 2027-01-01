@@ -8,6 +8,8 @@
 #include "ow_level.h"
 #include "ow_mode.h"
 #include "ow_rng.h"
+#include "ow_plants.h"
+#include "ow_spawn.h"
 #include "ow_zones.h"
 #include "common_rtl.h"
 #include "funcs.h"
@@ -15,7 +17,7 @@
 #include "variables.h"
 
 enum { kNoteNone, kNoteEmptyNest, kNoteEgg, kNoteNoHome, kNoteFull, kNoteLaid, kNoteCard, kNoteFed, kNoteNotHungry, kNoteHatched,
-       kNoteGrown, kNoteCalled, kNoteHungry, kNoteOneOut, kNoteDied };
+       kNoteGrown, kNoteCalled, kNoteHungry, kNoteOneOut, kNoteDied, kNoteRun };
 enum { kNoteFrames = 240, kStroll = 5 };  // Tiles from the nest.
 
 static bool Log(void) {
@@ -33,8 +35,9 @@ const char *OwYoshiNoteText(int player, uint32_t *color) {
   static char text[80];
   const OwYoshiNote *n = &g_ow.yoshis.note[player];
   const OwYoshi *a = &g_ow.yoshis.rec[n->rec % kYoshiMax];
-  const char *name = OwYoshiName(a);
   if (!n->code || g_ow.clock - n->clock >= kNoteFrames) return NULL;
+  char name[24];
+  snprintf(name, sizeof(name), "%s - %s", OwYoshiName(a), OwYoshiTrait(a));
   *color = 0xffffffff;
   uint32_t day = OwYoshiDay(g_ow.clock);
   int days = a->born > day ? (int)(a->born - day) : 0;
@@ -48,10 +51,10 @@ const char *OwYoshiNoteText(int player, uint32_t *color) {
   case kNoteLaid: return "The egg is warm and safe.\nIt hatches in 2 days.";
   case kNoteCard:
     if (a->stage == kYoshiBaby)
-      snprintf(text, sizeof(text), "%s, a baby. Fed %d of %d:\n%s", name, a->meals, kYoshiMeals,
+      snprintf(text, sizeof(text), "%s baby %d/%d\n%s", name, a->meals, kYoshiMeals,
                OwYoshiWantsFood(a, g_ow.clock) ? "hungry!" : "full until tomorrow.");
     else
-      snprintf(text, sizeof(text), "%s is %s. Health %d/%d.\n%s", name, OwYoshiTrait(a), OwYoshiHealth(a, g_ow.clock), kYoshiHp,
+      snprintf(text, sizeof(text), "%s HP %d/%d\n%s", name, OwYoshiHealth(a, g_ow.clock), OwYoshiMaxHp(a),
                OwYoshiFood(a, g_ow.clock) > 1 ? "Fed for days." : OwYoshiFood(a, g_ow.clock) ? "Fed for today." : "Too hungry to be ridden.");
     return text;
   case kNoteFed: snprintf(text, sizeof(text), "%s loves it!", name); return text;
@@ -59,13 +62,14 @@ const char *OwYoshiNoteText(int player, uint32_t *color) {
   case kNoteHatched: *color = 0xffffd23f; snprintf(text, sizeof(text), "%s has hatched!\nBring something to eat.", name); return text;
   case kNoteGrown: *color = 0xffffd23f; snprintf(text, sizeof(text), "%s is grown up!\nJump on to ride.", name); return text;
   case kNoteCalled: snprintf(text, sizeof(text), "%s comes home.", name); return text;
-  case kNoteHungry: snprintf(text, sizeof(text), "%s is too hungry.\nFeed it first.", name); return text;
+  case kNoteHungry: snprintf(text, sizeof(text), "%s needs food.\nFeed it first.", name); return text;
   case kNoteOneOut: {
     const OwYoshi *b = OwYoshiAway(&g_ow.yoshis, player);
     if (!b) return NULL;
-    snprintf(text, sizeof(text), "%s is still out.\nBring it home first.", OwYoshiName(b));
+    snprintf(text, sizeof(text), "%s - %s is out.\nBring it home first.", OwYoshiName(b), OwYoshiTrait(b));
     return text;
   }
+  case kNoteRun: snprintf(text, sizeof(text), "%s ran off!\nJump near it or feed it.", name); return text;
   case kNoteDied: *color = 0xffff8080; snprintf(text, sizeof(text), "%s is gone.", name); return text;
   }
   return NULL;
@@ -122,6 +126,46 @@ static void Strolls(OwYoshi *a) {
   if (g_ow.clock & 1) a->x += dir;
 }
 
+// Thrown off in the air, it drops when there is dry ground under it; else it stays where it is.
+static bool DryBelow(const OwYoshi *a) {
+  for (int r = OwTileOf(a->y) - g_ow.window_y0; r < kOwWindowH; r++) {
+    int t = OwTileAt(OwTileOf(a->x), r);
+    if (OwLiquid(t)) return false;
+    if (!OwPassable(t) || OwOneWay(t)) return true;
+  }
+  return false;
+}
+
+// Only walk onto clear ground. A blocked runaway waits for rescue.
+static bool ClearStep(int x, int feet) {
+  if (!Stands(x, feet) || At(x, feet) == kOwLava) return false;
+  for (int h = 1; h <= 32; h += 15) {
+    int t = At(x, feet - h);
+    if (!OwPassable(t) || OwLiquid(t)) return false;
+  }
+  return true;
+}
+
+static void RunHome(OwYoshi *a) {
+  if (!Stands(a->x, a->y) && DryBelow(a)) Falls(a);
+  int home = a->home_x * 16 + 8, dir = (home > a->x) - (home < a->x);
+  if (dir) a->facing_left = dir < 0;
+  if (dir && (!ClearStep(a->x + dir, a->y) || !ClearStep(a->x + 7 * dir, a->y))) dir = 0;
+  a->walking = dir != 0;
+  a->x += dir;
+  Feel(a, kEmoteFear, 2);
+  if (a->flee > kYoshiRunFrames - 60) return;  // Initial grace also survives reload.
+  for (int k = 0; !a->safe && k < 12; k++) {
+    if (spr_current_status[k] != 8 || g_ow.frozen[k] || spr_table15d0[k] || !OwEnemyBySprite(spr_spriteid[k])) continue;
+    int dx = g_ow.window_x0 * 16 + (int16)GetSprXPos(k) + 8 - a->x;
+    int dy = g_ow.window_y0 * 16 + (int16)GetSprYPos(k) + 8 - (a->y - 16);
+    if (abs(dx) < 14 && abs(dy) < 22) {
+      a->safe = 60;
+      if (OwYoshiWound(a, 3, g_ow.clock)) Dies(a);
+    }
+  }
+}
+
 static void StepOne(OwYoshi *a) {
   int c = OwTileOf(a->x) - g_ow.window_x0, r = OwTileOf(a->y) - g_ow.window_y0;
   if (c < 2 || c >= kOwWindowW - 2 || r < 2 || r >= kOwWindowH - 1 || a->stepped == g_ow.clock) return;
@@ -135,6 +179,10 @@ static void StepOne(OwYoshi *a) {
     Tell(a->owner, kNoteHatched, a);
   }
   if (a->place == kYoshiRidden) return;
+  if (a->flee) {
+    RunHome(a);
+    return;
+  }
   Falls(a);
   bool lava = At(a->x, a->y - 4) == kOwLava;
   if (a->place == kYoshiAtHome) {
@@ -144,6 +192,7 @@ static void StepOne(OwYoshi *a) {
     a->safe = 60;
     Feel(a, kEmoteFear, 60);
     if (OwYoshiWound(a, 3, g_ow.clock)) Dies(a);
+    else if (a->flee) Tell(a->owner, kNoteRun, a);
   }
 }
 
@@ -164,6 +213,35 @@ static OwYoshi *RiddenBy(int player) {
 static int SpriteOf(int p) {
   int k = (P8(p, sprites_yoshi_slot_index) ? P8(p, sprites_yoshi_slot_index) : P8(p, yoshi_stray_yoshi_flag)) - 1;
   return k >= 0 && k < 12 && spr_current_status[k] && spr_spriteid[k] == kSpriteYoshi ? k : -1;
+}
+
+bool OwRidingTrait(int trait) {
+  OwYoshi *a = RiddenBy(OwZonePlayer(SmwPlayerCtxLoaded()));
+  return player_riding_yoshi_flag && a && a->trait == trait;
+}
+
+void OwYoshiTongue(int k, int x, int y) {
+  int p = SmwPlayerCtxLoaded();
+  OwYoshi *a = RiddenBy(OwZonePlayer(p));
+  if (!a || a->trait != kYoshiHungry || SpriteOf(p) != k) return;
+  OwHp *hp = &g_ow.hp[p];
+  if (a->cooldown || !hp->hp || hp->hp >= OwHpMax(hp)) return;
+  int tx = (x + 4) >> 4, wx = g_ow.window_x0 + tx;
+  // The tongue passes above short plants. Check the tip and the plant directly below it.
+  for (int ty = y >> 4; ty <= (y >> 4) + 1; ty++) {
+    if ((unsigned)tx >= kOwWindowW || (unsigned)ty >= kOwWindowH || !OwEditAllowed(p, tx, ty)) return;
+    int tile = OwTileAt(wx, ty), wy = g_ow.window_y0 + ty;
+    if (!OwPassable(tile)) return;
+    OwPlot *plot = OwPlotAt(&g_ow.farm, wx, wy + 1);
+    if (ty + 1 < kOwWindowH && !OwIsNoBuild(wx, wy + 1) && plot && plot->seed == 110 && OwCropStage(plot, g_ow.clock) == 3 && OwEditAllowed(p, tx, ty + 1))
+      *plot = (OwPlot){.x = wx, .y = wy + 1, .flags = kTilled};
+    else if (!OwFoliage(tile) || OwPlantDrop(OwPlantAt(g_ow.seed, wx, wy, tile)) != 110 || !OwSetTile(tx, ty, kMap16Blank))
+      continue;
+    if (OwYoshiBite(a)) hp->hp++;
+    io_sound_ch1 = 6;
+    if (Log()) printf("ow yoshi f%u id %u berry hp %d\n", g_ow.clock, a->id, hp->hp);
+    return;
+  }
 }
 
 // Yoshis that SMW_OW_SPAWN=id,x,y and the shift test put there have no record.
@@ -213,9 +291,9 @@ static void PutDown(OwYoshi *a, int p, int k) {
   P8(p, timer_yoshi_squatting) = P8(p, yoshi_ducking_flag) = P8(p, yoshi_key_in_mouth_flag) = 0;
   if (!a) return;
   bool home = abs(a->x - (a->home_x * 16 + 8)) <= kYoshiReach * 16 && abs(a->y - a->home_y * 16) <= kYoshiRows * 16;
-  a->place = home ? kYoshiAtHome : kYoshiOut;
+  if (!a->flee) a->place = home ? kYoshiAtHome : kYoshiOut;
   a->vy = a->walking = 0;
-  if (Log()) printf("ow yoshi f%u id %u put down at %d,%d %s\n", g_ow.clock, a->id, a->x, a->y, home ? "home" : "out"), fflush(stdout);
+  if (Log()) printf("ow yoshi f%u id %u put down at %d,%d %s\n", g_ow.clock, a->id, a->x, a->y, a->flee ? "flee" : home ? "home" : "out"), fflush(stdout);
 }
 
 void OwYoshiLeave(int p) {
@@ -230,6 +308,17 @@ static bool InFort(int player) {
 
 // The loaded zone's player lands on his own Yoshi.
 static void Mount(int p) {
+  // There is no separate mount key. A jump beside a runaway calms it before landing.
+  if (!P8(p, player_current_state) && !P8(p, player_riding_yoshi_flag) && SmwCoopPlayerAlive(p) &&
+      (P8(p, io_controller_press1) & 0x80)) {
+    OwYoshi *a = OwYoshiAway(&g_ow.yoshis, OwZonePlayer(p));
+    if (a && a->flee && a->flee < kYoshiRunFrames && abs(a->x - (g_ow.window_x0 * 16 + (int16)P16(p, player_xpos) + 8)) <= 24 &&
+        abs(a->y - (g_ow.window_y0 * 16 + (int16)P16(p, player_ypos) + 32)) <= 20) {
+      a->flee = a->safe = 0;
+      Feel(a, kEmoteHeart, 90);
+      Tell(a->owner, kNoteCard, a);
+    }
+  }
   if (P8(p, player_current_state) || !P8(p, player_in_air_flag) || (int8)P8(p, player_yspeed) < 0 || P8(p, player_riding_yoshi_flag) ||
       P8(p, player_carrying_something_flag1) || P8(p, player_carrying_something_flag2) || !SmwCoopPlayerAlive(p))
     return;
@@ -261,6 +350,7 @@ static void Mount(int p) {
     spr_decrementing_table163e[SpriteOf(p)] = 32;
     io_sound_ch2 = 2;
     io_sound_ch3 = 31;
+    a->flee = a->emote_left = 0;
     a->place = kYoshiRidden;
     if (Log()) printf("ow yoshi f%u id %u ridden by p%d\n", g_ow.clock, a->id, player), fflush(stdout);
     return;
@@ -291,6 +381,28 @@ static void Count(void) {
   if (++frames % 600 == 0) printf("ow yoshi f%u counted %u frames\n", g_ow.clock, frames), fflush(stdout);
 }
 
+static bool Hit(OwYoshi *a, int p, int damage) {
+  OwYoshiWound(a, damage, g_ow.clock);
+  PutDown(a, p, SpriteOf(p));
+  a->safe = 60;
+  Feel(a, kEmoteFear, 90);
+  if (!a->flee) return false;
+  P8(p, player_xspeed) = 0;
+  P8(p, player_yspeed) = -48;
+  P8(p, player_in_air_flag) = 1;
+  P8(p, timer_player_hurt) = 60;
+  g_ow.acts[p].fall_from = 0;
+  Tell(a->owner, kNoteRun, a);
+  return true;
+}
+
+// SMW_OW_RAISE=7..9: force the three traits and a critical hit at frame 500.
+static int TraitTest(void) {
+  static int raise = -1;
+  if (raise < 0) raise = getenv("SMW_OW_RAISE") ? atoi(getenv("SMW_OW_RAISE")) : 0;
+  return raise >= 7 && raise <= 9 ? raise : 0;
+}
+
 void OwYoshiAfter(void) {
   if (!g_ow.active || misc_game_mode != 20 || Loose()) return;
   uint16_t keep = 0;
@@ -303,14 +415,13 @@ void OwYoshiAfter(void) {
       a->x = g_ow.window_x0 * 16 + (int16)P16(p, player_xpos) + 8;
       a->y = g_ow.window_y0 * 16 + (int16)P16(p, player_ypos) + 48;
       a->facing_left = !(P8(p, player_facing_direction) & 1);
+      if (TraitTest() && g_ow.clock == 500) Hit(a, p, OwYoshiMaxHp(a) - 3);
+      if (Log() && TraitTest() && !(g_ow.clock % 30))
+        printf("ow yoshi f%u id %u %s speed %d hp %d\n", g_ow.clock, a->id, OwYoshiTrait(a), (int8)P8(p, player_xspeed), OwYoshiHealth(a, g_ow.clock));
     } else {
       bool hit = k >= 0 && spr_table00c2[k] == 2;
-      PutDown(a, p, k);  // Going into a stronghold it stays at the last place outside.
-      if (hit) {
-        a->safe = 60;
-        Feel(a, kEmoteFear, 90);
-        if (OwYoshiWound(a, kHitDamage, g_ow.clock)) Dies(a);
-      }
+      if (hit) Hit(a, p, kHitDamage);
+      else PutDown(a, p, k);  // Going into a stronghold it stays at the last place outside.
     }
     if (!g_ow.arena) Mount(p);
     if (RiddenBy(player) && SpriteOf(p) >= 0) keep |= 1 << SpriteOf(p);
@@ -320,12 +431,20 @@ void OwYoshiAfter(void) {
   if (Log()) Count();
 }
 
-void OwYoshiScorch(int player) {
-  OwYoshi *a = RiddenBy(player);
-  if (a && OwYoshiWound(a, 2, g_ow.clock)) Dies(a);
+bool OwYoshiScorch(int p) {
+  OwYoshi *a = RiddenBy(OwZonePlayer(p));
+  if (!a) return false;
+  if (OwYoshiHealth(a, g_ow.clock) <= 5) return Hit(a, p, 2);
+  OwYoshiWound(a, 2, g_ow.clock);
+  return false;
 }
 
 void OwYoshiStep(void) {
+  if (OwPrimaryZone())
+    for (int i = 0; i < kYoshiMax; i++) {
+      OwYoshi *a = &g_ow.yoshis.rec[i];
+      if (OwYoshiTick(a)) Tell(a->owner, kNoteCalled, a);
+    }
   if (!Loose()) Reseat();
   if (g_ow.arena) return;
   for (int i = 0; i < kYoshiMax; i++)
@@ -362,7 +481,7 @@ static void UseNest(int player, OwInv *v, int x, int y) {
   }
   if (OwInvSelectedItem(v) != kYoshiSpottedEgg) {
     a = OwYoshiAway(t, player);
-    if (a && a->place == kYoshiOut && abs(a->home_x - x) <= kYoshiReach && abs(a->home_y - y) <= kYoshiRows) {
+    if (a && a->place == kYoshiOut && !a->flee && abs(a->home_x - x) <= kYoshiReach && abs(a->home_y - y) <= kYoshiRows) {
       OwYoshiHome(a);
       Feel(a, kEmoteHeart, 90);
       io_sound_ch1 = 14;
@@ -407,6 +526,12 @@ bool OwYoshiUse(int p, const OwUse *target) {
       if (score < best_score) best = a, best_score = score;
     }
     if (best) {
+      // The first press shows whose card it is, another while the card is up gives the next name.
+      const OwYoshiNote *card = &g_ow.yoshis.note[player];
+      bool shown = card->code == kNoteCard && card->rec == best - g_ow.yoshis.rec && g_ow.clock - card->clock < kNoteFrames;
+      if (shown && !item && !player_carrying_something_flag1 && !player_carrying_something_flag2 &&
+          OwYoshiRename(best, player, px, player_facing_direction & 1) && Log())
+        printf("ow yoshi f%u id %u name %s - %s\n", g_ow.clock, best->id, OwYoshiName(best), OwYoshiTrait(best));
       int fed = OwYoshiFeed(best, item, g_ow.clock);
       if (fed >= kFeedYes) {
         OwInvTakeSelected(v);
@@ -438,13 +563,13 @@ void OwYoshiBoot(void) {
   OwYoshis *t = &g_ow.yoshis;
   for (int i = 0; Log() && i < kYoshiMax; i++)
     if (t->rec[i].stage)
-      printf("ow yoshi loaded id %u stage %d place %d owner %d at %d,%d meals %d wound %d\n", t->rec[i].id, t->rec[i].stage, t->rec[i].place,
-             t->rec[i].owner, t->rec[i].x, t->rec[i].y, t->rec[i].meals, t->rec[i].wound), fflush(stdout);
+      printf("ow yoshi loaded id %u stage %d place %d owner %d at %d,%d meals %d wound %d flee %d\n", t->rec[i].id, t->rec[i].stage, t->rec[i].place,
+             t->rec[i].owner, t->rec[i].x, t->rec[i].y, t->rec[i].meals, t->rec[i].wound, t->rec[i].flee), fflush(stdout);
   if (!raise || t->last_id) return;
   int x0 = g_ow.spawn_x, floor = g_ow.window_y0 + 16;
   if (getenv("SMW_OW_FINDFORT") || (getenv("SMW_OW_SCRIPT") && atoi(getenv("SMW_OW_SCRIPT")) == 174)) {  // Beside the start, and nothing is built.
     OwYoshi *a = OwYoshiLay(t, g_ow.seed, 0, x0 + 2, floor - 1, g_ow.clock);
-    a->stage = kYoshiGrown, a->meals = kYoshiMeals, a->born = 0, a->fed = OwYoshiDay(g_ow.clock) + kYoshiFullDays;
+    a->stage = kYoshiGrown, a->meals = kYoshiMeals, a->born = 0, a->fed = OwYoshiDay(g_ow.clock) + OwYoshiDays(a);
     return;
   }
   for (int x = x0 - 14; x <= x0 + 14; x++)
@@ -459,9 +584,15 @@ void OwYoshiBoot(void) {
     int x = x0 + 4 + i * 2 - (raise == 3) * 2;
     OwYoshi *a = OwYoshiLay(t, g_ow.seed, raise == 3 ? 0 : i, x, floor - 1, g_ow.clock);
     a->stage = kYoshiGrown, a->meals = kYoshiMeals, a->born = 0;
-    if (raise == 5) a->wound = kYoshiHp - 1, a->hurt = g_ow.clock;
-    a->fed = raise == 2 ? 0 : OwYoshiDay(g_ow.clock) + kYoshiFullDays;
+    if (TraitTest()) a->trait = (raise - 7 + i) % kYoshiTraits;
+    if (raise == 5) a->wound = OwYoshiMaxHp(a) - 1, a->hurt = g_ow.clock;
+    a->fed = raise == 2 ? 0 : OwYoshiDay(g_ow.clock) + OwYoshiDays(a);
     OwStoreSet(&g_ow.edits, x, floor - 1, kMatNest);
+  }
+  if (TraitTest()) {
+    for (int p = 0; p < kOwPlayers; p++) g_ow.hp[p].hp = 8;
+    for (int i = 0; i < 13; i++)
+      g_ow.farm.plots[i] = (OwPlot){.x = x0 + 2 + i, .y = floor, .flags = kTilled | kWet | kCompost, .seed = 110};
   }
   for (int x = x0 + 18; (raise == 4 || raise == 6) && x < x0 + (raise == 6 ? 30 : 24); x++)
     for (int y = floor - 8; y < floor + 5; y++)

@@ -1,8 +1,10 @@
 #include <stddef.h>
 #include "ow_chest.h"
+#include "ow_landmark.h"
 #include "ow_egg.h"
 #include "ow_items.h"
 #include "ow_rng.h"
+#include "ow_trove.h"
 #include "ow_yoshi.h"
 
 bool OwChestAccess(const OwClaims *claims, int player, uint64_t seed, int x, int y) {
@@ -10,9 +12,31 @@ bool OwChestAccess(const OwClaims *claims, int player, uint64_t seed, int x, int
   return OwCanBuild(claims, player, &v, x, y);
 }
 
-static OwChest Roll(uint64_t seed, int x, int y) {
+static OwChest Roll(uint64_t seed, int x, int y, const OwInv *inv) {
   static const uint8_t common[] = {kChestCoins, kMatCopper, kMatIron, kMatSilver, 32, 33, kOwItemTorch};
   OwChest c = {.x = x, .y = y};
+  if (OwWorldRules() & kOwLandmarks) {
+    enum { berries = 110, treeSeed = 122, fireSeed = 124 };
+    OwLandmark a = OwLandmarkAt(seed, x, y, kMatChest);
+    if (a.kind == kTower) return (OwChest){x, y, {treeSeed, fireSeed}, {6, 2}};
+    if (a.kind == kCamp) return (OwChest){x, y, {kOwTorch, kMatIron}, {12, 5}};
+    if (a.kind == kElder) {
+      if (OwHash3(seed + 271, x, y) % 3 == 0) return (OwChest){x, y, {kYoshiSpottedEgg}, {1}};
+      return (OwChest){x, y, {treeSeed, berries}, {4, 8}};
+    }
+    if (a.kind == kCaravan) {
+      if (x < a.x) return (OwChest){x, y, {kChestCoins, berries}, {20, 6}};
+      if (x > a.x) return (OwChest){x, y, {kMatCopper, kMatRope}, {5, 8}};
+      int pick = kOwItemWoodPick;
+      for (int i = 0; inv && i < kOwSlots; i++) {
+        const OwItemDef *item = OwItem(inv->item[i]);
+        if (inv->count[i] && item->tool.dig_kind == kDigPick && item->tool_tier > OwItem(pick)->tool_tier)
+          pick = inv->item[i];
+      }
+      return (OwChest){x, y, {pick}, {1}};
+    }
+  }
+  if (OwTroveAt(seed, x, y)) return OwTroveLoot(seed, x, y);
   OwRng rng;
   OwRngSeed(&rng, OwHash3(seed + 131, x, y));
   int n = 2 + OwRngRange(&rng, 3);
@@ -39,11 +63,17 @@ bool OwChestPlace(OwChestTable *t, int x, int y) {
 }
 
 OwChest *OwChestOpen(OwChestTable *t, uint64_t seed, int x, int y) {
+  return OwChestOpenFor(t, seed, x, y, NULL);
+}
+
+OwChest *OwChestOpenFor(OwChestTable *t, uint64_t seed, int x, int y, const OwInv *inv) {
   for (uint32_t i = 0; i < t->used; i++)
     if (t->entries[i].x == x && t->entries[i].y == y) return &t->entries[i];
   if (t->used == kChestMax) return NULL;  // Never evict emptied chests.
+  // Nearly full: a scattered chest must be broken open, which needs no entry, so that players can still place theirs.
+  if (t->used >= kChestMax - kTroveSpare && OwTroveAt(seed, x, y)) return NULL;
   OwChest *c = &t->entries[t->used++];
-  *c = Roll(seed, x, y);
+  *c = Roll(seed, x, y, inv);
   return c;
 }
 
@@ -102,9 +132,9 @@ int OwChestStackSimilar(OwChest *c, OwInv *v) {
 void OwChestMine(OwChests *s, OwInv *v, uint32_t *coins, uint64_t seed, int x, int y) {
   OwChestTable *t = &s->table;
   OwChest temp;
-  OwChest *c = OwChestOpen(t, seed, x, y);
+  OwChest *c = OwChestOpenFor(t, seed, x, y, v);
   if (!c) {
-    temp = Roll(seed, x, y);
+    temp = Roll(seed, x, y, v);
     c = &temp;
   }
   if (v) for (int i = 0; i < kChestSlots; i++) OwChestMove(c, v, coins, 0, i);

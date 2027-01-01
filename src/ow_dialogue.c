@@ -146,8 +146,32 @@ static const char *const kLines[kOwLineEnd] = {
   "Ask me anything\nfrom now on.",
   "There is a bed for you\nhere now.",
   [kOwMoreLine] = "I have more for you\nfrom now on.",
+  [kOwLessonLine] = "Oh! You fell asleep on the\nroad again. Long journey?",  // Talk.
+  "Welcome to {town}.\nWe're low on helping hands.",
+  "Cold for the time of year,\nno? The world is cooling.",
+  "Bowser sits on the fire at\nthe bottom of the world.",
+  "Seven keys lock him in. His\ncrew has every one of them.",
+  "First things first. You\ncan't fight with bare hands.",
+  "Dig 8 stone and 4 dirt.\nWe'll build you a bench.",  // Dig: this page alone.
+  "Good hands! Now open your\nbag and make a bench.",
+  "Put it down somewhere flat.\nA bench needs room.",
+  "Next, a furnace. 20 stone,\nand a good hot fire.",
+  "Stuck in a hole? Put blocks\nunder you as you jump.",
+  "See the reddish dots?\nThat's copper. Bring some.",
+  "Three ore make one bar.\nTwo bars make a sword.",
+  "Now you look like trouble.\nThe good kind.",
+  "Sun's going down. Carry a\ntorch or carry regrets.",
+  "No coal? Take these four.\nPay me back in stories.",  // In place of the page before.
+  "The inn has a bed for you.\nThings look smaller at dawn.",
+  "Something big moved in\nunder a hollow stump.",  // And where that is.
   [kOwEggLine] = "A cave hides a spotted egg.\n{n} {way}, {deep}.",
 };
+
+// The step's first page. Lessons end at the last page of their step.
+int OwLessonLine(int step) {
+  static const uint8_t first[] = {0, 0, 6, 7, 8, 9, 11, 12, 13, 16, 17};
+  return kOwLessonLine + first[step];
+}
 
 const char *OwTalkText(uint32_t line) {
   return line < kOwLineEnd && kLines[line] ? kLines[line] : "";
@@ -243,6 +267,11 @@ void OwTalkAdvance(OwTalk *talk, int role, int fort) {
   else if (line == kOwTradeLine) next = kOwBuy;  // Keep the trader id and the conversation freeze.
   else if (line == kOwUpgradeLine) next = kOwUpgrade;
   else if (line == kOwFortLine) next = talk->cursor ? kOwHintLine + talk->cursor - 1 : 0;
+  else if (line >= kOwLessonLine) {
+    int page = line - kOwLessonLine;
+    if (page < 6 || page == 9 || page == 13) next = line + 1;
+    else if (page == 17) next = fort ? kOwFortLine : 0;
+  }
   else if (line >= kOwWishLine) next = !talk->cursor ? 0 : role == kNpcTrader ? kOwTradeLine : role == kNpcSmith ? kOwUpgradeLine : role == kNpcInnkeeper ? kOwLiveLine : fort ? kOwFortLine : kOwGateLine;
   else if (talk->cursor && !OwShopOpen(line) && line != kOwHouseLine) next = kOwGiftLine + talk->cursor - 1;
   else if (line < kOwNightLine || (line >= kOwTraitLine && line < kOwLovedLine) || (line >= kOwLikesLine && line <= kOwLostLine) || line >= kOwCommonLine)

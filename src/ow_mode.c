@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_mode.h"
+#include "ow_emote.h"
+#include "ow_landmark.h"
 #include "ow_chasm.h"
 #include "ow_use.h"
 #include "ow_haunt_game.h"
@@ -41,6 +43,7 @@
 #include "ow_folk_game.h"
 #include "ow_fort_game.h"
 #include "ow_jobs_game.h"
+#include "ow_lesson.h"
 #include "ow_plan_game.h"
 #include "ow_yoshi_game.h"
 #include "coop.h"
@@ -64,9 +67,9 @@ bool OwIsResident(int player, int32_t village) {
 void OwSaveLoad(SaveLoadInfo *sli) {
   // Field by field: no struct padding in the bytes, so snapshots and hashes are stable.
 #define X(v) sli->func(sli, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(town); X(spawns); X(spr_hp); X(frozen); X(spr_paid); X(ghost); X(raider); X(raid_left); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(town); X(spawns); X(spr_hp); X(frozen); X(spr_paid); X(spr_wild); X(ghost); X(raider); X(raid_left); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return;
-  X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(pvp); X(look); X(quests); X(settle);
+  X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(pvp); X(look); X(emote); X(quests); X(lesson); X(settle);
   OwWorldSetRules(g_ow.rules);
   // Ticket 107: the edit store is not copied. A snapshot holds the journal position; after a load the store seeks to it
   // by undoing (or redoing) journal entries, so a snapshot costs the same however many edits the world has.
@@ -87,9 +90,9 @@ static uint32_t HashField(uint32_t h, const void *data, size_t size) {
 
 uint32_t OwHash(uint32_t h) {
 #define X(v) h = HashField(h, &g_ow.v, sizeof(g_ow.v))
-  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(town); X(spawns); X(spr_hp); X(frozen); X(spr_paid); X(ghost); X(raider); X(raid_left); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
+  X(seed); X(active); X(booted); X(inv); X(hp); X(coins); X(dig_cooldown); X(acts); X(mine_x); X(mine_y); X(mine_left); X(mine_total); X(swing); X(throws); X(bombs); X(window_x0); X(window_y0); X(respawn_who); X(respawn_y0); X(respawn_ypos); X(spawn_x); X(town); X(spawns); X(spr_hp); X(frozen); X(spr_paid); X(spr_wild); X(ghost); X(raider); X(raid_left); X(arena); X(arena_floor); X(arena_x); X(arena_px); X(arena_py); X(tilt);
   if (g_ow_zone_blob) return h;
-  X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(pvp); X(look); X(quests); X(settle);
+  X(clock); X(refill); X(dialogue); X(claims); X(chests); X(sleeping); X(beds); X(story); X(bosses); X(caps); X(jars); X(no_build); X(forts); X(raids); X(folks); X(yoshis); X(farm); X(satchels); X(wells); X(towns); X(jobs); X(plans); X(flow); X(well_menu); X(map); X(rules); X(pvp); X(look); X(emote); X(quests); X(lesson); X(settle);
   uint64_t store = OwStoreHash(&g_ow.edits);  // The running hash: O(1), whatever the number of edits.
   h = HashField(h, &store, sizeof(store));
 #undef X
@@ -341,6 +344,8 @@ void OwBoot(void) {
       g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
     }
   }
+  // Ticket 268. SMW_OW_LESSON=n (debug) starts everybody at that step.
+  memset(g_ow.lesson, getenv("SMW_OW_LESSON") ? atoi(getenv("SMW_OW_LESSON")) % kLessons : g_ow.rules && !script, sizeof(g_ow.lesson));
   // Ticket 237: in a new world the first village starts with two people. A loaded world brings its own.
   g_ow.settle = (OwSettle){0};
   if (g_ow.rules) {
@@ -370,7 +375,7 @@ void OwBoot(void) {
     biome_row = s->y + OwFortDefAt(fort - 1)->entry + 1;
     const OwFortPart *p = OwFortDefAt(fort - 1)->parts;
     for (int i = OwFortDefAt(fort - 1)->room[OwFortDefAt(fort - 1)->rooms - 1].first + OwFortDefAt(fort - 1)->room[OwFortDefAt(fort - 1)->rooms - 1].count; fort_room > 0 && i--; p++)
-      if ((p->kind == kFortLantern || p->kind == kFortStart) && OwFortRoomAt(fort - 1, p->x, p->y) == fort_room) {
+      if ((p->kind == kFortLantern || p->kind == kFortStart || p->kind == kFortBell) && OwFortRoomAt(fort - 1, p->x, p->y) == fort_room) {
         g_ow.spawn_x = s->x + p->x, biome_row = s->y + p->y + 1;
         g_ow.window_x0 = (g_ow.spawn_x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
       }
@@ -564,7 +569,7 @@ void OwBoot(void) {
   const char *keys = getenv("SMW_OW_KEYS");
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);
-    for (int n = 1; n <= kOwCastle; n++)  // 0xff: the gate too.
+    for (int n = 1; n <= kOwBowser; n++)  // 0xff: the gate too. 0x1ff: and Bowser.
       if (mask >> (n - 1) & 1)
         OwStoryGiveKey(0, n);
   }
@@ -764,6 +769,28 @@ static void ClosePack(int slot) {
   OwPackCancel(&g_ow.acts[slot].pack);
 }
 
+// Ticket 274: nothing holds them any more, whatever they were reading, riding or asleep in. The player is loaded.
+void OwLetGo(int slot) {
+  int player = OwZonePlayer(slot);
+  OwActs *a = &g_ow.acts[slot];
+  ClosePack(slot);
+  OwMineCancel(slot);
+  OwYoshiLeave(slot);
+  OwCarryLost(slot);
+  g_ow.dialogue.player[player] = (OwTalk){0};
+  g_ow.chests.menu[player] = (OwChestMenu){0};
+  g_ow.well_menu[player] = (OwWellMenu){0};
+  g_ow.forts.warp[player] = (OwFortWarp){0};
+  g_ow.forts.rode[player] = g_ow.sleeping[player] = a->bed_question = 0;
+  if (g_ow.respawn_who == slot + 1) g_ow.respawn_who = 0;
+  a->fall_from = a->drop_frames = 0;
+  a->used |= kOwActButtons;  // What is held now must not act where they come out.
+  io_controller_press1 = io_controller_press2 = 0;
+  player_xspeed = player_yspeed = player_current_state = player_climbing_flag = 0;
+  player_carrying_something_flag1 = player_carrying_something_flag2 = timer_stun_player = 0;
+  timer_player_hurt = 127;
+}
+
 // Only a deliberate close takes an item out to play. Damage and tab changes cancel.
 static void LeavePack(int slot) {
   OwInv *v = &g_ow.inv[slot];
@@ -919,6 +946,16 @@ static void SettleSatchel(int *x, int *y) {
       }
 }
 
+void OwGive(int p, uint8_t item, int n) {
+  while (n && OwInvAdd(&g_ow.inv[p], item)) n--;
+  if (!n || g_ow.arena || g_ow.satchels.used == kSatchelMax) return;  // Nobody's satchel makes way for this.
+  int x = g_ow.window_x0 + OwTileOf(*(int16 *)SmwPlayerCtxByte(p, &player_xpos) + 8);
+  int y = g_ow.window_y0 + OwTileOf(*(int16 *)SmwPlayerCtxByte(p, &player_ypos) + 24);
+  OwInv rest = {.item = {item}, .count = {n}};
+  SettleSatchel(&x, &y);
+  OwDrop(&g_ow.satchels, &rest, OwZonePlayer(p), x, y, g_ow.clock, true);
+}
+
 void OwRespawn(void) {
   if (Arriving()) {
     player_yspeed = 0;
@@ -1059,12 +1096,11 @@ static void OwRefillStep(void) {
   OwRefillEntry due[kOwRefillN];
   uint32_t n = OwRefillDue(&g_ow.refill, day, due, kOwRefillN);
   for (uint32_t i = 0; i < n; i++) {
-    int x = due[i].x, y = due[i].y;
-    if (OwTileAt(x, y - (int)g_ow.window_y0) != kOwUsedBlock)
+    int x = due[i].x, y = due[i].y, wx = x - g_ow.window_x0, wy = y - g_ow.window_y0;
+    if (OwTileAt(x, wy) != kOwUsedBlock)
       continue;  // Dug up or replaced: gone for good.
-    int wx = x - g_ow.window_x0;
-    if ((unsigned)wx < kOwWindowW && (unsigned)y < kOwWindowH)
-      OwSetTile(wx, y, OwTileToMap16(kOwCoinBlock));  // Journalled through OwZonesNoteEdit.
+    if ((unsigned)wx < kOwWindowW && (unsigned)wy < kOwWindowH)
+      OwSetTile(wx, wy, OwTileToMap16(kOwCoinBlock));  // Journalled through OwZonesNoteEdit.
     else
       OwStoreSet(&g_ow.edits, x, y, kOwNoEdit);  // The entry was a generated coin block: back to generation.
     if (OwHurtLog())
@@ -1440,6 +1476,10 @@ static bool BedAvailable(int player, int x, int y) {
 
 static OwUse FurnitureAt(int player, int x, int y) {
   int tile = OwTileAt(x, y - g_ow.window_y0), station = OwStationIndex(tile);
+  if (tile == kMatSign) {
+    OwLandmark a = OwLandmarkAt(g_ow.seed, x, y, tile);
+    if (a.kind) return (OwUse){kUseLandmark, x, y, 1, 1, a.kind};
+  }
   if (station) return (OwUse){kUseStation, x, y, 1, 1, station};
   if (tile == kOwBed && BedAvailable(player, x, y)) return (OwUse){kUseBed, x, y, 1, 1};
   if (tile == kOwChest && OwChestAccess(&g_ow.claims, player, g_ow.seed, x, y))
@@ -1562,8 +1602,9 @@ static bool ChestInput(int player, int slot, bool open, const OwUse *target, uin
         int wx = g_ow.window_x0 + x, wy = g_ow.window_y0 + y;
         if (OwTileAt(wx, y) != kOwChest || !OwChestAccess(&g_ow.claims, player, g_ow.seed, wx, wy))
           continue;
-        OwChest *c = OwChestOpen(&s->table, g_ow.seed, wx, wy);
+        OwChest *c = OwChestOpenFor(&s->table, g_ow.seed, wx, wy, &g_ow.inv[slot]);
         if (c) m->index = c - s->table.entries + 1;
+        else io_sound_ch3 = 42;
         return true;
       }
     return false;
@@ -1782,8 +1823,7 @@ static void OwInputDamage(int p) {
   OwPvpStep(p);
   // Lava bypasses armor and burns twice a second.
   if (OwTileAt(g_ow.window_x0 + (((int16)player_xpos + 8) >> 4), ((int16)player_ypos + (player_riding_yoshi_flag ? 44 : 28)) >> 4) == kOwLava && !timer_player_hurt && !OwWears(&g_ow.inv[p], kOwItemEmberCloak)) {
-    OwYoshiScorch(OwZonePlayer(p));
-    OwPlayerBurnt(2);
+    if (!OwYoshiScorch(p)) OwPlayerBurnt(2);
     if (timer_player_hurt)
       timer_player_hurt = 30;
   }
@@ -1798,13 +1838,35 @@ static void OwInputDamage(int p) {
     OwHurtDebugTick();  // SMW_OW_HURT_EVERY debug hits; see above.
 }
 
+// Ticket 268. A bench or a furnace counts when it is a player's own: the village's bench is another block.
+static void LessonStep(int p, int player) {
+  uint8_t *lesson = &g_ow.lesson[player], was = *lesson;
+  if (!was || g_ow.arena || (g_ow.clock & 7)) return;
+  OwLessonFacts f = {.morning = g_ow.clock >= kOwDayFrames && !OwIsNight(g_ow.clock), .found = (g_ow.story.found | g_ow.story.beaten) & 1};
+  int step = was & kLessonStep, x = (player_xpos + 8) >> 4, y = (player_ypos + 24) >> 4;
+  for (int i = 0; step >= kLessonDig && step <= kLessonFurnace && i < 13 * 9; i++) {
+    int tile = OwTileAt(g_ow.window_x0 + x - 6 + i % 13, y - 4 + i / 13);
+    f.bench |= tile == kMatBench, f.furnace |= tile == kMatFurnace;
+  }
+  *lesson = OwLessonNext(was, &g_ow.inv[p], f);
+  if (*lesson == was) return;
+  io_sound_ch3 = 0x29;
+  if (getenv("SMW_OW_LOG")) printf("ow lesson f%u p%d %d\n", g_ow.clock, player, *lesson), fflush(stdout);
+}
+
 void OwPlayerInput(int p) {
   OwConsoleRun(p);
   // Ticket 145: move and jump are SNES buttons, the rest comes in the player's OwPad.
   OwActs *a = &g_ow.acts[p];
   OwPad record = *RtlOwPad(p);
   const OwPad *in = &record;
-  if (record.slot & kOwPadLook) {
+  uint16_t *emote = &g_ow.emote[OwZonePlayer(p)];
+  *emote = OwEmoteNext(*emote);
+  if (record.slot > (kOwPadLook | kOwPadEmote)) {
+    *emote = OwEmoteStart(record.slot - (kOwPadLook | kOwPadEmote));
+    if (getenv("SMW_OW_LOG")) printf("ow emote p%d %s\n", OwZonePlayer(p), kOwEmoteNames[*emote >> 8]), fflush(stdout);
+    record.slot = 0;
+  } else if (record.slot & kOwPadLook) {
     uint8_t *look = &g_ow.look[OwZonePlayer(p)];
     if (*look != (record.slot & ~kOwPadLook)) {
       *look = record.slot & ~kOwPadLook;
@@ -1854,6 +1916,7 @@ void OwPlayerInput(int p) {
   bool screen = was || map->open;
   int tx, ty;  // A wall in hand goes behind a bed or a chest before that is used.
   // Ticket 192: A beside someone talks to them; with a controller the place button is only for placing.
+  LessonStep(p, player);
   const OwNpc *hail = spin && !screen && !talk->line && !v->quiet && !a->bed_question && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index &&
                       !g_ow.well_menu[player].open && !player_in_air_flag && !player_current_state && misc_game_mode == 20 ? OwVillagerAt(p, 0) : NULL;
   bool wall = use && !screen && !talk->line && !a->bed_question && !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open &&
@@ -1906,7 +1969,8 @@ void OwPlayerInput(int p) {
   if (interact) cell = 0;
   bool request = interact || (pad ? run_press : use || (!aimed && run_press));
   OwUse target = !hail && request ? OwUseTarget(p) : (OwUse){0};
-  if (!aimed && !interact && !(run_press && target.kind == kUseStation) && !(use && target.kind == kUseBed))
+  if (!aimed && !interact && !(run_press && target.kind == kUseStation) &&
+      !(use && target.kind == kUseBed) && !(target.kind == kUseLandmark && (use || (pad && run_press))))
     target = (OwUse){0};
   if (pad || interact) use = target.kind != 0;
   bool rest = false;
@@ -1935,6 +1999,14 @@ void OwPlayerInput(int p) {
   }
   bool idle = !screen && !talk->line && !v->quiet && !g_ow.sleeping[player] && !g_ow.chests.menu[player].index && !g_ow.well_menu[player].open &&
               !player_current_state && misc_game_mode == 20 && !g_ow.arena;
+  if (use && target.kind == kUseLandmark) {
+    int number = OwLandmarkFort(g_ow.seed, target.x, g_ow.story.found);
+    if (number) OwStoryFind(number);
+    OwHudLandmark(player, target.index, target.x, target.y, number);
+    OwMineCancel(p);
+    OwTakeInput(p);
+    return;
+  }
   if (target.kind == kUseStation) {
     OwMineCancel(p);
     OwPackCancel(&a->pack);
@@ -1966,7 +2038,6 @@ void OwPlayerInput(int p) {
     OwTakeInput(p);
     return;
   }
-  // Everyone in this zone must agree before advancing the shared clock.
   if (g_ow.sleeping[player]) {
     if (press || io_controller_press2 || a->press) {
       g_ow.sleeping[player] = 0;  // Woken by a button; that press reaches the game.
@@ -1977,14 +2048,13 @@ void OwPlayerInput(int p) {
     }
   } else if (rest) {
     g_ow.sleeping[player] = 1;
-    bool all = true;
+    // Ticket 276: with zones, SleepStep (ow_zones.c) asks everybody in the world at the end of the round.
+    bool all = !g_ow_zones;
     for (int q = 0; q < OwZoneSlots(); q++)
       if (!g_ow.sleeping[OwZonePlayer(q)])
         all = false;
     if (all) {
       g_ow.clock = OwRest(g_ow.clock, g_ow.hp, OwZoneSlots());
-      if (g_ow_zones) OwZonesRested();
-      if (OwPrimaryZone()) OwExpire(&g_ow.satchels, g_ow.clock, g_ow.satchels.difficulty == kDeathHard ? 1 : 2);
       for (int q = 0; q < OwZoneSlots(); q++)
         g_ow.sleeping[OwZonePlayer(q)] = 0;
     }

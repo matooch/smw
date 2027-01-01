@@ -19,6 +19,7 @@ typedef struct {
   uint8_t graves, emote, hp, hp_max;
   int32_t floor;     // World row. In a town each has their own.
   OwPersona persona;
+  uint8_t pad;       // Snapshots and hashes take the bytes: no hidden padding.
 } OwNpc;
 
 typedef struct {

@@ -29,12 +29,15 @@ enum { kOwGreetings = 4, kOwNightLine = 1 + kNpcRoles * kOwGreetings,
        // Ticket 233, quests. cursor 1: the villager's trade follows.
        kOwWishLine, kOwProgressLine = kOwWishLine + 2, kOwGiveLine, kOwLaterLine, kOwBusyLine,
        kOwDoneLine, kOwOpenLine = kOwDoneLine + 2, kOwMoreLine = kOwOpenLine + kNpcRoles,
-       kOwLineEnd, kOwTalkSites = 64 };
+       // Ticket 268: the guide's lessons, in the order of ow_lesson.h. OwLessonLine has the first page of each.
+       kOwLessonLine = kOwMoreLine + 1, kOwLessonEnd = kOwLessonLine + 18,
+       kOwLineEnd = kOwLessonEnd, kOwTalkSites = 64 };
 enum { kPageNone, kPageGift, kPageClose, kPageBest, kPageLost, kPages };
 typedef struct {
   uint32_t npc;
   uint16_t line, cursor;  // Zero line means closed. NPC ids can themselves be zero. Cursor: the row in a shop, the page (kPage) to come in a talk.
   uint8_t voice;          // Ticket 212: the 6-frame step of the open line, counted by OwVoiceStep; the blips follow the line, not the clock.
+  uint8_t pad[3];         // Snapshots and hashes take the bytes: no hidden padding.
 } OwTalk;
 typedef struct {
   // One entry per trader visited today. Cave traders share a sentinel
@@ -65,6 +68,7 @@ typedef struct {
 int OwTalkNews(OwFolk *f, int player, const OwStory *story, uint32_t clock);
 void OwTalkStart(OwDialogue *d, int player, int32_t left, const OwNpc *npc, uint32_t clock, const OwTalkMood *mood);
 void OwTalkAdvance(OwTalk *talk, int role, int fort);  // 1-7, or zero for the gate.
+int OwLessonLine(int step);
 const char *OwTalkText(uint32_t line);  // With its tokens.
 
 // What the tokens stand for: {town} {name} {n} {gift} {hate} {fort} {way} {deep}. Longest values: 13 letters, 5 digits.

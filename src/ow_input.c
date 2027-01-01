@@ -8,6 +8,7 @@
 #include <string.h>
 #include "ow_hud.h"
 #include "ow_belt.h"
+#include "ow_emote.h"
 #include "ow_zones.h"
 #include "common_rtl.h"
 #include "smw_rtl.h"
@@ -20,6 +21,8 @@ enum {
   kDrop = kOwActDrop << 12, kZoom = 1 << 24, kNextSlot = 1 << 25, kPrevSlot = 1 << 26, kRunToggle = 1 << 27,
 };
 
+enum { kWheelShut, kWheelOpen, kWheelLeft };  // Left: the stick is still out, and must not move the selector.
+
 typedef struct Device {
   uint32_t held, tap;  // tap: pressed since the last frame, so a press shorter than a frame still counts.
   int steps;           // Hotbar steps to the right, or rows down on a screen.
@@ -30,6 +33,7 @@ typedef struct Device {
   int rx, ry;
   OwSelector at;       // The selector; every player's starts in front of them.
   bool right;          // Its player faces right, as of the last frame.
+  uint8_t wheel, toward, emote;  // The wheel of emotes: kWheel*, where the stick points, and what was picked.
   uint32_t yes, back;  // What the right and the bottom button did when they went down: a screen gives them other jobs.
 } Device;
 
@@ -68,6 +72,7 @@ bool OwInputBack(void) {
 }
 static bool g_row_gap;      // A frame without a direction between two wheel rows, so each is a new press.
 static int g_players = 1, g_last_pad;
+static int g_seat[kMaxLocalPlayers];  // The player each local one is in the game.
 
 static const struct { SDL_Keycode key; uint32_t bit; } kKeys[] = {
   {SDLK_m, kPadMap}, {SDLK_UP, kUp}, {SDLK_DOWN, kDown}, {SDLK_LEFT, kLeft}, {SDLK_RIGHT, kRight},
@@ -114,6 +119,15 @@ bool OwInputKey(SDL_Keycode key, int mod, bool pressed) {
   if (pressed && key == SDLK_v) g_mouse = false;  // Place by proximity without a pointer.
   if (key == SDLK_TAB && g_screen[0]) {
     g_keys.tabs += pressed ? mod & KMOD_SHIFT ? -1 : 1 : 0;
+    return true;
+  }
+  if (key == SDLK_g) {
+    g_keys.wheel = pressed && !g_screen[0] ? kWheelOpen : kWheelShut;
+    return true;
+  }
+  if (pressed && g_keys.wheel && key >= SDLK_1 && key <= SDLK_8) {
+    OwInputEmote(key - SDLK_1 + 1);
+    g_keys.wheel = kWheelShut;
     return true;
   }
   if (key >= SDLK_1 && key <= SDLK_8) {
@@ -289,6 +303,15 @@ void OwInputPadButton(int pad, int button, bool pressed) {
         return;
     }
   }
+  if (button == kGamepadBtn_DpadLeft) {
+    if (pressed) {
+      d->wheel = kWheelOpen, d->toward = 0;
+    } else if (d->wheel == kWheelOpen) {
+      if (d->toward) d->emote = d->toward;
+      d->wheel = kWheelLeft;
+    }
+    return;
+  }
   uint32_t bit = kPadBits[button];
   if (button == kGamepadBtn_A || button == kGamepadBtn_B) {  // On a screen the right one says yes and the bottom one goes back.
     uint32_t *did = button == kGamepadBtn_A ? &d->back : &d->yes;
@@ -342,10 +365,10 @@ bool OwInputZoom(void) {
 }
 
 // SMW_OW_PADPLAY="300+Y;304-Y;400>32767,0;404>0,0;500=128;560=0": a controller for tests, by frame. + and - press and let go
-// B, Y, A, X, L (place) or R (break); > is the right stick, = the left one as SNES directions. Each step logs where the selector is.
+// B, Y, A, X, L (place), R (break) or E (emotes, left on the D-pad); > is the right stick, = the left one as SNES directions. Each step logs where the selector is.
 static void PadPlay(void) {
-  static const char names[] = "BYAXLR";
-  static const uint8_t buttons[] = {kGamepadBtn_A, kGamepadBtn_X, kGamepadBtn_B, kGamepadBtn_Y, kGamepadBtn_L2, kGamepadBtn_R2};
+  static const char names[] = "BYAXLRE";
+  static const uint8_t buttons[] = {kGamepadBtn_A, kGamepadBtn_X, kGamepadBtn_B, kGamepadBtn_Y, kGamepadBtn_L2, kGamepadBtn_R2, kGamepadBtn_DpadLeft};
   static int last = -1;
   if (last == snes_frame_counter) return;
   last = snes_frame_counter;
@@ -394,6 +417,7 @@ void OwInputObserve(int slot) {
 
 uint16_t OwInputGet(int local, int players, int player, OwPad *pad) {
   g_players = players;
+  g_seat[local] = player;
   if (!local) PadPlay();
   if (OwInputWaiting(local)) {
     *pad = (OwPad){0};
@@ -486,8 +510,11 @@ void OwInputDone(void) {
     Device *d = i < 0 ? &g_keys : &g_pads[i];
     int p = i < 0 ? 0 : PadPlayer(i);
     d->tap = 0;
-    if (i >= 0 && p < kMaxLocalPlayers && !g_screen[p]) OwSelectorStep(&d->at, d->rx, d->ry, d->right);
-    d->slot = d->cell = 0;
+    if (i >= 0 && p < kMaxLocalPlayers && !g_screen[p] && !d->wheel) OwSelectorStep(&d->at, d->rx, d->ry, d->right);
+    d->slot = d->cell = d->emote = 0;
+    int toward = OwEmoteToward(d->rx, d->ry);  // Here, as the two axes come one after the other.
+    if (d->wheel == kWheelOpen && toward) d->toward = toward;  // It stays when the stick goes back.
+    if (d->wheel == kWheelLeft && abs(d->rx) < 12000 && abs(d->ry) < 12000) d->wheel = kWheelShut;
     d->tabs = 0;
     if (p >= kMaxLocalPlayers || !g_screen[p] || g_map[p]) {
       d->steps = 0;
@@ -498,4 +525,22 @@ void OwInputDone(void) {
     }
   }
   g_row_gap = rows && !g_row_gap;
+}
+
+void OwInputEmote(int emote) { g_keys.emote = emote; }
+
+void OwInputEmotes(OwPad *pad, int local) {
+  for (int i = -1; i < kMaxLocalPlayers; i++) {
+    const Device *d = i < 0 ? &g_keys : &g_pads[i];
+    if ((i < 0 ? 0 : PadPlayer(i)) == local && d->emote) pad->slot = kOwPadLook | (kOwPadEmote + d->emote);
+  }
+}
+
+int OwInputWheel(int player) {
+  for (int i = -1; i < kMaxLocalPlayers; i++) {
+    const Device *d = i < 0 ? &g_keys : &g_pads[i];
+    int local = i < 0 ? 0 : PadPlayer(i);
+    if (local < g_players && local < kMaxLocalPlayers && g_seat[local] == player && !g_screen[local] && d->wheel == kWheelOpen) return d->toward;
+  }
+  return -1;
 }
