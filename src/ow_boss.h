@@ -10,7 +10,7 @@
 #include "ow_story.h"
 
 enum { kOwBossSlots = 4, kOwBossShots = 8, kOwBossSpots = 8 };
-enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossLarry, kOwBossBowser, kOwBossReznor, kOwBossBigBoo, kOwBossKinds };
+enum { kOwBossNone, kOwBossBramblebrow, kOwBossIggy, kOwBossMorton, kOwBossLemmy, kOwBossLudwig, kOwBossRoy, kOwBossWendy, kOwBossLarry, kOwBossBowser, kOwBossReznor, kOwBossBigBoo, kOwBossCaptain, kOwBossKinds };
 
 enum {
   kBossCountdown, kBossWipe, kBossIntro, kBossWalk, kBossCrouch, kBossLeap, kBossLand, kBossStun, kBossTremble,
@@ -141,7 +141,7 @@ bool OwBigBooTake(OwBoss *b, int player, int x, int feet);
 void OwBigBooThrow(OwBoss *b, int player, int dir, int run, int way);  // run: the player's own speed. way: -1 up, 1 set down.
 
 // Fights in a stronghold's own room: nobody is shut in, and whoever dies comes back to them.
-static inline bool OwBossOpenRoom(const OwBoss *b) { return b->kind == kOwBossReznor || b->kind == kOwBossBigBoo; }
+static inline bool OwBossOpenRoom(const OwBoss *b) { return b->kind == kOwBossReznor || b->kind == kOwBossBigBoo || b->kind == kOwBossCaptain; }
 
 // ---- Game side, ow_boss_game.c.
 struct Ppu;

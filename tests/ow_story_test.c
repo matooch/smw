@@ -21,7 +21,12 @@ static void TestStory(void) {
 	CHECK(OwStoryCastleOpen() && g_ow.story.found == 0x7f);
 	// The gate comes after the keys, once, and changes none of them.
 	CHECK(!OwStoryBossBeaten(kOwCastle) && OwStoryGiveKey(1, kOwCastle) && OwStoryBossBeaten(kOwCastle) && !OwStoryGiveKey(0, kOwCastle));
-	CHECK(g_ow.story.beaten == 0x7f && g_ow.story.last_key == kOwCastle && OwStoryReward(kOwCastle) == 0x80 && !OwStoryReward(kOwHouse + kOwHouses));
+	CHECK(g_ow.story.beaten == 0x7f && g_ow.story.last_key == kOwCastle && OwStoryReward(kOwCastle) == 0x80 && !OwStoryReward(kOwLookout + 1));
+	OwStoryFind(kOwLookout);
+	CHECK(g_ow.story.minis == kOwMiniLookout && !OwStoryBossBeaten(kOwLookout) && !OwStoryGiveKey(0, kOwLookout));
+	g_ow.story.minis |= kOwMiniCaptain;
+	CHECK(OwStoryBossBeaten(kOwLookout) && OwStoryReward(kOwLookout) == 0x4000 && !OwStoryBossBeaten(kOwHouse + 4));
+	g_ow.story.minis = 0;
 	// A ghost house has no key, and counts for nothing.
 	OwStoryFind(kOwHouse + 1);
 	CHECK(g_ow.story.minis == kOwMiniHouse << 1 && !OwStoryBossBeaten(kOwHouse + 1) && !OwStoryGiveKey(0, kOwHouse + 1) && OwStoryReward(kOwHouse + 2) == 0x800);

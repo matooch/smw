@@ -1178,7 +1178,7 @@ static void BossHud(const Canvas *c, const OwBoss *b) {
   Fill(c, left, y, w, 6, 0xff4a2430);
   if (fill) Fill(c, left, y, fill, 6, b->flash ? 0xffffffff : Rose);
   if (fill) Fill(c, left, y, fill, 1, 0xffff98a0);
-  bool ticks = b->kind == kOwBossBowser || OwBossOpenRoom(b);
+  bool ticks = b->kind == kOwBossBowser || (OwBossOpenRoom(b) && b->kind != kOwBossCaptain);
   for (int i = 1; i < 3 && !falls && !ticks; i++) Fill(c, left + w * i / 3, y, 1, 6, 0xffffffff);
   for (int i = 1; i < b->hp_max && ticks; i++) Fill(c, left + w * i / b->hp_max, y + 4, 1, 2, 0xffffffff);  // Their bars count throws, and Reznors.
   for (int i = 0; i < falls; i++)  // One lamp for each time he must still go over.
@@ -1774,7 +1774,7 @@ static void MapPanel(const Canvas *c, int p, OwHudRect b, int *budget) {
     bool house = i >= kFortHouse;
     if (i == kFortCastle && g_ow.story.pipe_x)
       MapMarkAt(&v, g_ow.story.pipe_x, OwSurface2(g_ow.seed, g_ow.story.pipe_x), g_ow.story.gate_open ? Won : Fort);
-    if (!(house ? g_ow.story.minis >> (i - kFortHouse) & kOwMiniHouse : g_ow.story.found & bit)) continue;
+    if (!(i == kFortLookout ? g_ow.story.minis & kOwMiniLookout : house ? g_ow.story.minis >> (i - kFortHouse) & kOwMiniHouse : g_ow.story.found & bit)) continue;
     const OwFortSite *site = OwFortSiteAt(g_ow.seed, i);
     MapMarkAt(&v, site->stump, site->ground, (house ? OwStoryBossBeaten(OwFortDefAt(i)->number) : g_ow.story.beaten & bit) ? Won : Fort);
   }

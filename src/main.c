@@ -2032,6 +2032,14 @@ static uint32 OwFortScript(int script) {
     {'r', 6}, {'w', 34}, {'w', 31}, {'w', 29}, {'j', 27}, {'j', 26}, {'j', 26}, {'j', 25}, {'w', 25}, {'j', 23}, {'w', 21},
     {'r', 7}, {'w', 14}, {'j', 12}, {'j', 15}, {'w', 14}, {'C', 11}, {'w', 6}, {'t', 60},
   };
+  // Ticket 272: SMW_OW_FINDFORT=14 SMW_OW_RULES=50 SMW_OW_GIVE=7, scripts 218/219. 220 loses first, 222 resumes.
+  static const Step lookout[] = {
+    {'w', 2}, {'R', 1}, {'w', 4}, {'b', 0}, {'w', 13},
+    {'R', 2}, {'j', 16}, {'w', 21}, {'w', 25},
+    {'R', 3}, {'w', 26}, {'b', 0}, {'t', 2}, {'j', 28}, {'w', 29}, {'t', 2}, {'j', 32}, {'w', 33}, {'j', 36}, {'w', 36}, {'j', 33},
+    {'R', 4}, {'w', 33}, {'w', 30}, {'R', 5}, {'F', 0}, {'w', 10}, {'w', 3},
+    {'R', 6}, {'p', 0}, {'t', 4}, {'w', 1}, {'p', 0}, {'t', 32}, {'w', 5}, {'p', 0}, {'t', 60},
+  };
   static const Step house1[] = {
     {'w', 2}, {'R', 1}, {'w', 5}, {'b', 0}, {'w', 7}, {'p', 0}, {'t', 4}, {'w', 12}, {'j', 14}, {'w', 19},
     {'R', 2}, {'w', 21}, {'b', 0}, {'w', 24}, {'D', 0}, {'w', 34}, {'j', 37}, {'w', 36}, {'e', 34},
@@ -2107,14 +2115,15 @@ static uint32 OwFortScript(int script) {
     count = first + countof(again);
   }
   int player = g_coop ? CoopLocalPlayer(g_coop) : 0, slot = 0;
-  for (int s = 3; s >= 0; s--)  // The lowest: a slot the zone does not use can name the player too.
+  for (int s = OwZoneSlots() - 1; s >= 0; s--)
     if (OwZonePlayer(s) == player)
       slot = s;
   const OwFortMan *m = &g_ow.forts.man[player < 0 ? 0 : player];
   if (script >= 218) {
     static int which;
     if (m->fort > kFortHouse) which = m->fort - 1 - kFortHouse;
-    steps = house[script & 1][which].steps, first = count = house[script & 1][which].count;
+    if (which == kFortLookout - kFortHouse) steps = lookout, first = count = countof(lookout);
+    else steps = house[script & 1][which].steps, first = count = house[script & 1][which].count;
   }
   if (at == count || (!m->fort && !g_ow.arena))
     return 0;
@@ -2153,7 +2162,11 @@ static uint32 OwFortScript(int script) {
     done = !pad && !air && !water;
     pad |= 0x10 | (pad && t % 24 < 20);
     break;
-  case 'w': done = g_ow.arena || (!pad && !air); break;  // Taken along to the fight on the way.
+  case 'w':
+    done = g_ow.arena || (!pad && !air);  // Taken along to the fight on the way.
+    // In a crowd someone can stand under the second block. Hop out of the half-filled shaft.
+    if (steps == lookout && s.n == 21 && t > 120 && pad && t % 18 < 8) pad |= 1;
+    break;
   case 'B': pad = 0, done = beat; break;
   case 'l':  // It has just come, or it does not leave.
     pad = 0, rests = lift ? rests + 1 : 0, seen |= !lift;
@@ -2277,8 +2290,19 @@ static uint32 OwFortScript(int script) {
   case 'F':  // Big Boo. Back from the lantern the hall is to the left. 220 and 221 first stand still until he has won.
     hall = OwFortDefAt(m->fort - 1)->rooms - 1;
     pad = m->room == hall ? 0 : 0x40, done = OwStoryBossBeaten(OwFortDefAt(m->fort - 1)->number);
-    if (m->room == hall - 1 && t > 60 && !lost) lost = true, printf("ow fort script f%u lost to Big Boo, back at %d,%d\n", g_ow.clock, m->x >> 4, (m->y + 31) >> 4), fflush(stdout);
-    if (!done && m->room == hall && (script / 2 != 110 || lost)) OwBigBooScript(slot, &pad);
+    if (m->room == hall - 1 && t > 60 && !lost) lost = true, printf("ow fort script f%u lost to %s, back at %d,%d\n", g_ow.clock, steps == lookout ? "the captain" : "Big Boo", m->x >> 4, (m->y + 31) >> 4), fflush(stdout);
+    if (!done && m->room == hall && (script / 2 != 110 || lost)) {
+      if (steps == lookout) {
+        for (int i = 0; i < kOwBossSlots; i++) {
+          const OwBoss *b = &g_ow.bosses[i];
+          if (b->kind != kOwBossCaptain) continue;
+          int delta = (b->body[0].x >> 4) + 8 * 16 - m->x - 8;
+          pad = (delta > 4 ? 0x80 : delta < -4 ? 0x40 : 0) | (air || t % 6 < 3);
+          if (b->state == kBossDizzy || b->state == kBossCall) pad &= ~1u;
+          if (abs(delta) < 52 && t % 24 == 1) pad |= kPadBreak;
+        }
+      } else OwBigBooScript(slot, &pad);
+    }
     break;
   case 'q': pad = 0, done = over || (use && use->clock % 720 / 10 == s.n); break;
   case 'h':  // Up through a hole, and then to the side.
@@ -2305,6 +2329,10 @@ static uint32 OwFortScript(int script) {
     break;
   case 'C': pad |= 1, done = !air && t > 2; break;
   case 'b': case 'p':
+    if (steps == lookout && s.op == 'b' && (over || (use && use->channels & 1) || (script & 1))) {
+      pad = 0, done = over || (use && use->channels & 1);
+      break;
+    }
     pad = t == 5 ? s.op == 'b' ? kPadBreak : kPadPlace : 0;
     done = t > 12;
     if (script == 135) {  // Wait until the key is gone, then take it again.
@@ -2316,7 +2344,11 @@ static uint32 OwFortScript(int script) {
     }
     break;
   case 'O': pad = 0x20, done = t >= s.n * 10u; break;
-  case 't': pad = 0, done = t >= s.n * 10u; break;
+  case 't':
+    // Step clear of the switch overhead before the first jump, even after waiting for late arrivals.
+    pad = steps == lookout && m->room == 3 && m->x < 26 * 16 + 7 ? 0x80 : 0;
+    done = t >= s.n * 10u;
+    break;
   case 'r': pad = 0, done = g_ow.forts.man[0].room >= s.n; break;
   case 'R':
     pad = 0, done = true;

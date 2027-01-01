@@ -497,6 +497,19 @@ static uint32_t WindowHash(int number, int n, int floor) { return OwHash3(193, n
 
 // The front of the house, its roof, its porch and what holds it up. x, y: pixels from the sheet's corner. 0: the sky.
 static uint16_t HousePixel(int number, int px, int py, uint32_t clock) {
+  if (number == kOwLookout) {
+    // Stone battlements over timber bays, on the same porch and footings as the houses.
+    if (py < 0) {
+      if (px < 0 || px >= 640 || py < -32 || (py < -12 && (px & 31) >= 18)) return 0;
+      return WallPixel(1, px, py + 32);
+    }
+    if (px >= 0 && px < 640 && py < 320) {
+      if (px < 32 || px >= 608 || py >= 288 || (py & 127) < 14) return WallPixel(1, px, py);
+      if ((px & 63) < 10 || (px + py) % 64 < 6) return HouseWallPixel(4, px, py);
+      return HouseBackdrop(px, py);
+    }
+    number = kOwHouse;
+  }
   const uint8_t *board = kHouseInk[number - kOwHouse][0], *tile = kHouseInk[number - kOwHouse][1];
   enum { kWide = 640, kFloor = 304, kGround = 368, kPorch = -kFortApron * 16 };
   uint16_t c;
@@ -1001,6 +1014,7 @@ uint16_t OwFortBackdrop(OwFortLook look, int x, int y, uint32_t clock) {
     return Water(look, x, y, clock, SunkenBackdrop(x, y));
   if (look.number == 5)
     return Bright(look, x, y) ? ManorBackdrop(x, y) : Dim(ManorBackdrop(x, y));
+  if (look.number == kOwLookout) return HouseBackdrop(x, y);
   if (OwIsHouse(look.number))
     return Bright(look, x, y) ? HouseBackdrop(x, y) : Dim(HouseBackdrop(x, y));
   if (look.number == 6)

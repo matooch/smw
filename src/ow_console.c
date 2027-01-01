@@ -196,6 +196,7 @@ static void Boss(int player, int kind) {
     Say(g_done ? "REZNOR IS IN THE CASTLE" : "REZNOR IS BEATEN IN THIS WORLD");
     return;
   }
+  if (kind == kOwBossCaptain) { Say("TP LOOKOUT"); return; }
   if (kind == kOwBossBigBoo) {
     g_done = OwFortBigBoo(player);
     Say(g_done ? "BIG BOO IS IN THE NEXT ROOM" : "BIG BOO IS BEATEN IN THIS WORLD");
@@ -313,6 +314,15 @@ static void Teleport(int player, char *to) {
     return;
   }
   int fort = !strcmp(to, "CASTLE") ? kFortCastle + 1 : 0, house = 0;
+  if (!strcmp(to, "LOOKOUT")) {
+    if (OwFortCount() <= kFortLookout) Say("NO LOOKOUT IN THIS WORLD");
+    else {
+      g_ow.forts.warp[player] = (OwFortWarp){kFortLookout + 1, -4, OwFortDefAt(kFortLookout)->entry};
+      Say("LOOKOUT");
+      Go(player);
+    }
+    return;
+  }
   if (sscanf(to, "GHOST %d", &house) == 1) {
     if (house < 1 || house > kOwHouses) {
       Say("GHOST 1 TO %d", kOwHouses);
@@ -339,7 +349,7 @@ static void Teleport(int player, char *to) {
       else Say("NONE NEAR HERE");
       return;
     }
-  Say("YOU ARE AT COLUMN %d ROW %d. TP HOME, VILLAGE, TOWN, OUTPOST, FORT 1-7, CASTLE, GHOST 1-3, LANDMARK 1-5, X, X Y, OR A PLACE:", here, Floor());
+  Say("YOU ARE AT COLUMN %d ROW %d. TP HOME, VILLAGE, TOWN, OUTPOST, FORT 1-7, CASTLE, GHOST 1-5, LOOKOUT, LANDMARK 1-5, X, X Y, OR A PLACE:", here, Floor());
   char list[200] = "";
   for (int i = 0; i < countof(kBiomes); i++) Append(list, sizeof(list), kBiomes[i].name);
   Say("%s", list);
@@ -418,7 +428,7 @@ static void Trust(int player, const char *rest) {
 static void Help(void) {
   Say("GIVE TORCH 20, KIT NOVA, COINS 500, KEYS, HEAL");
   Say("SPAWN GOOMBA 3, SPAWN YOSHI, BOSS LEMMY, RAID, HAUNT");
-  Say("TP HOME, VILLAGE, TOWN, FORT 3, CASTLE, GHOST 1, DESERT, 500");
+  Say("TP HOME, VILLAGE, TOWN, FORT 3, CASTLE, GHOST 1, LOOKOUT, DESERT, 500");
   Say("TIME DAY, DUSK, NIGHT, DAWN. SPAWN OR TP ALONE LISTS ALL");
   Say("PVP ON, PVP OFF, DIFFICULTY HARD, TP P2 (A PLAYER)");
 }
