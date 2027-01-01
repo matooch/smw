@@ -101,6 +101,7 @@ static void SpawnInSlot(int k, uint8 id, int x, int y, uint32_t frame) {
   InitializeNormalSpriteRAMTables(k);
   spr_load_status_table_index[k] = 0xff;  // Not loaded from a level's sprite list.
   g_ow.spawns++;
+  g_ow.spr_wild &= ~(1u << k);
   if (SpawnLog())
     printf("ow spawn f%u id %02x x %d y %d\n", (unsigned)frame, (unsigned)id, x, y), fflush(stdout);
 }
@@ -274,6 +275,7 @@ void OwSpawnGameStep(void) {
   if (k == 0xff)
     return;  // No free slot.
   SpawnInSlot(k, id, x, y, frame);
+  g_ow.spr_wild |= 1u << k;
   if (SpawnLog())
     printf("ow spawn table %d world %d,%d\n", biome, wx, g_ow.window_y0 + airrow), fflush(stdout);
 }
@@ -444,6 +446,7 @@ static void SendRaiders(OwRaid *r, OwVillage v, unsigned missing) {
     g_ow.raider[k] = (OwRaider){.member = i + 1, .sprite = def->sprite,
         .banner = !i && r->keys >= 2, .timer = 120};
     g_ow.spawns++;
+    if (!g_ow.raids.forced) g_ow.spr_wild |= 1u << k;  // shortcut: no raid pays more in a world where one was ever asked for; mark the raid itself if that matters.
     if (SpawnLog())
       printf("ow raid f%u member %d slot %d x %d hp %d\n", g_ow.clock, i, k, wx, i ? def->hp : g_ow.spr_hp[k]), fflush(stdout);
   }

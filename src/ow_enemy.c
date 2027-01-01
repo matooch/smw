@@ -8,6 +8,7 @@
 #include "ow_arena.h"
 #include "ow_mode.h"
 #include "ow_items.h"
+#include "ow_loot.h"
 #include "ow_edit.h"
 #include "ow_spawn.h"
 #include "ow_raid.h"
@@ -62,6 +63,7 @@ void OwEnemyHpStep(void) {
   for (int k = 0; k < kNormalSlots; k++) {
     uint8_t id = spr_spriteid[k];
     OwRewardStep(&g_ow.spr_paid, k, spr_current_status[k]);
+    if (!spr_current_status[k]) g_ow.spr_wild &= ~(1u << k);
     if (spr_current_status[k] != 8 || !OwEnemyBySprite(id)) g_ow.frozen[k] = 0;
     else if (g_ow.frozen[k]) g_ow.frozen[k]--;
     if (spr_current_status[k] <= 2 || !OwEnemyBySprite(id)) {
@@ -82,8 +84,14 @@ static void RewardKill(int player, uint8_t k) {
   const OwEnemyDef *def = OwEnemyBySprite(spr_spriteid[k]);
   g_ow.coins[player] += def->coins;
   if (OwItem(def->item)->kind != kKindNone && (g_ow.ghost[k] || OwHash3(g_ow.seed, g_ow.spawns, k) % def->odds == 0))  // Those of a haunted home always leave a wisp.
-    for (int i = 0; i < def->quantity; i++)
-      OwInvAdd(&g_ow.inv[player], def->item);
+    OwGive(player, def->item, def->quantity);
+  if (g_ow.spr_wild >> k & 1 && !g_ow.arena) {
+    OwLoot more = OwLootRoll(OwHash3(g_ow.seed + 277, g_ow.spawns, k), def->hp, g_ow.window_y0 + (((int16)GetSprYPos(k) + 8) >> 4));
+    g_ow.coins[player] += more.coins;
+    if (more.item) OwGive(player, more.item, more.count);
+    if (EnemyHpLog() && (more.item || more.coins))
+      printf("ow loot f%u p%d id %02x: %d %s\n", g_ow.clock, OwZonePlayer(player), spr_spriteid[k], more.coins + more.count, more.coins ? "COINS" : OwItem(more.item)->name), fflush(stdout);
+  }
   // Ticket 232: everyone here who was asked for this enemy is that much further.
   for (int s = 0, n = g_simultaneous_coop ? OwZoneSlots() : 1; s < n; s++) {
     int p = OwZonePlayer(s);

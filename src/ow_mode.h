@@ -126,6 +126,7 @@ typedef struct OwState {
   OwTown town;              // Residents of the village intersecting this zone.
   uint32_t spawns;          // Enemies spawned so far (ticket 050); in the snapshot and the hash, so a rollback rewinds it.
   uint16_t spr_paid;       // One reward per spawn, retained through shell and carry states.
+  uint16_t spr_wild;       // Ticket 277: came by itself (land or raid), so its kill can leave more than its own drop.
   uint16_t ghost[12];       // The ghost of a haunted home in this sprite slot: 1 + 4 * its record + its number (ticket 088c).
   uint8_t frozen[12];       // Ticket 265: frames each of them stays in ice.
   uint8_t spr_hp[12];       // Enemy HP per normal sprite slot (ticket 053): set from OwEnemyBySprite when a slot becomes alive.
@@ -225,6 +226,7 @@ bool OwWellClear(int x);  // The ground and the two cells over it are as the gen
 bool OwPipeOpen(const OwPipe *at, int rows);  // Room for a player to stand on it.
 int OwPipeNth(const OwWellMenu *m, int n);     // The nth destination from there, or -1.
 int OwWellList(int origin, int start, int *out, int capacity);
+void OwGive(int p, uint8_t item, int n);  // Into the pack of slot p; what does not fit lies at their feet in a satchel.
 void OwReturnHome(int player);
 bool OwFindBiome(int biome, int from, int want, int *spawn_x, int *row);  // The nearest one to the right of `from`; `want` rows into a pocket.
 bool OwLastLight(int slot);       // HP of this player has just run out: true if a last light keeps them alive.
