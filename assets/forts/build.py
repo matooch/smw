@@ -24,7 +24,7 @@ KINDS = {'switch': 'Switch', 'block': 'Block', 'door': 'Door', 'lock': 'Lock', '
          'chest': 'Chest', 'lantern': 'Lantern', 'exit': 'Exit', 'pipe': 'Pipe', 'gate': 'Gate', 'boss': 'Boss',
          'enemy': 'Enemy', 'cap': 'Cap', 'raft': 'Raft', 'beat': 'Beat', 'lift': 'Lift',
          'lamp': 'Lamp', 'shy': 'Shy', 'ghost': 'Ghost', 'hatch': 'Hatch', 'order': 'Order', 'start': 'Start', 'portrait': 'Portrait', 'ring': 'Ring',
-         'crusher': 'Crusher', 'plate': 'Plate', 'guard': 'Guard', 'bigboo': 'BigBoo'}
+         'crusher': 'Crusher', 'plate': 'Plate', 'guard': 'Guard', 'bigboo': 'BigBoo', 'captain': 'Captain'}
 ALIASES = {'valve': 'switch', 'passage': 'hatch', 'false': 'hatch', 'torch': 'lamp'}
 RAFT = 3  # Cells wide, lifts too.
 CLOCK = 65520  # The room's clock starts over here (ow_fort.c).
@@ -145,7 +145,7 @@ def build_part(fort, room, letter, cells):
     if spare:
         args = args[:-1]
     if kind == 'cap' and len(args) > 1 or kind == 'plate' and len(args) not in (1, 2) or kind not in ('cap', 'door', 'lift', 'portrait', 'plate') and len(args) != {'switch': 1, 'beat': 3, 'block': 2, 'timed': 2, 'chest': 3 if args[0:1] == ['key'] and len(args) == 3 else 1 + (args[1:] == ['falls']), 'crusher': 2, 'enemy': 1, 'push': len(cells),
-                                                                                    'lamp': 1 if alias == 'torch' else 2, 'shy': 1, 'ghost': 1, 'hatch': 2 if alias == 'passage' and len(args) == 2 else 1, 'order': 2, 'ring': 3, 'guard': 4, 'bigboo': 1}.get(kind, 0) or \
+                                                                                    'lamp': 1 if alias == 'torch' else 2, 'shy': 1, 'ghost': 1, 'hatch': 2 if alias == 'passage' and len(args) == 2 else 1, 'order': 2, 'ring': 3, 'guard': 4, 'bigboo': 1, 'captain': 1}.get(kind, 0) or \
             kind == 'door' and len(args) not in (1, 2) or kind == 'portrait' and len(args) > 1 or kind == 'lift' and len(args) not in (1, 2, 3):
         raise Bad(where + '%s: wrong number of arguments' % kind)
     if kind in TWO_HIGH:
@@ -180,7 +180,7 @@ def build_part(fort, room, letter, cells):
             p.channel, p.b = TORCH, number(0, 7, 1) - 1
         elif kind == 'door' and args == ['torches']:
             p.channel = TORCH
-        elif kind in ('switch', 'door', 'block', 'timed', 'lamp', 'plate', 'guard', 'bigboo') or kind == 'portrait' and args:
+        elif kind in ('switch', 'door', 'block', 'timed', 'lamp', 'plate', 'guard', 'bigboo', 'captain') or kind == 'portrait' and args:
             p.channel = number(0, 3)
         if kind == 'switch':
             p.a = int(alias == 'valve')
@@ -202,7 +202,7 @@ def build_part(fort, room, letter, cells):
             p.a = number(1, 60, 1) if len(args) > 1 else 0
         elif kind == 'guard':  # guard CHANNEL FROM TO LAVA: Reznor, over a bridge from column to column, over a row of lava. The letter: the wheel's hub.
             p.a, p.b, p.c = room.x + number(1, room.w - 2, 1), room.x + number(2, room.w - 2, 1), room.y + number(3, room.h - 2, 1)
-        elif kind == 'bigboo':  # Beaten by whoever gets into his room, a to b wide, over a floor in row c.
+        elif kind in ('bigboo', 'captain'):  # Beaten by whoever gets into his room, a to b wide, over a floor in row c.
             p.a, p.b, p.c = room.x + 1, room.x + room.w - 2, room.y + room.h - 1
         elif kind == 'crusher':  # crusher PERIOD OFFSET, in frames. b: the row it comes down to (presses).
             p.a, p.c = number(0, 240, 60), number(1, 239)
@@ -325,7 +325,12 @@ def bridge(fort, room, where):
 
 def den(fort, room, where):
     """Big Boo's room is bare, so that he gets everywhere and blocks can be thrown from anywhere, and comes right before the vault."""
-    boos = [p for p in room.parts if p.kind == 'bigboo']
+    boos = [p for p in room.parts if p.kind in ('bigboo', 'captain')]
+    if any(p.kind == 'captain' for p in boos):
+        if len(boos) != 1 or room.n != len(fort.rooms) - 1 or room.w != 24 or room.map[-1] != '#' * room.w or any(
+                set(row[1:-1]) - {'.'} for row in room.map[-3:-1]):
+            raise Bad(where + 'captain needs a clear 24-wide runway before the vault')
+        return
     if not boos:
         return
     if len(boos) > 1 or any(p.kind not in ('bigboo', 'door') for p in room.parts) or room.n != len(fort.rooms) - 1:
@@ -486,7 +491,7 @@ def layout(fort, name):
     # A boss with an arena of his own is behind a gate; once he is beaten it leads up to the vault, the room after it.
     # Until such a boss is built the stronghold ends at the gate.
     gates = [room for room in fort.rooms if any(p.kind == 'gate' for p in room.parts)]
-    haunted = any(p.kind == 'bigboo' for p in fort.parts)
+    haunted = any(p.kind in ('bigboo', 'captain') for p in fort.parts)
     if haunted and (bosses or gates or not {'chest', 'pipe'} <= {p.kind for p in fort.rooms[-1].parts} or not any(p.kind == 'lantern' for p in fort.rooms[-3].parts)):
         raise Bad(name + ': Big Boo needs a lantern in the room before him, a vault with a chest and a pipe behind him, and no gate')
     if not bosses and not gates and not haunted:
@@ -541,7 +546,7 @@ class Search:
         self.part_cells = {}
         for p in fort.parts:
             for i in range(2 if p.kind in TWO_HIGH else 1):
-                if p.kind not in ('push', 'raft', 'lift', 'ring', 'start', 'crusher', 'guard', 'bigboo') and not falls(p):
+                if p.kind not in ('push', 'raft', 'lift', 'ring', 'start', 'crusher', 'guard', 'bigboo', 'captain') and not falls(p):
                     self.part_cells[p.x, p.y - i] = p
             if p.kind == 'crusher':
                 self.part_cells.update({(p.x + i, p.y - j): p for i in (0, 1) for j in (0, 1)})
@@ -705,7 +710,7 @@ class Search:
         if here <= done:
             return
         for p in self.fort.rooms[here - 1].parts:
-            if p.kind in ('guard', 'bigboo') and p is not self.without and p.a <= x <= p.b and y < p.c and not channels >> p.channel & 1:
+            if p.kind in ('guard', 'bigboo', 'captain') and p is not self.without and p.a <= x <= p.b and y < p.c and not channels >> p.channel & 1:
                 yield done, here, channels | 1 << p.channel, push, locks, key, level
             px, py = push[0] if p.kind == 'chest' and p.c == 1 else (p.x, p.y)
             if p is self.without or abs(px - x) > 1:
@@ -949,7 +954,7 @@ def play(fort, name):
             continue
         if p.spare or p.kind == 'beat' and p.channel:  # A hatch is in the way, and never the way.
             continue
-        if p.kind in ('switch', 'push', 'lock', 'cap', 'beat', 'lift', 'lamp', 'plate', 'order', 'guard', 'bigboo') or (p.kind == 'portrait' and p.a) or (p.kind == 'chest' and p.a == CHESTS['key']):
+        if p.kind in ('switch', 'push', 'lock', 'cap', 'beat', 'lift', 'lamp', 'plate', 'order', 'guard', 'bigboo', 'captain') or (p.kind == 'portrait' and p.a) or (p.kind == 'chest' and p.a == CHESTS['key']):
             door = max([d.n for d in fort.doors if d.n < p.room.n] + [0])
             passes = True
             for torch in range(turns([p.room])):  # Without what a torch needs, that one stays dark.

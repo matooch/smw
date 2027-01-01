@@ -323,7 +323,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
     regions = standings + 4 + Get(in + standings, 4) * kOwStandingBytes;
   }
   size_t forts = regions;
-  int nforts = in[5] >= 64 ? kFortMax : in[5] >= 38 ? kFortStory + 3 : kFortStory;  // Three ghost houses came with v38, two more places with v64.
+  int nforts = in[5] >= 70 ? kFortMax : in[5] >= 64 ? 13 : in[5] >= 38 ? kFortStory + 3 : kFortStory;  // Three ghost houses came with v38, two more places with v64.
   if (in[5] >= 20) regions += OwFortSaveBytes(nforts);
   size_t acc = regions;
   if (in[5] >= 21) regions += kOwAccBytes;
@@ -367,7 +367,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   }
   size_t rules = regions;
   if (in[5] >= 60) {
-    if (n < rules + 1 || (in[rules] & (in[5] >= 67 ? 127 : 255)) > (in[5] >= 69 ? 31 : 15)) return "bad rules number";
+    if (n < rules + 1 || (in[rules] & (in[5] >= 67 ? 127 : 255)) > (in[5] >= 70 ? 63 : in[5] >= 69 ? 31 : 15)) return "bad rules number";
     regions++;
   }
   size_t quests = regions;
@@ -511,7 +511,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   if (in[5] == 20 || in[5] == 21)
     out->forts.place[0] = OwFortChoose(seed, 0, NULL, false);
   for (int i = 0; in[5] >= 22 && i < nforts; i++)
-    if ((out->forts.place[i] = Get(in + places + 2 * i, 2)) > (i < OwFortCount() ? 2 * kFortPlaces : 0))
+    if ((out->forts.place[i] = Get(in + places + 2 * i, 2)) > 2 * kFortPlaces)
       return "bad stronghold place";
   if (in[5] >= 14) {
     const uint8_t *q = in + story;
@@ -554,7 +554,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
       return "bad boss progress";
     for (int i = 0; i < 4; i++) {
       out->rewards[i] = Get(q + 4 + 2 * i, 2);
-      if (out->rewards[i] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8 | (out->minis / kOwMiniBigBoo & ((1 << kOwHouses) - 1)) << (kOwHouse - 1)))
+      if (out->rewards[i] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8 | (out->minis & kOwMiniCaptain ? OwStoryReward(kOwLookout) : 0) | (out->minis / kOwMiniBigBoo & ((1 << kOwHouses) - 1)) << (kOwHouse - 1)))
         return "reward for an unbeaten boss";
     }
   }
@@ -854,7 +854,7 @@ static const char *ParseWorld(const uint8_t *in, size_t n, uint64_t seed, OwSave
     CopySeats(out, kOwSavedSeats, rest, 0);
     for (int p = kOwSavedSeats; !why && p < kOwPlayers; p++) {
       if (out->player[p].keys != out->beaten || (out->rewards[p] & ~(out->beaten | out->gate_open << 7 | out->bowser_beaten << 8 |
-          (out->minis / kOwMiniBigBoo & ((1 << kOwHouses) - 1)) << (kOwHouse - 1)))) why = "halves of different worlds";
+          (out->minis & kOwMiniCaptain ? OwStoryReward(kOwLookout) : 0) | (out->minis / kOwMiniBigBoo & ((1 << kOwHouses) - 1)) << (kOwHouse - 1)))) why = "halves of different worlds";
       for (int j = 0; j < kOwSavedSeats; j++)
         if (out->claims.house[p] && out->claims.house[j] == out->claims.house[p] && out->claims.left[j] == out->claims.left[p]) why = "duplicate house";
     }

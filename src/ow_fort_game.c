@@ -199,7 +199,7 @@ static void HostRoom(OwFortUse *u) {
   if (guard && g_ow.story.minis & kOwMiniReznor)
     u->channels |= 1u << guard->channel;
   for (int i = r->first; i < r->first + r->count; i++)
-    if (OwFortDefAt(f)->parts[i].kind == kFortBigBoo && OwStoryBossBeaten(OwFortDefAt(f)->number) && !(u->channels >> OwFortDefAt(f)->parts[i].channel & 1))
+    if ((OwFortDefAt(f)->parts[i].kind == kFortBigBoo || OwFortDefAt(f)->parts[i].kind == kFortCaptain) && OwStoryBossBeaten(OwFortDefAt(f)->number) && !(u->channels >> OwFortDefAt(f)->parts[i].channel & 1))
       u->channels |= 1u << OwFortDefAt(f)->parts[i].channel, u->dirty = 1;
   if (u->dirty)
     Sync(u);
@@ -460,7 +460,7 @@ bool OwFortReznor(int player) {
 
 // Big Boo's too, in his hall: to the lantern of the first house where he is not beaten yet.
 bool OwFortBigBoo(int player) {
-  for (int f = kFortHouse; f < OwFortCount(); f++)
+  for (int f = kFortHouse; f < kFortHouse + kOwHouses; f++)
     if (!OwStoryBossBeaten(OwFortDefAt(f)->number) && WarpToRoom(player, f, OwFortDefAt(f)->rooms - 2, kFortLantern)) {
       Go(player);
       return true;
@@ -494,13 +494,17 @@ static bool Travel(int slot, int player, const OwFortMan *m) {
 
 // The boss's reward, once for each player: into the bag, or worn at once if there is a free place for it.
 static bool TakeReward(int slot, int player, int number) {
-  static const uint8_t kReward[kOwHouse + kOwHouses] = {[1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove, [7] = kOwItemEmberCloak, [kOwCastle] = kOwItemLastLight, [kOwBowser] = kOwItemTrowel,
+  static const uint8_t kReward[kOwLookout + 1] = {[kOwLookout] = kOwItemSwiftShoes, [1] = kOwItemHeavyBoots, [2] = kOwItemBounceCap, [3] = kOwItemTideCharm, [4] = kOwItemCloudJar, [5] = kOwItemGhostLamp, [6] = kOwItemWideGlove, [7] = kOwItemEmberCloak, [kOwCastle] = kOwItemLastLight, [kOwBowser] = kOwItemTrowel,
     [kOwHouse] = kOwItemLantern, [kOwHouse + 1] = kOwItemSwiftShoes, [kOwHouse + 2] = kOwItemMinerCharm};  // BALANCE 6. The fourth and fifth houses (tickets 244, 245) give a life heart alone.
   uint16_t *taken = &g_ow.story.rewards[player];
   if ((!kReward[number] && !OwIsHouse(number)) || !OwStoryBossBeaten(number) || *taken & OwStoryReward(number))
     return false;
   OwInv v = g_ow.inv[slot];  // Ticket 219: the reward and, from houses and the seven strongholds, a life heart: both or neither.
-  if ((kReward[number] && !(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&v, kReward[number])) ||
+  // The bars and any missing shoes must all fit before claiming the reward.
+  bool shoes = OwWears(&v, kOwItemSwiftShoes) || OwInvCount(&v, kOwItemSwiftShoes);
+  enum { kSilverBar = 34 };
+  if (number == kOwLookout && (!OwInvAdd(&v, kSilverBar) || !OwInvAdd(&v, kSilverBar))) return false;
+  if ((kReward[number] && !(number == kOwLookout && shoes) && !(OwItem(kReward[number])->kind == kKindAccessory ? OwInvWear : OwInvAdd)(&v, kReward[number])) ||
       ((number <= 7 || OwIsHouse(number)) && !OwInvAdd(&v, kOwItemLifeHeart)))
     return false;
   g_ow.inv[slot] = v;

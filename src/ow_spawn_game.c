@@ -162,7 +162,9 @@ enum { kHauntReach = 24, kHauntBoos = 3 };  // Columns around a house's lot, and
 // Ghosts live in a ghost house, and drift around it at night.
 static bool Haunted(int wx, int wy) {
   int sx, sy;
-  return OwFortAt(g_ow.seed, wx, wy, &sx, &sy) > kFortHouse || (OwIsNight(g_ow.clock) && OwFortHouseNear(g_ow.seed, wx, kHauntReach));
+  int f = OwFortAt(g_ow.seed, wx, wy, &sx, &sy);
+  if (!f && OwIsNight(g_ow.clock)) f = OwFortHouseNear(g_ow.seed, wx, kHauntReach);
+  return f > kFortHouse && f <= kFortHouse + kOwHouses;
 }
 
 // These sprites can follow the player across habitat boundaries. Retire
