@@ -125,9 +125,10 @@ static void Run(void) {
   }
   for (int i = 0; i <= 255; i++) {
     int price = OwPrice(i, false, 0);
-    CHECK((price > 0) == (OwItem(i)->kind != kKindNone && OwItem(i)->kind != kKindKey && i != kOwBedrock && i != kOwStrongholdKey && (i < 132 || i == kOwItemWoodPick || (i >= kOwItemPipe && i != kOwItemLifeHeart)) && i != 124 && i != 125));
+    CHECK((price > 0) == (OwItem(i)->kind != kKindNone && OwItem(i)->kind != kKindKey && i != kOwBedrock && i != kOwStrongholdKey && (i < 132 || i == 141 || i == kOwItemWoodPick || (i >= kOwItemPipe && i != kOwItemLifeHeart)) && i != 124 && i != 125));
     CHECK(price >= 2 * OwPrice(i, true, 0));
   }
+  CHECK(OwPrice(141, true, 0) == 90);
   CHECK(OwPrice(kOwDirt, false, 0) == 2);
   CHECK(OwPrice(kOwItemGoldPick, true, 0) == 300);
 
@@ -197,5 +198,8 @@ static void Run(void) {
   market.day++;
   market.keys = 0x55;
   CHECK(OwPurseLeft(market, 0) == 260);
+  v.item[31] = 141;
+  OwTradeInput(&t, 1, &v, &coins, 0, 0, true, 0, market);
+  CHECK(!v.item[31] && coins == 98 && OwPurseLeft(market, 0) == 170);
 }
 TEST_MAIN(Run())

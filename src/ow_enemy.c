@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ow_enemy.h"
+#include "ow_yoshi_game.h"
 #include "ow_zones.h"
 #include "ow_arena.h"
 #include "ow_mode.h"
@@ -188,7 +189,10 @@ void OwSpriteContact(uint8_t k) {
     DamagePlayer_Hurt();
 }
 
-int OwStompDamage(void) { return g_ow.active && OwWears(&g_ow.inv[SmwPlayerCtxLoaded()], kOwItemHeavyBoots) ? 2 : 1; }
+int OwStompDamage(void) {
+  if (!g_ow.active) return 1;
+  return 1 + OwWears(&g_ow.inv[SmwPlayerCtxLoaded()], kOwItemHeavyBoots) + OwRidingTrait(kYoshiStrong);
+}
 
 int OwEnemyHit(uint8_t k, int damage, int player) {
   if (!g_ow.active || spr_current_status[k] != 8 || !OwEnemyBySprite(spr_spriteid[k]))

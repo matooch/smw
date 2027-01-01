@@ -8486,6 +8486,8 @@ void Spr035_Yoshi_01F4B2(uint8 k, uint8 r13) {  // 01f4b2
         Spr035_Yoshi_TryEatSprite(k, i, &ci);
       }
     }
+    if (g_ow.active && (spr_table160e[k] & 0x80))
+      OwYoshiTongue(k, PAIR16(ci.r8, ci.r0), PAIR16(ci.r9, ci.r1));
     CheckBerryTileCollisionWithYoshiTongue(&ci);
   } else {
     uint8 v2;

@@ -203,6 +203,7 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
     Put(p, a->id, 4), Put(p + 4, a->born, 4), Put(p + 8, a->fed, 4), Put(p + 12, a->hurt, 4);
     Put(p + 16, (uint32_t)a->home_x, 4), Put(p + 20, (uint32_t)a->home_y, 4), Put(p + 24, (uint32_t)a->x, 4), Put(p + 28, (uint32_t)a->y, 4);
     p[32] = a->stage, p[33] = a->place, p[34] = a->owner, p[35] = a->color, p[36] = a->trait, p[37] = a->name, p[38] = a->meals, p[39] = a->wound;
+    Put(p + 40, a->flee, 2), Put(p + 42, a->cooldown, 2);
     p += kYoshiBytes;
   }
   *p++ = d->wells.pipes;
@@ -339,10 +340,10 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   if (in[5] >= 27) regions++;
   size_t explored = regions;
   if (in[5] >= 32) regions += kMapBytes;
-  size_t yoshis = regions;
+  size_t yoshis = regions, yoshi_bytes = in[5] >= 68 ? kYoshiBytes : kYoshiOldBytes;
   if (in[5] >= 33) {
     if (n < yoshis + 5 || in[yoshis + 4] > kYoshiMax) return "bad Yoshi count";
-    regions += 5 + in[yoshis + 4] * kYoshiBytes;
+    regions += 5 + in[yoshis + 4] * yoshi_bytes;
   }
   size_t pipes = regions;
   if (in[5] >= 34) {
@@ -764,11 +765,16 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   if (in[5] >= 33) {
     const uint8_t *q = in + yoshis + 5;
     out->yoshis.last_id = Get(in + yoshis, 4);
-    for (int i = 0; i < in[yoshis + 4]; i++, q += kYoshiBytes) {
+    for (int i = 0; i < in[yoshis + 4]; i++, q += yoshi_bytes) {
       out->yoshis.rec[i] = (OwYoshi){.id = Get(q, 4), .born = Get(q + 4, 4), .fed = Get(q + 8, 4), .hurt = Get(q + 12, 4),
           .home_x = (int32_t)Get(q + 16, 4), .home_y = (int32_t)Get(q + 20, 4), .x = (int32_t)Get(q + 24, 4), .y = (int32_t)Get(q + 28, 4),
           .stage = q[32], .place = q[33], .owner = q[34], .color = q[35], .trait = q[36], .name = q[37], .meals = q[38], .wound = q[39]};
-      const OwYoshi *a = &out->yoshis.rec[i];
+      OwYoshi *a = &out->yoshis.rec[i];
+      if (in[5] >= 68) {
+        a->flee = Get(q + 40, 2), a->cooldown = Get(q + 42, 2);
+      } else if (a->stage == kYoshiGrown && a->trait == kYoshiHungry && a->fed > OwYoshiDay(out->clock) + 2) {
+        a->fed = OwYoshiDay(out->clock) + 2;
+      }
       if (!a->stage || (uint32_t)a->home_y >= kOwWorldRows || a->y < 0 || a->y > kOwWorldRows * 16) return "bad Yoshi";
     }
     if ((why = OwYoshiCheck(&out->yoshis))) return why;
