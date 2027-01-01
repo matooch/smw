@@ -2,6 +2,9 @@
 #include "ow_rng.h"
 #include "ow_spawn.h"
 #include "ow_scene.h"
+#include "ow_inv.h"
+#include "ow_items.h"
+#include "ow_world.h"
 
 // One 3-5 column patch per 32 columns. Reserve a margin on either side.
 static int Patch(uint64_t seed, int x) {
@@ -17,10 +20,26 @@ int OwFieldPlant(uint64_t seed, int x, int tile) {
   return kMatTuft + (h >> 8) % 3;
 }
 
+// Ticket 278: a few of the plants that stand on the ground are power-ups. kWildCount: this one is not.
+static OwPlant PowerUp(uint64_t seed, int x, int y, int tile, int biome, int ground) {
+  bool deep = y >= ground, moss = biome == kBiomeIdUpperCaverns && tile != kMatBush, cap = biome == kBiomeIdDeepCaverns && tile == kMatPlant;
+  if (!(OwWorldRules() & kOwTroves) || (deep ? !moss && !cap : y != ground - 1)) return kWildCount;
+  uint32_t h = OwHash3(seed + 278, x, y);
+  if (deep) return h % 40 ? kWildCount : kWildMushroom;
+  switch (biome) {
+  case kBiomeIdForest: return h % 24 ? kWildCount : kWildMushroom;
+  case kOwBiomeDesert: return h % 80 ? kWildCount : kWildFlower;
+  case kOwBiomeSnow: return h % 80 ? kWildCount : kWildIceFlower;
+  default: return kWildCount;
+  }
+}
+
 OwPlant OwPlantAt(uint64_t seed, int x, int y, int tile) {
   uint32_t h = OwHash3(seed + 150, x, y);
   int v = (h >> 16) & 1, ground = OwSurface2(seed, x);
   int b = OwSpawnBiome(seed, x, y);
+  OwPlant power = PowerUp(seed, x, y, tile, b, ground);
+  if (power != kWildCount) return power;
   if (b < kBiomeIdUpperCaverns || b >= kBiomeIdCount) {
     if (y >= ground) return kWildRoots;
     switch (b) {
@@ -60,6 +79,9 @@ int OwPlantDrop(OwPlant plant) {
   case kWildFire: return 124;
   case kWildBounce: case kWildPuff: return 123;
   case kWildShell: return 0;
+  case kWildMushroom: return kOwItemMushroom;
+  case kWildFlower: return kOwItemFlower;
+  case kWildIceFlower: return kOwItemIceFlower;
   default: return 90;
   }
 }

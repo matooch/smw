@@ -33,7 +33,7 @@
 //               town count u8, 8 x (banner x i32, y i32, founder u8 [v36+], day u32, arrivals u16, level u8, 5 homes of kOwHomeBytes [v37+]),
 //               last morning of the empty homes u32, count u8, empty and haunted homes of kOwHauntBytes [v40+; no v39],
 //               byte count u32, jobs (OwJobsPut, ow_jobs.h) and blueprints (OwPlansPut, ow_plan.h) [v42+; v41 had jobs of 21 bytes], 4 x hearts in HP u8 [v44+], flow [v50+],
-//               rules number u8 (ticket 229) [v60+, zero before], bit 4 landmarks [v69+], bit 5 lookout [v70+], its top bit players against players [v67+],
+//               rules number u8 (ticket 229) [v60+, zero before], bit 4 landmarks [v69+], bits 5 lookout and 6 chests [v70+], its top bit players against players [v67+],
 //               a bed's "valid" byte holds the player's lesson (ow_lesson.h) from its second bit on [v68+],
 //               the first village (day u32, left i32, here, news, trader, smith u8) [v63+, ticket 237, after the quests],
 //               4 players x 4 quests (left i32, home, tier, count, used u8) [v61+, ticket 231; a villager record ends

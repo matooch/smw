@@ -49,7 +49,7 @@ int main(void) {
     }
   }
   OwStoreFree(&edits);
-  for (int i = 0; i < kWildCount; i++) assert(seen[i]);
+  for (int i = 0; i < kWildMushroom; i++) assert(seen[i]);
   assert(upper >= cols / 80 && upper <= cols / 45);
   assert(OwPlantDrop(kWildBerry0) == 110 && OwPlantDrop(kWildPuff) == 123);
   assert(OwPlantDrop(kWildFire) == 124 && OwPlantDrop(kWildShell) == 0);

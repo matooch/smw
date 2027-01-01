@@ -1,5 +1,6 @@
 // Open-world BG1 extension. Clear per-draw lookup tables and revalidate composed cells even on rollback replays.
 #include "ow_render.h"
+#include "ow_hud.h"
 #include "ow_panes.h"
 #include "ow_level.h"
 #include "ow_mode.h"
@@ -175,8 +176,10 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   int plant = cells[(wy >> 4) & 31][(wx >> 4) & 63].plant;
   bool wild = plant >= 0 && plant != kWildBush;
   if (wild) {
+    // Wild power-ups: the ripe mushroom crop, or the icon of a flower.
     for (int i = 0; i < n; i++)
-      colors[i] = kCropColors[kWildPixels[plant][wy & 15][(wx + i) & 15]];
+      colors[i] = plant > kWildMushroom ? OwItemIconColor(OwPlantDrop(plant), (wx + i) & 15, (wy - 1) & 15) :
+                  kCropColors[(plant == kWildMushroom ? kCropStages[123][2][16 + (wy & 15)] : kWildPixels[plant][wy & 15])[(wx + i) & 15]];
   }
   int wall = cells[(wy >> 4) & 31][(wx >> 4) & 63].wall;
   bool drawn = (!torch && (OwSceneDrawRun(Material, wx, wy, n, colors, wild) || wild ||
