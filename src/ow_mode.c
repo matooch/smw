@@ -574,8 +574,11 @@ void OwBoot(void) {
   if (keys) {
     unsigned mask = strtoul(keys, NULL, 0);
     for (int n = 1; n <= kOwBowser; n++)  // 0xff: the gate too. 0x1ff: and Bowser.
-      if (mask >> (n - 1) & 1)
-        OwStoryGiveKey(0, n);
+      if (mask >> (n - 1) & 1) {
+        // Scripted solo runs can start with the life heart from each earlier vault.
+        if (OwStoryGiveKey(0, n) && script && n <= 7 && getenv("SMW_OW_VAULT_HEARTS"))
+          OwHpGrow(&g_ow.hp[0]);
+      }
   }
   // SMW_OW_WINY0=n puts the window at world row n (debug, ticket 102): look at the deep world before the vertical
   // re-base (103) exists. It wins over a save; online both machines must set it the same, or neither.

@@ -1505,7 +1505,7 @@ bool OwArenaScript(int script, unsigned tick, uint32_t *pad) {
     if (Hall()) {
       int item = OwInvSelectedItem(&g_ow.inv[slot]);
       *pad = HallPad(x, y, air, tick, item == kOwItemHammer || item == kOwItemBoomerang ? 62 : blade || power ? 28 : 0, power);
-      if (Fight()->again && Fight()->kind == kOwBossRoy) {
+      if (Fight()->kind == kOwBossRoy || Fight()->kind == kOwBossLudwig) {
         if (Hungry(slot, player)) *pad |= g_ow.inv[slot].selected == 1 ? tick & 1 ? kPadPlace : 0 : 2 * kPadSlot;
         else if (g_ow.inv[slot].selected == 1) *pad = (*pad & ~kPadBreak) | kPadSlot;
       }
