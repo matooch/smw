@@ -46,6 +46,7 @@
 #include "coop.h"
 #include "coop_profile.h"
 #include "ow_mode.h"
+#include "ow_level.h"
 #include "ow_zones.h"
 #include "ow_saveio.h"
 #include "ow_console.h"
@@ -1743,7 +1744,8 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       if (g_ow.active && !g_ow.booted)
         g_ow.rules = (uint8)OwSaveRules(), OwWorldSetRules(g_ow.rules);  // Ticket 229: the joiner needs it before it generates.
       welcome[24] = g_ow.rules;
-      welcome[7] = g_ow.active | g_ow.folks.spare << 1 | g_ow.satchels.difficulty << 2 | (OwSaveChosenDifficulty() >= 0) << 7;  // Open-world mode, its seed and its rules come from the host.
+      welcome[7] = g_ow.active | g_ow.folks.spare << 1 | g_ow.satchels.difficulty << 2 |
+                   (g_ow.active && OwSlopesWanted()) << 4 | (OwSaveChosenDifficulty() >= 0) << 7;  // Open-world mode, its seed, its rules and its slopes come from the host.
       for (int i = 0; i < 8; i++)
         welcome[8 + i] = (uint8)(g_ow.seed >> (8 * i));
       for (int i = 0; i < 8; i++)
@@ -1795,6 +1797,10 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
   }
   if (kind == kWelcomePacket && s->phase == kHello && size == kWelcomeSize &&
       (data[1] >= 2 || (data[1] == 1 && data[6] && (data[7] & 1))) && data[1] <= kOwPlayers && data[0] < data[1] && data[6] <= 1 && (data[7] >> 2 & 3) <= kDeathHard) {
+    if (data[7] & 1 && (data[7] >> 4 & 1) != OwSlopesWanted()) {  // 299: the host runs the same SMW_OW_SLOPES setting, or the worlds drift apart.
+      Fail(s, "The host has another SMW_OW_SLOPES setting");
+      return false;
+    }
     if (s->entered && *s->password_file) {
       CoopReplaceBytes(s->password_file, (const uint8 *)s->password, strlen(s->password));
       s->entered = false;
