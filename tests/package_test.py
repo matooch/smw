@@ -12,6 +12,9 @@ here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, '..', 'tools'))
 import package as pkg  # noqa: E402
 
+for name in ('SMW_VERSION', 'SMW_STATIC_SDL'):  # The release builds set them.
+    os.environ.pop(name, None)
+
 EXPECTED = [  # exact list of names inside the zip (no licence in the fake repo)
     'smw/' + pkg._program_name(),
     'smw/smw.ini',
@@ -85,6 +88,19 @@ def test_windows(root, out):
     print('ok: Windows takes SDL2.dll, or says that it is missing')
 
 
+def test_version(root, out):
+    os.makedirs(os.path.join(root, 'launcher'))
+    with open(os.path.join(root, 'launcher', 'launcher.py'), 'w') as f:
+        f.write('x = 1\nLAUNCHER = 7  # why\n')
+    os.environ['SMW_VERSION'] = 'v1.2.3'
+    pkg.package(root, out)
+    del os.environ['SMW_VERSION']
+    with zipfile.ZipFile(out) as zf:
+        assert zf.read('smw/version.json') == b'{"version": "v1.2.3", "launcher": 7}'
+    os.unlink(out)
+    print('ok: version.json for the launcher')
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix='smw304-test-')
     try:
@@ -94,6 +110,7 @@ def main():
         out = os.path.join(tmp, 'out', 'smw-test.zip')
         test_names_and_modes(root, out)
         os.unlink(out)
+        test_version(root, out)
         if pkg._program_name() == 'smw':
             test_windows(root, out)
             pkg.platform.system = lambda: 'Linux'
