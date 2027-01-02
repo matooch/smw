@@ -1706,6 +1706,12 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       int player = Open(s) ? AssignSeat(s, SeatOwner(s, l)) :
                    s->phase == kLobby ? AssignPlayer(s, data[15]) : -1;
       if (player < 0) {
+        if (Open(s)) {  // Ticket 298: the host hears who was turned away and that FREE would help.
+          fprintf(stderr, "Co-op: %s was turned away, every place is taken. FREE gives one up\n", username);
+          snprintf(s->notice, sizeof(s->notice), "%.12s: WORLD FULL. TYPE FREE", username);
+          s->notice_since = SDL_GetTicks();
+          s->notice_ms = 8000;
+        }
         RejectLink(l, s->phase == kLobby || Open(s) ? "The game is full" : "The game has already started");
         return false;
       }
