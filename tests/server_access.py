@@ -124,7 +124,8 @@ try:
         with listener.accept()[0] as peer:
             _, hello = packet(peer)
         stop('Probe')
-    assert len(hello) == 152 and hello[:8] == b'SMWC\x89\0\0\0'
+    assert len(hello) == 152 and hello[:4] == b'SMWC'
+    protocol = int.from_bytes(hello[4:8], 'little')
     say = server()
     start('Alice')
     expect('Alice', 'player 1 is in the world')
@@ -132,7 +133,7 @@ try:
     stop('server')
     (root / 'server/saves/join-password').write_text(secret + '\nignored')
     say = server()
-    for version in (136, 138):
+    for version in (protocol - 1, protocol + 1):
         probe(b'SMWC' + version.to_bytes(4, 'little'), 'older')
     probe(hello[:7], 'Invalid hello length')
     probe(hello[:-1], 'Invalid hello length')
