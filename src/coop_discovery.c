@@ -1,7 +1,10 @@
-// Finds co-op games so nobody has to type an address: on the local network with Bonjour (iOS allows it, with
-// NSBonjourServices in Info.plist, where plain UDP broadcast needs an entitlement Apple must grant), and on a Tailscale
-// network, which Bonjour does not cross, by trying the game's port on its other machines.
+// Finds co-op games so nobody has to type an address: on the home network with a UDP broadcast every host answers
+// (coop_lan.c), on Apple systems with Bonjour as well (iOS allows it, with NSBonjourServices in Info.plist, where plain
+// UDP broadcast needs an entitlement Apple must grant), and on a Tailscale network, which neither reaches, by trying
+// the game's port on its other machines.
 #include "coop.h"
+#include "coop_lan.h"
+#include <SDL_timer.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -141,8 +144,8 @@ static bool BonjourFind(const char **name, const char **address, const char **po
   return true;
 }
 #else
-// shortcut: Bonjour only on Apple systems; elsewhere only Tailscale hosts are found (Linux could use Avahi, Android
-// NsdManager).
+// shortcut: Bonjour only on Apple systems; elsewhere the broadcast of CoopFindHost finds games (Linux could use Avahi,
+// Android NsdManager).
 void *CoopAdvertise(const char *port) { return NULL; }
 void CoopStopAdvertising(void *advert) {}
 static void BonjourStop(void) {}
@@ -160,7 +163,7 @@ static bool BonjourFind(const char **name, const char **address, const char **po
 #include <sys/socket.h>
 
 enum { kMaxPeers = 8, kTailscaleRoundMs = 3000, kProbeTimeoutMs = 1500 };
-// shortcut: the menu's default port; a host on another port is found by Bonjour only.
+// shortcut: the menu's default port; a host on another port is found by Bonjour and by the broadcast answer.
 static const char kTailscalePort[] = "47861";
 static const char kPeersFile[] = "coop_peers.txt";  // Tailscale machines this one played with, newest first.
 
@@ -330,10 +333,12 @@ static void TailscaleStop(void) {}
 #endif
 
 bool CoopFindHost(const char **name, const char **address, const char **port) {
-  return BonjourFind(name, address, port) || TailscaleFind(name, address, port);
+  return BonjourFind(name, address, port) || CoopLanFind(SDL_GetTicks(), name, address, port) ||
+         TailscaleFind(name, address, port);
 }
 
 void CoopStopFinding(void) {
   BonjourStop();
+  CoopLanStop();
   TailscaleStop();
 }

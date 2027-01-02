@@ -76,8 +76,9 @@ const char *CoopHostAddress(const CoopSession *session, bool tailscale);
 const char *CoopHostPort(const CoopSession *session);
 bool CoopLobby(const CoopSession *session, CoopLobbyInfo *info);
 int CoopLocalPlayer(const CoopSession *session);  // This machine's player 0-7, or -1 until the host places it.
-// Finding games: on the local network (Bonjour, Apple systems only), where a host bound to every address advertises
-// itself, and on a Tailscale network (the machines `tailscale status` lists, and those in CoopRememberPeer's list).
+// Finding games: on the home network by a UDP broadcast, which every host bound to every address answers (on Apple
+// systems also with Bonjour), and on a Tailscale network (the machines `tailscale status` lists, and those in
+// CoopRememberPeer's list).
 // CoopFindHost, called every frame, returns the first game found (pointers stay valid until the next call).
 void *CoopAdvertise(const char *port);
 void CoopStopAdvertising(void *advert);
