@@ -16,6 +16,7 @@ enum Page { Home, Worlds, New, Actions, Rename, Delete, Join, Password };
 static enum Page page;
 static OwWorldInfo *worlds;
 static int count, selected, row, key, pad = -1;
+static bool small;  // Cell 29 types lowercase letters while it is on.
 static char name[27], seed[128], draft[128], *field;
 static char player[27];  // What this machine is called online.
 static const char *notice;
@@ -133,7 +134,9 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
     if (secret) UiText(&c, 20, 175, notice ? notice : "EMPTY FOR NO PASSWORD", 36, 1, notice ? Rose : Mint);
     Fill(&c, 21 + 6 * IntMin(34, len), 56, 5, 1, Mint);
     for (int i = 0; i < 40; i++) {
-      char ch[] = {letters[i], 0};
+      char ch[3] = {0};
+      if (i == 29) strcpy(ch, "Aa");  // The switch between capitals and small letters.
+      else ch[0] = small ? (char)SDL_tolower((unsigned char)letters[i]) : letters[i];
       Button(&c, 19 + i % 10 * 22, 68 + i / 10 * 20, 20, ch, key == i, false);
     }
     for (int i = 0; i < 3; i++)
@@ -200,6 +203,7 @@ static void Edit(char *s) {
   field = s;
   strcpy(draft, s);
   key = 0;
+  small = false;
   SDL_StartTextInput();
 }
 
@@ -401,7 +405,10 @@ StartAction StartEvent(const SDL_Event *e, int x, int y, GameMenu *m) {
         do { n--; } while (n && (draft[n] & 0xc0) == 0x80);
         draft[n] = 0;
       }
-    } else if (ok) Append(key == 40 ? ' ' : letters[key], m);
+    } else if (ok) {
+      if (key == 29) small = !small;
+      else Append(key == 40 ? ' ' : small ? (char)SDL_tolower((unsigned char)letters[key]) : letters[key], m);
+    }
   } else if (k == SDLK_ESCAPE) {
     if (page == Actions) Page(Worlds), row = selected;
     else if (page == Rename || page == Delete) Page(Actions);
