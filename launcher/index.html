@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super Mario Biome launcher</title>
+<link rel="icon" href="/icon.png">
+<style>
+:root { --bg: #1d1523; --panel: #33263b; --deep: #241a2b; --line: #6b4257; --milk: #f7ead5; --fog: #c9b8c4; --gold: #ffcb66; --mint: #84e6bd; --red: #ff9a8b; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--milk); font: 16px/1.5 system-ui, sans-serif; min-height: 100vh; display: grid; grid-template-columns: 220px 1fr; }
+h1, h2, nav button, .play { font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1 { font-size: 17px; margin: 12px 0 2px; } h2 { font-size: 22px; margin: 0 0 16px; } h3 { font-size: 16px; margin: 0; }
+aside { background: var(--deep); border-right: 2px solid var(--line); padding: 20px 14px; display: flex; flex-direction: column; }
+aside img { width: 72px; image-rendering: pixelated; }
+nav { margin-top: 20px; display: grid; gap: 4px; }
+button, input, select, textarea { font: inherit; color: inherit; border-radius: 4px; }
+button { background: #4a3855; border: 2px solid transparent; padding: 6px 14px; cursor: pointer; }
+button:hover:not(:disabled) { background: #5d476b; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+nav button { text-align: left; background: none; }
+nav button[aria-current=page] { background: var(--gold); color: #2a1c20; }
+.play { background: var(--gold); color: #2a1c20; font-weight: 700; }
+.play:hover:not(:disabled) { background: #ffdb94; }
+main { padding: 32px; max-width: 900px; width: 100%; }
+.card { background: var(--panel); border: 2px solid var(--line); border-radius: 6px; padding: 16px; margin-bottom: 14px; }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; } .row > :first-child { flex: 1; min-width: 200px; overflow-wrap: anywhere; }
+.note { color: var(--fog); font-size: 14px; margin: 2px 0 0; }
+.good { color: var(--mint); } .bad { color: var(--red); }
+input, select, textarea { background: var(--deep); border: 2px solid var(--line); padding: 6px 10px; max-width: 100%; }
+label { display: grid; gap: 4px; font-size: 14px; }
+textarea { width: 100%; min-height: 110px; } pre, textarea.mono { font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; }
+pre { background: var(--deep); padding: 12px; margin: 10px 0 0; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+a { color: var(--mint); } footer { margin-top: auto; display: grid; gap: 4px; font-size: 14px; }
+#say { position: fixed; right: 20px; bottom: 20px; max-width: 420px; background: var(--milk); color: #2a1c20; padding: 12px 16px; border-radius: 6px; }
+#say:empty { display: none; }
+@media (max-width: 720px) { body { display: block; } aside { border-right: 0; border-bottom: 2px solid var(--line); } nav { grid-template-columns: repeat(3, 1fr); } main { padding: 20px 14px; } footer { margin-top: 12px; } }
+</style>
+</head>
+<body>
+<aside>
+  <img src="/icon.png" alt="">
+  <h1>Super Mario Biome</h1>
+  <div class="note" id="version"></div>
+  <nav id="nav" aria-label="Pages"></nav>
+  <footer id="links"></footer>
+</aside>
+<main id="main"></main>
+<div id="say" role="status"></div>
+<script>
+'use strict';
+const secret = location.hash.slice(1) || sessionStorage.secret || '';
+sessionStorage.secret = secret;
+history.replaceState(null, '', '/');
+const pages = {play: 'Play', worlds: 'Worlds', friends: 'Servers & friends', settings: 'Settings', install: 'Install & update', bugs: 'Report a bug'};
+let S, page = 'play', news = null, peers = null, seen = {}, drawn = '', timer;
+
+async function ask(name, args) {
+  const raw = args instanceof Blob;
+  const r = await fetch('/api/' + name, {method: 'POST', headers: {'X-Launcher': secret}, body: raw ? args : JSON.stringify(args || {})})
+    .catch(() => { throw new Error('The launcher is closed. Start it again.'); });
+  const a = await r.json();
+  if (!r.ok) throw new Error(a.error || 'That did not work.');
+  return a;
+}
+function say(text) { const s = document.getElementById('say'); s.textContent = text; clearTimeout(timer); timer = setTimeout(() => s.textContent = '', 7000); }
+// Text always goes in as text: names of worlds and computers come from other people.
+function el(tag, props, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
+  return e;
+}
+const note = (t, c = '') => el('p', {className: 'note ' + c, textContent: t});
+function button(text, act, props) {
+  const b = el('button', {textContent: text, ...props});
+  b.onclick = async () => {
+    b.disabled = true;
+    try { await act(); } catch (e) { say(e.message); }
+    b.disabled = !!(props && props.disabled);
+    await refresh(true);
+  };
+  return b;
+}
+const row = (title, sub, ...actions) => el('div', {className: 'card row'}, el('div', {}, el('h3', {textContent: title}), sub && (typeof sub === 'string' ? note(sub) : sub)), ...actions);
+const field = (text, input) => el('label', {}, text, input);
+const when = t => new Date(t * 1000).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'});
+const size = b => b < 1e6 ? Math.ceil(b / 1e3) + ' KB' : (b / 1e6).toFixed(1) + ' MB';
+const ready = () => S.installed && S.assets;
+const go = (text, how, main) => button(text, () => ask('play', how), {className: main ? 'play' : '', disabled: !ready() || S.playing || S.job.running});
+
+const draw = {
+  play() {
+    const last = S.worlds[0];
+    return [
+      !ready() && row('The game is not installed yet', 'It takes your ROM and a few minutes.', button('Install', async () => { page = 'install'; }, {className: 'play'})),
+      S.playing && el('div', {className: 'card good'}, 'The game is running.'),
+      S.exit ? el('div', {className: 'card bad'}, 'The last game ended with an error (' + S.exit + '). You can report it under “Report a bug”.') : null,
+      last && row('Continue: ' + last.name, 'Last played ' + when(last.played), go('Host online', {kind: 'host', world: last.id}), go('Play', {kind: 'world', world: last.id}, true)),
+      row('Open world', 'Make a new world, pick one, or join a friend.', go('Open', {kind: 'biome'}, !last)),
+      row('Super Mario World', 'The original game, alone or with up to four players.', go('Play', {kind: 'original'})),
+    ];
+  },
+  worlds() {
+    return [
+      !S.worlds.length && note('No worlds yet. Make one under Play > Open world.'),
+      S.worlds.map(w => {
+        const old = S.backups.filter(b => b.world === w.id);
+        return el('div', {className: 'card'},
+          el('div', {className: 'row'}, el('div', {}, el('h3', {textContent: w.name}), note('Seed ' + w.seed + ', ' + size(w.bytes) + ', last played ' + when(w.played))),
+            button('Back up', async () => { await ask('backup', {world: w.id}); say('Backed up.'); }),
+            button('Delete', async () => { if (confirm('Delete “' + w.name + '”? A backup is kept.')) { await ask('remove', {world: w.id}); say('Deleted. Its backup is below.'); } }),
+            go('Play', {kind: 'world', world: w.id}, true)),
+          backupList(old));
+      }),
+      S.backups.some(b => !S.worlds.some(w => w.id === b.world)) && el('div', {className: 'card'}, el('h3', {textContent: 'Backups of deleted worlds'}),
+        backupList(S.backups.filter(b => !S.worlds.some(w => w.id === b.world)), true)),
+    ];
+  },
+  friends() {
+    const name = el('input', {id: 'name', maxLength: 40}), host = el('input', {id: 'host', placeholder: '100.x.y.z'}), port = el('input', {id: 'port', value: '47861', size: 6, inputMode: 'numeric'});
+    return [
+      S.servers.map(s => {
+        const up = seen[s.host + ' ' + s.port];
+        return row(s.name, note(s.host + ', port ' + s.port + (up === undefined ? '' : up ? ': online' : ': no answer'), up === undefined ? '' : up ? 'good' : 'bad'),
+          button('Check', async () => { seen[s.host + ' ' + s.port] = (await ask('server-check', s)).up; }),
+          button('Remove', () => ask('server-remove', s)), go('Join', {kind: 'join', host: s.host, port: s.port}, true));
+      }),
+      el('div', {className: 'card'}, el('h3', {textContent: 'Add a server or a friend'}), note('Tailscale is the best way to play over the internet. Use the address that starts with 100.'),
+        el('div', {className: 'row', style: 'margin-top: 12px; align-items: end'}, field('Name', name), field('Address', host), field('Port', port),
+          button('Add', async () => { await ask('server-add', {name: name.value, host: host.value.trim(), port: port.value}); name.value = host.value = ''; }, {className: 'play'}))),
+      el('div', {className: 'card'}, el('div', {className: 'row'}, el('div', {}, el('h3', {textContent: 'On your Tailscale'})), button('Look', async () => { peers = (await ask('tailscale')).peers; })),
+        peers && !peers.length && note('Nobody is online there, or Tailscale is not running.'),
+        (peers || []).map(p => el('div', {className: 'row', style: 'margin-top: 8px'}, el('div', {}, p.name, note(p.host)), button('Add', () => ask('server-add', {name: p.name, host: p.host, port: 47861}))))),
+    ];
+  },
+  settings() {
+    const words = {WindowScale: ['Window size', n => n + '×'], Fullscreen: ['Full screen', n => ['Off', 'On', 'On, changes the screen mode'][n]], IgnoreAspectRatio: ['Stretch the picture'],
+      LinearFiltering: ['Soft pixels'], NoSpriteLimits: ['Less sprite flicker'], EnableAudio: ['Sound'], HurtVillagers: ['Players can hurt villagers']};
+    return [el('div', {className: 'card'}, S.settings.map(s => {
+      const [title, name] = words[s.key];
+      const pick = el('select', {id: s.key, disabled: S.playing}, s.choices.map(c => el('option', {value: c, textContent: name ? name(c) : ['Off', 'On'][c], selected: c === s.value})));
+      pick.onchange = async () => { try { await ask('setting', {key: s.key, value: pick.value}); say('Saved.'); } catch (e) { say(e.message); } refresh(true); };
+      const l = el('label', {className: 'row', htmlFor: s.key, style: 'display: flex; font-size: 16px; padding: 6px 0'}, el('span', {textContent: title}), pick);
+      return l;
+    })), note('They count from the next start of the game. Controls and the rest are in the game’s own menu (Esc).')];
+  },
+  install() {
+    const file = el('input', {type: 'file', accept: '.sfc,.smc', id: 'rom'}), c = S.components;
+    file.onchange = async () => { try { await ask('rom', file.files[0]); say('That is the right ROM.'); } catch (e) { say(e.message); } refresh(true); };
+    const step = (ok, title, sub, ...a) => row((ok ? '✓ ' : '') + title, sub, ...a);
+    return [
+      step(!c.missing.length, 'Components', c.missing.length ? 'Missing: ' + c.missing.join(', ') + '. ' + (c.run ? '' : 'Run this in a terminal: ' + (c.command || 'install a C compiler, make and SDL2')) : 'Everything needed is here.',
+        c.missing.length > 0 && c.run && button('Install them', () => ask('components'), {className: 'play'})),
+      step(S.rom || S.assets, 'Your ROM', S.rom || S.assets ? 'Here. It stays on this computer.' : 'Your own copy of Super Mario World (USA). It stays on this computer.', field('Choose a file', file)),
+      step(ready(), 'The game', ready() ? 'Installed.' : 'Made on this computer from your ROM. This takes a few minutes.',
+        button(ready() ? 'Build again' : 'Install', () => ask('install'), {className: ready() ? '' : 'play', disabled: S.job.running || S.playing})),
+      S.version && el('div', {className: 'card'}, el('div', {className: 'row'}, el('div', {}, el('h3', {textContent: 'Updates'}),
+        note(news === null ? 'Version ' + S.version.id + ' of ' + S.version.date : news.length ? 'There is a new version. Everyone you play with needs the same one.' : 'You have the newest version.')),
+        button('Check', async () => { news = (await ask('check')).news; }),
+        news && news.length > 0 && button('Update', async () => { await ask('update'); news = null; }, {className: 'play', disabled: S.job.running || S.playing})),
+        news && news.length > 0 && el('ul', {}, news.slice(0, 15).map(n => el('li', {textContent: n})))),
+      S.job.name && el('div', {className: 'card'}, el('h3', {className: S.job.ok ? 'good' : 'bad', textContent: S.job.name + (S.job.running ? ' …' : S.job.ok ? ': done' : ': failed')}), el('pre', {id: 'log', textContent: S.job.lines.join('\n')})),
+    ];
+  },
+  bugs() {
+    const what = el('textarea', {id: 'what'}), out = el('textarea', {id: 'out', className: 'mono', readOnly: true, hidden: true, style: 'min-height: 260px; margin-top: 12px'}), to = S.links.find(l => l.name === 'Report a bug');
+    return [el('div', {className: 'card'}, field('What happened, and what did you do just before?', what),
+      el('div', {className: 'row', style: 'margin-top: 12px'}, note('Adds the version, your system and the last lines of the game’s output. Read it before you send it.'),
+        button('Make the report', async () => {
+          out.value = (await ask('report', {what: what.value})).text; out.hidden = false;
+          await navigator.clipboard.writeText(out.value).then(() => say('Copied.' + (to ? ' Paste it on the page for bugs.' : '')), () => out.select());
+        }, {className: 'play'}), to && el('a', {href: to.url, target: '_blank', rel: 'noopener', textContent: 'Open the page for bugs'})), out)];
+  },
+};
+function backupList(list, title) {
+  return list.length ? el('details', {open: !!title, id: 'b' + (title ? '' : list[0].world)}, el('summary', {textContent: list.length + (list.length === 1 ? ' backup' : ' backups')}), list.map(b =>
+    el('div', {className: 'row', style: 'margin-top: 8px'}, el('div', {}, when(b.made) + (title ? ', seed ' + b.world.slice(3) : '')),
+      button('Restore', async () => { if (confirm('Put this backup back? The world as it is now is backed up first.')) { await ask('restore', {file: b.file}); say('Restored.'); } })))) : null;
+}
+async function refresh(force) {
+  try { S = await ask('state'); } catch (e) { return say(e.message); }
+  const now = JSON.stringify(S);
+  // Typing and open lists are left alone: the page is drawn again only when something changed.
+  if (!force && now === drawn) return;
+  drawn = now;
+  const main = document.getElementById('main'), focus = document.activeElement && document.activeElement.id, keep = {}, open = [...document.querySelectorAll('details[open]')].map(d => d.id);
+  if (main.dataset.page === page) for (const i of main.querySelectorAll('input:not([type=file]), textarea')) keep[i.id] = [i.value, i.hidden];
+  document.getElementById('version').textContent = S.version ? S.version.id + ', ' + S.version.date : '';
+  document.getElementById('nav').replaceChildren(...Object.entries(pages).map(([id, name]) => {
+    const b = el('button', {textContent: name, id: 'nav-' + id, onclick: () => { page = id; refresh(true); }});
+    if (id === page) b.setAttribute('aria-current', 'page');
+    return b;
+  }));
+  document.getElementById('links').replaceChildren(...S.links.map(l => el('a', {href: l.url, target: '_blank', rel: 'noopener', textContent: l.name})));
+  main.replaceChildren(el('h2', {textContent: pages[page]}), ...draw[page]().flat(2).filter(Boolean));
+  main.dataset.page = page;
+  for (const id in keep) { const i = document.getElementById(id); if (i) [i.value, i.hidden] = keep[id]; }
+  for (const d of open) { const e = document.getElementById(d); if (e) e.open = true; }
+  const log = document.getElementById('log'); if (log) log.scrollTop = log.scrollHeight;
+  if (focus && document.getElementById(focus)) document.getElementById(focus).focus({preventScroll: true});
+}
+refresh(true);
+setInterval(() => document.hidden || refresh(), 1500);
+</script>
+</body>
+</html>

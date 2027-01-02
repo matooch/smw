@@ -15,6 +15,12 @@ You need a copy of the ROM to extract game resources (levels, images). Then once
 
 It uses the PPU and DSP implementation from [LakeSnes](https://github.com/elzo-d/LakeSnes), but with lots of speed optimizations.
 
+## Launcher
+
+`python3 launcher/launcher.py` opens the launcher in your browser. On a Mac or on Windows you can double-click the file in `launcher/` instead. It checks what is missing, takes your ROM, builds the game and keeps it up to date. It also starts worlds, backs them up, remembers servers and friends, changes settings and writes bug reports.
+
+It needs Python 3, and Git for updates. On Windows, start it from an MSYS2 UCRT64 window. The page only works on your own computer. Backups and your list of servers are in `.smw-launcher` in your home folder.
+
 ## Building
 
 You must self-build for now. Easy method on 64-bit Windows (no terminal or big downloads):<br>
