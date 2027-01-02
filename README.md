@@ -32,7 +32,7 @@ When running, it runs an emulated version in the background and compares the ram
 
 ## Open world (alpha)
 
-Super Mario World, opened up into a sandbox. Pick a seed and the game generates one big world. Mine, build, craft and fight your way up. A town grows around you, and at night things come out. Play alone or together: up to 8 players online, up to 4 on one computer, in split screen. It is in alpha.
+Super Mario World, opened up into a sandbox: pick a seed and the game generates one big world to mine, build, craft and fight in. A town grows around you, and at night things come out. Play alone or with up to 8 players online, 4 on one computer, in split screen; it is in alpha.
 
 Every player needs their own copy of the ROM to extract `smw_assets.dat`, the way the building section above describes. The file is not in the package; each player makes it themselves.
 
