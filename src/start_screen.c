@@ -114,9 +114,10 @@ static void Label(char *buf, int i, const GameMenu *menu) {
 
 static void Button(Canvas *c, int x, int y, int w, const char *s, bool active, bool danger) {
   Fill(c, x, y, w, w > 100 && (page == New || page == Actions) ? Pitch() : 16, active ? Gold : Ink);
-  if (active && w > 100) UiText(c, x + 3, y + 4, ">", 1, 1, Ink);
+  int ty = y + (w > 100 && page == New ? 2 : 4);
+  if (active && w > 100) UiText(c, x + 3, ty, ">", 1, 1, Ink);
   int left = w > 100 ? 14 : (w - 6 * (int)strlen(s)) / 2;
-  UiText(c, x + left, y + 4, s, (w - left) / 6, 1, active ? Ink : danger ? Rose : Milk);
+  UiText(c, x + left, ty, s, (w - left) / 6, 1, active ? Ink : danger ? Rose : Milk);
 }
 
 static const char *const commands[] = {"SPACE", "ERASE", "DONE"};
