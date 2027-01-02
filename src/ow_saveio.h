@@ -8,13 +8,14 @@
 #include <stddef.h>
 
 void OwSaveSetJoiner(bool joiner);                 // main.c: this machine joined a host's game.
-void OwSaveChooseSize(int rules);
+void OwSaveChooseWorld(int rules, bool slopes);
 void OwSaveChooseDifficulty(int difficulty);        // Over the save's own (ticket 223); -1 keeps the saved one.
 int OwSaveChosenDifficulty(void);
 const uint8_t *OwSaveStartBlob(size_t *size);      // Host: the valid save file's bytes (read once), or NULL.
 bool OwSaveSetStartBlob(const uint8_t *p, size_t n);  // Joiner: the host's bytes from the start packet; false if invalid.
 struct OwSaveData;
 const struct OwSaveData *OwSavedPlayers(void);
+uint8_t OwSaveRules2(void);
 int OwSaveRules(void);  // Ticket 229: the loaded world's rules number, else a new world's (a joiner: the welcome packet's).
 void OwSaveBoot(void);                             // In OwBoot, before the level loads: applies the save, if any.
 void OwSaveBootDone(void);                         // In OwBoot, after the level loaded.

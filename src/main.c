@@ -1147,7 +1147,7 @@ static void BeginWorld(StartAction action) {
   memset(g_ow.emote, 0, sizeof(g_ow.emote));
   g_ow.folks.spare = g_config.spare_villagers;
   OwSaveSetJoiner(joining);
-  OwSaveChooseSize(g_start.fresh ? g_start.world_size : kOwRulesNow);
+  OwSaveChooseWorld(g_start.fresh ? g_start.world_size : kOwRulesNow, g_start.fresh && g_start.slopes);
   OwSaveChooseDifficulty(joining ? -1 : (int)g_start.difficulty);
   OwInputStart(online ? 1 : g_start.players);
   if (!online) {

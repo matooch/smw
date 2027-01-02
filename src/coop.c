@@ -72,14 +72,14 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 136,  // 136: access controls. 135: accessories (ticket 288). 134: the last four landmarks, bit 3 of welcome[24] (ticket 287). 133: all of these together. 132: co-op fixes in the original game. 131: eight raids and building sites (ticket 283). 130: nest and wreck, bit 7 of welcome[24] (ticket 279). 129: players bounce off each other (ticket 282). 128: no floating plants where a chamber dug (ticket 280), players 5-8 count everywhere (281). 127: enemies leave more, everyone must sleep (tickets 276, 277), the lookout (272), scattered chests and wild power-ups (278), what guests ask and are told, emotes (274), rematches and frost on bosses (269). 126: the whole rules byte, landmarks (271). 125: lessons, Yoshi traits and rescue (tickets 268, 270). 123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
+  kProtocolVersion = 137,  // 137: world ground choice. 136: access controls. 135: accessories (ticket 288). 134: the last four landmarks, bit 3 of welcome[24] (ticket 287). 133: all of these together. 132: co-op fixes in the original game. 131: eight raids and building sites (ticket 283). 130: nest and wreck, bit 7 of welcome[24] (ticket 279). 129: players bounce off each other (ticket 282). 128: no floating plants where a chamber dug (ticket 280), players 5-8 count everywhere (281). 127: enemies leave more, everyone must sleep (tickets 276, 277), the lookout (272), scattered chests and wild power-ups (278), what guests ask and are told, emotes (274), rematches and frost on bosses (269). 126: the whole rules byte, landmarks (271). 125: lessons, Yoshi traits and rescue (tickets 268, 270). 123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
   kMaxLinks = kOwPlayers,  // The host's or server's connections: a server serves every seat, and a host serves the rest.
   kNoPlayer = 0xff,
   kBufferSize = 8 * 1024 * 1024,  // The most a joiner is sent at once: eight zones and every edit of the world.
   kIoChunk = 64 * 1024,
   kHeaderSize = 5,
   kHelloSize = 24 + COOP_PROFILE_CREDENTIAL_SIZE + COOP_PROFILE_USERNAME_MAX + 1 + 32,  // Legacy prefix, profile fields, then a padded password.
-  kWelcomeSize = 16 + 8 + 1,  // The profile id follows the 16 legacy bytes.
+  kWelcomeSize = 16 + 8 + 2,  // The profile id follows the 16 legacy bytes.
   kFramePacketSize = 14,
   kHashInterval = 120,
   kCatchupFrames = 12,
@@ -1741,11 +1741,15 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
       welcome[1] = s->players;
       PackChars(welcome + 2, s->chars);
       welcome[6] = s->simultaneous;
-      if (g_ow.active && !g_ow.booted)
-        g_ow.rules = (uint8)OwSaveRules(), OwWorldSetRules(g_ow.rules);  // Ticket 229: the joiner needs it before it generates.
+      if (g_ow.active && !g_ow.booted) {
+        g_ow.rules = (uint8)OwSaveRules();
+        g_ow.rules2 = OwSaveRules2();
+        OwWorldSetRules(g_ow.rules);
+      }
       welcome[24] = g_ow.rules;
+      welcome[25] = g_ow.rules2;
       welcome[7] = g_ow.active | g_ow.folks.spare << 1 | g_ow.satchels.difficulty << 2 |
-                   (g_ow.active && OwSlopesWanted()) << 4 | (OwSaveChosenDifficulty() >= 0) << 7;  // Open-world mode, its seed, its rules and its slopes come from the host.
+                   (OwSaveChosenDifficulty() >= 0) << 7;  // Open-world mode, its seed, its rules and its slopes come from the host.
       for (int i = 0; i < 8; i++)
         welcome[8 + i] = (uint8)(g_ow.seed >> (8 * i));
       for (int i = 0; i < 8; i++)
@@ -1797,10 +1801,6 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
   }
   if (kind == kWelcomePacket && s->phase == kHello && size == kWelcomeSize &&
       (data[1] >= 2 || (data[1] == 1 && data[6] && (data[7] & 1))) && data[1] <= kOwPlayers && data[0] < data[1] && data[6] <= 1 && (data[7] >> 2 & 3) <= kDeathHard) {
-    if (data[7] & 1 && (data[7] >> 4 & 1) != OwSlopesWanted()) {  // 299: the host runs the same SMW_OW_SLOPES setting, or the worlds drift apart.
-      Fail(s, "The host has another SMW_OW_SLOPES setting");
-      return false;
-    }
     if (s->entered && *s->password_file) {
       CoopReplaceBytes(s->password_file, (const uint8 *)s->password, strlen(s->password));
       s->entered = false;
@@ -1813,6 +1813,7 @@ static bool HandleLink(CoopSession *s, CoopLink *l, uint8 kind, const uint8 *dat
     g_ow.satchels.difficulty = data[7] >> 2 & 3;
     OwSaveChooseDifficulty(data[7] >> 7 ? g_ow.satchels.difficulty : -1);
     g_ow.rules = data[24];
+    g_ow.rules2 = data[25];
     OwWorldSetRules(g_ow.rules);
     g_ow.active = data[7] & 1;  // Before any checkpoint loads: its layout depends on it.
     g_ow.seed = 0;
