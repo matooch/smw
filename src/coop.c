@@ -36,6 +36,7 @@
 #include <arpa/inet.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 #endif
@@ -849,6 +850,10 @@ static void OwnCredential(uint8 credential[COOP_PROFILE_CREDENTIAL_SIZE]) {
   }
   MkDir("saves");
   f = fopen("saves/profile-credential", "wb");
+#if !defined(_WIN32)
+  if (f)
+    fchmod(fileno(f), 0600);  // Owner only: the credential is a secret. A failure here is not fatal.
+#endif
   bool ok = f && fwrite(credential, 1, COOP_PROFILE_CREDENTIAL_SIZE, f) == COOP_PROFILE_CREDENTIAL_SIZE;
   if (f && fclose(f)) ok = false;
   if (!ok) memset(credential, 0, COOP_PROFILE_CREDENTIAL_SIZE);
