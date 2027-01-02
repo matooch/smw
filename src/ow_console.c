@@ -692,8 +692,8 @@ static void Complete(void) {
     for (size_t i = 0; i < countof(kCommands); i++)
       if (strlen(kCommands[i]) == word - 1 && !strncmp(g_input, kCommands[i], word - 1)) command = (int)i;
     const char *rest = g_input + word;
-    int first_id = command == 2 ? kFirstBoss : kFirstEnemy;  // BOSS: the bosses; GIVE and SPAWN: the items, then the enemies.
-    if (command >= 0 && !strcmp(kCommands[command], "SPAWN")) first_id = kFirstEnemy;  // SPAWN lists the enemies and the Yoshi too.
+    // BOSS lists the bosses; GIVE the items; SPAWN the enemies and the Yoshi too (as Execute splits them).
+    int first_id = command == 2 ? kFirstBoss : kFirstEnemy;
     // "SPAWN P2" and the like: a player name or P1-P8 between the command and the thing.
     char *gap = strchr(rest, ' ');
     if (gap && (HomeFor(gap) >= 0 || (gap[0] | 32) == 'p' && gap[1] >= '1' && gap[1] <= '8' && !gap[2])) rest = gap + 1;
@@ -703,7 +703,7 @@ static void Complete(void) {
     memcpy(typed, rest, left), typed[left] = 0;
     n = left;
     word = (size_t)(rest - g_input);
-    int end = command == 2 ? kYoshi : kNames;
+    int end = command == 2 ? kYoshi : kNames;  // BOSS: the bosses; GIVE: the items (1 to kFirstEnemy - 1); SPAWN: the rest.
     for (int i = first_id; i < end; i++) {
       const char *name = Name(i);
       if (name && !strncmp(name, typed, n)) list[found < (int)countof(list) ? found++ : (int)countof(list) - 1] = name;
@@ -726,7 +726,6 @@ static void Complete(void) {
   if (at + 1 < sizeof(g_input)) g_input[at++] = ' ';  // A space after the name, so the next word can be typed or finished.
   g_input[at] = 0;
 }
-
 
 // A line someone typed.
 static void Enter(const char *command, int online) {
@@ -795,7 +794,6 @@ const char *OwConsoleTake(void) {
 void OwConsoleSend(const char *command) { snprintf(g_sent, sizeof(g_sent), "%s", command); }
 
 void OwConsoleTell(const char *answer) { Say("%s", answer); }
-
 
 // TEMPORARY 305 acceptance, removed before the commit: SMW_OW_PROMPT=<file> runs each line at the prompt, then Tab.
 void OwConsolePromptTest(int online) {
