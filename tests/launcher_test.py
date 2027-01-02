@@ -56,8 +56,10 @@ class GitHub(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         me = 'http://127.0.0.1:%d' % self.server.server_address[1]
-        body = offer[1] if self.path == '/zip' else json.dumps({'tag_name': offer[0], 'html_url': me, 'assets': [
-            {'name': L.PACKAGE, 'browser_download_url': me + '/zip', 'size': len(offer[1]), 'digest': 'sha256:' + offer[2]}]}).encode()
+        body = offer[1] if self.path == '/zip' else json.dumps([  # The newest one isn't there for this system yet.
+            {'tag_name': 'v9', 'html_url': me, 'assets': [{'name': 'game-other.zip', 'digest': 'sha256:0'}]},
+            {'tag_name': offer[0], 'html_url': me, 'assets': [{'name': L.PACKAGE, 'browser_download_url': me + '/zip', 'size': len(offer[1]),
+                                                               'digest': 'sha256:' + offer[2]}]}]).encode()
         self.send_response(200)
         self.end_headers()
         self.wfile.write(body)
