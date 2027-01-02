@@ -50,12 +50,15 @@ static OwBoss *FightOf(int player) {
 static int OriginX(const OwBoss *b) { return (b->arena.x0 - g_ow.window_x0) * 16; }
 static int OriginY(const OwBoss *b) { return (b->arena.floor - g_ow.window_y0) * 16; }
 
+// A new fight would wipe what a rematch still owes someone.
+static bool Free(const OwBoss *b) { return !b->kind && !b->spoils; }
+
 bool OwBossStart(int kind, int stronghold, const OwArena *arena) {
   OwBoss *slot = NULL;
   for (int i = kOwBossSlots - 1; i >= 0; i--) {
     OwBoss *b = &g_ow.bosses[i];
-    if (!b->kind) slot = b;
-    else if (b->arena.x0 == arena->x0 && b->arena.floor == arena->floor) return false;  // Already on.
+    if (Free(b)) slot = b;
+    else if (b->kind && b->arena.x0 == arena->x0 && b->arena.floor == arena->floor) return false;  // Already on.
   }
   if (!slot || kind <= kOwBossNone || kind >= kOwBossKinds || !kOwBossDefs[kind].hp || (kOwBossDefs[kind].level && !g_ow_zones))
     return false;
@@ -112,7 +115,7 @@ static void WatchReznor(void) {
   }
   if (!g || !inside || g_ow.story.minis & kOwMiniReznor || OwFortDone(&g_ow.forts, kFortCastle, room)) return;
   for (int i = 0; i < kOwBossSlots && !b; i++)
-    if (!g_ow.bosses[i].kind) b = &g_ow.bosses[i];
+    if (Free(&g_ow.bosses[i])) b = &g_ow.bosses[i];
   if (!b) return;
   const OwFortRoom *r = &OwFortDefAt(kFortCastle)->room[room - 1];
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, kFortCastle);
@@ -242,7 +245,7 @@ static void WatchSideBoss(int f) {
   }
   if (!inside || OwStoryBossBeaten(d->number)) return;
   for (int i = 0; i < kOwBossSlots && !b; i++)
-    if (!g_ow.bosses[i].kind) b = &g_ow.bosses[i];
+    if (Free(&g_ow.bosses[i])) b = &g_ow.bosses[i];
   if (!b) return;
   const OwFortRoom *r = &d->room[room - 1], *before = r - 1;
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
@@ -378,8 +381,7 @@ static void PaySpoils(OwBoss *b) {
   for (int s = 0; s < (g_simultaneous_coop ? OwZoneSlots() : 1); s++) {
     int player = OwZonePlayer(s), tier = bowser ? 8 : OwBossTier(b->stronghold), bar = bowser ? 71 : 31 + tier;  // Nova; or copper, iron, silver, gold.
     if (!(b->spoils >> player & 1)) continue;
-    // The same hash either way; out of the arena the day of the win, since the day could have changed meanwhile.
-    int n = 3 + OwHash3(g_ow.seed + b->stronghold, g_ow.arena ? OwStoryToday(g_ow.clock) : g_ow.story.won_day[b->stronghold % kOwBowser], player) % 3;
+    int n = 3 + OwHash3(g_ow.seed + b->stronghold, g_ow.story.won_day[b->stronghold % kOwBowser], player) % 3;  // The day may have changed since the win.
     if (g_ow.arena) {
       OwInv v = g_ow.inv[s];  // Room for everything? Tried on a copy, as TakeReward does.
       int got = 0;
