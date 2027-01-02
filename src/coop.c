@@ -44,6 +44,7 @@
 #include <SDL_timer.h>
 
 #include "coop.h"
+#include "coop_lan.h"
 #include "coop_profile.h"
 #include "ow_mode.h"
 #include "ow_level.h"
@@ -237,6 +238,7 @@ struct CoopSession {
   uint64 campaign_id;
   FILE *campaign_lock;
   void *advert;  // The Bonjour advertisement of a host bound to every address.
+  void *lan;     // The home-network discovery of a host bound to every address (coop_lan.h).
   const char *error;
   char error_text[64];
 
@@ -1194,8 +1196,10 @@ CoopSession *CoopOpen(bool host, const char *address, const char *port, const ch
   }
   if (!OpenConnection(s))
     Fail(s, host ? "Cannot listen on this address/port" : "Could not connect to the host");
-  else if (any_address)
+  else if (any_address) {
     s->advert = CoopAdvertise(port);
+    s->lan = CoopLanHost((uint16_t)port_number, CoopOwnName());  // Found on the home network with no address typed.
+  }
   if (host && s->phase != kFailed)
     FindOwnAddresses(s, address, port);
   if (host && s->phase == kLobby && Open(s)) {  // Nobody to wait for.
@@ -1229,6 +1233,7 @@ void CoopClose(CoopSession *s) {
   if (s->campaign_lock)
     fclose(s->campaign_lock);
   CoopStopAdvertising(s->advert);
+  CoopLanClose(s->lan);
   ByteArray_Destroy(&s->pending);
   ByteArray_Destroy(&s->checkpoint);
   ByteArray_Destroy(&s->initial_checkpoint);
@@ -1306,6 +1311,8 @@ CoopSession *CoopOpenServer(const char *port, int players) {
   }
   if (!OpenConnection(s))
     Fail(s, "Cannot listen on this address/port");
+  else
+    s->lan = CoopLanHost((uint16_t)port_number, "SMW SERVER");  // It listens on every address, like a host on Auto.
   if (s->phase != kFailed && Open(s)) {  // An open world with no host seat: start at once, as the host does.
     char *dir = StrFmt("saves/ow_%llu", (unsigned long long)g_ow.seed);
     if (!dir) {
@@ -2001,9 +2008,10 @@ void CoopPoll(CoopSession *s) {
   }
   if (s->phase == kFailed)
     return;
-  if (s->host)
+  if (s->host) {
     AcceptLinks(s);
-  else if (s->phase == kConnecting)
+    CoopLanServe(s->lan);  // Answer the questions of whoever looks for a game on this network.
+  } else if (s->phase == kConnecting)
     PollConnecting(s);
   for (int i = 0; i < kMaxLinks; i++) {
     if (s->phase == kFailed || s->phase == kRetry || s->phase == kConnecting)
