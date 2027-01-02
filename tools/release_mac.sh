@@ -1,12 +1,23 @@
 #!/bin/bash
 # Builds the Mac game and launcher on this Mac and adds them to a release that GitHub made for Windows and Linux (ticket 312).
-# Usage: tools/release_mac.sh [TAG]   Without TAG: the newest release. Needs Xcode's tools, cmake, uv, and gh signed in.
+# Usage: tools/release_mac.sh [TAG]   Without TAG: the release of main's newest commit; it waits up to 20 minutes for GitHub
+# to publish that, so it can be started right after a push. Needs Xcode's tools, cmake, uv, and gh signed in.
 # It works in a fresh copy of the release's own commit, so nothing that lies around here (ROM data, edits) can get in.
 set -euo pipefail
 REPO=matooch/smw
 CACHE="$HOME/Library/Caches/smw-release"
 SDL="$CACHE/sdl-2.32.10"
-TAG=${1:-$(gh release view -R "$REPO" --json tagName --jq .tagName)}
+TAG=${1:-}
+if [ -z "$TAG" ]; then
+  HEAD=$(git ls-remote "https://github.com/$REPO.git" refs/heads/main | cut -f1)
+  for i in $(seq 40); do
+    TAG=$(gh release view -R "$REPO" --json tagName,targetCommitish --jq "select(.targetCommitish == \"$HEAD\").tagName" 2> /dev/null || true)
+    [ -n "$TAG" ] && break
+    [ "$i" = 1 ] && echo "Waiting for GitHub to publish ${HEAD:0:7} ..."
+    sleep 30
+  done
+  [ -n "$TAG" ] || { echo 'No release of it. Did its build fail, or did it only change documents? Name a TAG to use another.'; exit 1; }
+fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 git clone -q --depth 1 --branch "$TAG" -c advice.detachedHead=false "https://github.com/$REPO.git" "$WORK/smw"
