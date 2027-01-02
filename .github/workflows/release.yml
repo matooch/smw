@@ -23,7 +23,7 @@ jobs:
       matrix:
         include:
           - {os: windows-latest, name: windows, shell: 'msys2 {0}'}
-          - {os: macos-15, name: mac, shell: bash}
+          - {os: macos-latest, name: mac, shell: bash}
           - {os: ubuntu-22.04, name: linux, shell: bash}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -74,7 +74,7 @@ jobs:
         run: |
           set -e
           python tests/launcher_test.py
-          python tests/package_test.py
+          if [ "${{ matrix.name }}" != windows ]; then python tests/package_test.py; fi  # It plays Windows itself.
           python -m pip install -q pyinstaller==6.22.3 certifi==2026.11.20 pillow ${{ matrix.name != 'linux' && 'pywebview==6.2.1' || '' }}
           python -m PyInstaller --noconfirm launcher/launcher.spec
           mkdir out
