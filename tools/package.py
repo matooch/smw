@@ -2,8 +2,10 @@
 """Ticket 304: a folder to give to a friend. `python3 tools/package.py [OUTPUT.zip]` puts the program and its
 files in one zip, all under a top folder `smw/`. Game data from the ROM (smw_assets.dat) is never in it: each
 player needs their own. Standard library only."""
+import json
 import os
 import platform
+import re
 import shutil
 import sys
 import tempfile
@@ -14,21 +16,28 @@ REQUIRED = [
     ('smw.ini',),
     ('assets/ow_terrain.dat',),
     ('assets/coop_characters.dat',),
+    ('assets/restool.py',),  # These three make smw_assets.dat from a ROM.
+    ('assets/compile_resources.py',),
+    ('assets/util.py',),
+    ('smw-icon.png',),
     ('LICENSE.txt', True),
 ]
 # The program: smw.exe on Windows, else smw. On Windows also SDL2.dll, looked for first in the repo root and
-# then with shutil.which('SDL2.dll').
+# then with shutil.which('SDL2.dll'), unless SMW_STATIC_SDL says that SDL is inside the program.
+# SMW_VERSION, set by the release builds (ticket 311), adds version.json, which the launcher reads.
 
 READ_ME = """How to start Super Mario World: open-world edition
 
 Windows:
-  1. Make smw_assets.dat from your own Super Mario World ROM (the tool that does this comes with the
-     source) and put it in this folder, next to smw.exe. It is not included: every player needs their own.
+  1. Install Python 3. Put your own Super Mario World (USA) ROM into the assets folder as smw.sfc and run, in this
+     folder: python assets/restool.py
+     It makes smw_assets.dat. That is not included: every player needs their own ROM.
   2. Double-click smw.exe.
 
 Linux / Mac:
   1. Install the SDL2 library (for example: apt install libsdl2-2.0-0, or brew install sdl2).
-  2. Make smw_assets.dat from your own Super Mario World ROM and put it in this folder, next to smw.
+  2. Put your own Super Mario World (USA) ROM into the assets folder as smw.sfc and run, in this folder:
+     python3 assets/restool.py
   3. Start it from a terminal: ./smw --open-world 5
 
 The game saves into the saves/ folder next to it.
@@ -64,7 +73,7 @@ def _file_list(root):
     for entry in REQUIRED:
         rel = entry[0]
         entries.append((rel, os.path.join(root, rel)))
-    if _windows():
+    if _windows() and not os.environ.get('SMW_STATIC_SDL'):
         dll = os.path.join(root, 'SDL2.dll')
         if not os.path.isfile(dll):
             dll = shutil.which('SDL2.dll')
@@ -114,6 +123,11 @@ def package(root, out_path):
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
             zf.writestr(info, READ_ME)
+            if os.environ.get('SMW_VERSION'):
+                with open(os.path.join(root, 'launcher', 'launcher.py'), encoding='utf-8') as f:
+                    launcher = int(re.search(r'^LAUNCHER = (\d+)', f.read(), re.M)[1])
+                zf.writestr(zipfile.ZipInfo('smw/version.json', (1980, 1, 1, 0, 0, 0)),
+                            json.dumps({'version': os.environ['SMW_VERSION'], 'launcher': launcher}))
         os.replace(tmp_path, out_path)
     except BaseException:
         try:
