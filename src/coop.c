@@ -44,6 +44,7 @@
 #include <SDL_timer.h>
 
 #include "coop.h"
+#include "coop_lan.h"
 #include "coop_profile.h"
 #include "ow_mode.h"
 #include "ow_level.h"
@@ -72,7 +73,7 @@ typedef socklen_t AddressSize;
 #endif
 
 enum {
-  kProtocolVersion = 137,  // 137: world ground choice. 136: access controls. 135: accessories (ticket 288). 134: the last four landmarks, bit 3 of welcome[24] (ticket 287). 133: all of these together. 132: co-op fixes in the original game. 131: eight raids and building sites (ticket 283). 130: nest and wreck, bit 7 of welcome[24] (ticket 279). 129: players bounce off each other (ticket 282). 128: no floating plants where a chamber dug (ticket 280), players 5-8 count everywhere (281). 127: enemies leave more, everyone must sleep (tickets 276, 277), the lookout (272), scattered chests and wild power-ups (278), what guests ask and are told, emotes (274), rematches and frost on bosses (269). 126: the whole rules byte, landmarks (271). 125: lessons, Yoshi traits and rescue (tickets 268, 270). 123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
+  kProtocolVersion = 138,  // 138: a full bag keeps a rematch's spoils (ticket 309). 137: world ground choice. 136: access controls. 135: accessories (ticket 288). 134: the last four landmarks, bit 3 of welcome[24] (ticket 287). 133: all of these together. 132: co-op fixes in the original game. 131: eight raids and building sites (ticket 283). 130: nest and wreck, bit 7 of welcome[24] (ticket 279). 129: players bounce off each other (ticket 282). 128: no floating plants where a chamber dug (ticket 280), players 5-8 count everywhere (281). 127: enemies leave more, everyone must sleep (tickets 276, 277), the lookout (272), scattered chests and wild power-ups (278), what guests ask and are told, emotes (274), rematches and frost on bosses (269). 126: the whole rules byte, landmarks (271). 125: lessons, Yoshi traits and rescue (tickets 268, 270). 123: slingshot, frost, breath (tickets 265-267). 122: looks (ticket 264). 121: orders (ticket 260). 119: 32 chest slots and sized worlds. 120: the hello carries a profile credential and username, the welcome a profile id.
   kMaxLinks = kOwPlayers,  // The host's or server's connections: a server serves every seat, and a host serves the rest.
   kNoPlayer = 0xff,
   kBufferSize = 8 * 1024 * 1024,  // The most a joiner is sent at once: eight zones and every edit of the world.
@@ -237,6 +238,7 @@ struct CoopSession {
   uint64 campaign_id;
   FILE *campaign_lock;
   void *advert;  // The Bonjour advertisement of a host bound to every address.
+  void *lan;     // The home-network discovery of a host bound to every address (coop_lan.h).
   const char *error;
   char error_text[64];
 
@@ -1194,8 +1196,10 @@ CoopSession *CoopOpen(bool host, const char *address, const char *port, const ch
   }
   if (!OpenConnection(s))
     Fail(s, host ? "Cannot listen on this address/port" : "Could not connect to the host");
-  else if (any_address)
+  else if (any_address) {
     s->advert = CoopAdvertise(port);
+    s->lan = CoopLanHost((uint16_t)port_number, CoopOwnName());  // Found on the home network with no address typed.
+  }
   if (host && s->phase != kFailed)
     FindOwnAddresses(s, address, port);
   if (host && s->phase == kLobby && Open(s)) {  // Nobody to wait for.
@@ -1229,6 +1233,7 @@ void CoopClose(CoopSession *s) {
   if (s->campaign_lock)
     fclose(s->campaign_lock);
   CoopStopAdvertising(s->advert);
+  CoopLanClose(s->lan);
   ByteArray_Destroy(&s->pending);
   ByteArray_Destroy(&s->checkpoint);
   ByteArray_Destroy(&s->initial_checkpoint);
@@ -1306,6 +1311,8 @@ CoopSession *CoopOpenServer(const char *port, int players) {
   }
   if (!OpenConnection(s))
     Fail(s, "Cannot listen on this address/port");
+  else
+    s->lan = CoopLanHost((uint16_t)port_number, "SMW SERVER");  // It listens on every address, like a host on Auto.
   if (s->phase != kFailed && Open(s)) {  // An open world with no host seat: start at once, as the host does.
     char *dir = StrFmt("saves/ow_%llu", (unsigned long long)g_ow.seed);
     if (!dir) {
@@ -2001,9 +2008,10 @@ void CoopPoll(CoopSession *s) {
   }
   if (s->phase == kFailed)
     return;
-  if (s->host)
+  if (s->host) {
     AcceptLinks(s);
-  else if (s->phase == kConnecting)
+    CoopLanServe(s->lan);  // Answer the questions of whoever looks for a game on this network.
+  } else if (s->phase == kConnecting)
     PollConnecting(s);
   for (int i = 0; i < kMaxLinks; i++) {
     if (s->phase == kFailed || s->phase == kRetry || s->phase == kConnecting)

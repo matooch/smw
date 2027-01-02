@@ -38,6 +38,66 @@ For other platforms and compilers, see: https://github.com/snesrev/smw/blob/main
 
 When running, it runs an emulated version in the background and compares the ram state every frame. If it detects a mismatch, it saves a snapshot in saves/ and displays a counter on screen counting down from 300. Please submit these bug snapshots on discord so that they can be fixed.
 
+## Open world (alpha)
+
+Super Mario World, opened up into a sandbox: pick a seed and the game generates one big world to mine, build, craft and fight in. A town grows around you, and at night things come out. Play alone or with up to 8 players online, 4 on one computer, in split screen; it is in alpha.
+
+Every player needs their own ROM. The [launcher](#download-and-play) prepares the game with it and starts the open world from its **Play** page.
+
+Without the launcher, start it with `./smw --open-world`, or `./smw --open-world 1234` for the world with seed 1234. With no number it opens the title screen, where **BIOME (ALPHA)** on the file menu reaches the same screen.
+
+**NEW WORLD** asks for a name, a seed, a difficulty (Normal, Easy or Hard), the number of players, the world size (Small, Medium or Large), the ground (steps or slopes) and a password. Leave the name or the seed empty for a random one.
+
+| Action | Keyboard | Mouse | Controller |
+| ------ | -------- | ----- | ---------- |
+| Move | WASD or the arrows | | left stick |
+| Jump | Space | | lower button |
+| Run | Shift | | left button, hold it |
+| Spin jump | R | | right button |
+| Talk | R | | right button |
+| Use the highlighted object | X | | tap the left button |
+| Break or hit | | left click | right trigger |
+| Place | V | right click | left trigger |
+| Aim | | the pointer, within 5 tiles | right stick |
+| Power-up | F | | click the right stick |
+| Drop the held item | Q | | down on the D-pad |
+| Open the pack | E | | upper button |
+| Crafting | C | Tab switches the tabs | the bumpers switch tabs |
+| Hotbar slot | 1-8 or the wheel | the wheel | the bumpers |
+| Emote wheel | G, then 1-8 | | hold left on the D-pad |
+| Map | M | | right on the D-pad |
+| Zoom | Z | | up on the D-pad |
+| Game menu | Esc | | Menu |
+| Back or close | Esc | right click | lower button |
+
+The controller columns are by position, as on a Nintendo pad: lower button jumps, left one runs, right one spin jumps, upper one opens the pack. With a controller and a keyboard at once, the keyboard still works. With fewer controllers than players, player 1 uses the mouse and keyboard.
+
+Playing together: up to 8 players online, up to 4 on one computer. Players join and leave at any time; new ones start beside player 1, returning ones at their saved places. Everyone needs the same version of the game. Set a password on the PASSWORD row to keep strangers out. The rest is in [Local open-world co-op](#local-open-world-co-op) and [Playing over the internet: use Tailscale](#playing-over-the-internet-use-tailscale).
+
+Press `~` for the prompt. The most useful commands:
+
+- `GIVE TORCH 20`, `KIT NOVA`, `COINS 500`, `KEYS`, `HEAL`: things and health.
+- `SPAWN GOOMBA 3`, `SPAWN YOSHI`, `BOSS LEMMY`, `RAID`: things to fight.
+- `TP HOME`, `TP VILLAGE`, `TP FORT 3`, `TP CASTLE` and `TIME DAY`: where and when.
+- `SPAWN`, or `SPAWN P2`: stuck? Back to your bed.
+- `PVP ON`, `DIFFICULTY HARD`.
+- `EMOTE HI`, `SAY HELLO`, `PLAYERS`: talking online.
+
+The easiest way to give the game to a friend is the launcher. `python3 tools/package.py` makes a zip of your own build, without ROM data.
+
+## Playing over the internet: use Tailscale
+
+[Tailscale](https://tailscale.com) is the preferred way to play online. It puts your computers in one private network, wherever they are. You don't open a port on your router, and the connection is encrypted. The game's own connection is not.
+
+1. Every player installs Tailscale and signs in. The host invites the others to their network, or shares only the computer that hosts.
+2. The host starts the game with the address left on **Auto**. The game menu then shows the address for your friends under **On Tailscale**. It starts with `100.`.
+3. On a Mac or Linux, friends leave the address on **Auto** and the game looks for the host by itself. In the launcher, they add the address once under **Servers & friends**. On Windows, or if nothing is found, they type the host's `100.` address. The port is 47861.
+4. Everyone needs the same version of the game.
+
+Set a password if people you don't play with are in your Tailscale network. A dedicated server works the same way: join with its Tailscale address.
+
+On the same home network you don't need Tailscale. Forwarding TCP port 47861 on your router and giving friends your public IP address should work too, but it hasn't been tested yet. Anyone on the internet can then reach your game, and nothing is encrypted. If you try it, set a password and close the port when you stop playing.
+
 ## Experimental online co-op
 
 Two to four players take turns online, each on their own machine. Start builds from the same source revision with matching, unmodified US Super Mario World assets. The asset file must include the ROM, as it does with the default extraction.
@@ -54,7 +114,7 @@ The host is the hub: every other machine connects to it. It waits in a lobby, wh
 
 On Windows, use `./smw.exe`. On two computers, use the host's IPv4 address on a trusted private network in both commands. Keep the same port in both commands.
 
-On a Mac, iPhone or iPad no address is needed. Host from the game menu with the Address left on **Auto** (or start `./smw --coop-host "" 47861`): the game listens on every network and announces itself with Bonjour. Another Apple device on the same network then shows **X to join** with the host's name on its title and file screens; press X to join without going through the player select. **Join game** under 4 Players on the player select, or the menu's **Join game** with Auto, joins the same game. Other systems type the host's address.
+On a Mac, iPhone or iPad no address is needed. Host from the game menu with the Address left on **Auto** (or start `./smw --coop-host "" 47861`): the game listens on every network and announces itself with Bonjour. Another Apple device on the same network then shows **X to join** with the host's name on its title and file screens; press X to join without going through the player select. **Join game** under 4 Players on the player select, or the menu's **Join game** with Auto, joins the same game. Friends on the same home network find the game by themselves too, with the Address left on **Auto** (Windows and Linux included; Android still types the host's address). On Windows the program may ask whether it may use the network (allow it on private networks), and that network must allow UDP port 47861 besides TCP.
 
 The host's machine plays the title and file screens as player 1; the player select is skipped, as the host chose the party. The others watch, and each machine takes over when its player's turn comes. The window title shows who is playing. Either machine can run the game locally when it owns the turn. The player whose turn it is pauses the game for both machines by opening the game menu (Esc), and the window title of the other machine says so. The watching player's menu does not pause the game.
 

@@ -50,12 +50,15 @@ static OwBoss *FightOf(int player) {
 static int OriginX(const OwBoss *b) { return (b->arena.x0 - g_ow.window_x0) * 16; }
 static int OriginY(const OwBoss *b) { return (b->arena.floor - g_ow.window_y0) * 16; }
 
+// A new fight would wipe what a rematch still owes someone.
+static bool Free(const OwBoss *b) { return !b->kind && !b->spoils; }
+
 bool OwBossStart(int kind, int stronghold, const OwArena *arena) {
   OwBoss *slot = NULL;
   for (int i = kOwBossSlots - 1; i >= 0; i--) {
     OwBoss *b = &g_ow.bosses[i];
-    if (!b->kind) slot = b;
-    else if (b->arena.x0 == arena->x0 && b->arena.floor == arena->floor) return false;  // Already on.
+    if (Free(b)) slot = b;
+    else if (b->kind && b->arena.x0 == arena->x0 && b->arena.floor == arena->floor) return false;  // Already on.
   }
   if (!slot || kind <= kOwBossNone || kind >= kOwBossKinds || !kOwBossDefs[kind].hp || (kOwBossDefs[kind].level && !g_ow_zones))
     return false;
@@ -112,7 +115,7 @@ static void WatchReznor(void) {
   }
   if (!g || !inside || g_ow.story.minis & kOwMiniReznor || OwFortDone(&g_ow.forts, kFortCastle, room)) return;
   for (int i = 0; i < kOwBossSlots && !b; i++)
-    if (!g_ow.bosses[i].kind) b = &g_ow.bosses[i];
+    if (Free(&g_ow.bosses[i])) b = &g_ow.bosses[i];
   if (!b) return;
   const OwFortRoom *r = &OwFortDefAt(kFortCastle)->room[room - 1];
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, kFortCastle);
@@ -242,7 +245,7 @@ static void WatchSideBoss(int f) {
   }
   if (!inside || OwStoryBossBeaten(d->number)) return;
   for (int i = 0; i < kOwBossSlots && !b; i++)
-    if (!g_ow.bosses[i].kind) b = &g_ow.bosses[i];
+    if (Free(&g_ow.bosses[i])) b = &g_ow.bosses[i];
   if (!b) return;
   const OwFortRoom *r = &d->room[room - 1], *before = r - 1;
   const OwFortSite *s = OwFortSiteAt(g_ow.seed, f);
@@ -370,19 +373,31 @@ static void ZoneMinions(OwBoss *b) {
   }
 }
 
-// A rematch pays everyone who was in the fight, in their own zone. shortcut: what a full bag has no room for is lost, as with all drops.
+// A rematch pays everyone who was in the fight, in their own zone. A full bag loses nothing: while the arena
+// is up, a player with no room for everything keeps his bit in b->spoils; once he is out of the arena, OwGive
+// pays him through and the rest lies at his feet in a satchel.
 static void PaySpoils(OwBoss *b) {
+  bool bowser = b->stronghold == kOwBowser;
   for (int s = 0; s < (g_simultaneous_coop ? OwZoneSlots() : 1); s++) {
-    bool bowser = b->stronghold == kOwBowser;
-    int player = OwZonePlayer(s), tier = bowser ? 8 : OwBossTier(b->stronghold), bar = bowser ? 71 : 31 + tier, got = 0, gems = 0;  // Nova; or copper, iron, silver, gold.
+    int player = OwZonePlayer(s), tier = bowser ? 8 : OwBossTier(b->stronghold), bar = bowser ? 71 : 31 + tier;  // Nova; or copper, iron, silver, gold.
     if (!(b->spoils >> player & 1)) continue;
+    int n = 3 + OwHash3(g_ow.seed + b->stronghold, g_ow.story.won_day[b->stronghold % kOwBowser], player) % 3;  // The day may have changed since the win.
+    if (g_ow.arena) {
+      OwInv v = g_ow.inv[s];  // Room for everything? Tried on a copy, as TakeReward does.
+      int got = 0;
+      for (int k = 0; k < n; k++) got += OwInvAdd(&v, bar);
+      for (int k = 0; bowser && k < 3; k++) got += OwInvAdd(&v, 14);
+      if (got < n + (bowser ? 3 : 0)) continue;  // No room: his bit stays until he is out of the arena.
+      g_ow.inv[s] = v;
+    } else {
+      OwGive(s, bar, n);  // Out of the arena: what does not fit lies at his feet in a satchel.
+      if (bowser) OwGive(s, 14, 3);
+    }
     b->spoils &= ~(1 << player);
-    for (int n = 3 + OwHash3(g_ow.seed + b->stronghold, OwStoryToday(g_ow.clock), player) % 3; n; n--) got += OwInvAdd(&g_ow.inv[s], bar);
-    for (int n = 0; bowser && n < 3; n++) gems += OwInvAdd(&g_ow.inv[s], 14);
     g_ow.coins[s] += 25 * tier;
-    OwHudSpoils(player, got, bar, gems, 25 * tier);
+    OwHudSpoils(player, n, bar, bowser ? 3 : 0, 25 * tier);
     if (Log())
-      printf("ow boss f%u p%d spoils: %d of item %d, %d gems, %d coins\n", g_ow.clock, player, got, bar, gems, 25 * tier), fflush(stdout);
+      printf("ow boss f%u p%d spoils: %d of item %d, %d gems, %d coins\n", g_ow.clock, player, n, bar, bowser ? 3 : 0, 25 * tier), fflush(stdout);
   }
 }
 
@@ -395,6 +410,7 @@ void OwBossGameStep(void) {
   }
   for (int i = 0; i < kOwBossSlots; i++) {
     OwBoss *b = &g_ow.bosses[i];
+    if (b->spoils) PaySpoils(b);  // A rematch's spoils: paid in the arena, and once it is down, by OwGive even on a freed slot.
     if (!b->kind) continue;
     if (b->kind == kOwBossReznor) {
       if (b->events && ZoneNear(b)) *(b->events & kBossEvThud ? &io_sound_ch3 : &io_sound_ch1) = b->events & kBossEvThud ? 7 : 16;
@@ -407,7 +423,6 @@ void OwBossGameStep(void) {
       if (b->events & kBossEvThud) io_sound_ch3 = b->kind == kOwBossCloudGuy ? 24 : 7;  // Thunder.
       continue;
     }
-    if (b->spoils) PaySpoils(b);
     if (OwPrimaryZone()) StepFight(b);
     if (flag_pause)
       for (int s = 0; s < OwZoneSlots(); s++) b->away[OwZonePlayer(s)] = 0;
