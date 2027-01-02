@@ -632,6 +632,7 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
     };
     for (int i = 0; i < 3; i++)
       UiText(&c, 17, 153 + 10 * i, how[info->host_tailscale[0] != 0][i], 37, 1, Fog);
+    UiText(&c, 17, 183, "Untested: forward the router port.", 37, 1, Fog);
   } else if (m->tab == kAbout) {
     char value[40];
     UiText(&c, 17, 49, "Build " SMW_BUILD_VERSION, 37, 1, Milk);
