@@ -30,7 +30,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LAUNCHER = 1  # Raise it when players need a new launcher, not only a new game: tools/package.py puts it in each version.
-RELEASES = os.environ.get('SMW_LAUNCHER_RELEASES') or 'https://api.github.com/repos/matooch/smw/releases/latest'
+RELEASES = os.environ.get('SMW_LAUNCHER_RELEASES') or 'https://api.github.com/repos/matooch/smw/releases?per_page=15'
 HERE = os.path.dirname(os.path.abspath(__file__))
 WINDOWS, MAC = platform.system() == 'Windows', platform.system() == 'Darwin'
 PACKAGE = 'game-%s.zip' % ('windows' if WINDOWS else 'mac' if MAC else 'linux')
@@ -143,17 +143,19 @@ def fetch(url, accept='*/*'):
 
 
 def latest():
-    """The newest version on GitHub: its name, what is new, and the download for this system."""
+    """The newest version on GitHub with a download for this system (the Mac's comes later): its name, what is new, the download."""
     try:
         with fetch(RELEASES, 'application/vnd.github+json') as r:
-            d = json.load(r)
+            releases = json.load(r)
     except urllib.error.HTTPError as e:
-        raise Problem('No version has been published yet.' if e.code == 404 else 'GitHub answered with an error (%d). Try again later.' % e.code)
+        raise Problem('GitHub answered with an error (%d). Try again later.' % e.code)
     except (OSError, ValueError):
         raise Problem("GitHub can't be reached. Are you online?")
-    asset = next((a for a in d['assets'] if a['name'] == PACKAGE), None)
-    if not asset or not str(asset.get('digest')).startswith('sha256:'):
-        raise Problem('The newest version has no download for this system yet.')
+    found = next(((d, a) for d in releases if not d.get('draft') and not d.get('prerelease') for a in d['assets']
+                  if a['name'] == PACKAGE and str(a.get('digest')).startswith('sha256:')), None)
+    if not found:
+        raise Problem('There is no version for this system yet.')
+    d, asset = found
     return {'version': d['tag_name'], 'news': d.get('body') or '', 'page': d['html_url'], 'url': asset['browser_download_url'],
             'size': asset['size'], 'sha256': asset['digest'][7:]}
 

@@ -1,5 +1,5 @@
-# Ticket 311: every push to main builds the game and the launcher for Windows, Mac and Linux and publishes them as a
-# release, which the launcher offers as an update. A pull request builds and tests the same, and publishes nothing.
+# Ticket 311: every push to main builds the game and the launcher for Windows and Linux and publishes them as a release,
+# which the launcher offers as an update. tools/release_mac.sh, run on a Mac, adds the Mac's: GitHub's Macs take too long. A pull request builds and tests the same, and publishes nothing.
 # No ROM data is here or in the result: each player's launcher makes that from their own ROM.
 name: Build and release
 on:
@@ -23,7 +23,6 @@ jobs:
       matrix:
         include:
           - {os: windows-latest, name: windows, shell: 'msys2 {0}'}
-          - {os: macos-latest, name: mac, shell: bash}
           - {os: ubuntu-22.04, name: linux, shell: bash}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -48,7 +47,6 @@ jobs:
       - name: Build the game
         env:
           SDL_GENERATOR: ${{ matrix.name == 'windows' && 'MSYS Makefiles' || 'Unix Makefiles' }}
-          MACOSX_DEPLOYMENT_TARGET: '12.0'
           SMW_STATIC_SDL: '1'
         run: |
           set -e
@@ -62,7 +60,6 @@ jobs:
           echo "$OUT" | grep Usage
           case ${{ matrix.name }} in
             windows) objdump -p smw.exe | grep 'DLL Name' > needs ; BAD='Name: (SDL|lib)' ;;
-            mac) otool -L smw > needs ; BAD='/opt/|/usr/local/' ;;
             linux) ldd smw > needs ; BAD='sdl|not found' ;;
           esac
           cat needs
@@ -81,8 +78,6 @@ jobs:
           mv game-*.zip out/
           case ${{ matrix.name }} in
             windows) P=dist/Super-Mario-Biome.exe ; cp "$P" out/Super-Mario-Biome-Windows.exe ;;
-            mac) P='dist/Super Mario Biome.app/Contents/MacOS/Super Mario Biome'
-                 ditto -c -k --keepParent 'dist/Super Mario Biome.app' out/Super-Mario-Biome-Mac.zip ;;
             linux) P=dist/Super-Mario-Biome ; tar -czf out/Super-Mario-Biome-Linux.tar.gz -C dist Super-Mario-Biome ;;
           esac
           python tests/launcher_smoke.py "$P"
@@ -110,10 +105,10 @@ jobs:
         run: |
           set -e
           ls -l out
-          [ "$(ls out | wc -l)" = 6 ]
+          [ "$(ls out | wc -l)" = 4 ]
           for z in out/*.zip; do unzip -l "$z"; done > names
           if grep -iE '\.(sfc|smc|sav)$|smw_assets\.dat' names; then echo 'ROM data or a save!'; exit 1; fi
           LAST=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
           git log --no-merges --format='- %s' -40 ${LAST:+"$LAST..$GITHUB_SHA"} > notes.md
-          printf '\nNew here? Download only Super-Mario-Biome for your system. It gets the game by itself. You need your own ROM of Super Mario World (USA).\n' >> notes.md
+          printf '\nNew here? Download only Super-Mario-Biome for your system. It gets the game by itself. You need your own ROM of Super Mario World (USA). The Mac files are added a little later.\n' >> notes.md
           gh release create "$SMW_VERSION" out/* --target "$GITHUB_SHA" --title "Super Mario Biome $SMW_VERSION" --notes-file notes.md --latest
