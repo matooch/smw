@@ -3968,6 +3968,7 @@ error_reading:;
     double save_begin = OwProfileTime();
     if (g_ow.active) {
       OwConsoleTyped(PromptKind());
+      OwConsolePromptTest(PromptKind());  // TEMPORARY 305 acceptance, removed before the commit.
       if (g_start.fresh && OwSaveReady()) {  // At once, or a crash leaves an empty folder, listed as damaged.
         g_start.fresh = false;
         OwSaveWrite();
