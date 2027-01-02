@@ -63,11 +63,12 @@ void loadFunc(SaveLoadInfo *sli, void *data, size_t data_size) {
 
 static void LoadSnesState(SaveLoadInfo *sli) {
   // Do the actual loading
-  snes_saveload(g_snes, sli);
+  snes_saveload(g_snes, g_snes->ppu, sli);
 }
 
 static void SaveSnesState(SaveLoadInfo *sli) {
-  snes_saveload(g_snes, sli);
+  // Disk snapshots have one PPU slot. Native-only frames never update the emulator PPU.
+  snes_saveload(g_snes, RtlUsesOnlyNativeFrames() ? g_my_ppu : g_snes->ppu, sli);
 }
 
 typedef struct StateRecorder {
@@ -542,7 +543,7 @@ static void CountCoopStateBytes(SaveLoadInfo *sli, void *data, size_t size) {
 
 static void TransferCoopState(SaveLoadInfo *sli) {
   sli->func(sli, &snes_frame_counter, sizeof(snes_frame_counter));
-  snes_saveload(g_snes, sli);
+  snes_saveload(g_snes, g_snes->ppu, sli);
   ppu_saveload(g_my_ppu, sli);
   SmwAlternatingSaveLoad(sli);
   if (g_simultaneous_coop)

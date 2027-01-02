@@ -51,11 +51,11 @@ void snes_free(Snes* snes) {
   free(snes);
 }
 
-void snes_saveload(Snes *snes, SaveLoadInfo *sli) {
+void snes_saveload(Snes *snes, Ppu *ppu, SaveLoadInfo *sli) {
   cpu_saveload(snes->cpu, sli);
   apu_saveload(snes->apu, sli);
   dma_saveload(snes->dma, sli);
-  ppu_saveload(snes->ppu, sli);
+  ppu_saveload(ppu, sli);
   cart_saveload(snes->cart, sli);
 
   sli->func(sli, &snes->hPos, offsetof(Snes, openBus) + 1 - offsetof(Snes, hPos));
