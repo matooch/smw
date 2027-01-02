@@ -143,6 +143,8 @@ try:
     start('Alice', secret)
     expect('Alice', 'player 1 is in the world')
     assert mcp('ban', player='P1') == 'BANNED'
+    saves = root / 'server/saves'
+    assert (saves / 'bans').stat().st_mode & 0o77 == 0
     expect('Alice', 'Banned from this world')
     stop('Alice')
     probe(hello, 'Banned')
