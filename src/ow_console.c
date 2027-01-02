@@ -30,7 +30,9 @@
 enum { kLines = 10, kWide = 39, kTyped = 4 + kSayText };
 static bool g_open, g_done;  // g_done: the command shows in the world, so the prompt makes way for it.
 static char g_line[kLines][kWide + 1], g_input[kTyped], g_queued[kTyped], g_sent[kTyped];
-static char g_history[10][kTyped], g_history_line;  // The last 10 lines: Up walks back, Down forward, past the newest the line is empty.
+enum { kHistory = 10 };
+static char g_history[kHistory][kTyped];  // The last lines, the newest at the end.
+static int g_back = kHistory;             // Which of them Up and Down show; kHistory: none, an empty line.
 static bool g_t;  // The T that opened the prompt is still to come as a letter.
 static const OwOrder *g_order;  // Being run.
 static bool g_ordered;          // It has been.
@@ -648,80 +650,44 @@ static const char *const kCommands[] = {
   "QUEST", "EMOTE", "PLAYERS", "SAY", "MESSAGES", "HELP",
 };
 
-// The lines walked with Up and Down, the newest last. The same line twice in a row is kept once.
 static void Remember(const char *line) {
-  if (!*line) return;
-  if (g_history[g_history_line] && !strcmp(g_history[g_history_line], line)) return;
+  if (!strcmp(g_history[kHistory - 1], line)) return;
   memmove(g_history, g_history + 1, sizeof(g_history) - sizeof(g_history[0]));
-  snprintf(g_history[9], sizeof(g_history[0]), "%s", line);
-  g_history_line = 9;
+  strcpy(g_history[kHistory - 1], line);
 }
 
-// One step of the history: g_history_line counts back from the newest, 9 being it. -1 goes back, 1 forward; past the
-// newest the line is empty, and a new prompt starts at the newest again.
 static void Walk(int step) {
-  int next = g_history_line + step;
-  if (next < -1 || next > 9) return;
-  if (next >= 0) snprintf(g_input, sizeof(g_input), "%s", g_history[next]);
-  else g_input[0] = 0;
-  g_history_line = next;
+  int to = g_back + step;
+  if (to < 0 || to > kHistory || (to < kHistory && !g_history[to][0])) return;
+  g_back = to;
+  strcpy(g_input, to < kHistory ? g_history[to] : "");
 }
 
-// Tab: finish the name at the end of g_input. The first word from kCommands; after GIVE, SPAWN or BOSS (possibly with
-// a player name or P1-P8 between) the rest from Name(i). One candidate becomes the whole name and a space; several
-// grow to their longest common start, or are listed, at most 12, then "...". Nothing happens on a line that starts
-// with "/" or with "SAY ".
+// Tab: finishes the command, or after GIVE, SPAWN or BOSS (and P1 to P8) the name of the thing. Several that fit are listed.
 static void Complete(void) {
-  if (g_input[0] == '/' || Is(g_input, "SAY ")) return;
-  char *space = strrchr(g_input, ' ');  // The last word is the one being finished.
-  size_t word = space ? (size_t)(space - g_input) + 1 : 0;
-  size_t n = strlen(g_input) - word;
-  char typed[12];
-  if (n >= sizeof(typed)) n = sizeof(typed) - 1;
-  memcpy(typed, g_input + word, n), typed[n] = 0;
-  static const char *list[kOwCompleteList + 1];
-  int found = 0;
-  if (!space) {
-    for (size_t i = 0; i < countof(kCommands); i++)
-      if (!strncmp(kCommands[i], typed, n)) list[found < (int)countof(list) ? found++ : (int)countof(list) - 1] = kCommands[i];
+  const char *names[kNames];
+  int n = 0;
+  char *from = strchr(g_input, ' ');
+  if (!from) {
+    from = g_input;
+    for (size_t i = 0; i < countof(kCommands); i++) names[n++] = kCommands[i];
   } else {
-    int command = -1;
-    for (size_t i = 0; i < countof(kCommands); i++)
-      if (strlen(kCommands[i]) == word - 1 && !strncmp(g_input, kCommands[i], word - 1)) command = (int)i;
-    const char *rest = g_input + word;
-    // BOSS lists the bosses; GIVE the items; SPAWN the enemies and the Yoshi too (as Execute splits them).
-    int first_id = command == 2 ? kFirstBoss : kFirstEnemy;
-    // "SPAWN P2" and the like: a player name or P1-P8 between the command and the thing.
-    char *gap = strchr(rest, ' ');
-    if (gap && (HomeFor(gap) >= 0 || (gap[0] | 32) == 'p' && gap[1] >= '1' && gap[1] <= '8' && !gap[2])) rest = gap + 1;
-    while (*rest == ' ') rest++;
-    size_t left = strlen(rest);
-    if (left >= sizeof(typed)) left = sizeof(typed) - 1;
-    memcpy(typed, rest, left), typed[left] = 0;
-    n = left;
-    word = (size_t)(rest - g_input);
-    int end = command == 2 ? kYoshi : kNames;  // BOSS: the bosses; GIVE: the items (1 to kFirstEnemy - 1); SPAWN: the rest.
-    for (int i = first_id; i < end; i++) {
-      const char *name = Name(i);
-      if (name && !strncmp(name, typed, n)) list[found < (int)countof(list) ? found++ : (int)countof(list) - 1] = name;
-    }
+    bool give = Is(g_input, "GIVE"), boss = Is(g_input, "BOSS");
+    if (!give && !boss && !Is(g_input, "SPAWN")) return;
+    from++;
+    if (from[0] == 'P' && from[1] >= '1' && from[1] < '1' + kOwPlayers && from[2] == ' ') from += 3;
+    for (int i = give ? 1 : boss ? kFirstBoss : kFirstEnemy; i < (give ? kFirstEnemy : boss ? kYoshi : kNames); i++) names[n++] = Name(i);
   }
-  if (!found) return;
-  OwCompletion c = OwComplete(typed, (const char *const *)list, (size_t)found);
-  const char *add;  // What the word does not hold yet.
-  if (c.candidates == 1) add = c.exact ? "" : c.word + n;  // One candidate: the whole name and a space.
-  else if (c.word[0] && strcmp(c.word, typed)) add = c.word + n;  // Several: the rest of their common start.
-  else {
-    char all[600] = "";
-    for (int i = 0; i < found && i < kOwCompleteList; i++) Append(all, sizeof(all), list[i]);
-    if (found > kOwCompleteList) Append(all, sizeof(all), "...");
-    Say("%s", all);
-    return;
+  char whole[kTyped], list[500] = "";
+  int found = OwComplete(from, names, n, whole, sizeof(whole));
+  size_t room = sizeof(g_input) - (from - g_input);
+  if (!found || strlen(whole) + 2 > room) return;
+  if (found > 1 && !strcmp(whole, from)) {
+    for (int i = 0, shown = 0; i < n && shown <= 12; i++)
+      if (names[i] && !strncmp(names[i], from, strlen(from))) Append(list, sizeof(list), shown++ < 12 ? names[i] : "...");
+    Say("%s", list);
   }
-  size_t at = word + n;
-  for (const char *s = add; *s && at + 1 < sizeof(g_input); s++) g_input[at++] = *s;
-  if (at + 1 < sizeof(g_input)) g_input[at++] = ' ';  // A space after the name, so the next word can be typed or finished.
-  g_input[at] = 0;
+  snprintf(from, room, "%s%s", whole, found == 1 ? " " : "");
 }
 
 // A line someone typed.
@@ -800,7 +766,7 @@ bool OwConsoleEvent(const SDL_Event *event, int online) {
     if ((!tilde && !g_t) || event->key.repeat || !g_ow.active || !g_ow.booted) return false;
     g_open = true;
     strcpy(g_input, g_t ? "SAY " : "");
-    g_history_line = 9;  // A new prompt starts at the newest.
+    g_back = kHistory;
     if (!g_line[kLines - 1][0]) online == kPromptGuest ? GuestHelp() : Help();
     SDL_StartTextInput();
     return true;
@@ -828,7 +794,7 @@ bool OwConsoleEvent(const SDL_Event *event, int online) {
     while (length && g_input[length - 1] == ' ') g_input[--length] = 0;
     bool say = online && (g_input[0] == '/' || Is(g_input, "SAY"));
     if (length) Remember(g_input);
-    g_history_line = 9;  // A new prompt starts at the newest.
+    g_back = kHistory;
     Enter(g_input, online);
     g_input[0] = 0;
     if (say) g_open = false, SDL_StopTextInput();
