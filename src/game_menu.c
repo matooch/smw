@@ -626,9 +626,12 @@ void GameMenuDraw(const GameMenu *m, const GameMenuInfo *info, uint8 *pixels,
       snprintf(value, sizeof(value), "On Tailscale: %s", info->host_tailscale);
       UiText(&c, 17, 138, value, 37, 1, Mint);
     }
-    UiText(&c, 17, 153, "This works in the same network. Over", 37, 1, Fog);
-    UiText(&c, 17, 163, "the internet they need your router's", 37, 1, Fog);
-    UiText(&c, 17, 173, "public IP, with this port opened.", 37, 1, Fog);
+    static const char *const how[2][3] = {
+      {"This works in the same network. To", "play over the internet, everyone", "installs Tailscale. Then host again."},
+      {"At home, use the big address. Over", "the internet, friends in your", "Tailscale network use the green one."},
+    };
+    for (int i = 0; i < 3; i++)
+      UiText(&c, 17, 153 + 10 * i, how[info->host_tailscale[0] != 0][i], 37, 1, Fog);
   } else if (m->tab == kAbout) {
     char value[40];
     UiText(&c, 17, 49, "Build " SMW_BUILD_VERSION, 37, 1, Milk);
