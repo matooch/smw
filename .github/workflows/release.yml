@@ -26,6 +26,9 @@ jobs:
           - {os: ubuntu-22.04, name: linux, shell: bash}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
     steps:
       - uses: actions/checkout@v7
         with: {persist-credentials: false}
@@ -42,7 +45,6 @@ jobs:
           sudo apt-get install -qy libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libwayland-dev libxkbcommon-dev libdecor-0-dev libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libudev-dev libdbus-1-dev
 
       - name: Build the game
-        shell: ${{ matrix.shell }}
         env:
           SDL_GENERATOR: ${{ matrix.name == 'windows' && 'MSYS Makefiles' || 'Unix Makefiles' }}
           MACOSX_DEPLOYMENT_TARGET: '12.0'
