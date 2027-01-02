@@ -221,8 +221,13 @@ try:
         stop(name)
     start('server')
     expect('server', 'commands on 127.0.0.1.*[\\s\\S]*commands on')
-    time.sleep(1)
-    assert 'PVP ON' in Admin(token).ask('PLAYERS')
+    admin_again = Admin(token)
+    for _ in range(100):  # It answers before the world is loaded.
+        if 'PVP ON' in admin_again.ask('PLAYERS'):
+            break
+        time.sleep(.2)
+    else:
+        raise AssertionError('PvP was lost in the restart')
     print('Server commands, MCP, PvP setting and late arrival checks passed')
 except BaseException:
     for name, (proc, log) in running.items():
