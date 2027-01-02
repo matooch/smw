@@ -249,7 +249,7 @@ void CoopLanServe(void *host) {
   if (!h)
     return;
   for (int i = 0; i < kMaxPackets; i++) {
-    uint8_t packet[kCoopLanPacketSize];
+    uint8_t packet[kCoopLanPacketSize + 1];  // One more, so that a longer packet shows as such.
     struct sockaddr_in from;
     int n = RecvFrom(h->socket, packet, sizeof(packet), &from);
     if (n <= 0)
@@ -331,7 +331,7 @@ bool CoopLanFind(uint32_t now, const char **name, const char **address, const ch
       return false;
     }
     g_nonce = PickNonce();
-    g_next_ask = 0;  // The first question goes out at once.
+    g_next_ask = now;  // The first question goes out at once.
     g_held = false;
     g_started = true;
   }
@@ -349,7 +349,7 @@ bool CoopLanFind(uint32_t now, const char **name, const char **address, const ch
     g_next_ask = now + kAskIntervalMs;
   }
   for (int i = 0; i < kMaxPackets; i++) {
-    uint8_t packet[kCoopLanPacketSize];
+    uint8_t packet[kCoopLanPacketSize + 1];  // One more, so that a longer packet shows as such.
     struct sockaddr_in from;
     int n = RecvFrom(g_find, packet, sizeof(packet), &from);
     if (n <= 0)
