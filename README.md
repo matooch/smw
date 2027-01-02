@@ -15,9 +15,17 @@ You need a copy of the ROM to extract game resources (levels, images). Then once
 
 It uses the PPU and DSP implementation from [LakeSnes](https://github.com/elzo-d/LakeSnes), but with lots of speed optimizations.
 
+## Download and play
+
+Get the launcher for your system from [Releases](https://github.com/matooch/smw/releases/latest): **Super-Mario-Biome-Windows.exe**, **-Mac.zip** (Apple silicon) or **-Linux.tar.gz**. It downloads the game, prepares it with your own ROM of Super Mario World (USA), and offers each new version. You don't need a compiler or Python. It also starts worlds, backs them up, remembers servers and friends, and changes settings.
+
+The programs aren't signed yet, so the system warns you the first time. On Windows choose **More info**, then **Run anyway**. On a Mac open it once, then allow it under **System Settings > Privacy & Security**.
+
+Your ROM stays on your computer. Saves are in the `Super Mario Biome` folder, which the launcher opens for you under **Worlds**. Every push to `main` builds and publishes a new version.
+
 ## Building
 
-You must self-build for now. Easy method on 64-bit Windows (no terminal or big downloads):<br>
+You can also build it yourself. Easy method on 64-bit Windows (no terminal or big downloads):<br>
 (1) Download [Python](https://www.python.org/ftp/python/3.11.4/python-3.11.4-amd64.exe) if you don't have it and install with "Add to PATH" checked<br>
 (2) Click the green button "Code > Download ZIP" on the github page and extract the ZIP<br>
 (3) Place your USA rom named smw.sfc in that folder<br>

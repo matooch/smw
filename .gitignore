@@ -24,3 +24,6 @@ __pycache__
 /tests/bin/
 /.env
 /smw-*.zip
+/dist/
+/out/
+/needs
