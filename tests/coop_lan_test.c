@@ -1,6 +1,7 @@
 // Ticket 306: the packet round trip, the checks that refuse bad input, and real sockets on 127.0.0.1. The
-// search side's clock is driven by hand (CoopLanFind takes `now`), so nothing here sleeps and no real network
-// is needed: everything is on the loopback address.
+// search side's clock is driven by hand (CoopLanFind takes `now`), so nothing here sleeps on a timer and no
+// real network is needed: every packet stays on this computer (the loopback address and the broadcast the
+// module itself sends, answered only by the local host).
 #include "test.h"
 
 #include <stdint.h>
@@ -8,6 +9,16 @@
 #include <string.h>
 
 #include "../src/coop_lan.c"
+
+// The loops below drive `now` faster than the clock ticks, but a loopback UDP packet still needs a little real
+// time to travel. Between frames we let the operating system breathe for a millisecond, so answers that are in
+// flight arrive while the loop is still running instead of after it ended.
+#ifdef _WIN32
+#define LanPause() Sleep(1)
+#else
+#include <unistd.h>
+#define LanPause() usleep(1000)
+#endif
 
 static void Packets(void) {
   uint8_t packet[kCoopLanPacketSize];
@@ -83,10 +94,15 @@ static void Sockets(void) {
     if (CoopLanFind(now, &name, &address, &port))
       found = true;
     now += 50;
+    LanPause();
   }
   CHECK(found);
   CHECK(name && !strcmp(name, "Lan Test Host"));
-  CHECK(address && !strcmp(address, "127.0.0.1"));
+  // The address is the one the answer came from: 127.0.0.1 when the answer to the loopback question arrived
+  // first, a local address when the answer to the broadcast question did. The module keeps the first answer,
+  // so either is right; both are valid IPv4 addresses.
+  struct in_addr found_address;
+  CHECK(address && inet_pton(AF_INET, address, &found_address) == 1);
   CHECK(port && !strcmp(port, "25000"));
 
   // The host goes away; the game is forgotten 4 s after its last answer.
@@ -95,6 +111,7 @@ static void Sockets(void) {
   for (int t = 0; t < 120; t++) {
     CoopLanFind(now, &name, &address, &port);
     now += 50;
+    LanPause();  // Any answer still in flight arrives here, early in test time, and is forgotten by the end.
   }
   CHECK(now >= 4000);  // Well past the 4 s a game is kept without an answer.
   CHECK(!CoopLanFind(now, &name, &address, &port));
@@ -109,6 +126,7 @@ static void Sockets(void) {
     if (CoopLanFind(now, &name, &address, &port))
       found = true;
     now += 50;
+    LanPause();
   }
   CHECK(found);
   CHECK(name && !strcmp(name, "Lan Test Host 2"));
