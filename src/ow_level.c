@@ -423,15 +423,14 @@ uint8_t OwTileAt(int wx, int y) {
   return OwWorldTile(&g_ow.edits, g_ow.seed, wx, y + g_ow.window_y0);
 }
 
+bool OwSlopesWanted(void) {
+  return (g_ow.rules2 & kOwSlopes) != 0;
+}
+
 // Probe the live material grid, including unflushed edits. Nothing to invalidate
 // on a dig, a window shift or a rollback. Only cut an exposed high corner.
 bool OwSlopesEnabled(void) {
-  static int enabled = -1;
-  if (enabled < 0) {
-    const char *s = getenv("SMW_OW_SLOPES");
-    enabled = s && !strcmp(s, "1");
-  }
-  return enabled && OwWorldOn();
+  return OwSlopesWanted() && OwWorldOn();
 }
 
 int OwSlopeAt(int x, int y) {
@@ -442,10 +441,19 @@ int OwSlopeAt(int x, int y) {
   int d = OwSlopeShape(t, kMatAir, OwTileAt(x, row + 1), OwTileAt(x - 1, row), OwTileAt(x + 1, row),
                        OwTileAt(x - 1, row + 1), OwTileAt(x + 1, row + 1));
   if (!d || OwSurface2(g_ow.seed, x) != y || OwSurface2(g_ow.seed, x - d) != y ||
-      OwSurface2(g_ow.seed, x + d) != y + 1 || OwPlotAt(&g_ow.farm, x, y)) return 0;
+      OwSurface2(g_ow.seed, x + d) != y + 1) return 0;
+  // The live grid catches placed props, including beds, doors, signs, chests
+  // and pipes. Generated lots and separate wall/plot layers need their own checks.
+  int sx, sy;
+  if (!OwInWorld(x - 1) || !OwInWorld(x + 1) || OwVillageAt(g_ow.seed, x).count ||
+      OwFortShaft(g_ow.seed, x, y) || OwFortAt(g_ow.seed, x, y, &sx, &sy) ||
+      OwFortHouseAt(g_ow.seed, x, y, &sx, &sy)) return 0;
   for (int j = -1; j <= 1; j++)
-    for (int i = -1; i <= 1; i++)
-      if (OwTileAt(x + i, row + j) != OwGenTile(g_ow.seed, x + i, y + j)) return 0;
+    for (int i = -1; i <= 1; i++) {
+      int tile = OwTileAt(x + i, row + j);
+      if (OwCraftedBlock(tile) || tile == kMatPipe || tile != OwGenTile(g_ow.seed, x + i, y + j) ||
+          OwWallAt(&g_ow.edits, x + i, y + j) || OwPlotAt(&g_ow.farm, x + i, y + j)) return 0;
+    }
   return d;
 }
 

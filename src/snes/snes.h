@@ -89,7 +89,7 @@ void snes_handle_pos_stuff(Snes *snes);
 bool snes_loadRom(Snes* snes, const uint8_t* data, int length);
 void snes_setPixels(Snes* snes, uint8_t* pixelData);
 void snes_setSamples(Snes* snes, int16_t* sampleData, int samplesPerFrame);
-void snes_saveload(Snes *snes, SaveLoadInfo *sli);
+void snes_saveload(Snes *snes, Ppu *ppu, SaveLoadInfo *sli);
 uint8_t snes_readBBusOrg(Snes *snes, uint8_t adr);
 void snes_catchupApu(Snes *snes);
 

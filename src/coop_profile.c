@@ -15,6 +15,7 @@
 #undef far
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -73,6 +74,9 @@ bool CoopReplaceBytes(const char *path, const uint8 *data, size_t size) {
   FILE *f = fopen(temp, "wb");
   if (!f)
     return false;
+#if !defined(_WIN32)
+  fchmod(fileno(f), 0600);  // Owner only: passwords, credentials, addresses. Some network drives refuse; still save.
+#endif
   bool ok = fwrite(data, 1, size, f) == size && fflush(f) == 0;
 #if defined(_WIN32)
   if (ok)

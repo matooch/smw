@@ -30,7 +30,11 @@ static uint32_t g_nprev;
 
 void OwSaveSetJoiner(bool joiner) { g_joiner = joiner; }
 static int g_choice = -1, g_new_rules = kOwRulesNow;
-void OwSaveChooseSize(int rules) { g_new_rules = rules | (kOwRulesNow & ~7); }
+static bool g_new_slopes;
+void OwSaveChooseWorld(int rules, bool slopes) {
+  g_new_rules = rules | (kOwRulesNow & ~7);
+  g_new_slopes = slopes;
+}
 void OwSaveChooseDifficulty(int difficulty) { g_choice = difficulty; }
 int OwSaveChosenDifficulty(void) { return g_choice; }
 
@@ -151,6 +155,15 @@ int OwSaveRules(void) {
   return getenv("SMW_OW_SCRIPT") && !(start && atoi(start)) ? 0 : g_new_rules;
 }
 
+uint8_t OwSaveRules2(void) {
+  size_t n;
+  OwSaveStartBlob(&n);
+  if (g_have) return g_loaded.rules2;
+  if (g_joiner) return g_ow.rules2;
+  const char *s = getenv("SMW_OW_SLOPES");
+  return (s ? !strcmp(s, "1") : g_new_slopes) ? kOwSlopes : 0;
+}
+
 void OwSaveBoot(void) {
   size_t n;
   OwSaveStartBlob(&n);  // A host reads the file here if the start packet did not already; a joiner has its blob or none.
@@ -180,6 +193,7 @@ void OwSaveBoot(void) {
   g_ow.settle = g_loaded.settle;
   memcpy(g_ow.lesson, g_loaded.lesson, sizeof(g_ow.lesson));
   g_ow.rules = g_loaded.rules;
+  g_ow.rules2 = g_loaded.rules2;
   g_ow.pvp = g_loaded.pvp;
   OwWorldSetRules(g_ow.rules);
   g_ow.raids = g_loaded.raids;
@@ -268,6 +282,7 @@ bool OwSaveWrite(void) {
   d.settle = g_ow.settle;
   memcpy(d.lesson, g_ow.lesson, sizeof(d.lesson));
   d.rules = g_ow.rules;
+  d.rules2 = g_ow.rules2;
   d.pvp = g_ow.pvp;
   d.raids = g_ow.raids;
   d.refill = g_ow.refill;  // Ticket 132: the coin block refill table saves with the world.

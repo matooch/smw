@@ -9,6 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
 #ifndef SMW_BUILD_VERSION
 #define SMW_BUILD_VERSION "0.1.0-dev"
 #endif
@@ -26,6 +30,9 @@ static void SaveSettings(const GameMenu *m) {
   FILE *file = fopen(kSettings, "w");
   if (!file)
     return;
+#if !defined(_WIN32)
+  fchmod(fileno(file), 0600);  // Owner only: the settings file holds the join password. Ignore a failure.
+#endif
   fprintf(file, "1 %d %d %d %d", m->framing, m->scale, m->scanlines, m->speed);
   for (int i = 0; i < kGameMenuButtons; i++)
     fprintf(file, " %d", (int)m->bindings[i]);

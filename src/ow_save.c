@@ -65,7 +65,7 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
   nwork += OwFlowPut(work + nwork, &d->flow);
   size_t nhaunt = 0;
   for (int i = 0; i < kHauntMax; i++) nhaunt += d->towns.haunts.rec[i].state != kHauntFree;
-  size_t n = kOwWonBytes + kOwSettleBytes + kOwQuestBytes + 2 + 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
+  size_t n = kOwWonBytes + kOwSettleBytes + kOwQuestBytes + 3 + 4 + nwork + 5 + nhaunt * kOwHauntBytes + kOwTownBytes + kOwLightBytes + kMapBytes + 1 + 1 + d->wells.pipes * kPipeBytes + 5 + nyoshi * kYoshiBytes + kWellBytes + kSatchelBytes + kFarmBytes + kHead + 4 * (kInvBytes + kOwRecordBytes) + kOwDialogueBytes + kOwClaimBytes + kOwRaidBytes + kOwRefillHeadBytes + (size_t)d->refill.count * kOwRefillEntryBytes +
              4 + d->chests.used * kChestBytes + 2 + 4 + d->no_build.count * kOwMaskBytes + kOwStoryBytes + kOwBedBytes + kOwMarketBytes + kOwBossBytes +
              4 + nfolk * kOwFolkBytes + 4 + d->folks.villages * kOwStandingBytes + kFortSaveBytes + kOwAccBytes + kFortPlaceBytes + 4 + (size_t)d->nregions * 8 + 4;
   if (cap < n)
@@ -235,6 +235,7 @@ static size_t PutBody(const OwSaveData *d, uint8_t *out, size_t cap) {
   Put(p, nwork, 4), memcpy(p + 4, work, nwork), p += 4 + nwork;
   *p++ = d->rules;
   *p++ = d->pvp;  // v71 frees the top bit of rules for the nest and wreck.
+  *p++ = d->rules2;
   for (int i = 0; i < 4 * kQuestSlots; i++, p += 8) {  // Ticket 231.
     const OwQuestEntry *q = &d->quests.e[i / kQuestSlots][i % kQuestSlots];
     Put(p, (uint32_t)q->left, 4), p[4] = q->home, p[5] = q->tier, p[6] = q->count, p[7] = q->used;
@@ -376,6 +377,10 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
     if (n < rules + 1 || (in[rules] & (in[5] >= 67 ? 127 : 255)) > (in[5] >= 70 ? 127 : in[5] >= 69 ? 31 : 15)) return "bad rules number";
     regions++;
   }
+  if (in[5] >= 74) {
+    if (n <= regions || (in[regions] & ~kOwSlopes)) return "bad ground rules";
+    regions++;
+  }
   size_t quests = regions;
   if (in[5] >= 61) {
     if (n < quests + kOwQuestBytes) return "bad quests";
@@ -396,6 +401,7 @@ static const char *GetSized(const uint8_t *in, size_t n, uint64_t seed, OwSaveDa
   // Claims, beds and travel destinations must be checked against this
   // save's terrain even when inspecting another world from the menu.
   out->rules = in[5] >= 71 ? in[rules] : in[5] >= 60 ? in[rules] & 127 : 0;
+  out->rules2 = in[5] >= 74 ? in[rules + 2] : 0;
   out->pvp = in[5] >= 71 ? in[rules + 1] : in[5] >= 67 && in[rules] >> 7;
   for (int i = 0; in[5] >= 70 && i <= kOwKeyCount; i++) out->won_day[i] = Get(in + won + 4 * i, 4);
   OwWorldSetRules(out->rules);

@@ -124,7 +124,7 @@ try:
         with listener.accept()[0] as peer:
             _, hello = packet(peer)
         stop('Probe')
-    assert len(hello) == 152 and hello[:8] == b'SMWC\x88\0\0\0'
+    assert len(hello) == 152 and hello[:8] == b'SMWC\x89\0\0\0'
     say = server()
     start('Alice')
     expect('Alice', 'player 1 is in the world')
@@ -132,7 +132,7 @@ try:
     stop('server')
     (root / 'server/saves/join-password').write_text(secret + '\nignored')
     say = server()
-    for version in (135, 137):
+    for version in (136, 138):
         probe(b'SMWC' + version.to_bytes(4, 'little'), 'older')
     probe(hello[:7], 'Invalid hello length')
     probe(hello[:-1], 'Invalid hello length')
@@ -143,6 +143,8 @@ try:
     start('Alice', secret)
     expect('Alice', 'player 1 is in the world')
     assert mcp('ban', player='P1') == 'BANNED'
+    saves = root / 'server/saves'
+    assert (saves / 'bans').stat().st_mode & 0o77 == 0
     expect('Alice', 'Banned from this world')
     stop('Alice')
     probe(hello, 'Banned')

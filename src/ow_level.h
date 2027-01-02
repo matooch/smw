@@ -26,6 +26,7 @@ enum {
 };
 
 // Prototype: +1 descends to the right, -1 to the left. World tile coordinates.
+bool OwSlopesWanted(void);    // The current world's ground choice.
 bool OwSlopesEnabled(void);
 int OwSlopeAt(int x, int y);
 

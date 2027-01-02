@@ -16,6 +16,7 @@ enum Page { Home, Worlds, New, Actions, Rename, Delete, Join, Password };
 static enum Page page;
 static OwWorldInfo *worlds;
 static int count, selected, row, key, pad = -1;
+static bool lower;  // Cell 29 types lowercase letters while it is on.
 static char name[27], seed[128], draft[128], *field;
 static char player[27];  // What this machine is called online.
 static const char *notice;
@@ -44,7 +45,7 @@ static int Rows(void) {
   switch (page) {
   case Home: return count ? 6 : 5;
   case Worlds: return count;
-  case New: return 8;
+  case New: return 9;
   case Actions: return 7;
   case Rename: case Delete: return 2;
   case Password: return 0;
@@ -53,8 +54,8 @@ static int Rows(void) {
   return 0;
 }
 
-static int Pitch(void) { return page == New ? 12 : page == Actions ? 14 : 18; }
-static int VisibleRows(void) { return page == New ? 8 : page == Actions ? 7 : 6; }
+static int Pitch(void) { return page == New ? 11 : page == Actions ? 14 : 18; }
+static int VisibleRows(void) { return page == New ? 9 : page == Actions ? 7 : 6; }
 static void CycleSize(int direction) {
   g_start.world_size = kOwSmall + (g_start.world_size - kOwSmall + 3 + direction) % 3;
 }
@@ -64,7 +65,7 @@ static bool PlayerRow(int i) {
 }
 
 static bool PasswordRow(int i) {
-  return (page == New && i == 7) || (page == Actions && i == 6);
+  return (page == New && i == 8) || (page == Actions && i == 6);
 }
 
 static const char dots[] = "................................";
@@ -105,16 +106,18 @@ static void Label(char *buf, int i, const GameMenu *menu) {
       static const char *const sizes[] = {"SMALL", "MEDIUM", "LARGE"};
       snprintf(buf, 64, "WORLD SIZE  < %s >  %dX%d", sizes[g_start.world_size - kOwSmall],
                OwWorldWidth(g_start.world_size), kOwWorldRows);
-    } else strcpy(buf, i == 5 ? "CREATE AND PLAY" : "CREATE AND HOST ONLINE");
+    } else if (i == 5) strcpy(buf, g_start.slopes ? "GROUND  < SLOPES >" : "GROUND  < STEPS >");
+    else strcpy(buf, i == 6 ? "CREATE AND PLAY" : "CREATE AND HOST ONLINE");
     break;
   }
 }
 
 static void Button(Canvas *c, int x, int y, int w, const char *s, bool active, bool danger) {
   Fill(c, x, y, w, w > 100 && (page == New || page == Actions) ? Pitch() : 16, active ? Gold : Ink);
-  if (active && w > 100) UiText(c, x + 3, y + 4, ">", 1, 1, Ink);
+  int ty = y + (w > 100 && page == New ? 2 : 4);
+  if (active && w > 100) UiText(c, x + 3, ty, ">", 1, 1, Ink);
   int left = w > 100 ? 14 : (w - 6 * (int)strlen(s)) / 2;
-  UiText(c, x + left, y + 4, s, (w - left) / 6, 1, active ? Ink : danger ? Rose : Milk);
+  UiText(c, x + left, ty, s, (w - left) / 6, 1, active ? Ink : danger ? Rose : Milk);
 }
 
 static const char *const commands[] = {"SPACE", "ERASE", "DONE"};
@@ -133,7 +136,9 @@ void StartDraw(uint8 *pixels, int pitch, int width, int scale, const GameMenu *m
     if (secret) UiText(&c, 20, 175, notice ? notice : "EMPTY FOR NO PASSWORD", 36, 1, notice ? Rose : Mint);
     Fill(&c, 21 + 6 * IntMin(34, len), 56, 5, 1, Mint);
     for (int i = 0; i < 40; i++) {
-      char ch[] = {letters[i], 0};
+      char ch[3] = {0};
+      if (i == 29) strcpy(ch, "Aa");  // The switch between capitals and small letters.
+      else ch[0] = lower ? (char)SDL_tolower((unsigned char)letters[i]) : letters[i];
       Button(&c, 19 + i % 10 * 22, 68 + i / 10 * 20, 20, ch, key == i, false);
     }
     for (int i = 0; i < 3; i++)
@@ -200,6 +205,7 @@ static void Edit(char *s) {
   field = s;
   strcpy(draft, s);
   key = 0;
+  lower = false;
   SDL_StartTextInput();
 }
 
@@ -233,7 +239,7 @@ static StartAction Launch(StartAction action) {
 static StartAction Choose(GameMenu *m) {
   int pads[4];
   // The device line already explains what is missing. Check before creating a save.
-  if (((page == New && row == 5) || (page == Actions && !row)) && !OwInputDevices(g_start.players, pads))
+  if (((page == New && row == 6) || (page == Actions && !row)) && !OwInputDevices(g_start.players, pads))
     return StartNone;
   if (PasswordRow(row)) {
     Edit(m->password);
@@ -256,6 +262,7 @@ static StartAction Choose(GameMenu *m) {
       *name = *seed = 0;
       g_start.difficulty = 0;
       g_start.world_size = kOwSmall;
+      g_start.slopes = false;
       Page(New);
       break;
     case 3: snprintf(player, sizeof(player), "%s", CoopOwnName()), Page(Join); break;
@@ -303,7 +310,7 @@ static StartAction Choose(GameMenu *m) {
         if (!ok) g_start.seed = ((uint64_t)time(NULL) << 32 ^ SDL_GetPerformanceCounter()) * UINT64_C(0x9e3779b97f4a7c15);
       }
       notice = OwCreateWorld(g_start.seed, name);
-      if (!notice) return row == 6 ? StartCreateHost : StartCreate;
+      if (!notice) return row == 7 ? StartCreateHost : StartCreate;
     }
     break;
   case Join:
@@ -401,7 +408,10 @@ StartAction StartEvent(const SDL_Event *e, int x, int y, GameMenu *m) {
         do { n--; } while (n && (draft[n] & 0xc0) == 0x80);
         draft[n] = 0;
       }
-    } else if (ok) Append(key == 40 ? ' ' : letters[key], m);
+    } else if (ok) {
+      if (key == 29) lower = !lower;
+      else Append(key == 40 ? ' ' : lower ? (char)SDL_tolower((unsigned char)letters[key]) : letters[key], m);
+    }
   } else if (k == SDLK_ESCAPE) {
     if (page == Actions) Page(Worlds), row = selected;
     else if (page == Rename || page == Delete) Page(Actions);
@@ -413,8 +423,9 @@ StartAction StartEvent(const SDL_Event *e, int x, int y, GameMenu *m) {
   } else if (dy || k == SDLK_w || k == SDLK_s) {
     row = (row + Rows() + (dy ? dy : k == SDLK_s ? 1 : -1)) % Rows();
     notice = NULL;
-  } else if (page == New && row == 4 && (dx || ok || k == SDLK_SPACE)) {
-    CycleSize(dx ? dx : 1);
+  } else if (page == New && (row == 4 || row == 5) && (dx || ok || k == SDLK_SPACE)) {
+    if (row == 4) CycleSize(dx ? dx : 1);
+    else g_start.slopes = !g_start.slopes;
     notice = NULL;
   } else if (PlayerRow(row) && (dx || ok || k == SDLK_SPACE)) {
     g_start.players = (g_start.players + 3 + (dx ? dx : 1)) % 4 + 1;

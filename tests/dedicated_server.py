@@ -93,6 +93,7 @@ with tempfile.TemporaryDirectory() as temp:
                 drop_joiners()
             if first == 'bob':
                 expect(start('other'), 'game is full')
+                expect(server, 'was turned away')
             for name in (first, second):
                 client = start(name)
                 seat = 1 if name == 'alice' else 2
