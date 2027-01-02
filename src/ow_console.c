@@ -15,6 +15,7 @@
 #include "ow_input.h"
 #include "ow_say.h"
 #include "ow_spawn.h"
+#include "ow_complete.h"
 #include "ow_village.h"
 #include "ow_yoshi.h"
 #include "ow_folk_game.h"
@@ -28,7 +29,10 @@
 
 enum { kLines = 10, kWide = 39, kTyped = 4 + kSayText };
 static bool g_open, g_done;  // g_done: the command shows in the world, so the prompt makes way for it.
-static char g_line[kLines][kWide + 1], g_input[kTyped], g_last[kTyped], g_queued[kTyped], g_sent[kTyped];
+static char g_line[kLines][kWide + 1], g_input[kTyped], g_queued[kTyped], g_sent[kTyped];
+enum { kHistory = 10 };
+static char g_history[kHistory][kTyped];  // The last lines, the newest at the end.
+static int g_back = kHistory;             // Which of them Up and Down show; kHistory: none, an empty line.
 static bool g_t;  // The T that opened the prompt is still to come as a letter.
 static const OwOrder *g_order;  // Being run.
 static bool g_ordered;          // It has been.
@@ -476,6 +480,7 @@ static void Help(void) {
   Say("SPAWN, SPAWN P2: STUCK? BACK TO BED");
   Say("PVP ON, DIFFICULTY HARD, TP P2 (PLAYER)");
   Say("EMOTE HI. ONLINE: SAY HELLO, PLAYERS");
+  Say("TAB: FINISH A NAME. UP: EARLIER LINES");
 }
 
 static void Execute(int slot, char *text) {
@@ -625,17 +630,64 @@ void OwConsoleRun(int slot) {
 
 // ---- The prompt.
 
+static bool Is(const char *command, const char *word) {
+  size_t n = strlen(word);
+  return !SDL_strncasecmp(command, word, n) && (!command[n] || command[n] == ' ');
+}
+
 static void GuestHelp(void) {
   Say("SAY HELLO, /HELLO OR T: TALK TO ALL");
   Say("SPAWN: STUCK? BACK TO YOUR BED");
   Say("EMOTE HEART, OR HOLD G: SHOW A FEELING");
   Say("PLAYERS: WHO IS HERE");
   Say("THE OTHER COMMANDS ARE THE HOST'S");
+  Say("TAB: FINISH A NAME. UP: EARLIER LINES");
 }
 
-static bool Is(const char *command, const char *word) {
-  size_t n = strlen(word);
-  return !SDL_strncasecmp(command, word, n) && (!command[n] || command[n] == ' ');
+// The commands Help() and Execute() know, in the order they are listed there. Tab finishes the first word from it.
+static const char *const kCommands[] = {
+  "GIVE", "SPAWN", "BOSS", "TP", "TIME", "RAID", "HAUNT", "HEAL", "COINS", "KEYS", "KIT", "PVP", "DIFFICULTY", "SPIKES", "TRUST",
+  "QUEST", "EMOTE", "PLAYERS", "SAY", "MESSAGES", "HELP",
+};
+
+static void Remember(const char *line) {
+  if (!strcmp(g_history[kHistory - 1], line)) return;
+  memmove(g_history, g_history + 1, sizeof(g_history) - sizeof(g_history[0]));
+  strcpy(g_history[kHistory - 1], line);
+}
+
+static void Walk(int step) {
+  int to = g_back + step;
+  if (to < 0 || to > kHistory || (to < kHistory && !g_history[to][0])) return;
+  g_back = to;
+  strcpy(g_input, to < kHistory ? g_history[to] : "");
+}
+
+// Tab: finishes the command, or after GIVE, SPAWN or BOSS (and P1 to P8) the name of the thing. Several that fit are listed.
+static void Complete(void) {
+  const char *names[kNames];
+  int n = 0;
+  char *from = strchr(g_input, ' ');
+  if (!from) {
+    from = g_input;
+    for (size_t i = 0; i < countof(kCommands); i++) names[n++] = kCommands[i];
+  } else {
+    bool give = Is(g_input, "GIVE"), boss = Is(g_input, "BOSS");
+    if (!give && !boss && !Is(g_input, "SPAWN")) return;
+    from++;
+    if (from[0] == 'P' && from[1] >= '1' && from[1] < '1' + kOwPlayers && from[2] == ' ') from += 3;
+    for (int i = give ? 1 : boss ? kFirstBoss : kFirstEnemy; i < (give ? kFirstEnemy : boss ? kYoshi : kNames); i++) names[n++] = Name(i);
+  }
+  char whole[kTyped], list[500] = "";
+  int found = OwComplete(from, names, n, whole, sizeof(whole));
+  size_t room = sizeof(g_input) - (from - g_input);
+  if (!found || strlen(whole) + 2 > room) return;
+  if (found > 1 && !strcmp(whole, from)) {
+    for (int i = 0, shown = 0; i < n && shown <= 12; i++)
+      if (names[i] && !strncmp(names[i], from, strlen(from))) Append(list, sizeof(list), shown++ < 12 ? names[i] : "...");
+    Say("%s", list);
+  }
+  snprintf(from, room, "%s%s", whole, found == 1 ? " " : "");
 }
 
 // A line someone typed.
@@ -714,6 +766,7 @@ bool OwConsoleEvent(const SDL_Event *event, int online) {
     if ((!tilde && !g_t) || event->key.repeat || !g_ow.active || !g_ow.booted) return false;
     g_open = true;
     strcpy(g_input, g_t ? "SAY " : "");
+    g_back = kHistory;
     if (!g_line[kLines - 1][0]) online == kPromptGuest ? GuestHelp() : Help();
     SDL_StartTextInput();
     return true;
@@ -731,12 +784,17 @@ bool OwConsoleEvent(const SDL_Event *event, int online) {
     if (event->type != SDL_KEYDOWN || !event->key.repeat) g_open = false, SDL_StopTextInput();
   } else if (key == SDLK_BACKSPACE) {
     g_input[length && !(event->key.keysym.mod & (KMOD_CTRL | KMOD_GUI)) ? length - 1 : 0] = 0;
+  } else if (key == SDLK_TAB) {
+    if (!event->key.repeat) Complete();
   } else if (key == SDLK_UP) {
-    strcpy(g_input, g_last);
+    Walk(-1);
+  } else if (key == SDLK_DOWN) {
+    Walk(1);
   } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
     while (length && g_input[length - 1] == ' ') g_input[--length] = 0;
     bool say = online && (g_input[0] == '/' || Is(g_input, "SAY"));
-    if (length) strcpy(g_last, g_input);
+    if (length) Remember(g_input);
+    g_back = kHistory;
     Enter(g_input, online);
     g_input[0] = 0;
     if (say) g_open = false, SDL_StopTextInput();
