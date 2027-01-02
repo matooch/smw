@@ -29,7 +29,4 @@ void OwConsoleDraw(uint8_t *pixels, int pitch, int width, int pixel_scale);
 int OwSayTop(void);  // The first row of the messages now on the screen.
 void OwSayDraw(uint8_t *pixels, int pitch, int width, int pixel_scale);  // The last messages (ow_say.h).
 
-// TEMPORARY 305 acceptance, removed before the commit.
-void OwConsolePromptTest(int online);
-
 #endif

@@ -37,9 +37,6 @@ static bool g_ordered;          // It has been.
 static char g_answer[700];
 static uint32_t g_answer_frame;
 
-// TEMPORARY 305 acceptance, removed before the commit.
-void OwConsolePromptTest(int online);
-
 bool OwConsoleOpen(void) { return g_open; }
 bool OwConsolePending(void) { return g_queued[0] != 0; }
 
@@ -794,26 +791,6 @@ const char *OwConsoleTake(void) {
 void OwConsoleSend(const char *command) { snprintf(g_sent, sizeof(g_sent), "%s", command); }
 
 void OwConsoleTell(const char *answer) { Say("%s", answer); }
-
-// TEMPORARY 305 acceptance, removed before the commit: SMW_OW_PROMPT=<file> runs each line at the prompt, then Tab.
-void OwConsolePromptTest(int online) {
-  static FILE *f;
-  char line[kTyped + 1];
-  if (!getenv("SMW_OW_PROMPT") || (!f && !(f = fopen(getenv("SMW_OW_PROMPT"), "r")))) return;
-  clearerr(f);
-  if (!fgets(line, sizeof(line), f)) return;
-  line[strcspn(line, "\n")] = 0;
-  g_open = true;
-  g_history_line = 9;
-  strcpy(g_input, line);
-  SDL_Event e = {0};
-  e.type = SDL_KEYDOWN, e.key.keysym.sym = SDLK_TAB;
-  OwConsoleEvent(&e, online);
-  printf("ow prompt: [%s] -> [%s]\n", line, g_input);
-  fflush(stdout);
-  g_open = false;
-  g_input[0] = 0;
-}
 
 bool OwConsoleEvent(const SDL_Event *event, int online) {
   SDL_Keycode key = event->type == SDL_KEYDOWN ? event->key.keysym.sym : SDLK_UNKNOWN;
