@@ -423,15 +423,19 @@ uint8_t OwTileAt(int wx, int y) {
   return OwWorldTile(&g_ow.edits, g_ow.seed, wx, y + g_ow.window_y0);
 }
 
+bool OwSlopesWanted(void) {
+  static int wanted = -1;
+  if (wanted < 0) {
+    const char *s = getenv("SMW_OW_SLOPES");
+    wanted = s && !strcmp(s, "1");
+  }
+  return wanted;
+}
+
 // Probe the live material grid, including unflushed edits. Nothing to invalidate
 // on a dig, a window shift or a rollback. Only cut an exposed high corner.
 bool OwSlopesEnabled(void) {
-  static int enabled = -1;
-  if (enabled < 0) {
-    const char *s = getenv("SMW_OW_SLOPES");
-    enabled = s && !strcmp(s, "1");
-  }
-  return enabled && OwWorldOn();
+  return OwSlopesWanted() && OwWorldOn();
 }
 
 int OwSlopeAt(int x, int y) {

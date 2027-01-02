@@ -26,6 +26,7 @@ enum {
 };
 
 // Prototype: +1 descends to the right, -1 to the left. World tile coordinates.
+bool OwSlopesWanted(void);    // The SMW_OW_SLOPES env var, cached; ticket 299 (the online handshake compares it).
 bool OwSlopesEnabled(void);
 int OwSlopeAt(int x, int y);
 
