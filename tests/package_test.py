@@ -17,6 +17,10 @@ EXPECTED = [  # exact list of names inside the zip (no licence in the fake repo)
     'smw/smw.ini',
     'smw/assets/ow_terrain.dat',
     'smw/assets/coop_characters.dat',
+    'smw/assets/restool.py',
+    'smw/assets/compile_resources.py',
+    'smw/assets/util.py',
+    'smw/smw-icon.png',
     'smw/READ ME.txt',
 ]
 
@@ -29,7 +33,7 @@ def make_fake_repo(root):
         f.write(b'#!/bin/sh\necho smw\n')
     os.chmod(prog, 0o755)
     for rel in ('smw.ini', 'assets/ow_terrain.dat', 'assets/coop_characters.dat',
-                'smw_assets.dat', 'saves/x.sav'):
+                'assets/restool.py', 'assets/compile_resources.py', 'assets/util.py', 'smw-icon.png', 'smw_assets.dat', 'saves/x.sav'):
         with open(os.path.join(root, rel), 'wb') as f:
             f.write(b'dummy\n')
 

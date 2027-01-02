@@ -2,12 +2,16 @@
 """Ticket 310: the launcher's parts that can lose or leak something. In temporary folders, without ROM or network."""
 import hashlib
 import http.client
+import http.server
 import importlib.util
+import io
 import json
 import os
 import sys
 import tempfile
 import threading
+import time
+import zipfile
 
 tmp = tempfile.TemporaryDirectory()
 os.environ['SMW_LAUNCHER_HOME'] = os.path.join(tmp.name, 'home')
@@ -15,7 +19,6 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location('launcher', os.path.join(os.path.dirname(__file__), '..', 'launcher', 'launcher.py'))
 L = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(L)
-L.GAME = os.path.join(tmp.name, 'game')
 os.makedirs(L.own('backups'))
 os.makedirs(L.game('saves', 'ow_5', 'deep'))
 
@@ -37,6 +40,58 @@ def get(path):
     with open(path, newline='') as f:
         return f.read()
 
+
+# Installing and updating from a made-up GitHub: this stands in for restool.py and the program.
+def version(name, tool, rom=b'r' * 0x80000):
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, 'w') as f:
+        for n, text in ((L.PROGRAM, name), ('smw.ini', '[Graphics]\nWindowScale = 3\n'), ('assets/restool.py', tool), ('version.json', json.dumps({'version': name, 'launcher': 1}))):
+            f.writestr('smw/' + n, text)
+    return z.getvalue()
+
+
+class GitHub(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        me = 'http://127.0.0.1:%d' % self.server.server_address[1]
+        body = offer[1] if self.path == '/zip' else json.dumps({'tag_name': offer[0], 'html_url': me, 'assets': [
+            {'name': L.PACKAGE, 'browser_download_url': me + '/zip', 'size': len(offer[1]), 'digest': 'sha256:' + offer[2]}]}).encode()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def update(name, tool, digest=None):
+    data = version(name, tool)
+    offer[:] = [name, data, digest or hashlib.sha256(data).hexdigest()]
+    L.install()
+    for _ in range(200):
+        if not L.Job.running:
+            return L.Job.ok
+        time.sleep(.05)
+    raise AssertionError('the update hangs: ' + L.Job.note)
+
+
+offer = []
+github = http.server.ThreadingHTTPServer(('127.0.0.1', 0), GitHub)
+threading.Thread(target=github.serve_forever, daemon=True).start()
+L.RELEASES = 'http://127.0.0.1:%d/latest' % github.server_address[1]
+TOOL = "import sys, hashlib\nopen('smw_assets.dat', 'w').write('%s ' + hashlib.sha1(open(sys.argv[2], 'rb').read()).hexdigest())\n"
+refused(L.install)  # No ROM yet.
+put(L.game('smw.sfc'), 'rom')
+assert update('v1', TOOL % 'one'), L.Job.note
+assert L.installed()['version'] == 'v1' and os.access(L.game(L.PROGRAM), os.X_OK) and get(L.game('smw_assets.dat')).startswith('one ')
+put(L.game('smw.ini'), '[Graphics]\nWindowScale = 5\n')
+assert not update('v2', TOOL % 'two', '0' * 64) and 'damaged' in L.Job.note
+assert not update('v2', "raise Exception('strange rom')") and 'strange rom' in L.Job.note, L.Job.note
+assert L.installed()['version'] == 'v1' and get(L.game('smw_assets.dat')).startswith('one ')
+assert update('v2', TOOL % 'two'), L.Job.note
+assert L.installed()['version'] == 'v2' and get(L.game('smw_assets.dat')).startswith('two ') and 'WindowScale = 5' in get(L.game('smw.ini'))
+assert sorted(os.listdir(L.HOME)) == ['backups', 'game'], os.listdir(L.HOME)
+os.unlink(L.game('smw.sfc'))
+github.shutdown()
 
 # Worlds: backup, change, restore, and the state before the restore is in a backup too.
 put(L.game('saves', 'ow_5', 'world.dat'), 'one')

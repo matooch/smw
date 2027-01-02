@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The launcher (ticket 310): python3 launcher/launcher.py opens a page in the browser that installs, updates and starts
-the game, and looks after worlds, servers and settings. Standard library only.
+"""The launcher (ticket 310): downloads the game from GitHub, prepares it with the player's own ROM, keeps it up to date
+and starts it, and looks after worlds, servers and settings. Built into a program by launcher/launcher.spec; from the
+source, python3 launcher/launcher.py does the same.
 
-The page talks to this program on 127.0.0.1, with a secret made at each start, so no other website or computer can use
-it. Its own files (servers, backups, the last game's output) are in ~/.smw-launcher, never in the repo.
+Its page is served on 127.0.0.1 with a secret made at each start, so no other website or computer can use it. Only the
+standard library is needed; with pywebview it has its own window, else the page opens in the browser.
 """
 import hashlib
 import hmac
@@ -11,24 +12,42 @@ import json
 import os
 import platform
 import re
+import runpy
 import secrets
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import traceback
+import urllib.error
+import urllib.request
 import webbrowser
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+LAUNCHER = 1  # Raise it when players need a new launcher, not only a new game: tools/package.py puts it in each version.
+RELEASES = os.environ.get('SMW_LAUNCHER_RELEASES') or 'https://api.github.com/repos/matooch/smw/releases/latest'
 HERE = os.path.dirname(os.path.abspath(__file__))
-GAME = os.path.dirname(HERE)
-HOME = os.environ.get('SMW_LAUNCHER_HOME') or os.path.expanduser('~/.smw-launcher')
-PORT = int(os.environ.get('SMW_LAUNCHER_PORT') or 47870)
-WINDOWS = platform.system().startswith(('Windows', 'MSYS', 'MINGW', 'CYGWIN'))
+WINDOWS, MAC = platform.system() == 'Windows', platform.system() == 'Darwin'
+PACKAGE = 'game-%s.zip' % ('windows' if WINDOWS else 'mac' if MAC else 'linux')
 PROGRAM = 'smw.exe' if WINDOWS else 'smw'
+
+
+def home():
+    if os.environ.get('SMW_LAUNCHER_HOME'):
+        return os.environ['SMW_LAUNCHER_HOME']
+    base = (os.environ.get('LOCALAPPDATA') or '~/AppData/Local') if WINDOWS else '~/Library/Application Support' if MAC else \
+        (os.environ.get('XDG_DATA_HOME') or '~/.local/share')
+    return os.path.join(os.path.expanduser(base), 'Super Mario Biome')
+
+
+HOME = home()
+GAME = os.path.join(HOME, 'game')  # The program, saves/, smw.ini and what was made from the ROM. An update keeps the last three.
+PORT = int(os.environ.get('SMW_LAUNCHER_PORT') or 47870)
 ROM_SHA1 = '6b47bb75d16514b6a476aa0c73a683a2a4c18765'  # As in assets/util.py.
 ROM_MAX = 8 << 20
 WORLD = re.compile(r'ow_\d{1,20}')
@@ -72,66 +91,143 @@ def write(path, data):
         raise
 
 
+def child_env():
+    """The environment for other programs: on Linux a packed launcher points the library path at its own files."""
+    env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1')
+    if getattr(sys, 'frozen', False) and 'LD_LIBRARY_PATH' in env:
+        before = env.pop('LD_LIBRARY_PATH_ORIG', None)
+        del env['LD_LIBRARY_PATH']
+        if before:
+            env['LD_LIBRARY_PATH'] = before
+    return env
+
+
+NO_WINDOW = {'creationflags': subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
+
+
 # ---- Work in the background: one job at a time. ----
 
 class Job:
     lock = threading.Lock()
-    name, running, ok, lines = '', False, True, []
+    name, running, ok, note = '', False, True, ''
 
     @classmethod
-    def start(cls, name, steps):
-        """steps: commands (lists), run in the game's folder one after another until one fails."""
+    def start(cls, name, work):
         with cls.lock:
             if cls.running:
                 raise Problem('Wait until this is done: ' + cls.name)
-            if playing():
-                raise Problem('Close the game first.')
-            cls.name, cls.running, cls.ok, cls.lines = name, True, True, []
-        threading.Thread(target=cls._run, args=(steps,), daemon=True).start()
+            not_playing()
+            cls.name, cls.running, cls.ok, cls.note = name, True, True, ''
+        threading.Thread(target=cls._run, args=(work,), daemon=True).start()
 
     @classmethod
-    def _run(cls, steps):
+    def _run(cls, work):
         try:
-            for step in steps:
-                cls.lines.append('$ ' + ' '.join(step))
-                p = subprocess.Popen(step, cwd=GAME, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, text=True, errors='replace')
-                for line in p.stdout:
-                    cls.lines.append(line.rstrip()[:500])
-                    del cls.lines[:-400]
-                if p.wait():
-                    cls.ok = False
-                    cls.lines.append('Stopped: the last command failed (%d).' % p.returncode)
-                    break
-        except OSError as e:
-            cls.ok = False
-            cls.lines.append(str(e))
+            work()
+            cls.note = ''
+        except Exception as e:  # Whatever it was, the page must hear of it.
+            cls.ok, cls.note = False, str(e) or type(e).__name__
         finally:
             cls.running = False
 
 
 # ---- Installing and updating ----
 
-def components():
-    """What is missing to build the game, and the command that gets it. Only commands without a password are run here."""
-    missing = [n for n in (['make', 'gcc', 'sdl2-config'] if WINDOWS else ['make', 'cc', 'sdl2-config']) if not shutil.which(n)]
-    command, run = [], False
-    if missing and platform.system() == 'Darwin':
-        if missing == ['sdl2-config']:
-            command, run = ['brew', 'install', 'sdl2'], bool(shutil.which('brew'))
-        else:
-            command = ['xcode-select', '--install']
-            run = True
-    elif missing and WINDOWS:
-        command = ['pacman', '-S', '--needed', '--noconfirm', 'make', 'mingw-w64-ucrt-x86_64-gcc', 'mingw-w64-ucrt-x86_64-SDL2']
-        run = bool(shutil.which('pacman'))
-    elif missing:
-        for tool, rest in (('apt', ['install', 'build-essential', 'libsdl2-dev']), ('dnf', ['install', 'make', 'gcc', 'SDL2-devel']),
-                           ('pacman', ['-S', '--needed', 'base-devel', 'sdl2'])):
-            if shutil.which(tool):
-                command = ['sudo', tool] + rest
-                break
-    return {'missing': missing, 'command': ' '.join(command), 'run': run, 'argv': command}
+def fetch(url, accept='*/*'):
+    try:
+        import certifi  # A packed Python doesn't find the system's certificates.
+        context = ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        context = ssl.create_default_context()
+    return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'smw-launcher', 'Accept': accept}), timeout=20, context=context)
+
+
+def latest():
+    """The newest version on GitHub: its name, what is new, and the download for this system."""
+    try:
+        with fetch(RELEASES, 'application/vnd.github+json') as r:
+            d = json.load(r)
+    except urllib.error.HTTPError as e:
+        raise Problem('No version has been published yet.' if e.code == 404 else 'GitHub answered with an error (%d). Try again later.' % e.code)
+    except (OSError, ValueError):
+        raise Problem("GitHub can't be reached. Are you online?")
+    asset = next((a for a in d['assets'] if a['name'] == PACKAGE), None)
+    if not asset or not str(asset.get('digest')).startswith('sha256:'):
+        raise Problem('The newest version has no download for this system yet.')
+    return {'version': d['tag_name'], 'news': d.get('body') or '', 'page': d['html_url'], 'url': asset['browser_download_url'],
+            'size': asset['size'], 'sha256': asset['digest'][7:]}
+
+
+def installed():
+    try:
+        with open(game('version.json'), encoding='utf-8') as f:
+            v = json.load(f)
+        return v if os.path.exists(game(PROGRAM)) else None
+    except (OSError, ValueError):
+        return None
+
+
+def extract(folder, out):
+    """Makes smw_assets.dat from the ROM with the tool that came with the game in `folder`, as the two must fit."""
+    me = [sys.executable] if getattr(sys, 'frozen', False) else [sys.executable, os.path.abspath(__file__)]
+    with tempfile.TemporaryDirectory(dir=HOME, prefix='.extract-') as work:
+        log = os.path.join(work, 'log')
+        r = subprocess.run(me + ['--restool', log, os.path.join(folder, 'assets', 'restool.py'), '-r', game('smw.sfc')], cwd=work,
+                           env=child_env(), stdin=subprocess.DEVNULL, **NO_WINDOW)
+        made = os.path.join(work, 'smw_assets.dat')
+        if r.returncode or not os.path.exists(made):
+            with open(log, errors='replace') as f:
+                raise Problem('The ROM could not be read: ' + (f.read().strip().splitlines() or ['no output'])[-1])
+        os.replace(made, out)
+
+
+def restool(log, script, *args):
+    """The other side of extract(): this program runs the game's Python script, as a player may have no Python."""
+    sys.stdout = sys.stderr = open(log, 'w', encoding='utf-8')
+    sys.argv = [script, *args]
+    sys.path.insert(0, os.path.dirname(script))
+    try:
+        runpy.run_path(script, run_name='__main__')
+    except Exception:
+        traceback.print_exc()
+        sys.exit(1)
+    finally:
+        sys.stdout.flush()
+
+
+def install():
+    if not os.path.exists(game('smw.sfc')):
+        raise Problem('Choose your ROM first.')
+    Job.start('Updating the game' if installed() else 'Installing the game', download)
+
+
+def download():
+    new = latest()
+    with tempfile.TemporaryDirectory(dir=HOME, prefix='.update-') as work:
+        path, sha, got = os.path.join(work, 'game.zip'), hashlib.sha256(), 0
+        with fetch(new['url']) as r, open(path, 'wb') as f:
+            while block := r.read(1 << 16):
+                f.write(block)
+                sha.update(block)
+                got += len(block)
+                Job.note = 'Downloading %s: %d%%' % (new['version'], 100 * got // max(1, new['size']))
+        if sha.hexdigest() != new['sha256']:
+            raise Problem('The download is damaged. Try again.')
+        with zipfile.ZipFile(path) as z:
+            z.extractall(work)
+        top = os.path.join(work, 'smw')
+        os.chmod(os.path.join(top, PROGRAM), 0o755)
+        Job.note = 'Reading your ROM'
+        extract(top, os.path.join(top, 'smw_assets.dat'))  # Before the old version is touched.
+        not_playing()
+        Job.note = 'Installing'
+        files = [os.path.relpath(os.path.join(d, f), top) for d, _, names in os.walk(top) for f in names]
+        # version.json goes last: after a crash halfway the old number is there, and the update is offered again.
+        for f in sorted(files, key=lambda f: f == 'version.json'):
+            if f == 'smw.ini' and os.path.exists(game(f)):
+                continue  # The player's settings. What a new version adds has a default in the game.
+            os.makedirs(os.path.dirname(game(f)), exist_ok=True)
+            os.replace(os.path.join(top, f), game(f))
 
 
 def save_rom(data):
@@ -139,61 +235,8 @@ def save_rom(data):
         data = data[0x200:]
     if hashlib.sha1(data).hexdigest() != ROM_SHA1:
         raise Problem("This isn't an unchanged copy of Super Mario World (USA).")
+    not_playing()
     write(game('smw.sfc'), data)
-
-
-def extract_step():
-    return [sys.executable, 'assets/restool.py', '-r', game('smw.sfc')]  # It reads other paths from assets/.
-
-
-def build_step():
-    return ['make', '-j%d' % max(1, (os.cpu_count() or 2) - 1), 'smw']
-
-
-def install():
-    if components()['missing']:
-        raise Problem('Install the missing components first.')
-    rom = os.path.exists(game('smw.sfc'))
-    if not rom and not os.path.exists(game('smw_assets.dat')):
-        raise Problem('Choose your ROM first.')
-    Job.start('Installing the game', ([extract_step()] if rom else []) + [build_step()])
-
-
-def git(*args):
-    try:
-        r = subprocess.run(['git', *args], cwd=GAME, capture_output=True, text=True, errors='replace', timeout=60,
-                           env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise Problem('git: %s' % e)
-    if r.returncode:
-        raise Problem(r.stderr.strip() or 'git failed')
-    return r.stdout.strip()
-
-
-def version():
-    try:
-        return {'id': git('rev-parse', '--short', 'HEAD'), 'date': git('log', '-1', '--format=%cs'), 'branch': git('branch', '--show-current')}
-    except Problem:
-        return None  # A folder from a ZIP.
-
-
-def check_update():
-    git('fetch', '-q', 'origin', 'main')
-    return {'news': git('log', '--no-merges', '--format=%s', '-50', 'HEAD..FETCH_HEAD').splitlines()}
-
-
-def update():
-    if version() is None:
-        raise Problem("This folder isn't a git checkout, so it can't update itself.")
-    if git('branch', '--show-current') != 'main':
-        raise Problem('This folder is on the branch %s. Only main is updated here.' % (git('branch', '--show-current') or '(none)'))
-    if components()['missing']:
-        raise Problem('Install the missing components first.')
-    # --ff-only changes nothing when this folder has work of its own. A new version can need new data from the ROM.
-    steps = [['git', 'fetch', 'origin', 'main'], ['git', 'merge', '--ff-only', 'FETCH_HEAD']]
-    if os.path.exists(game('smw.sfc')):
-        steps.append(extract_step())
-    Job.start('Updating the game', steps + [build_step()])
 
 
 # ---- Playing ----
@@ -240,10 +283,11 @@ def play(how):
             raise Problem('The game is already running.')
         if Job.running:
             raise Problem('Wait until this is done: ' + Job.name)
-        if not os.path.exists(game(PROGRAM)) or not os.path.exists(game('smw_assets.dat')):
+        if not installed() or not os.path.exists(game('smw_assets.dat')):
             raise Problem('Install the game first.')
         with open(own('game.log'), 'wb') as log:
-            g_game = subprocess.Popen([game(PROGRAM)] + args, cwd=GAME, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+            g_game = subprocess.Popen([game(PROGRAM)] + args, cwd=GAME, env=child_env(), stdin=subprocess.DEVNULL, stdout=log,
+                                      stderr=subprocess.STDOUT, **NO_WINDOW)
 
 
 def game_log(lines=40):
@@ -376,7 +420,7 @@ def tailscale():
     """Computers in the player's Tailscale network, for the address book. Empty without Tailscale."""
     tool = shutil.which('tailscale') or '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
     try:
-        r = subprocess.run([tool, 'status', '--json'], capture_output=True, timeout=5)
+        r = subprocess.run([tool, 'status', '--json'], capture_output=True, timeout=5, env=child_env(), **NO_WINDOW)
         peers = (json.loads(r.stdout).get('Peer') or {}).values()
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return []
@@ -387,6 +431,8 @@ def tailscale():
 # ---- Settings: smw.ini keeps its comments, order and line endings. ----
 
 def read_settings():
+    if not os.path.exists(game('smw.ini')):
+        return []  # It comes with the game.
     with open(game('smw.ini'), encoding='utf-8', errors='surrogateescape', newline='') as f:
         text = f.read()
     values, section = {}, ''
@@ -435,9 +481,9 @@ def links():
 
 def report(what):
     """Text for a bug report. The player reads it before sending it; addresses and the home folder are taken out."""
-    v = version()
+    v = installed()
     text = '\n'.join(['What happened:', str(what or '').strip()[:4000] or '(nothing written)', '',
-                      'Version: %s' % ('%s, %s, %s' % (v['id'], v['date'], v['branch']) if v else 'from a ZIP'),
+                      'Version: %s, launcher %d' % (v['version'] if v else 'none', LAUNCHER),
                       'System: %s %s, %s' % (platform.system(), platform.release(), platform.machine()), '',
                       'The last game, last lines:', *(game_log() or ['(none)'])])
     text = text.replace(os.path.expanduser('~'), '~')
@@ -447,28 +493,40 @@ def report(what):
 # ---- The page's questions ----
 
 def state():
+    v = installed()
     return {
-        'version': version(), 'installed': os.path.exists(game(PROGRAM)), 'assets': os.path.exists(game('smw_assets.dat')),
-        'rom': os.path.exists(game('smw.sfc')), 'components': components(), 'playing': playing(), 'worlds': worlds(), 'backups': backups(),
-        'servers': load_servers(), 'settings': read_settings(), 'links': links(),
+        'version': v and v['version'], 'old_launcher': bool(v and v.get('launcher', 0) > LAUNCHER), 'ready': bool(v) and os.path.exists(game('smw_assets.dat')),
+        'rom': os.path.exists(game('smw.sfc')), 'playing': playing(), 'worlds': worlds(), 'backups': backups(), 'folder': game('saves'),
+        'servers': load_servers(), 'settings': read_settings(), 'links': links(), 'window': Handler.window,
         'exit': None if g_game is None or playing() else g_game.returncode,
-        'job': {'name': Job.name, 'running': Job.running, 'ok': Job.ok, 'lines': Job.lines[-200:]},
+        'job': {'name': Job.name, 'running': Job.running, 'ok': Job.ok, 'note': Job.note},
     }
 
 
-def install_components():
-    c = components()
-    if not c['run']:
-        raise Problem('Run this in a terminal: ' + (c['command'] or 'install a C compiler, make and SDL2'))
-    Job.start('Installing components', [c['argv']])
+def open_folder(which):
+    folder = {'saves': game('saves'), 'backups': own('backups')}.get(which)
+    if not folder:
+        raise Problem('Unknown folder.')
+    os.makedirs(folder, exist_ok=True)
+    if WINDOWS:
+        os.startfile(folder)
+    else:
+        subprocess.Popen(['open' if MAC else 'xdg-open', folder], env=child_env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+
+
+def leave():
+    if Job.running:
+        raise Problem('Wait until this is done: ' + Job.name)
+    threading.Timer(0.3, os._exit, (0,)).start()  # After the answer. The game, if it runs, goes on.
 
 
 ACTIONS = {
     'state': lambda a: state(),
-    'components': lambda a: install_components(),
+    'check': lambda a: latest(),
     'install': lambda a: install(),
-    'check': lambda a: check_update(),
-    'update': lambda a: update(),
+    'open': lambda a: open_folder(a.get('folder')),
+    'quit': lambda a: leave(),
     'play': lambda a: play(a),
     'backup': lambda a: {'file': backup(a.get('world'))},
     'restore': lambda a: restore(a.get('file')),
@@ -484,6 +542,8 @@ ACTIONS = {
 
 class Handler(BaseHTTPRequestHandler):
     secret = ''
+    window = False  # It has its own window; else the page is in the browser and needs a way to quit.
+    asked = threading.Event()
 
     def log_message(self, *args):
         pass
@@ -503,7 +563,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get('Host') == '127.0.0.1:%d' % self.server.server_address[1]
 
     def do_GET(self):
-        files = {'/': (os.path.join(HERE, 'index.html'), 'text/html; charset=utf-8'), '/icon.png': (game('smw-icon.png'), 'image/png')}
+        files = {'/': (os.path.join(HERE, 'index.html'), 'text/html; charset=utf-8'), '/icon.png': (os.path.join(HERE, 'icon.png'), 'image/png')}
         if not self.ours() or self.path not in files:
             return self.answer(404, b'{}')
         with open(files[self.path][0], 'rb') as f:
@@ -525,6 +585,7 @@ class Handler(BaseHTTPRequestHandler):
             elif name in ACTIONS:
                 args = json.loads(body or b'{}')
                 result = ACTIONS[name](args if isinstance(args, dict) else {})
+                self.asked.set()
             else:
                 raise Problem('Unknown request.')
             self.answer(200, json.dumps(result if result is not None else {}).encode())
@@ -538,9 +599,26 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = not WINDOWS  # There it would let two launchers share the port.
 
 
+def show(url):
+    """The launcher's own window. Returns when it is closed; False if there can be none."""
+    try:
+        import webview
+    except ImportError:
+        return False
+    try:
+        webview.create_window('Super Mario Biome', url, width=1120, height=780, min_size=(480, 500))
+        Handler.window = True
+        webview.start(gui='edgechromium' if WINDOWS else None)
+        return True
+    except Exception:  # No web view on this computer.
+        traceback.print_exc()
+        Handler.window = False
+        return False
+
+
 def main():
     os.makedirs(own('backups'), exist_ok=True)
-    os.chmod(HOME, 0o700)
+    os.makedirs(GAME, exist_ok=True)
     try:
         server = Server(('127.0.0.1', PORT), Handler)
     except OSError as e:
@@ -550,19 +628,24 @@ def main():
             socket.create_connection(('127.0.0.1', PORT), 2).close()
         except OSError:
             sys.exit('The launcher cannot use port %d: %s' % (PORT, e))
-        print('The launcher is open already.')
-        return webbrowser.open(url)
+        return show(url) or webbrowser.open(url)
     Handler.secret = secrets.token_urlsafe(24)
     url = 'http://127.0.0.1:%d/#%s' % (PORT, Handler.secret)  # After the #, so it is never in a request or a log.
-    write(own('address'), url.encode())
-    print('The launcher is open in your browser. Keep this window open; Ctrl+C closes the launcher.')
-    if not os.environ.get('SMW_LAUNCHER_QUIET'):
-        webbrowser.open(url)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+    write(own('address'), url.encode())  # Only this user can read it.
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    if os.environ.get('SMW_LAUNCHER_SMOKE'):  # For the builds: does the page come up and ask its first question?
+        threading.Thread(target=lambda: os._exit(0 if Handler.asked.wait(60) else 1), daemon=True).start()
+    if os.environ.get('SMW_LAUNCHER_QUIET') or not show(url):
+        if not os.environ.get('SMW_LAUNCHER_QUIET'):
+            webbrowser.open(url)
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            pass
 
 
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:2] == ['--restool']:
+        restool(*sys.argv[2:])
+    else:
+        main()
