@@ -711,7 +711,6 @@ static void Complete(void) {
   }
   if (!found) return;
   OwCompletion c = OwComplete(typed, (const char *const *)list, (size_t)found);
-  printf("ow complete: input=[%s] word=%zu n=%zu typed=[%s] found=%d first=[%s] -> cand=%d word2=[%s] exact=%d\n", g_input, word, n, typed, found, list[0], c.candidates, c.word, c.exact);
   const char *add;  // What the word does not hold yet.
   if (c.candidates == 1) add = c.exact ? "" : c.word + n;  // One candidate: the whole name and a space.
   else if (c.word[0] && strcmp(c.word, typed)) add = c.word + n;  // Several: the rest of their common start.
@@ -726,7 +725,6 @@ static void Complete(void) {
   for (const char *s = add; *s && at + 1 < sizeof(g_input); s++) g_input[at++] = *s;
   if (at + 1 < sizeof(g_input)) g_input[at++] = ' ';  // A space after the name, so the next word can be typed or finished.
   g_input[at] = 0;
-  printf("ow complete: wrote [%s]\n", g_input);
 }
 
 
