@@ -48,8 +48,12 @@ def _repo_root():
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _windows():
+    return platform.system().startswith(('Windows', 'MSYS', 'MINGW', 'CYGWIN'))
+
+
 def _program_name():
-    return 'smw.exe' if platform.system() == 'Windows' else 'smw'
+    return 'smw.exe' if _windows() else 'smw'
 
 
 def _file_list(root):
@@ -60,12 +64,11 @@ def _file_list(root):
     for entry in REQUIRED:
         rel = entry[0]
         entries.append((rel, os.path.join(root, rel)))
-    if platform.system() == 'Windows':
+    if _windows():
         dll = os.path.join(root, 'SDL2.dll')
         if not os.path.isfile(dll):
             dll = shutil.which('SDL2.dll')
-        if dll:
-            entries.append(('SDL2.dll', dll))
+        entries.append(('SDL2.dll', dll or ''))  # Without it the game doesn't start: _collect says that it is missing.
     return entries
 
 
@@ -89,16 +92,7 @@ def _add(zf, arcname, src):
     executable = arcname.rsplit('/', 1)[-1] == _program_name()
     info = zipfile.ZipInfo(arcname, (1980, 1, 1, 0, 0, 0))
     info.compress_type = zipfile.ZIP_DEFLATED
-    mode = 0o755 if executable else 0o644
-    if executable:
-        # Keep the real permission bits where we can read them.
-        try:
-            real = os.stat(src).st_mode & 0o7777
-            if real:
-                mode = real
-        except OSError:
-            pass
-    info.external_attr = (mode & 0xFFFF) << 16
+    info.external_attr = (0o755 if executable else 0o644) << 16
     with open(src, 'rb') as f, zf.open(info, 'w') as dst:
         shutil.copyfileobj(f, dst)
 
@@ -135,8 +129,7 @@ def main(argv):
     if len(argv) > 1:
         out_path = argv[1]
     else:
-        system = platform.system()
-        plat = {'Windows': 'windows', 'Darwin': 'mac'}.get(system, 'linux')
+        plat = 'windows' if _windows() else 'mac' if platform.system() == 'Darwin' else 'linux'
         out_path = os.path.join(root, 'smw-%s.zip' % plat)
     package(root, out_path)
     print('wrote %s' % out_path)

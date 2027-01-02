@@ -62,6 +62,25 @@ def test_missing_file(root, out):
     print('ok: missing file fails and leaves no zip')
 
 
+def test_windows(root, out):
+    pkg.platform.system = lambda: 'MSYS_NT-10.0'
+    shutil.copy(os.path.join(root, 'smw'), os.path.join(root, 'smw.exe'))
+    pkg.shutil.which = lambda name: None
+    try:
+        pkg.package(root, out)
+    except SystemExit as e:
+        assert 'SDL2.dll' in str(e.code), e.code
+    else:
+        raise AssertionError('missing SDL2.dll did not fail')
+    with open(os.path.join(root, 'SDL2.dll'), 'wb') as f:
+        f.write(b'dummy')
+    pkg.package(root, out)
+    with zipfile.ZipFile(out) as zf:
+        assert {'smw/smw.exe', 'smw/SDL2.dll'} <= set(zf.namelist()), zf.namelist()
+    os.unlink(out)
+    print('ok: Windows takes SDL2.dll, or says that it is missing')
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix='smw304-test-')
     try:
@@ -71,6 +90,9 @@ def main():
         out = os.path.join(tmp, 'out', 'smw-test.zip')
         test_names_and_modes(root, out)
         os.unlink(out)
+        if pkg._program_name() == 'smw':
+            test_windows(root, out)
+            pkg.platform.system = lambda: 'Linux'
         test_missing_file(root, out)
     finally:
         shutil.rmtree(tmp)
