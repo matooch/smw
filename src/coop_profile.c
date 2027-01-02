@@ -75,11 +75,7 @@ bool CoopReplaceBytes(const char *path, const uint8 *data, size_t size) {
   if (!f)
     return false;
 #if !defined(_WIN32)
-  if (fchmod(fileno(f), 0600)) {  // Owner only: these files hold passwords, credentials and addresses.
-    fclose(f);
-    remove(temp);
-    return false;
-  }
+  fchmod(fileno(f), 0600);  // Owner only: passwords, credentials, addresses. Some network drives refuse; still save.
 #endif
   bool ok = fwrite(data, 1, size, f) == size && fflush(f) == 0;
 #if defined(_WIN32)
