@@ -282,8 +282,9 @@ static SDL_HitTestResult HitTestCallback(SDL_Window *win, const SDL_Point *pt, v
 }
 
 static const char *g_found_name, *g_found_address, *g_found_port;  // A co-op game found on the network, or NULL.
-#ifdef __APPLE__
-enum { kCanFindGames = 1 };  // Bonjour: see coop_discovery.c.
+#if defined(__APPLE__) || defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+enum { kCanFindGames = 1 };  // Bonjour on Apple systems, the home-network broadcast on Windows and Linux: see
+                             // coop_discovery.c. Android and the others still type the host's address.
 #else
 enum { kCanFindGames = 0 };
 #endif
