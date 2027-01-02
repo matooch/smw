@@ -1,9 +1,13 @@
 # Commands, PvP and MCP
 
-Whoever runs the world can change it while people play: a player who hosts from the game, in the `~` prompt, and a dedicated server through its admin port. A command runs on every machine on the same frame.
+Whoever runs the world can change it while people play: a player who hosts from the game, in the `~` prompt, and a dedicated server through its admin port. World changes run on every machine on the same frame. The host handles connection and access decisions locally.
 
 | Command | What it does |
 | --- | --- |
+| `KICK ALICE` | Disconnect Alice with a reason. She can return to her seat |
+| `BAN P2` | Kick P2, block the profile until unbanned and block its last address for one hour |
+| `BANS`, `UNBAN ALICE` | List bans or remove a ban and its address block |
+| `FREE ALICE`, then `FREE ALICE YES` | Preview the loss, then permanently clear an offline player's seat, pack, coins, home, Yoshis and personal progress. Shared world edits remain |
 | `PLAYERS` | Who is here, their number and place, the day, and whether PvP is on |
 | `GIVE ALICE TORCH 20`, `KIT ALICE NOVA` | Items, or all armor and tools of a metal |
 | `COINS ALICE 500`, `KEYS ALICE`, `HEAL ALICE` | Coins, the fort keys, full health |
@@ -15,6 +19,14 @@ Whoever runs the world can change it while people play: a player who hosts from 
 A player goes by name or by number (`P2`). Put quotes around a name with spaces in it. A host who leaves the name out means their own player. Players set their name on the page JOIN A FRIEND.
 
 With PvP on, swords, tools, thrown weapons, fireballs and stomps hurt other players, except in boss rooms. The host's menu has the switch too: Play, then PvP. Bombs hurt everyone near them either way.
+
+## Joining a protected world
+
+On the New World or World page, edit Password before hosting. Leave it empty for open access. The game remembers this setting in `smw-menu.cfg`. A dedicated server reads `SMW_JOIN_PASSWORD` or, if unset or empty, the first line of `saves/join-password`. Use 1 to 32 printable ASCII characters. Restart the server after changing it.
+
+A guest enters the password when asked. The game remembers a successful entry per IPv4 address and port in `saves/`. Five wrong guesses in a minute block that address for a minute. Address blocks can affect everyone sharing a router.
+
+**Traffic is unencrypted. Use a password you use nowhere else.** Protect the settings and save files too. A player can make a new profile, so use a password to keep strangers out and change it when revoking access. Bans persist in `saves/bans` across restarts. Banning someone keeps their seat until you free it. Freeing a seat leaves bans in force.
 
 ## Admin port
 
@@ -28,7 +40,7 @@ It listens on 127.0.0.1; `--admin 0.0.0.0:47862` makes it reachable from other c
 
 ## MCP
 
-`tools/smw_mcp.py` offers the commands to an agent. It needs Python 3 and nothing else.
+`tools/smw_mcp.py` offers the commands to an agent. It needs Python 3 and nothing else. Use `kick`, `ban`, `unban` and `free` with a `player` name or number, or `bans` without arguments. Call `free` again with `confirm` set to true only after reviewing the warning.
 
 ```sh
 SMW_ADMIN_TOKEN_FILE=saves/admin-token python3 tools/smw_mcp.py                       # over stdin and stdout

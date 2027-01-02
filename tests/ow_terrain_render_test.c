@@ -1,6 +1,7 @@
 #include "test.h"
 #include "ow_terrain_render.h"
 #include "ow_blob.h"
+#include "ow_slope.h"
 #include "ow_world.h"
 #include "ow_items.h"
 #include "assets/art/blocks.inc"
@@ -168,12 +169,40 @@ static void CheckPairs(void) {
 		}
 }
 
+static int surface;
+static int Flat(int x, int y) { return y < 0 ? kMatAir : surface; }
+
+static void CheckSlopes(int t, int base) {
+	surface = t;
+	CHECK(OwSlopeShape(t, 0, base, 0, t, t, base) == -1);
+	CHECK(OwSlopeShape(t, 0, base, t, 0, base, t) == 1);
+	CHECK(!OwSlopeShape(t, kMatPlant, base, t, 0, base, t));
+	CHECK(!OwSlopeShape(t, kMatChest, base, t, 0, base, t));
+	CHECK(!OwSlopeShape(t, 0, 0, t, 0, base, t));
+	CHECK(!OwSlopeShape(t, 0, base, t, 0, base, 0));
+	uint16_t flat[16][16], row[16];
+	OwTerrainBeginDraw(Flat);
+	for (int y = 0; y < 16; y++)
+		CHECK(OwTerrainRenderRun(Flat, -16, y, 16, 0, flat[y]));
+	for (int d = -1; d <= 1; d += 2)
+		for (int y = 0; y < 16; y++) {
+			for (int x = 0; x < 16; x += 8)
+				OwTerrainSlopeRun(t, d, x - 16, y, 8, row + x);
+			for (int x = 0; x < 16; x++) {
+				int r = y - (d > 0 ? x : 15 - x);
+				CHECK(row[x] == (r < 0 ? 0 : flat[r][x]));
+			}
+		}
+}
+
 int main(void) {
 	static uint16_t a[256 * 224], b[256 * 224];
 	uint16_t air[16];
 	int i, solid = 0, mixed = 0;
 
 	CHECK(OwTerrainRenderReady());
+	CheckSlopes(kMatGrass, kMatDirt);
+	CheckSlopes(kMatSand, kMatSand);
 	CheckMaterials();
 	CheckBlockArt();
 	CheckFurniture();

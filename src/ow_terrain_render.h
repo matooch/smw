@@ -16,6 +16,7 @@ int OwTerrainBeginDraw(OwTerrainCellFn cell);
 
 // n (1..16) pixels of world row wy starting at world pixel wx, all inside one 16x16 cell. out[i] is 0 (transparent) or
 // 0x8000 | BGR555. Returns 0 (out untouched) for air or unavailable art, else 1.
+void OwTerrainSlopeRun(int id, int slope, int wx, int wy, int n, uint16_t *out);
 int OwTerrainRenderRun(OwTerrainCellFn cell, int wx, int wy, int n, uint32_t clock, uint16_t *out);
 
 // Ticket 190: the wall (an OwItemWall id) behind that run, wherever out[i] is still 0. rim: a bit for each side of the cell

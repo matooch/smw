@@ -4,6 +4,7 @@
 #include "ow_panes.h"
 #include "ow_level.h"
 #include "ow_mode.h"
+#include "ow_boss_back.h"
 #include "ow_haunt_game.h"
 #include "ow_pocket_draw.h"
 #include "ow_scene_draw.h"
@@ -64,7 +65,7 @@ static bool FarmRun(bool passable, int wx, int wy, int n, uint16_t *colors) {
 }
 
 // The blend field samples the same few cells many times per pixel. Memoize material reads for this draw only.
-static struct { int x, y, id, biome, plant, wall, rim, rock, sides; bool wood, passable; OwFortLook fort; const OwHaunt *haunt; } cells[32][64];
+static struct { int x, y, id, biome, plant, wall, rim, rock, sides, slope; bool wood, passable; OwFortLook fort; const OwHaunt *haunt; } cells[32][64];
 static const OwHaunt *haunts[kHauntSeen];
 static int nhaunts;
 
@@ -93,6 +94,7 @@ static int DrawTile(int x, int y) {
     cells[i][j].x = x;
     cells[i][j].y = y;
     int tile = OwTileAt(x, y - g_ow.window_y0);
+    cells[i][j].slope = tile == kMatGrass || tile == kMatSand ? OwSlopeAt(x, y) : 0;
     cells[i][j].plant = OwFoliage(tile) ? OwPlantAt(g_ow.seed, x, y, tile) : -1;
     cells[i][j].passable = OwPassable(tile);
     cells[i][j].wall = OwWallAt(&g_ow.edits, x, y);
@@ -156,6 +158,22 @@ static int Unboarded(int x, int y) {
   return tile == kMatBackWall ? kMatAir : tile;
 }
 
+// Terrain runs stay within one tile. Fill only its transparent pixels, before
+// the generic cave wall, leaving gates, pickups and player-built walls intact.
+static bool DenRun(int x, int y, int n, uint16_t *colors) {
+  for (int j = 0; j < kOwBossSlots; j++) {
+    const OwBoss *b = &g_ow.bosses[j];
+    if (b->kind != kOwBossBramblebrow) continue;
+    const OwArena *a = &b->arena;
+    if ((x >> 4) < a->x0 || (x >> 4) > a->x1 || (y >> 4) >= a->floor || (y >> 4) < a->floor - a->height) continue;
+    int u = x - a->x0 * 16, h = a->floor * 16 - y;
+    for (int i = 0; i < n; ++i)
+      if (!colors[i]) colors[i] = RootBack(u + i, h);
+    return true;
+  }
+  return false;
+}
+
 static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors, bool *in_front) {
   int camera_x = (int16_t)mirror_current_layer1_xpos;
   int x = camera_x + ((scroll - camera_x + 256) & 511) - 256 + screen_x;
@@ -185,12 +203,17 @@ static bool TerrainRun(int screen_x, int scroll, int y, int n, uint16_t *colors,
   bool drawn = (!torch && (OwSceneDrawRun(Material, wx, wy, n, colors, wild) || wild ||
                            OwPocketDrawRun(Material, wx, wy, n, g_ow.clock, colors))) ||
                OwTerrainRenderRun(wall && cells[(wy >> 4) & 31][(wx >> 4) & 63].passable ? Unboarded : DrawTile, wx, wy, n, g_ow.clock, colors);
+  int slope = cells[(wy >> 4) & 31][(wx >> 4) & 63].slope;
+  if (drawn && slope && (id == kMatGrass || id == kMatSand))
+    OwTerrainSlopeRun(id, slope, wx, wy, n, colors);
   bool cave = (drawn || !id) && (cells[(wy >> 4) & 31][(wx >> 4) & 63].wood || part.art || Cave(wx >> 4, wy >> 4));
   if (!drawn)
     memset(colors, 0, n * sizeof(*colors));  // Air beyond the table must not wrap to a native tile.
   wall = drawn || !id ? wall : 0;
   if (wall) OwWallRender(wall, cells[(wy >> 4) & 31][(wx >> 4) & 63].rim, wx, wy, n, colors);
-  if (cave) {
+  if (!id && DenRun(wx, wy, n, colors))
+    drawn = true;
+  else if (cave) {
     OwBiomeId biome = cells[(wy >> 4) & 31][(wx >> 4) & 63].biome;
     int rock = part.number || part.art ? 0 : cells[(wy >> 4) & 31][(wx >> 4) & 63].rock;
     int sides = cells[(wy >> 4) & 31][(wx >> 4) & 63].sides;
@@ -249,6 +272,16 @@ static void SkyRun(int left, int right, int y, uint32_t *rgb) {
 bool OwRenderConfigure(Ppu *ppu) {
   ppu->extTerrainRun = NULL;
   ppu->extSky = NULL;
+  ppu->extBackdrop = NULL;
+  if (g_ow.active && g_ow.arena && ppu->drawStatusBar) {
+    switch (g_ow.bosses[g_ow.arena - 1].kind) {
+    case kOwBossIggy: ppu->extBackdrop = SporeBack; break;
+    case kOwBossLarry: ppu->extBackdrop = GateBack; break;
+    case kOwBossLemmy: ppu->extBackdrop = CloudBack; break;
+    case kOwBossWendy: ppu->extBackdrop = MagmaBack; break;
+    case kOwBossBowser: ppu->extBackdrop = RoofBack; break;
+    }
+  }
   if (!OwWorldOn() || !ppu->drawStatusBar)
     return false;
   const char *setting = getenv("SMW_OW_TERRAIN");

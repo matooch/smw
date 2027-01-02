@@ -10,6 +10,7 @@
 #include <string.h>
 #include "ow_zones.h"
 #include "ow_console.h"
+#include "ow_craft.h"
 #include "ow_arena.h"
 #include "coop.h"
 #include "ow_edit.h"
@@ -611,7 +612,7 @@ void OwZonesExport(OwSaveData *d) {
   for (int p = 0; p < kOwPlayers; p++) {  // Ticket 248: whoever left keeps their things and their place.
     if (!M.restored || M.here >> p & 1 || p >= (g_simultaneous_coop ? g_simultaneous_players : 1)) continue;
     const Carried *c = &g_parked[p];
-    d->player[p] = (OwPlayerRecord){ M.seen >> p & 1 ? p + 1 : 0, M.lives[p], g_ow.story.keys[p], c->x0, c->y0, c->wx - c->x0 * 16, c->wy - c->y0 * 16, c->coins };
+    d->player[p] = (OwPlayerRecord){ !p || (M.seen >> p & 1) ? p + 1 : 0, M.lives[p], g_ow.story.keys[p], c->x0, c->y0, c->wx - c->x0 * 16, c->wy - c->y0 * 16, c->coins };
     d->inv[p] = c->inv;
     d->hp[p] = c->hp.hp;
     d->hp_max[p] = OwHpMax(&c->hp);
@@ -851,6 +852,85 @@ static bool Unpark(int p) {
   NotePositions(a);
   SaveLive(a);
   return true;
+}
+
+// Run only as a frame-stamped order. Even when the server is empty the last
+// player can still be live, keeping a runnable zone for the next arrival.
+void OwZoneFreePlayer(int p) {
+  Carried *c = &g_parked[p];
+  memset(c, 0, sizeof(*c));
+  OwHpFill(&c->hp);
+  for (int i = 0; i < kOwRecipeCount; i++)
+    if (kOwRecipes[i].out == kOwBench) c->inv.rcursor = i;
+  int x = g_ow.spawn_x;
+  c->x0 = (x & ~(kOwRebaseCols - 1)) - kOwRebaseCols;
+  c->y0 = OwStartY0(g_ow.seed, x);
+  c->wx = x * 16;
+  c->wy = OwSurface2(g_ow.seed, x) * 16 - 32;
+  M.seen &= ~(1u << p);
+  M.lives[p] = 5;
+  if (ZoneOf(p) >= 0) {
+    int z = Alone(p, 1u << p);
+    OwYoshiLeave(0);
+    if (g_ow.arena) OwArenaLeave();
+    SmwPlayerCtxPut(0, c->img);
+    SmwPlayerCtxLoad(0);
+    g_ow.inv[0] = c->inv;
+    g_ow.hp[0] = c->hp;
+    g_ow.coins[0] = g_ow.dig_cooldown[0] = g_ow.mine_left[0] = g_ow.mine_total[0] = 0;
+    g_ow.mine_x[0] = g_ow.mine_y[0] = 0;
+    g_ow.acts[0] = (OwActs){0};
+    g_ow.swing[0] = (OwSwing){0};
+    g_ow.throws[0] = (OwThrows){0};
+    g_ow.bombs[0] = (OwBombRack){0};
+    MoveWindow(c->x0, c->y0, c->wx - c->x0 * 16, c->wy - c->y0 * 16);
+    PutAt(0, c->wx - c->x0 * 16, c->wy - c->y0 * 16);
+    NotePositions(z);
+    SaveLive(z);
+  }
+  // Boss keys belong to the world. Every record must match story.beaten.
+  g_ow.story.rewards[p] = g_ow.story.light_day[p] = g_ow.story.home_at[p] = 0;
+  g_ow.claims.left[p] = g_ow.claims.house[p] = 0;
+  g_ow.beds.x[p] = g_ow.beds.y[p] = g_ow.beds.valid[p] = 0;
+  g_ow.lesson[p] = g_ow.sleeping[p] = g_ow.look[p] = g_ow.extra[p] = g_ow.emote[p] = 0;
+  g_ow.map.explored.pin_x[p] = g_ow.map.explored.pin_y[p] = 0;
+  g_ow.forts.key[p] = g_ow.forts.rode[p] = 0;
+  for (int i = 0; i < kFortMax; i++) g_ow.forts.save[i].chests[p] = 0;
+  for (int i = 0; i < kOwBossSlots; i++) {
+    OwBoss *b = &g_ow.bosses[i];
+    b->players &= ~(1u << p);
+    b->dead &= ~(1u << p);
+    b->spoils &= ~(1u << p);
+    b->away[p] = b->hit_wait[p] = b->open_hits[p] = b->calm[p] = b->quit[p] = 0;
+  }
+  for (int i = 0; i < kYoshiMax; i++)
+    if (g_ow.yoshis.rec[i].owner == p) g_ow.yoshis.rec[i] = (OwYoshi){0};
+  for (int i = 0; i < kOwTalkSites; i++) g_ow.dialogue.purse[i].spent[p] = 0;
+  for (int i = 0; i < kFolkMax; i++) {
+    OwFolk *f = &g_ow.folks.rec[i];
+    f->points[p] = f->did[p] = f->tier[p] = 0;
+    f->grudge &= ~(1u << p);
+  }
+  for (int i = 0; i < kStandingMax; i++) {
+    OwStanding *v = &g_ow.folks.village[i];
+    v->warned[p] = v->since[p] = v->debt[p] = 0;
+  }
+#define CLEAR_PLAYER(field) memset(&g_ow.field[p], 0, sizeof(g_ow.field[p]))
+  CLEAR_PLAYER(forts.man);
+  CLEAR_PLAYER(forts.warp);
+  CLEAR_PLAYER(forts.slip);
+  CLEAR_PLAYER(map.cursor);
+  CLEAR_PLAYER(well_menu);
+  CLEAR_PLAYER(quests.e);
+  CLEAR_PLAYER(plans.slot);
+  CLEAR_PLAYER(plans.hand);
+  CLEAR_PLAYER(yoshis.note);
+  CLEAR_PLAYER(dialogue.player);
+  CLEAR_PLAYER(farm.meals);
+  CLEAR_PLAYER(chests.menu);
+  CLEAR_PLAYER(caps);
+  CLEAR_PLAYER(jars);
+#undef CLEAR_PLAYER
 }
 
 static void Seats(unsigned here) {

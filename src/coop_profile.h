@@ -11,7 +11,7 @@
 #define COOP_PROFILE_MAGIC 0x534D5750  // "SMWP"
 #define COOP_PROFILE_VERSION 1
 
-#define COOP_PROFILE_MAX 16
+#define COOP_PROFILE_MAX 1024  // Freed profiles can still own seats in other worlds or have bans.
 #define COOP_PROFILE_RECORD_SIZE (COOP_PROFILE_CREDENTIAL_SIZE + COOP_PROFILE_USERNAME_MAX + 1 + 8)
 
 typedef struct {
@@ -26,6 +26,8 @@ typedef struct {
   int count;
   bool dirty;
 } CoopProfileStore;
+
+bool CoopReplaceBytes(const char *path, const uint8 *data, size_t size);
 
 // Generate a random 256-bit credential. Returns false if no entropy source is available.
 bool CoopGenerateCredential(uint8 credential[COOP_PROFILE_CREDENTIAL_SIZE]);

@@ -106,6 +106,22 @@ static void RewardKill(int player, uint8_t k) {
   }
 }
 
+// shortcut: nobody remembers who kicked a shell, so the nearest player gets the reward; remember the kicker if friends complain.
+static int NearestSlot(uint8_t k) {
+  int best = 0, least = 1 << 20;
+  for (int s = 0, n = g_simultaneous_coop ? OwZoneSlots() : 1; s < n; s++) {
+    int far = abs((int16)(*(uint16 *)SmwPlayerCtxByte(s, &player_xpos) - GetSprXPos(k))) + abs((int16)(*(uint16 *)SmwPlayerCtxByte(s, &player_ypos) - GetSprYPos(k)));
+    if (far < least) least = far, best = s;
+  }
+  return best;
+}
+
+void OwEnemyOut(uint8_t k, int player) {
+  if (!g_ow.active || g_ow.arena || k >= kNormalSlots || !OwEnemyBySprite(spr_spriteid[k])) return;
+  RewardKill(player < 0 ? NearestSlot(k) : player, k);
+  if (EnemyHpLog()) printf("ow enemy out f%u k%d id %02x\n", g_ow.clock, k, spr_spriteid[k]), fflush(stdout);
+}
+
 // Only registered enemies in live normal slots participate. Player contexts
 // and town actors never enter this loop.
 static void OwEnemyToolHit(uint8_t k, int damage, int player);

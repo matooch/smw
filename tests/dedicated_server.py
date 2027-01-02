@@ -48,8 +48,10 @@ def drop_joiners():
                                          SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy'))
         with sock.accept()[0] as peer:
             hello = b''
-            while len(hello) < 125:
-                hello += peer.recv(125 - len(hello))
+            while len(hello) < 5 or len(hello) < 5 + int.from_bytes(hello[1:5], 'little'):
+                chunk = peer.recv(1024)
+                assert chunk
+                hello += chunk
         proc.terminate()
         proc.wait()
     for _ in range(20):

@@ -12,6 +12,7 @@
 #include "ow_items.h"
 #include "ow_lesson.h"
 #include "ow_level.h"
+#include "ow_slope.h"
 #include "ow_rng.h"
 #include "ow_spawn.h"
 #include "ow_trade.h"
@@ -50,13 +51,17 @@ static bool Out(const OwNpc *a) { return a->state != kNpcGone && a->state != kNp
 
 // Window pixels: a villager's left edge and the floor under them.
 static int NpcX(const OwNpc *a) { return (g_ow.town.left - g_ow.window_x0) * 16 + a->x; }
-static int Floor(const OwNpc *a) { return (a->floor - g_ow.window_y0) * 16; }
+int OwFolkFloor(const OwNpc *a) {
+  int px = a->x + 8;
+  int slope = OwSlopeAt(g_ow.town.left + OwTileOf(px), a->floor);
+  return (a->floor - g_ow.window_y0) * 16 + (slope ? OwSlopeDrop(slope, px) : 0);
+}
 
 // Pixels from a villager to a living player, or a large number.
 static int PlayerNear(int slot, const OwNpc *a, int tall) {
   if (!SmwCoopPlayerAlive(slot) || *SmwPlayerCtxByte(slot, &player_current_state)) return 1 << 20;
   int dx = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_xpos) - NpcX(a);
-  int dy = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 32 - Floor(a);
+  int dy = (int16)*(uint16 *)SmwPlayerCtxByte(slot, &player_ypos) + 32 - OwFolkFloor(a);
   return abs(dy) > tall ? 1 << 20 : abs(dx);
 }
 
@@ -64,6 +69,12 @@ static int PlayerNear(int slot, const OwNpc *a, int tall) {
 static OwTownSite *Own(void) {
   int i = OwTownOf(&g_ow.towns, g_ow.town.left);
   return i < 0 ? NULL : &g_ow.towns.site[i];
+}
+
+// The doorstep and its grave stay put even when the resident walks uphill.
+int OwFolkDoorFloor(const OwNpc *a) {
+  const OwTownSite *site = OwSlopesEnabled() ? Own() : NULL;
+  return site && site->home[a->home].state == kHomeLived ? site->home[a->home].floor : a->floor;
 }
 
 int OwFolkLevel(int player, const OwNpc *a) {
@@ -182,7 +193,7 @@ bool OwFolkAttack(int slot, int damage, uint16_t *hits, OwToolRect box, uint8_t 
   bool war = OwHostile(&g_ow.folks, player, g_ow.town.left);
   for (int i = 0; i < g_ow.town.count; i++) {
     const OwNpc *a = &g_ow.town.actors[i];
-    int x = NpcX(a), floor = Floor(a);
+    int x = NpcX(a), floor = OwFolkFloor(a);
     if (!war && meant != kFolkAnyone && meant != i + 1) continue;
     if (x + 14 <= box.x || x + 2 >= box.x + box.w || floor <= box.y || floor - 26 >= box.y + box.h) continue;
     if (!Hurt(a, damage, player)) continue;
@@ -194,7 +205,7 @@ bool OwFolkAttack(int slot, int damage, uint16_t *hits, OwToolRect box, uint8_t 
 
 void OwFolkBlast(int slot, int x, int y, int damage) {
   for (int i = 0; i < g_ow.town.count; i++)
-    if (OwInBlast(NpcX(&g_ow.town.actors[i]) - x * 16, Floor(&g_ow.town.actors[i]) - 16 - y * 16))
+    if (OwInBlast(NpcX(&g_ow.town.actors[i]) - x * 16, OwFolkFloor(&g_ow.town.actors[i]) - 16 - y * 16))
       Hurt(&g_ow.town.actors[i], damage, OwZonePlayer(slot));
 }
 
@@ -245,7 +256,7 @@ static void Siege(OwRaid *r) {
     for (int i = 0; i < t->count; i++) {
       if (!(doors & (1u << i))) continue;
       for (int k = 0; k < kNormalSlots; k++) {
-        if (!(attackers & (1u << k)) || abs((int16)GetSprYPos(k) + 16 - Floor(&t->actors[i])) > 32) continue;
+        if (!(attackers & (1u << k)) || abs((int16)GetSprYPos(k) + 16 - OwFolkFloor(&t->actors[i])) > 32) continue;
         int d = abs((int16)GetSprXPos(k) - NpcX(&t->actors[i]));
         if (d < best) best = d, slot = k, home = i;
       }
@@ -260,7 +271,7 @@ static void Siege(OwRaid *r) {
       spr_xspeed[slot] = best < 4 ? 0 : left ? -16 : 16;
     }
     if (best > 40) continue;
-    if (OwTileAt(t->left + OwTileOf(a->door), Floor(a) / 16 - 1) == kMatDoorShut) continue;  // First they have to get it open (OwDoorStep).
+    if (OwTileAt(t->left + OwTileOf(a->door), OwFolkDoorFloor(a) - g_ow.window_y0 - 1) == kMatDoorShut) continue;  // First they have to get it open (OwDoorStep).
     if (r->siege[home] < siege[r->keys].ticks) {
       if (++r->siege[home] < siege[r->keys].ticks) continue;
       if (Log()) printf("ow raid f%u breached home %d\n", g_ow.clock, home);
@@ -278,7 +289,7 @@ void OwFolkStep(void) {
   for (int i = 0; i < town->count; i++) {
     const OwNpc *a = &town->actors[i];
     if (a->state == kNpcGone) continue;
-    int x = NpcX(a), floor = Floor(a), helper = 0, close = 1 << 20;
+    int x = NpcX(a), floor = OwFolkFloor(a), helper = 0, close = 1 << 20;
     int ally = -1, level = kLevelStranger, distance = 1 << 20;
     int width = (town->right - town->left) * 16;
     for (int p = 0; p < Slots(); p++) {
@@ -482,12 +493,52 @@ static void SettleMorning(uint32_t day) {
     printf("ow settle day %u home %d moves in, quests %d\n", day, s->news - 1, why.quests), fflush(stdout);
 }
 
+// Follow a patrol from the door. A row change is legal only across
+// the low end of a ramp. Reuse the same rule for reach and for feet.
+static int WalkFloor(int x, int y, int d) {
+  if (OwSlopeAt(x, y) == d) return y + 1;
+  if (OwSlopeAt(x + d, y - 1) == -d) return y - 1;
+  return y;
+}
+
+static int WalkReach(const OwResident *r, int d) {
+  int x = r->door_x, y = r->floor;
+  for (int i = 0; i < kTownWalk; i++) {
+    y = WalkFloor(x, y, d);
+    x += d;
+    int row = y - g_ow.window_y0;
+    int ground = OwTileAt(x, row), feet = OwTileAt(x, row - 1), head = OwTileAt(x, row - 2);
+    if ((OwPassable(ground) && !OwOneWay(ground)) || OwLiquid(feet) ||
+        (!OwPassable(feet) && !OwDoor(feet)) || (!OwPassable(head) && !OwDoor(head))) return i * d;
+  }
+  return kTownWalk * d;
+}
+
+void OwFolkFollowSlopes(void) {
+  if (!OwSlopesEnabled() || !g_ow.town.count || !Own()) return;
+  for (int i = 0; i < g_ow.town.count; i++) {
+    OwNpc *a = &g_ow.town.actors[i];
+    if (a->state == kNpcGone) continue;
+    int from = OwTileOf(a->door), to = OwTileOf(a->x + 8), d = to > from ? 1 : -1;
+    for (int x = from; x != to; x += d)
+      a->floor = WalkFloor(g_ow.town.left + x, a->floor, d);
+  }
+}
+
 // Every town's morning, one a frame, by the first zone.
 void OwTownStep(void) {
   uint32_t day = g_ow.clock / kOwDayFrames;
   OwTownSite *here = g_ow.town.count ? Own() : NULL;
   for (int h = 0; here && h < kTownHomes && g_ow.clock % (kOwDayFrames / 100) == 0; h++)  // They notice what was built at their door.
-    if (here->home[h].state == kHomeLived) OwTownWalk(&g_ow.edits, g_ow.seed, &here->home[h]);
+    if (here->home[h].state == kHomeLived) {
+      OwResident *r = &here->home[h];
+      if (OwSlopesEnabled()) {
+        r->west = WalkReach(r, -1);
+        r->east = WalkReach(r, 1);
+      } else {
+        OwTownWalk(&g_ow.edits, g_ow.seed, r);
+      }
+    }
   if (!OwPrimaryZone()) return;
   for (uint32_t i = 0; i < g_ow.towns.count; i++) {
     OwTownSite *s = &g_ow.towns.site[i];

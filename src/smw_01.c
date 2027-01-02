@@ -2105,7 +2105,7 @@ LABEL_9:
 
 uint8 HandleNormalSpriteLevelColl_019523(uint16 r5) {  // 019523
   blocks_currently_processed_map16_tile_lo = g_ram[r5];
-  return LmHook_ModifyMap16IDForSpecialBlocks(g_ram[r5 + 0x10000]);
+  return LmHook_ModifyMap16IDForSpecialBlocks(g_ram[r5 + 0x10000], r5);
 }
 
 void SprStatus09_Stunned(uint8 k) {  // 01953c
@@ -3232,6 +3232,7 @@ void sub_1A5DA() {  // 01a5da
     return;
   uint8 v1 = spr_current_slotid;
   uint8 v0 = sprites_second_tracked_sprite_index;
+  OwEnemyOut(v1, -1);
   spr_current_status[v1] = 2;
   SpawnContactEffectFromSide_NoKickSound(v1);
   spr_xspeed[v1] = spr_xspeed[v0] & 0x80 ? -16 : 16;
@@ -3275,6 +3276,7 @@ void sub_1A64A(uint8 k, uint8 j) {  // 01a64a
   if (v2 >= 8)
     v3 = 8;
   GivePoints(k, v3);
+  OwEnemyOut(k, -1);
   spr_current_status[k] = 2;
   SpawnContactEffectFromSide_NoKickSound(k);
   uint8 v4 = 16;
@@ -3288,6 +3290,7 @@ void sub_1A685(uint8 k, uint8 j) {  // 01a685
   if (spr_spriteid[k] == 0x83 || spr_spriteid[k] == 0x84) {
     SolidSpriteBlock_Entry2(k);
   } else {
+    OwEnemyOut(k, -1);
     spr_current_status[k] = 2;
     spr_yspeed[k] = -48;
   }
@@ -3296,6 +3299,7 @@ void sub_1A685(uint8 k, uint8 j) {  // 01a685
     if (v2 == 0x83 || v2 == 0x84) {
       CheckNormalSpriteToNormalSpriteColl_01A5D3(j);
     } else {
+      OwEnemyOut(j, -1);
       spr_current_status[j] = 2;
       spr_yspeed[j] = -48;
     }
@@ -3544,6 +3548,7 @@ uint8 CheckPlayerToNormalSpriteColl_01A847(uint8 k) {  // 01a847
   GivePoints(k, v1);
   if (player_star_kill_count < 8)
     io_sound_ch1 = kStompSoundTable_Bank01[player_star_kill_count - 1];
+  OwEnemyOut(k, SmwPlayerCtxLoaded());
   spr_current_status[k] = 2;
   spr_yspeed[k] = -48;
   spr_xspeed[k] = kCheckPlayerToNormalSpriteColl_DATA_01A839[CheckPlayerPositionRelativeToSprite_Bank01_X(k)];
@@ -8333,6 +8338,7 @@ void Spr035_Yoshi_MouthState00(uint8 k) {  // 01f14b
       }
     }
   } else {
+    OwEnemyOut(spr_table160e[k], SmwPlayerCtxLoaded());
     spr_current_status[spr_table160e[k]] = 0;
     spr_table160e[k] = -1;
     spr_decrementing_table1564[k] = 27;
@@ -8394,6 +8400,7 @@ void Spr035_Yoshi_MouthState02_RetractTongue(uint8 k) {  // 01f332
           if (spr_spriteid[v2] < 0xD)
             spr_spriteid[v2] = kGenericSpriteToSpawnTable[spr_spriteid[v2]];
         } else {
+          OwEnemyOut(v2, SmwPlayerCtxLoaded());
           spr_current_status[v2] = 0;
           spr_decrementing_table1564[k] = 27;
           spr_table160e[k] = -1;

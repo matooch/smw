@@ -1166,6 +1166,7 @@ static void BeginWorld(StartAction action) {
       ReturnToStart("CANNOT OPEN CO-OP");
       return;
     }
+    if (!joining) CoopPassword(g_coop, g_menu.password);
     g_coop_enabled = true;
     g_snes->disableRender = false;
     SetCoopPacing(true);
@@ -2564,6 +2565,30 @@ static bool OwScriptPad(uint32 *pad) {
   unsigned s = tick++ / 60 % 10;
   g_script_aim = (OwPad){0};
   bool mouse = getenv("SMW_OW_MOUSE") != NULL;  // Scripts 18 and 27: the lists by mouse.
+  // 294: seed 1234, SMW_OW_SLOPES=1 SMW_OW_GIVE=1. Cross the step during
+  // rollback checks, then mine and replace the grass corner.
+  if (script == 294 && OwSlopesEnabled()) {
+    *pad = 0;
+    if (!g_ow.booted || misc_game_mode != 20) return tick = 0, true;
+    unsigned t = tick % 360;
+    int x = g_ow.window_x0 * 16 + (int16)player_xpos + 8;
+    // With SMW_OW_X0=-896 the window moves halfway up a second hill.
+    if (g_ow.spawn_x == -515) {
+      *pad = tick > 30 && tick <= 160 ? 0x80 : 0;
+    } else if (tick < 1500) {
+      if (t >= 270) *pad = x < 1920 ? 0x80 : 0;
+      else if (t >= 60 && x > 1848) *pad = 0x40;
+    } else if (t < 180) {
+      if (x > 1856) *pad = 0x40;
+    } else if (t >= 270 && t < 335) {
+      *pad = t < 290 ? kPadBreak : t == 310 ? kPadPlace : 0;
+      OwPadAim(&g_script_aim, 118 - OwTileOf(x), 119 - g_ow.window_y0 - (((int16)player_ypos + 24) >> 4), 0, 0);
+    }
+    if (getenv("SMW_OW_LOG") && (t % 30 == 0 || player_slope_player_is_on2))
+      printf("ow slope t%u x %d feet %d contact %d shape %d window %d\n", tick, x, g_ow.window_y0 * 16 + (int16)player_ypos + 32,
+             (int8)player_slope_player_is_on2, OwSlopeAt(g_ow.spawn_x == -515 ? -511 : 118, g_ow.spawn_x == -515 ? 127 : 119), g_ow.window_x0);
+    return true;
+  }
   // 244 pack, 245 talk, 246 shop. FINDVILLAGE=1 CLOCK=21300 RAID=1 SPAWN=0.
   if (script >= 244 && script <= 246) {
     static unsigned start;
@@ -3776,7 +3801,15 @@ error_reading:;
         if (event.type == SDL_MOUSEBUTTONDOWN)
           MenuMousePosition(event.button.x, event.button.y, &mouse_x, &mouse_y);
         StartAction choice = StartEvent(&event, mouse_x, mouse_y, &g_menu);
-        if (choice == StartQuit) running = false;
+        if (choice == StartRetry) {
+          CoopPassword(g_coop, g_start.answer);
+          memset(g_start.answer, 0, sizeof(g_start.answer));
+          coop_due = 0;
+          lastTick = SDL_GetTicks();
+        } else if (choice == StartCancel) {
+          if (g_start.enabled) ReturnToStart(NULL);
+          else running = false;
+        } else if (choice == StartQuit) running = false;
         else if (choice == StartSettings) g_menu.open = true;
         else if (choice != StartNone) {
           BeginWorld(choice);
@@ -4021,10 +4054,15 @@ error_reading:;
       if (stepped)
         CoopPoll(g_coop);
       if (profile) g_ow_stats.net += OwProfileTime() - net_begin;
+      if (CoopFailed(g_coop) && CoopNeedsPassword(g_coop)) {
+        GameMenuClose(&g_menu);
+        StartAskPassword(CoopStatus(g_coop));
+        continue;
+      }
       if (g_start.enabled && CoopFailed(g_coop)) {
         // StartShow keeps this pointer after ReturnToStart closes the session.
         static char failure[64];
-        snprintf(failure, sizeof(failure), "%s", g_ow.booted ? "CONNECTION LOST" : CoopStatus(g_coop));
+        snprintf(failure, sizeof(failure), "%s", CoopStatus(g_coop));
         ReturnToStart(failure);
         continue;
       }

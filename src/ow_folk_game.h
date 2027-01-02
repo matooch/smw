@@ -8,6 +8,9 @@
 #include "ow_edit.h"
 #include "ow_mode.h"
 
+int OwFolkFloor(const OwNpc *a);  // Window pixels at the feet.
+int OwFolkDoorFloor(const OwNpc *a);  // World row of the doorstep.
+void OwFolkFollowSlopes(void);
 void OwFolkStep(void);  // Per zone and frame, after OwNpcStep.
 void OwTownStep(void);  // Per zone and frame, before OwNpcStep.
 void OwVoiceStep(void);  // Per zone and frame (ticket 212): the blips of every talk in it, from the talk's own step counter.

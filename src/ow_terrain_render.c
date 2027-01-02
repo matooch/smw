@@ -1,6 +1,7 @@
 #include "ow_terrain_render.h"
 #include "ow_terrain_pack.h"
 #include "ow_blob.h"
+#include "ow_slope.h"
 #include "ow_world.h"
 #include "ow_items.h"
 #include "../assets/art/blocks.inc"
@@ -172,6 +173,15 @@ static void ComposeRun(OwTerrainCellFn cell, int wx, int wy, int n, uint16_t *ou
       out[i] = s_col[t][2];
     else if ((en || el) && Noise(x >> 1, y >> 1) % 3 != 0)
       out[i] = s_col[t][4];
+  }
+}
+
+// Slide each column of the pack's continuous flat top down to the contact line.
+void OwTerrainSlopeRun(int id, int slope, int wx, int wy, int n, uint16_t *out) {
+  int frame = OwBlobFrame(0x6e, wx >> 4, wy >> 4);  // E S W SE SW.
+  for (int i = 0; i < n; i++) {
+    int x = (wx + i) & 15, y = (wy & 15) - OwSlopeDrop(slope, x);
+    out[i] = y < 0 ? 0 : s_col[id][s_px[id][frame][y * 16 + x]];
   }
 }
 
